@@ -3,7 +3,7 @@
 This is done once, after the service is deployed and reachable at its public address. It takes a few minutes and needs:
 
 - the public address (`PUBLIC_URL`), for example `https://workspace.example.com`;
-- the one-time setup code, printed in the service log (whoever deployed the service gives it to you);
+- the one-time setup code. It is never written to the service log. Whoever runs the service gets it with `docker compose exec workspace cli setup-code` and gives it to you privately;
 - a device that can create a passkey: a phone, or a computer with a password manager, Touch ID, Windows Hello or a security key with a PIN. The device must verify you (PIN, fingerprint or face); a plain touch is not enough.
 
 There is no password. You sign in with the passkey, to the web interface and when you approve an AI platform.
@@ -15,7 +15,7 @@ There is no password. You sign in with the passkey, to the web interface and whe
 3. Confirm the passkey prompt of your device or password manager.
 4. **Workspace is ready** appears. Choose **Continue**.
 
-A code works once and expires after 30 minutes. If it has expired, restart the service (`docker compose restart workspace`) and use the new code from the log. After your passkey exists, no setup code is printed any more.
+A code works once and expires after 30 minutes. If it has expired, or you are not sure who has seen it, ask for a new one with the same command; it works while the service runs, with no restart, and the previous code stops working. After your passkey exists, no setup code can be issued any more (a lost passkey is replaced with a recovery code, see below).
 
 Add a second passkey right away, so you do not lose access if a device is lost: **More → Passkeys**, then **Add a passkey on this device** (for another password manager or a security key on the same device) or **Add on another device** (shows a one-time code to enter at `/setup` on the other device).
 
@@ -62,9 +62,9 @@ Agents change the workspace directly, without asking you. The **Changes** tab sh
 Ask whoever runs the server (or do it yourself on the server) to print a recovery code:
 
 ```sh
-docker compose stop workspace
-docker compose run --rm workspace cli recovery-code
-docker compose start workspace
+docker compose exec workspace cli recovery-code
 ```
+
+The service keeps running.
 
 Open `https://<your address>/setup`, enter the code and register a new passkey for the same owner. The workspace and its connections are unchanged; remove the lost passkey under **More → Passkeys**.

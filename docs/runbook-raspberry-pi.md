@@ -165,24 +165,24 @@ Expected: `{"status":"ok",…}`, a JSON document with `"resource":"https://works
 
 ## Step 7. Hand over to the owner
 
-Get the current setup code:
+Get a setup code from the running service. It is never written to the log, and you do not stop or restart anything:
 
 ```sh
-docker compose logs workspace | grep -A2 'enter this one-time code' | tail -3
+docker compose exec workspace cli setup-code
 ```
 
-Expected: a line with `Open https://<hostname>/setup and enter this one-time code:` followed by a code like `ABCD-EFGH-JKLM-NPQR`. A code expires 30 minutes after it was printed. If it has expired, run `docker compose restart workspace` and read the new one.
+Expected: a line with `Open https://<hostname>/setup and enter this code (expires …):` followed by a code like `ABCD-EFGH-JKLM-NPQR`. A code expires 30 minutes after it was issued. If it has expired, run the same command again; the previous code then stops working.
 
 Send the owner the URL, the code and a link to [first-time setup](first-setup.md). The setup code gives control of the workspace to whoever uses it first, so send it through a private channel and only to the owner.
 
-After the owner says setup is done, confirm that no new code is printed on restart:
+After the owner says setup is done, confirm that no code can be issued any more and that none is in the log:
 
 ```sh
-docker compose restart workspace && sleep 5
-docker compose logs --since 1m workspace | grep -c 'enter this one-time code'
+docker compose exec workspace cli setup-code
+docker compose logs workspace | grep -c 'one-time code'
 ```
 
-Expected: `0`.
+Expected: `The owner passkey already exists. Use `recovery-code` to add a new passkey.`, and a count of `0` or only lines saying that a code was issued.
 
 ## Step 8. Verify the deployment
 
@@ -280,6 +280,6 @@ See [backups.md](backups.md) for restore, export and import.
 | Log shows `The database was upgraded by a newer release` | An older image runs against a newer database. See [Rolling back](#rolling-back). |
 | Public URL returns Cloudflare error 1033 | `cloudflared` is not running or the token is wrong: `docker compose logs cloudflared`. |
 | Public URL returns 502 | The tunnel's public hostname does not point to `workspace:8080`, or the `workspace` container is not healthy. |
-| Setup page says the code is invalid | The code expired or was already used. `docker compose restart workspace` prints a new one. |
+| Setup page says the code is invalid | The code expired or was already used. `docker compose exec workspace cli setup-code` issues a new one without a restart. |
 | An AI platform cannot connect | In the web interface, open **More → Platforms → Diagnostics**: every step of each attempt is recorded. Check Cloudflare **Security → Events** for blocked requests. |
 | Build fails with `SELF_SIGNED_CERT_IN_CHAIN` | A TLS-inspecting proxy is in the way. Build with its CA: `docker build --secret id=extra_ca,src=/path/ca.pem -t workspace-mcp:local .` |
