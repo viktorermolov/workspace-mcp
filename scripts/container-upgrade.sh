@@ -61,8 +61,12 @@ echo "== previous release: first start and data"
 run_service "$OLD"
 wait_healthy
 OLD_VERSION="$(version)"
-CODE="$(docker logs "$NAME" 2>&1 | sed -n 's/^ *\([A-Z0-9]\{4\}\(-[A-Z0-9]\{4\}\)\{2,\}\) *$/\1/p' | tail -n1)"
-[ -n "$CODE" ] || fail "no setup code in the log of the previous release"
+# Newer releases hand the code out through `cli setup-code` on the running service; releases up to 0.7.0 print it in the log.
+CODE_RE='s/^ *\([A-Z0-9]\{4\}\(-[A-Z0-9]\{4\}\)\{2,\}\) *$/\1/p'
+CODE=""
+if OUT="$(docker exec "$NAME" cli setup-code 2>/dev/null)"; then CODE="$(sed -n "$CODE_RE" <<<"$OUT" | tail -n1)"; fi
+[ -n "$CODE" ] || CODE="$(docker logs "$NAME" 2>&1 | sed -n "$CODE_RE" | tail -n1)"
+[ -n "$CODE" ] || fail "no setup code from the previous release (neither cli setup-code nor its log)"
 node scripts/smoke.ts "$BASE" "$CODE" first
 docker stop -t 20 "$NAME" >/dev/null
 
