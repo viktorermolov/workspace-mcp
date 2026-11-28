@@ -90,7 +90,7 @@ Versions follow [Semantic Versioning](https://semver.org/) and [0008](docs/decis
 - **A minor version (0.6 → 0.7)** adds functionality, and before 1.0 also covers a breaking change: configuration, MCP tools and their results, the owner API, the export format or the database can change in ways that need you to do something. The [changelog](CHANGELOG.md) says what and how; read it before such an update.
 - **1.0.0** is released only on the owner's explicit decision, never as a side effect of a feature or of a breaking change.
 - **Upgrades go forward only.** Migrations run automatically at start, after a `pre-migration` backup. An older version refuses to open a database a newer one has migrated; going back means restoring that backup ([Undoing an upgrade](docs/backups.md#undoing-an-upgrade)).
-- **A designated stable line** receives only security and bug-fix patches, with no new functionality. The proposed line is 0.7.x, starting at [`v0.7.0`](https://github.com/viktorermolov/workspace-mcp/releases/tag/v0.7.0), to be accepted by the product owner with the release. See [docs/releases.md](docs/releases.md).
+- **A designated stable line** receives only security and bug-fix patches, with no new functionality. The line is 0.8.x; it starts when `v0.8.0` is released. See [docs/releases.md](docs/releases.md).
 
 Each release is a GitHub Release with notes and a signed multi-arch image at `ghcr.io/viktorermolov/workspace-mcp` ([Published images](docs/deployment.md#published-images)).
 
