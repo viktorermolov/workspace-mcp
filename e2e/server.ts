@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -85,33 +85,22 @@ function startFakeGithub(): Promise<{ url: string; stop(): Promise<void> }> {
   });
 }
 
-/** Starts `node src/main.ts` on a free port with a fresh data directory and waits for the setup code. */
+/** Starts `node src/main.ts` on a free port with a fresh data directory and asks it for a setup code. */
 export async function startServer(): Promise<RunningServer> {
   if (!fs.existsSync(path.join(root, 'dist/ui/index.html'))) throw new Error('Build the interface first: npm run build:ui');
   const github = await startFakeGithub();
   const port = await freePort();
   const base = `http://localhost:${port}`;
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-e2e-'));
+  const secretKey = randomBytes(32).toString('base64');
   const child: ChildProcess = spawn(process.execPath, ['src/main.ts'], {
     cwd: root,
-    env: { ...process.env, PUBLIC_URL: base, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, SECRET_KEY: randomBytes(32).toString('base64'), LOG_LEVEL: 'warn', BACKUP_INTERVAL_HOURS: '0', GITHUB_SYNC_INTERVAL_MINUTES: '0', GITHUB_API_URL: github.url, SOURCE_URL: LONG_SOURCE_URL },
+    env: { ...process.env, PUBLIC_URL: base, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, SECRET_KEY: secretKey, LOG_LEVEL: 'warn', BACKUP_INTERVAL_HOURS: '0', GITHUB_SYNC_INTERVAL_MINUTES: '0', GITHUB_API_URL: github.url, SOURCE_URL: LONG_SOURCE_URL },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let out = '';
   child.stdout!.on('data', (d) => (out += d));
   child.stderr!.on('data', (d) => (out += d));
-  const setupCode = await new Promise<string>((resolve, reject) => {
-    const deadline = setTimeout(() => reject(new Error(`server did not print a setup code:\n${out}`)), 20_000);
-    const check = () => {
-      const m = /enter this one-time code:\s+(\S+)/.exec(out);
-      if (m) {
-        clearTimeout(deadline);
-        resolve(m[1]!);
-      }
-    };
-    child.stdout!.on('data', check);
-    child.on('exit', (code) => reject(new Error(`server exited (${code}):\n${out}`)));
-  });
   // Wait until it answers.
   for (let i = 0; i < 50; i++) {
     try {
@@ -121,6 +110,12 @@ export async function startServer(): Promise<RunningServer> {
     }
     await new Promise((r) => setTimeout(r, 100));
   }
+  if (child.exitCode !== null) throw new Error(`server exited (${child.exitCode}):\n${out}`);
+  // The code is never in the server's output: ask the running service for it, as an operator would.
+  const env = { ...process.env, PUBLIC_URL: base, DATA_DIR: dataDir, SECRET_KEY: secretKey };
+  const issued = spawnSync(process.execPath, ['src/cli.ts', 'setup-code'], { cwd: root, env, encoding: 'utf8' });
+  const setupCode = /\n {4}(\S+)/.exec(issued.stdout)?.[1];
+  if (!setupCode) throw new Error(`could not get a setup code (${issued.status}):\n${issued.stdout}${issued.stderr}\nserver output:\n${out}`);
   return {
     base,
     setupCode,
