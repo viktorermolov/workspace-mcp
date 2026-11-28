@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Security
+
+- The one-time setup code is no longer written to the service log, at first start or on restart. The log only says that no owner exists yet and that a code can be requested, and records (without the code) when one is issued. This brings the log in line with the documented policy that logs never contain codes. (#198)
+
+### Changed
+
+- `cli setup-code` and `cli recovery-code` now work while the service is running, with no stop and no restart: `docker compose exec workspace cli setup-code`. The command asks the running service over a local socket in the data directory (`run/admin.sock`, readable only by the service's user; no network port) and the code appears only in the operator's terminal. Asking again makes the previous unused code invalid. When the service is stopped, the commands issue the code from the database as before. Other administration commands (`backup`, `restore`, `verify`, `export`, `import`) still need the service stopped. See `docs/decisions/0011-setup-code-through-admin-channel.md`. (#198)
+- The documentation (README, first-time setup, deployment, Raspberry Pi runbook, backups, security, CONTRIBUTING) and the setup page no longer tell the operator to read the code from the log or to restart the service for a new one. The Logging section of the security page covers the setup code. (#198)
+
+### Upgrade
+
+- This release adds no schema migration. Existing data is kept.
+- If you or a script read the setup code from `docker compose logs workspace`, use `docker compose exec workspace cli setup-code` instead. A code issued before the upgrade stays valid until it expires or a new one is requested.
+
 ## [0.7.0] - 2026-11-27
 
 ### Added
