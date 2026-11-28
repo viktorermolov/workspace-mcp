@@ -15,7 +15,7 @@ npm ci
 npm run build:ui
 cp .env.example .env    # for local runs, set PUBLIC_URL=http://localhost:8080 and a SECRET_KEY
 set -a; . ./.env; set +a
-npm start               # http://localhost:8080, the setup code is printed to the log
+npm start               # http://localhost:8080; in another terminal, `npm run cli -- setup-code` prints a one-time setup code
 ```
 
 Passkeys work on `http://localhost`. For interface work, run `npm run dev:ui` next to the service: Vite serves the interface with hot reload and forwards the API to port 8080.

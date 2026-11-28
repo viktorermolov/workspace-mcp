@@ -7,10 +7,12 @@ import { normalizeCode, oneTimeCode, sha256, signPayload, verifyPayload } from '
 
 /**
  * Owner sign-up without passwords:
- * - `setup`: while no owner exists, the server prints a one-time code to its log. Entering it lets the
- *   visitor register a passkey and become the owner.
- * - `recovery`: the CLI (`npm run cli -- recovery-code`) issues a code on the host. Entering it lets the owner
+ * - `setup`: while no owner exists, the operator asks for a one-time code with `cli setup-code`. Entering it
+ *   lets the visitor register a passkey and become the owner.
+ * - `recovery`: the operator asks for a code with `cli recovery-code`. Entering it lets the owner
  *   register a new passkey for the existing account (lost device).
+ * The CLI gets the code from the running service over its admin channel (admin-channel.ts), or from the
+ * database when the service is stopped. A code is never written to the service log.
  * Codes are stored hashed, expire, and work once.
  */
 export type CodePurpose = 'setup' | 'recovery';
@@ -27,17 +29,14 @@ export function hasOwner(db: DB): boolean {
   return ownerUserId(db) !== null;
 }
 
-/**
- * Issues a fresh code. By default older unused codes of the same purpose stop working; the code
- * printed at start keeps them, so a code issued with the CLI just before a start stays valid.
- */
-export function issueCode(db: DB, purpose: CodePurpose, opts: { keepOthers?: boolean } = {}): { code: string; expiresAt: string } {
+/** Issues a fresh code. Older unused codes of the same purpose stop working. */
+export function issueCode(db: DB, purpose: CodePurpose): { code: string; expiresAt: string } {
   if (purpose === 'setup' && hasOwner(db)) throw new Error('The owner already exists; use a recovery code instead.');
-  if (purpose === 'recovery' && !hasOwner(db)) throw new Error('No owner exists yet; open the web UI and use the setup code from the server log.');
+  if (purpose === 'recovery' && !hasOwner(db)) throw new Error('No owner exists yet; open the web UI and ask for a setup code with `cli setup-code`.');
   const code = oneTimeCode();
   const expiresAt = new Date(Date.now() + CODE_TTL_MINUTES * 60_000).toISOString();
   tx(db, () => {
-    if (!opts.keepOthers) run(db, 'UPDATE setup_code SET used_at = ? WHERE purpose = ? AND used_at IS NULL', now(), purpose);
+    run(db, 'UPDATE setup_code SET used_at = ? WHERE purpose = ? AND used_at IS NULL', now(), purpose);
     run(db, 'INSERT INTO setup_code (purpose, code_hash, created_at, expires_at) VALUES (?,?,?,?)', purpose, sha256(normalizeCode(code)), now(), expiresAt);
   });
   return { code, expiresAt };

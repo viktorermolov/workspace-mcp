@@ -41,13 +41,13 @@ curl -s http://127.0.0.1:8080/healthz # {"status":"ok","version":"…"}
 
 `compose.yaml` runs the container with a read-only root file system, all Linux capabilities dropped, `no-new-privileges`, a health check, log rotation, and the data in the named volume `workspace-data`. The port is published on `127.0.0.1` only: nothing outside the machine can reach the service until you publish it.
 
-On the first start the log shows a one-time setup code:
+The service never writes the one-time setup code to its log. While no owner passkey exists, the log only says that you can get one. When the service is reachable at `PUBLIC_URL` (next step) and the owner is ready, ask the running service for a code:
 
 ```sh
-docker compose logs workspace | grep -A2 'enter this one-time code'
+docker compose exec workspace cli setup-code
 ```
 
-Do not use it yet; first make the service reachable at `PUBLIC_URL` (next step), then follow [first-time setup](first-setup.md). A new code is printed on every restart until the owner passkey exists; each code expires after 30 minutes.
+You do not need to stop or restart anything. Each code expires after 30 minutes, and asking again makes the previous unused code invalid; a code survives a restart of the service until it expires. Then follow [first-time setup](first-setup.md).
 
 ## 4. Publish over https
 
@@ -127,8 +127,9 @@ Follow [first-setup.md](first-setup.md): open `PUBLIC_URL`, enter the setup code
 | Logs | `docker compose logs -f workspace` (JSON lines; never contain tokens or content) |
 | Restart | `docker compose restart workspace` |
 | Stop | `docker compose stop` (the service shuts down cleanly on `SIGTERM`) |
-| Offline commands | `docker compose stop workspace && docker compose run --rm workspace cli <command>`; run `cli help` for the list |
-| New passkey after losing one | `cli recovery-code`, then open `PUBLIC_URL/setup` and enter the code |
+| Setup code (before the owner exists) | `docker compose exec workspace cli setup-code`, while the service runs; the code is shown only in your terminal |
+| New passkey after losing one | `docker compose exec workspace cli recovery-code`, then open `PUBLIC_URL/setup` and enter the code |
+| Offline commands (backup, restore, export, import, …) | `docker compose stop workspace && docker compose run --rm workspace cli <command>`; run `cli help` for the list |
 | Backups | see [backups.md](backups.md) |
 
 The service restarts automatically after a crash or reboot (`restart: unless-stopped`), as long as Docker starts at boot.
@@ -205,4 +206,4 @@ npm run build:ui
 PUBLIC_URL=https://workspace.example.com SECRET_KEY=… DATA_DIR=/var/lib/workspace-mcp npm start
 ```
 
-Use a process manager (for example a systemd unit with `Restart=on-failure`) and the same reverse-proxy setup. Offline commands are `npm run cli -- <command>`.
+Use a process manager (for example a systemd unit with `Restart=on-failure`) and the same reverse-proxy setup. Offline commands are `npm run cli -- <command>`. `npm run cli -- setup-code` and `recovery-code` also work while the service runs, if they run as the same user with the same `DATA_DIR`.

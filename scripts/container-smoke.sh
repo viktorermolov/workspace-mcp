@@ -51,8 +51,16 @@ test "$(docker image inspect -f '{{.Config.User}}' "$IMAGE")" = "node" || { echo
 echo "== first start"
 run_service
 wait_healthy
-CODE="$(docker logs "$NAME" 2>&1 | sed -n 's/^ *\([A-Z0-9]\{4\}\(-[A-Z0-9]\{4\}\)\{2,\}\) *$/\1/p' | tail -n1)"
-[ -n "$CODE" ] || { echo "no setup code in the log" >&2; docker logs "$NAME" >&2; exit 1; }
+# The service never logs the code: the operator asks the running service for one (no stop, no restart).
+CODE_RE='s/^ *\([A-Z0-9]\{4\}\(-[A-Z0-9]\{4\}\)\{2,\}\) *$/\1/p'
+FIRST="$(docker exec "$NAME" cli setup-code | sed -n "$CODE_RE" | tail -n1)"
+[ -n "$FIRST" ] || { echo "cli setup-code printed no code" >&2; exit 1; }
+CODE="$(docker exec "$NAME" cli setup-code | sed -n "$CODE_RE" | tail -n1)"
+[ -n "$CODE" ] && [ "$CODE" != "$FIRST" ] || { echo "a second cli setup-code did not give a fresh code" >&2; exit 1; }
+for c in "$FIRST" "$CODE"; do
+  if docker logs "$NAME" 2>&1 | grep -qiF -e "$c" -e "${c//-/}"; then echo "a setup code is in the service log" >&2; exit 1; fi
+done
+echo "  ok  fresh code from the running service; no code in the log"
 node scripts/smoke.ts "$BASE" "$CODE" first
 
 echo "== offline commands refuse to run while the service holds the database"
@@ -71,7 +79,9 @@ echo "== restart with the same data"
 SINCE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 docker start "$NAME" >/dev/null
 wait_healthy
-if docker logs --since "$SINCE" "$NAME" 2>&1 | grep -q "first-time setup"; then echo "setup code printed again after the owner exists" >&2; exit 1; fi
+if docker logs --since "$SINCE" "$NAME" 2>&1 | grep -qiF -e "$CODE" -e "${CODE//-/}"; then echo "setup code in the log after the owner exists" >&2; exit 1; fi
+out="$(docker exec "$NAME" cli setup-code || true)"
+grep -q "owner passkey already exists" <<<"$out" || { echo "setup-code after the owner exists said: $out" >&2; exit 1; }
 node scripts/smoke.ts "$BASE" "" again
 
 echo "== graceful shutdown"

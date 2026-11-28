@@ -16,7 +16,7 @@ One instance serves one owner. It stores text (working rules, role instructions,
 | Owner passkey | The owner's device; the server keeps only the public key | Opens the web interface and approves new connections. |
 | `SECRET_KEY` | `.env` on the host | Signs owner sessions and encrypts the GitHub token and webhook secrets. |
 | GitHub token, webhook authorization values and signing secrets | Database, encrypted | Read access to the owner's issues; the right to wake the owner's agents. |
-| Setup and recovery codes | Service log (setup) or terminal (recovery); the server keeps a hash | Whoever uses a valid code first registers a passkey for the owner. |
+| Setup and recovery codes | Shown only in the terminal of the operator who asks for one (`cli setup-code`, `cli recovery-code`); never in the log. The server keeps a hash | Whoever uses a valid code first registers a passkey for the owner. |
 
 ## Trust boundaries
 
@@ -102,11 +102,12 @@ The only way in for platforms is the service's own OAuth 2.1 authorization serve
 
 ### First-time setup and recovery are local
 
-- The first passkey is registered with a one-time setup code that the service prints to its own log at start while no owner passkey exists. Only someone with access to the host's logs can read it.
-- A lost passkey is replaced with a recovery code from `cli recovery-code`, run inside the container. It needs shell access to the host.
+- The first passkey is registered with a one-time setup code. The service never prints it. The operator asks the running service for one with `docker compose exec workspace cli setup-code`; the code appears only in that terminal, and is valid only while no owner passkey exists. Asking again makes the previous unused code invalid. Nothing needs to be stopped or restarted.
+- A lost passkey is replaced with a recovery code from `docker compose exec workspace cli recovery-code`, in the same way.
+- The command reaches the service over a local socket in the data directory (`run/admin.sock`): the directory is readable only by the service's user (mode 0700) and the socket itself is mode 0600. It is not a network port and is not reachable through `PUBLIC_URL`. Whoever can use it can already read the database file, so it adds no new access. If the service is stopped, the same command issues the code from the database instead.
 - Codes have 80 bits of entropy, are stored as hashes, work once and expire after 30 minutes. Attempts are limited to 10 per minute per client address.
 
-**Exposure.** Between start and the owner's first registration, anyone who reads the log can take the instance. Keep the logs private and complete setup soon after deployment. Once a passkey exists, no setup code is printed.
+**Exposure.** The log holds no code, so reading logs (or a log shipper that stores them) does not give access to the instance. Between start and the owner's first registration, whoever can run commands in the container, or reads a code the operator pasted somewhere, can take the instance: send a code only through a private channel, complete setup soon after deployment, and ask for a new code if one may have leaked (the old one stops working). Codes expire after 30 minutes.
 
 ## Outbound requests and SSRF
 
@@ -152,7 +153,7 @@ Rate limits are per client address and are kept in memory, so they reset on rest
 
 ## Logging, audit and privacy
 
-- Logs are JSON lines on stdout. They never contain tokens, codes, secrets or workspace content.
+- Logs are JSON lines on stdout. They never contain tokens, codes, secrets or workspace content. That includes the one-time setup and recovery codes: the log records only that a code was issued (its purpose), and while no owner exists, a hint to run `cli setup-code`. A test checks that the service's output holds no code.
 - The audit trail is in the database: the log of changes (who, what, when), version history, webhook deliveries and OAuth diagnostics. OAuth diagnostics record each step of an authorization attempt without tokens, codes or secrets.
 - There is no telemetry and no call to any service the owner did not configure.
 
@@ -168,7 +169,7 @@ Rate limits are per client address and are kept in memory, so they reset on rest
 | Cross-site request forgery against the owner session | Same-origin check on every owner change; `SameSite=Lax` session cookies; `frame-ancestors 'none'` | None known. |
 | Script injection into the web interface | Strict CSP without inline scripts; Markdown is rendered only as interface elements, never by inserting HTML; link schemes are allow-listed after decoding; `scripts/check-tree.sh` rejects HTML insertion APIs in `ui/` | None known. |
 | SSRF through a webhook or a client metadata URL | `https` only, internal addresses refused at connection time, no redirects | Opt-in `WEBHOOK_ALLOW_PRIVATE_ADDRESSES` removes the webhook check. |
-| Brute force of the setup or recovery code | 80-bit codes, 30-minute lifetime, one use, 10 attempts per minute | Before first setup, anyone who reads the logs can take the instance. |
+| Brute force of the setup or recovery code | 80-bit codes, 30-minute lifetime, one use, 10 attempts per minute | Before first setup, whoever is given a code, or can run commands in the container, can take the instance. Logs hold no code. |
 | Theft of the database or a backup | Refresh tokens hashed; the token signing key and secrets encrypted with keys that are not stored | Workspace content is readable in plain text. |
 | Loss of `SECRET_KEY` | Documented; keep a copy in a password manager | Encrypted secrets become unreadable; reconnect GitHub and re-enter webhook values. |
 | A webhook receiver or the GitHub API is slow or down | A total deadline per attempt, only the first bytes of a response read, limited retries with backoff, delivery log, coalescing | None to the workspace. |

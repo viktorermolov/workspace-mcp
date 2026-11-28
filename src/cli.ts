@@ -3,7 +3,8 @@ import path from 'node:path';
 import { backupPath, createBackup, listBackups, pruneBackups, restoreBackup, verifyDatabaseFile } from './backup/backup.ts';
 import { buildExport, importExport, isWorkspaceEmpty, readExport } from './backup/export.ts';
 import { createAuth } from './auth/auth.ts';
-import { hasOwner, issueCode } from './auth/setup.ts';
+import { askService } from './auth/admin-channel.ts';
+import { hasOwner, issueCode, type CodePurpose } from './auth/setup.ts';
 import { ConfigError, loadConfig, type Config } from './config.ts';
 import { DatabaseInUseError, openOffline, type DB } from './db/db.ts';
 import { migrateWithBackup } from './service.ts';
@@ -12,8 +13,10 @@ import { errMessage, setLogLevel } from './util/log.ts';
 import { VERSION } from './version.ts';
 
 /**
- * Offline administration. Every command that opens the database needs the service to be stopped:
- * the running service holds an exclusive lock, and the command says so instead of waiting.
+ * Administration. Every command that opens the database needs the service to be stopped: the running
+ * service holds an exclusive lock, and the command says so instead of waiting. The exception is
+ * `setup-code` and `recovery-code`: they ask the running service for the code over its admin channel
+ * (a Unix socket in the data directory) and only open the database themselves when no service answers.
  */
 
 const HELP = `workspace-mcp ${VERSION} administration
@@ -21,10 +24,12 @@ const HELP = `workspace-mcp ${VERSION} administration
 Usage: node src/cli.ts <command> [options]
 In Docker:  docker compose run --rm workspace cli <command> [options]
 
-Stop the service first (docker compose stop workspace); every command opens the database directly.
+setup-code and recovery-code work while the service runs (use \`docker compose exec workspace cli ...\`).
+Every other command opens the database directly: stop the service first (docker compose stop workspace).
 
 Commands
   setup-code              Print a new one-time setup code (only before the owner passkey exists).
+                          A new code makes the previous unused one invalid.
   recovery-code           Print a one-time code that lets the owner register a new passkey.
   backup                  Write a consistent backup to the backup directory.
   backups                 List backups.
@@ -81,18 +86,38 @@ async function main(argv: string[]): Promise<number> {
 
   switch (cmd) {
     case 'setup-code':
-    case 'recovery-code':
-      return withDb(config, (db) => {
-        const purpose = cmd === 'setup-code' ? 'setup' : 'recovery';
-        if (purpose === 'setup' && hasOwner(db)) {
-          out('The owner passkey already exists. Use `recovery-code` to add a new passkey.');
-          return 1;
+    case 'recovery-code': {
+      const purpose: CodePurpose = cmd === 'setup-code' ? 'setup' : 'recovery';
+      const printCode = (code: string, expiresAt: string) => out(`Open ${config.publicUrl}/setup and enter this code (expires ${expiresAt}):\n\n    ${code}\n`);
+      const ownerExists = () => {
+        out('The owner passkey already exists. Use `recovery-code` to add a new passkey.');
+        return 1;
+      };
+      const noOwner = () => {
+        out('No owner passkey exists yet. Use `setup-code` instead.');
+        return 1;
+      };
+      // A running service answers over its admin channel and the code never touches its log.
+      const asked = await askService(config, { cmd: 'issue-code', purpose });
+      if (asked.kind === 'answer') {
+        const r = asked.res;
+        if (r.ok) {
+          printCode(r.code, r.expiresAt);
+          return 0;
         }
+        if (r.error === 'owner-exists') return ownerExists();
+        if (r.error === 'no-owner') return noOwner();
+        throw new Error('The service could not issue a code. Check its log.');
+      }
+      return withDb(config, (db) => {
+        if (purpose === 'setup' && hasOwner(db)) return ownerExists();
+        if (purpose === 'recovery' && !hasOwner(db)) return noOwner();
         const { code, expiresAt } = issueCode(db, purpose);
-        out(`Open ${config.publicUrl}/setup and enter this code (expires ${expiresAt}):\n\n    ${code}\n`);
-        out('Start the service again before using it.');
+        printCode(code, expiresAt);
+        out('The service is not running: start it before using the code.');
         return 0;
       });
+    }
     case 'backup':
       return withDb(config, async (db) => {
         const file = await createBackup(db, config, 'manual');

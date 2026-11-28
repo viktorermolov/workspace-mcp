@@ -5,7 +5,8 @@ import { serve, type ServerType } from '@hono/node-server';
 import type { ClientMetadataResourceFetch } from '@better-auth/oauth-provider';
 import { createAuth, migrateAuth, pendingAuthMigrations, type Auth } from './auth/auth.ts';
 import { expireUnusedClients } from './auth/connections.ts';
-import { hasOwner, issueCode } from './auth/setup.ts';
+import { startAdminChannel, type AdminChannel } from './auth/admin-channel.ts';
+import { hasOwner } from './auth/setup.ts';
 import { createBackup, listBackups, pruneBackups } from './backup/backup.ts';
 import type { Config } from './config.ts';
 import { hasUserTables, openDatabase, pendingAppMigrations, runAppMigrations, type DB } from './db/db.ts';
@@ -23,8 +24,8 @@ export interface ServiceOptions {
   cimdFetch?: ClientMetadataResourceFetch;
   /** Background jobs (backups, sync, deliveries, client expiry). Off in most tests. */
   jobs?: boolean;
-  /** Print the setup code to the log when there is no owner (default true). */
-  announceSetupCode?: boolean;
+  /** Listen on the Unix socket that lets `cli setup-code` reach the running service (default true). */
+  adminChannel?: boolean;
   fetchImpl?: typeof fetch;
   /** Hold the database lock for the service's lifetime (default true). */
   exclusive?: boolean;
@@ -83,8 +84,7 @@ export async function createService(config: Config, opts: ServiceOptions = {}): 
 
   const { app, close: closeApp } = createApp({ config, db, auth, version: VERSION, webhooks, github });
 
-  if (!hasOwner(db) && opts.announceSetupCode !== false) announceSetupCode(db, config);
-
+  let admin: AdminChannel | undefined;
   let server: ServerType | undefined;
   const timers: NodeJS.Timeout[] = [];
   const every = (ms: number, fn: () => unknown, name: string) => {
@@ -105,6 +105,7 @@ export async function createService(config: Config, opts: ServiceOptions = {}): 
     webhooks,
     github,
     async listen() {
+      if (opts.adminChannel !== false) admin = await startAdminChannel(db, config);
       if (opts.jobs !== false) {
         webhooks.start();
         every(60 * 60_000, () => expireUnusedClients(db, config.unusedClientTtlDays), 'expire-clients');
@@ -129,12 +130,15 @@ export async function createService(config: Config, opts: ServiceOptions = {}): 
         server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, (info: AddressInfo) => {
           const url = `http://${info.address.includes(':') ? `[${info.address}]` : info.address}:${info.port}`;
           log.info('listening', { address: url, public_url: config.publicUrl, version: VERSION });
+          // The code itself is never logged: the operator asks for one with `cli setup-code`.
+          if (!hasOwner(db)) log.info('no owner yet: run `cli setup-code` to get a one-time setup code', { setup_url: `${config.publicUrl}/setup` });
           resolve({ url, port: info.port });
         });
       });
     },
     async close() {
       for (const t of timers) clearInterval(t);
+      await admin?.close();
       webhooks.stop();
       await new Promise<void>((resolve) => {
         if (!server) return resolve();
@@ -161,23 +165,4 @@ function hasData(db: DB): boolean {
   } catch {
     return false;
   }
-}
-
-export function announceSetupCode(db: DB, config: Config): string {
-  const { code, expiresAt } = issueCode(db, 'setup', { keepOthers: true });
-  const lines = [
-    '',
-    '================================================================',
-    ' Workspace MCP: first-time setup',
-    ` Open ${config.publicUrl}/setup and enter this one-time code:`,
-    '',
-    `     ${code}`,
-    '',
-    ` It expires at ${expiresAt}. A new code is printed on every restart`,
-    ' until the owner passkey is registered.',
-    '================================================================',
-    '',
-  ];
-  process.stdout.write(lines.join('\n') + '\n');
-  return code;
 }
