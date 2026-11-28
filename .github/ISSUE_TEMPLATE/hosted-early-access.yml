@@ -1,0 +1,47 @@
+name: Hosted early access request
+description: Tell us if you'd use a managed Workspace MCP instance. Nothing is for sale yet.
+labels: ["early-access", "enhancement", "priority: low"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Nothing is for sale yet. We're considering a managed option and want to hear whether you would use it.
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Use case
+      description: What you would use a hosted instance for.
+    validations:
+      required: true
+  - type: dropdown
+    id: agents
+    attributes:
+      label: How many agents
+      options:
+        - "1"
+        - "2–5"
+        - "6–10"
+        - "More than 10"
+        - "Not sure yet"
+  - type: checkboxes
+    id: clients
+    attributes:
+      label: Which MCP clients
+      options:
+        - label: Claude
+        - label: ChatGPT
+        - label: Other
+  - type: input
+    id: other-clients
+    attributes:
+      label: Other clients
+      description: If you selected Other, which ones?
+  - type: dropdown
+    id: willingness-to-pay
+    attributes:
+      label: Willingness to pay
+      description: Nothing is for sale yet.
+      options:
+        - "Yes"
+        - "Maybe, depends on price"
+        - "No"
