@@ -7,10 +7,14 @@ You keep one workspace (working rules, roles, agents, routines, projects, docume
 The service stores, shows and notifies. It does not run agents, assign work, set priorities or call an LLM: your agents and you decide, the platform executes.
 
 - One instance serves one person. Anyone who wants the same runs their own.
-- Open source under the [GNU Affero General Public License v3.0](LICENSE). No paid features, no telemetry, no external services or accounts.
+- Open source under the [GNU Affero General Public License v3.0](LICENSE). No paid features today; self-hosting stays free. No telemetry, no external services or accounts.
 - One Docker container with SQLite. Runs on a Raspberry Pi 4.
 
 > **Status:** 0.7.0. Versions follow Semantic Versioning: a patch is a fix, a minor adds functionality, and before 1.0 a breaking change is also a minor; 1.0.0 is only by the owner's decision; see [Versions and compatibility](#versions-and-compatibility). Platform connections are documented from each platform's own documentation and have not yet been confirmed against every platform in production. See [CHANGELOG.md](CHANGELOG.md).
+
+## Hosted early access
+
+Hosted early access. Want Workspace MCP without running a server? We're considering a managed option: your own isolated instance, your own URL, connect Claude, ChatGPT or other MCP clients over OAuth. Nothing is for sale yet. If you'd use it, open a '[Hosted early access request](https://github.com/viktorermolov/workspace-mcp/issues/new?template=hosted-early-access.yml)' issue and tell us your use case. Self-hosting stays free and open source.
 
 ## Platforms, agents and roles
 
