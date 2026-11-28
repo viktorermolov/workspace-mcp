@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-28
+
 ### Security
 
 - The one-time setup code is no longer written to the service log, at first start or on restart. The log only says that no owner exists yet and that a code can be requested, and records (without the code) when one is issued. This brings the log in line with the documented policy that logs never contain codes. (#198)
@@ -15,12 +17,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Upgrade
 
-- This release adds no schema migration. Existing data is kept.
+- Make a consistent local backup of the database before upgrading, for example with `cli backup` or with the container stopped. This release adds no schema migration. Existing data is kept.
 - If you or a script read the setup code from `docker compose logs workspace`, use `docker compose exec workspace cli setup-code` instead. A code issued before the upgrade stays valid until it expires or a new one is requested.
+- This release starts the 0.8.x stable line. From this release, 0.7.x and earlier are unsupported. Those versions write the one-time setup code to the service log (the issue fixed in #198, which ships in this release and is not backported to 0.7.x). To upgrade: pin `WORKSPACE_IMAGE=ghcr.io/viktorermolov/workspace-mcp:0.8.0`, run `docker compose pull workspace` and `docker compose up -d --force-recreate workspace`, and use `docker compose exec workspace cli setup-code` instead of reading the log.
 
 ### Docs
 
-- A release policy describes the 0.8.x stable line, which starts when 0.8.0 is released: that line receives only security and bug-fix patches, and 0.7.x is unsupported from that release. See `docs/releases.md`. (#199)
+- The README has a Hosted early access section and an issue form for operators who would use a managed instance. Nothing is for sale yet; self-hosting stays free. (#200)
+- This release starts the 0.8.x stable line: that line receives only security and bug-fix patches, and 0.7.x is unsupported from this release. See `docs/releases.md`. (#199)
 
 ## [0.7.0] - 2026-11-27
 
