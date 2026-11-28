@@ -36,12 +36,13 @@ If you already run a build from `master` that includes `e62e5d7`, you already ha
 
 ## How patches are released
 
-A patch for the stable line is a normal release of version 0.8.Z (git tag `v0.8.Z`, image tags `0.8.Z` and `v0.8.Z`), following the process in [CONTRIBUTING.md](../CONTRIBUTING.md#releasing).
+A patch for the stable line is a normal release of version 0.8.Z (git tag `v0.8.Z`, image tags `0.8.Z` and `v0.8.Z`), following the process in [CONTRIBUTING.md](../CONTRIBUTING.md#releasing). Releases are cut only from `master` (`release.yml` and CONTRIBUTING.md).
 
-- If `master` does not yet contain work destined for a later minor, the patch is released from `master`.
-- If `master` already contains work for a later minor, the patch is released from a `release/0.8` branch cut from the latest 0.8.x tag, and the same fix is forwarded to `master` when it still applies. That branch is created when the first such patch needs it.
+While `master` does not contain work destined for a later minor, a 0.8.x patch is released from `master`.
 
-Features and breaking changes from a later minor are not backported onto 0.8.x. A fix that also belongs on a later, not-yet-released line is applied on the stable line (and forwarded when it still applies), rather than waiting for the later minor alone.
+Today there is no supported way to cut a 0.8.x patch after `master` has moved on to a later minor. That would need a maintenance branch such as `release/0.8` and a change to `release.yml`, in a separate pull request. This policy does not add that workflow and does not claim it works today. Until such a change exists, a fix that should also land on 0.8.x after `master` has moved on has to wait for that workflow change, or ship only in the later minor.
+
+Features and breaking changes from a later minor are not backported onto 0.8.x.
 
 ## Changelog convention
 
