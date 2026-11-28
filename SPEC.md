@@ -74,7 +74,7 @@ Storage decisions:
 - Compliance with the authorization part of the MCP specification: Protected Resource Metadata (RFC 9728), authorization server metadata (RFC 8414), PKCE S256, client registration through Client ID Metadata Documents and Dynamic Client Registration, the `iss` parameter (RFC 9207), binding of the token to the resource, refresh tokens with rotation, revocation.
 - The owner signs in with a passkey (WebAuthn). The same sign-in opens the web interface and the OAuth consent screen.
 - On the consent screen the owner approves the connection and names it. The interface lists connections with last activity and a revoke button.
-- First-time setup and access recovery are local only (a one-time code in the container logs or a command inside the container).
+- First-time setup and access recovery are local only (a one-time code from a command inside the container, run while the service is up; the code is never written to the logs).
 - The OAuth protocol part and WebAuthn come from mature, maintained libraries; justify the choice. No hand-written cryptography and no hand-written token logic.
 - Tokens are stored as hashes. Client registration is rate limited, unused clients expire.
 - The public base URL is a required setting. The OAuth issuer and the passkey are bound to it; the documentation states that changing it invalidates existing connections and passkeys.
