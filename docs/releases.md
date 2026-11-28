@@ -1,0 +1,79 @@
+# Releases and the stable line
+
+This page is the release policy for operators who want a supported line that receives only security and bug-fix patches. Version numbering itself is in [0008](decisions/0008-semver.md) and in [Versions and compatibility](../README.md#versions-and-compatibility). How a release is cut is described in [CONTRIBUTING.md](../CONTRIBUTING.md#releasing). Published image tags are listed in [deployment.md](deployment.md#published-images). The decision and the options considered are in [0012](decisions/0012-stable-release-line.md).
+
+## The stable line
+
+The stable line is **0.8.x**. It is designated together with the 0.8.0 release, and **the line starts when [`v0.8.0`](https://github.com/viktorermolov/workspace-mcp/releases) is released**. This document does not itself cut that release.
+
+Until `v0.8.0` exists, there is no designated stable line yet. From that release on, the rest of this page applies.
+
+## What "stable" means
+
+- One designated stable line at a time.
+- That line receives only security and bug-fix patches: versions 0.8.1, 0.8.2, and so on. No new functionality and no breaking changes are released on it.
+- New functionality, and before 1.0 any breaking change, goes to a later minor (0.9.0 or higher), or to 1.0.0 only by the owner's explicit decision ([0008](decisions/0008-semver.md)). Those changes are not backported onto the stable line.
+- 1.0.0 is not this designation.
+
+## Support window
+
+The 0.8.x line is supported (patches only) from the moment `v0.8.0` is released until the product owner designates a later stable line, together with that later line's release. There is no fixed calendar period and no parallel support of two lines.
+
+There is no grace period on this designation: **once 0.8.0 is released, 0.7.x and earlier are unsupported** and receive no further patches. A grace period will be introduced with the first external operator.
+
+## 0.7.x and earlier
+
+Versions 0.7.x and earlier write the one-time setup code to the service log. That is the issue fixed in [#198](https://github.com/viktorermolov/workspace-mcp/issues/198); the fix is on `master` in [`e62e5d7`](https://github.com/viktorermolov/workspace-mcp/commit/e62e5d70ac98bc792b518cdce80de19640081689) ([PR #203](https://github.com/viktorermolov/workspace-mcp/pull/203)) and ships in 0.8.0. It is not backported to 0.7.x.
+
+To move onto the 0.8.x line from 0.7.x or earlier, once 0.8.0 is released:
+
+1. Make a consistent local backup of the database, for example with `cli backup` or with the container stopped. See [backups.md](backups.md). Read the Upgrade notes of 0.8.0 and of any earlier release you have not yet applied.
+2. Pin the image to 0.8.0, for example `WORKSPACE_IMAGE=ghcr.io/viktorermolov/workspace-mcp:0.8.0` in `.env`.
+3. Pull and restart: `docker compose pull workspace` and `docker compose up -d --force-recreate workspace`.
+4. Use `docker compose exec workspace cli setup-code` when you need a setup code. Do not read the code from the service log.
+
+If you already run a build from `master` that includes `e62e5d7`, you already have the setup-code change; pin 0.8.0 when it is released and take later 0.8.x patches the same way (pin the new `0.8.Z`, pull, restart).
+
+## How patches are released
+
+A patch for the stable line is a normal release of version 0.8.Z (git tag `v0.8.Z`, image tags `0.8.Z` and `v0.8.Z`), following the process in [CONTRIBUTING.md](../CONTRIBUTING.md#releasing). Releases are cut only from `master` (`release.yml` and CONTRIBUTING.md).
+
+While `master` does not contain work destined for a later minor, a 0.8.x patch is released from `master`.
+
+Today there is no supported way to cut a 0.8.x patch after `master` has moved on to a later minor. That would need a maintenance branch such as `release/0.8` and a change to `release.yml`, in a separate pull request. This policy does not add that workflow and does not claim it works today. Until such a change exists, a fix that should also land on 0.8.x after `master` has moved on has to wait for that workflow change, or ship only in the later minor.
+
+Features and breaking changes from a later minor are not backported onto 0.8.x.
+
+## Changelog convention
+
+Patches of the stable line are recorded under `## [0.8.Z] - YYYY-MM-DD` in [CHANGELOG.md](../CHANGELOG.md):
+
+- Use `### Fixed` and/or `### Security` for the changes. Do not use `### Added` on a stable-line patch (that would be new functionality).
+- Include `### Upgrade` as for any release (a backup, migrations if any, and anything the operator must do).
+- The GitHub Release notes for that version are taken from this section, as today.
+
+The 0.8.0 changelog section and its GitHub Release should state that 0.8.x is the stable line from that release, that 0.7.x and earlier are then unsupported, and the upgrade path above.
+
+When a later stable line is designated, that later line's first changelog section (and its GitHub Release) states that it is the new stable line, that the previous line will receive no further patches, and the upgrade path off the previous line.
+
+## Image tags
+
+Operators pin a version tag (`X.Y.Z` or `vX.Y.Z`) and move the pin when they choose to update. There is no moving `stable` or `0.8` alias. That choice may be revisited if external operators appear.
+
+| Tag | Points to |
+| --- | --- |
+| `0.8.Z`, `v0.8.Z` | That exact release; never moved or rebuilt. Use these for the stable line, once 0.8.0 is released. |
+| `latest` | The highest released version. A later minor (for example 0.9.0) moves `latest`. A patch for an older line does not. Do not follow `latest` if you want only stable-line patches. |
+
+See [Published images](deployment.md#published-images) for how to set `WORKSPACE_IMAGE` and how to verify a signature.
+
+## Upgrade path off the line
+
+When the product owner designates a later stable line, together with that line's release:
+
+1. Make a consistent local backup.
+2. Read the new line's changelog section and Upgrade notes, and those of any intermediate releases you have not applied.
+3. Pin the image to the first release of the new line (then to its patches), pull and restart.
+4. After the new line is designated, do not expect further 0.8.x patches.
+
+Going back to an older release after a migration means restoring the pre-migration backup ([Undoing an upgrade](backups.md#undoing-an-upgrade)).

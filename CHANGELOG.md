@@ -18,6 +18,10 @@ All notable changes to this project are documented here. The format follows [Kee
 - This release adds no schema migration. Existing data is kept.
 - If you or a script read the setup code from `docker compose logs workspace`, use `docker compose exec workspace cli setup-code` instead. A code issued before the upgrade stays valid until it expires or a new one is requested.
 
+### Docs
+
+- A release policy describes the 0.8.x stable line, which starts when 0.8.0 is released: that line receives only security and bug-fix patches, and 0.7.x is unsupported from that release. See `docs/releases.md`. (#199)
+
 ## [0.7.0] - 2026-11-27
 
 ### Added
