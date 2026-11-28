@@ -4,9 +4,7 @@ This page is the release policy for operators who want a supported line that rec
 
 ## The stable line
 
-The stable line is **0.8.x**. It is designated together with the 0.8.0 release, and **the line starts when [`v0.8.0`](https://github.com/viktorermolov/workspace-mcp/releases) is released**. This document does not itself cut that release.
-
-Until `v0.8.0` exists, there is no designated stable line yet. From that release on, the rest of this page applies.
+The stable line is **0.8.x**, starting at [`v0.8.0`](https://github.com/viktorermolov/workspace-mcp/releases/tag/v0.8.0).
 
 ## What "stable" means
 
@@ -19,20 +17,20 @@ Until `v0.8.0` exists, there is no designated stable line yet. From that release
 
 The 0.8.x line is supported (patches only) from the moment `v0.8.0` is released until the product owner designates a later stable line, together with that later line's release. There is no fixed calendar period and no parallel support of two lines.
 
-There is no grace period on this designation: **once 0.8.0 is released, 0.7.x and earlier are unsupported** and receive no further patches. A grace period will be introduced with the first external operator.
+There is no grace period on this designation: **0.7.x and earlier are unsupported** and receive no further patches. A grace period will be introduced with the first external operator.
 
 ## 0.7.x and earlier
 
 Versions 0.7.x and earlier write the one-time setup code to the service log. That is the issue fixed in [#198](https://github.com/viktorermolov/workspace-mcp/issues/198); the fix is on `master` in [`e62e5d7`](https://github.com/viktorermolov/workspace-mcp/commit/e62e5d70ac98bc792b518cdce80de19640081689) ([PR #203](https://github.com/viktorermolov/workspace-mcp/pull/203)) and ships in 0.8.0. It is not backported to 0.7.x.
 
-To move onto the 0.8.x line from 0.7.x or earlier, once 0.8.0 is released:
+To move onto the 0.8.x line from 0.7.x or earlier:
 
 1. Make a consistent local backup of the database, for example with `cli backup` or with the container stopped. See [backups.md](backups.md). Read the Upgrade notes of 0.8.0 and of any earlier release you have not yet applied.
 2. Pin the image to 0.8.0, for example `WORKSPACE_IMAGE=ghcr.io/viktorermolov/workspace-mcp:0.8.0` in `.env`.
 3. Pull and restart: `docker compose pull workspace` and `docker compose up -d --force-recreate workspace`.
 4. Use `docker compose exec workspace cli setup-code` when you need a setup code. Do not read the code from the service log.
 
-If you already run a build from `master` that includes `e62e5d7`, you already have the setup-code change; pin 0.8.0 when it is released and take later 0.8.x patches the same way (pin the new `0.8.Z`, pull, restart).
+If you already run a build from `master` that includes `e62e5d7`, you already have the setup-code change; pin 0.8.0 and take later 0.8.x patches the same way (pin the new `0.8.Z`, pull, restart).
 
 ## How patches are released
 
@@ -62,7 +60,7 @@ Operators pin a version tag (`X.Y.Z` or `vX.Y.Z`) and move the pin when they cho
 
 | Tag | Points to |
 | --- | --- |
-| `0.8.Z`, `v0.8.Z` | That exact release; never moved or rebuilt. Use these for the stable line, once 0.8.0 is released. |
+| `0.8.Z`, `v0.8.Z` | That exact release; never moved or rebuilt. Use these for the stable line. |
 | `latest` | The highest released version. A later minor (for example 0.9.0) moves `latest`. A patch for an older line does not. Do not follow `latest` if you want only stable-line patches. |
 
 See [Published images](deployment.md#published-images) for how to set `WORKSPACE_IMAGE` and how to verify a signature.
