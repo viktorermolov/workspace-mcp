@@ -66,7 +66,9 @@ export function SetupScreen() {
             Enter a recovery code to register a new passkey for the owner. Get a code on the server with <code>cli recovery-code</code>.
           </>
         ) : (
-          <>Enter the one-time setup code printed in the server log on first start, then create the owner passkey.</>
+          <>
+            Enter the one-time setup code, then create the owner passkey. Whoever runs the server gets a code with <code>cli setup-code</code>.
+          </>
         )}
       </p>
       <form onSubmit={submit} class="stack">
