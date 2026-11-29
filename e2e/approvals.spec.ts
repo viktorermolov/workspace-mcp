@@ -26,8 +26,28 @@ test('Approvals preserves legacy review links and owner decisions across Inbox a
     await expect(card.getByText('Please clarify the checklist.')).toBeVisible();
     await expect(card.getByRole('link', { name: 'Open role' })).toHaveAttribute('href', `/read/role/${role.id}`);
 
-    await page.getByRole('link', { name: 'Waiting' }).click();
-    await card.getByRole('textbox', { name: 'Reply' }).fill('Checklist updated.');
+    const reply = card.getByRole('textbox', { name: 'Reply' });
+    await reply.fill('Checklist updated.');
+    let release!: () => void;
+    let requested!: () => void;
+    const delayed = new Promise<void>((resolve) => { release = resolve; });
+    const requestedWaiting = new Promise<void>((resolve) => { requested = resolve; });
+    const waitingUrl = (url: URL) => url.pathname === '/api/owner/reviews' && url.searchParams.get('status') === 'open,answered';
+    await page.route(waitingUrl, async (route) => {
+      requested();
+      await delayed;
+      await route.continue();
+    });
+    try {
+      await page.getByRole('link', { name: 'Waiting' }).click();
+      await requestedWaiting;
+      await expect(reply).toHaveValue('Checklist updated.');
+    } finally {
+      release();
+    }
+    await expect(page.getByRole('region', { name: 'Reviews', exact: true })).toHaveAttribute('aria-busy', 'false');
+    await expect(reply).toHaveValue('Checklist updated.');
+    await page.unroute(waitingUrl);
     await card.getByRole('button', { name: 'Reply' }).click();
     await expect(card.getByText('Checklist updated.')).toBeVisible();
     await card.getByRole('button', { name: 'Resolve' }).click();

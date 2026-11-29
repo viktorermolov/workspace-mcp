@@ -7,6 +7,7 @@
   --surface-2: #eef1ec;
   --text: #1b1f1c;
   --muted: #5d665f;
+  --graph-dim-count: var(--text);
   --border: #d9ded7;
   --accent: #1f7a4d;
   --accent-text: #ffffff;
@@ -33,6 +34,7 @@
     --surface-2: #28243a;
     --text: #f5f3fa;
     --muted: #bbb5cc;
+    --graph-dim-count: initial;
     --border: #383248;
     --accent: #c1afff;
     --accent-text: #1a1030;
@@ -55,6 +57,7 @@
   --surface-2: #28243a;
   --text: #f5f3fa;
   --muted: #bbb5cc;
+  --graph-dim-count: initial;
   --border: #383248;
   --accent: #c1afff;
   --accent-text: #1a1030;
@@ -75,6 +78,16 @@
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
+}
+
+/* The card's 70% opacity makes the normal muted/accent count too faint in dark mode. */
+:root[data-theme='dark'] .graph-card:is(.archived, .test) .graph-count {
+  color: var(--text);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .graph-card:is(.archived, .test) .graph-count {
+    color: var(--text);
+  }
 }
 
 *,
@@ -1070,6 +1083,13 @@ table.diag tr.bad td {
 .graph-card.busy .graph-count {
   background: var(--accent-soft);
   color: var(--accent);
+}
+/* Keep the count readable after the whole card is composited at 70% opacity. */
+.graph-card:is(.archived, .test) .graph-count {
+  color: var(--graph-dim-count, var(--muted));
+}
+.graph-card.busy:is(.archived, .test) .graph-count {
+  color: var(--graph-dim-count, var(--accent));
 }
 .legend {
   text-align: center;
