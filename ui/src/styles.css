@@ -7,6 +7,7 @@
   --surface-2: #eef1ec;
   --text: #1b1f1c;
   --muted: #5d665f;
+  --graph-dim-count: var(--text);
   --border: #d9ded7;
   --accent: #1f7a4d;
   --accent-text: #ffffff;
@@ -33,6 +34,7 @@
     --surface-2: #232825;
     --text: #e6eae6;
     --muted: #9aa39c;
+    --graph-dim-count: initial;
     --border: #2f3631;
     --accent: #4fbf86;
     --accent-text: #08130d;
@@ -55,6 +57,7 @@
   --surface-2: #232825;
   --text: #e6eae6;
   --muted: #9aa39c;
+  --graph-dim-count: initial;
   --border: #2f3631;
   --accent: #4fbf86;
   --accent-text: #08130d;
@@ -1050,6 +1053,13 @@ table.diag tr.bad td {
 .graph-card.busy .graph-count {
   background: var(--accent-soft);
   color: var(--accent);
+}
+/* Keep the count readable after the whole card is composited at 70% opacity. */
+.graph-card:is(.archived, .test) .graph-count {
+  color: var(--graph-dim-count, var(--muted));
+}
+.graph-card.busy:is(.archived, .test) .graph-count {
+  color: var(--graph-dim-count, var(--accent));
 }
 .legend {
   text-align: center;

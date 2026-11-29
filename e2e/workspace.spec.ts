@@ -839,3 +839,53 @@ test('navigation fits the screen and the page breaks no content security rule', 
   }
   expect(cspErrors).toEqual([]);
 });
+
+test('muted Map cards keep open-task counts legible in light mode', async () => {
+  await go('Map');
+  const originalTheme = await page.evaluate(() => localStorage.getItem('theme'));
+  await page.evaluate(() => localStorage.setItem('theme', 'light'));
+  try {
+    const seeded = await page.evaluate(async () => {
+      async function post(path: string, body: object) {
+        const res = await fetch('/api/owner' + path, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) throw new Error(`Cannot seed ${path}: ${res.status}`);
+        return res.json();
+      }
+      const former = await post('/roles', { slug: 'contrast-former', name: 'Former lead' });
+      await post('/roles', { slug: 'contrast-child', name: 'Active reviewer', parent: former.id });
+      await post('/roles', { slug: 'contrast-test', name: '[TEST] Contrast role' });
+      await post('/tasks', { title: 'Contrast example', role: 'contrast-test' });
+      await post('/archive', { type: 'role', id: former.id });
+      return ['contrast-former', 'contrast-test'];
+    });
+    await page.reload();
+    for (const slug of seeded) {
+      const badge = page.locator(`.graph-card[data-slug="${slug}"] .graph-count`);
+      await expect(badge).toBeVisible();
+      const ratio = await badge.evaluate((el) => {
+        const rgb = (s: string) => s.match(/\d+(?:\.\d+)?/g)!.slice(0, 3).map(Number);
+        const luminance = (rgb: number[]) =>
+          rgb.map((channel) => channel / 255)
+            .map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+            .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+        const opacity = Number(getComputedStyle(el.closest('.graph-card')!).opacity);
+        const backdrop = rgb(getComputedStyle(document.body).backgroundColor);
+        const composite = (color: string) => rgb(color).map((v, i) => v * opacity + backdrop[i]! * (1 - opacity));
+        const style = getComputedStyle(el);
+        const text = luminance(composite(style.color));
+        const background = luminance(composite(style.backgroundColor));
+        return (Math.max(background, text) + 0.05) / (Math.min(background, text) + 0.05);
+      });
+      expect(ratio, `composited count contrast for ${slug}`).toBeGreaterThanOrEqual(4.5);
+    }
+  } finally {
+    await page.evaluate((theme) => {
+      if (theme === null) localStorage.removeItem('theme');
+      else localStorage.setItem('theme', theme);
+    }, originalTheme);
+  }
+});
