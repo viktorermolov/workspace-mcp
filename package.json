@@ -16,6 +16,7 @@
     "dev:ui": "vite -c ui/vite.config.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p ui/tsconfig.json",
     "test": "node --test --test-concurrency=1 'test/**/*.test.ts'",
+    "test:coverage": "node scripts/test-coverage.ts",
     "test:e2e": "playwright test -c e2e/playwright.config.ts"
   },
   "dependencies": {
