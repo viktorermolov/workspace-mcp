@@ -3,7 +3,7 @@ import * as z from 'zod';
 import type { DB } from '../db/db.ts';
 import { assertStartRole, attachWarnings, resolveAgentActor, resolveNamedAgent, runWithWarnings } from '../domain/access.ts';
 import { DomainError, getVersion, LIMITS, MAX_RESPONSE_CHARS, type Actor } from '../domain/core.ts';
-import { saveAgent, setAgentArchived } from '../domain/agents.ts';
+import { assertCanManageAgents, saveAgent, setAgentArchived } from '../domain/agents.ts';
 import { saveDocument, saveProject, saveRole, setArchived, updateRules } from '../domain/entities.ts';
 import { ROUTINE_STATUSES, saveRoutine } from '../domain/routines.ts';
 import { claimTask, commentTask, PRIORITIES, saveTask, TASK_STATUSES, writeCheckpoint } from '../domain/tasks.ts';
@@ -256,7 +256,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Create or update an agent',
       description:
-        'Create an agent (omit id) or update one (id + rev). Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. slug is optional on create and cannot be changed later. platform must be an approved, non-revoked platform of this workspace. roles is the full list of role slugs or ids and replaces the agent\'s roles; omit it on an update to leave the list unchanged. A role is accepted only if the owner has confirmed it for that platform. A role the owner marked as allowed to edit any item, or as allowed to address any task to an agent, cannot be assigned or removed through this tool; those stay owner-only in the dashboard. Create requires idempotency_key: a retry with the same key returns the same agent and does not create a duplicate.',
+        'Create an agent (omit id) or update one (id + rev). Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. slug is optional on create and cannot be changed later. platform must be an approved, non-revoked platform of this workspace; an update is also refused if the agent\'s current platform is revoked. roles is the full list of role slugs or ids and replaces the agent\'s roles; omit it on an update to leave the list unchanged. A role is accepted only if the owner has confirmed it for that platform. A role the owner marked as allowed to edit any item, or as allowed to address any task to an agent, cannot be assigned or removed through this tool; those stay owner-only in the dashboard. Create requires idempotency_key: a retry with the same key returns the same agent and does not create a duplicate.',
       inputSchema: z.object({
         id: id.optional(),
         rev: rev.optional(),
@@ -270,7 +270,10 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
       }),
       annotations: WRITE,
     },
-    writeWrap(claimed, ({ claimed_role: _c, ...input }, actor) => saveAgent(db, actor, input)),
+    writeWrap(claimed, ({ claimed_role: _c, agent, ...input }, actor) => {
+      assertCanManageAgents(db, actor, agent);
+      return saveAgent(db, actor, input);
+    }),
   );
 
   register(
@@ -278,7 +281,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Archive an agent',
       description:
-        'Archive an agent by id or slug. The agent is hidden from start and routing, and keeps its history and slug. Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. There is no MCP tool that deletes an agent; permanent delete stays owner-only in the dashboard.',
+        'Archive an agent by id or slug. The agent is hidden from start and routing, and keeps its history and slug. Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. An agent that holds a role the owner marked as allowed to edit any item, or as allowed to address any task to an agent, cannot be archived through this tool; that stays owner-only in the dashboard. There is no MCP tool that deletes an agent; permanent delete stays owner-only in the dashboard.',
       inputSchema: z.object({
         id: id.describe('Agent id or slug.'),
         claimed_role: z.string().max(200).optional().describe('Your own role, for the log. Required on writes once the owner turns on enforcement. Must be a role with edit_any.'),
@@ -286,7 +289,10 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
       }),
       annotations: WRITE_IDEMPOTENT,
     },
-    writeWrap(claimed, ({ claimed_role: _c, id: ref }, actor) => setAgentArchived(db, actor, ref, true)),
+    writeWrap(claimed, ({ claimed_role: _c, agent, id: ref }, actor) => {
+      assertCanManageAgents(db, actor, agent);
+      return setAgentArchived(db, actor, ref, true);
+    }),
   );
 
   register(
@@ -294,7 +300,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Restore an archived agent',
       description:
-        'Restore an archived agent by id or slug so it is visible in start and routing again. Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this.',
+        'Restore an archived agent by id or slug so it is visible in start and routing again. Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. An agent that holds a role the owner marked as allowed to edit any item, or as allowed to address any task to an agent, cannot be restored through this tool; that stays owner-only in the dashboard.',
       inputSchema: z.object({
         id: id.describe('Agent id or slug.'),
         claimed_role: z.string().max(200).optional().describe('Your own role, for the log. Required on writes once the owner turns on enforcement. Must be a role with edit_any.'),
@@ -302,7 +308,10 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
       }),
       annotations: WRITE_IDEMPOTENT,
     },
-    writeWrap(claimed, ({ claimed_role: _c, id: ref }, actor) => setAgentArchived(db, actor, ref, false)),
+    writeWrap(claimed, ({ claimed_role: _c, agent, id: ref }, actor) => {
+      assertCanManageAgents(db, actor, agent);
+      return setAgentArchived(db, actor, ref, false);
+    }),
   );
 
   register(

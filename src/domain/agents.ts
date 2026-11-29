@@ -111,11 +111,46 @@ function ownerOnly(actor: Actor): void {
   if (actor.kind !== 'owner') throw new DomainError('forbidden', 'only the owner can create, change or remove agents');
 }
 
-/** The owner, or a connection whose claimed role has edit_any (the coordinator). */
-function assertCanManageAgents(db: DB, actor: Actor): void {
+/**
+ * The owner, or a connection whose claimed role has edit_any (the coordinator).
+ * In any enforcement mode the claimed role must be on this connection's confirmed
+ * list, and a named acting agent (when one is passed) must be allowed to take it.
+ * Warn mode must not let a spoofed coordinator claim through.
+ */
+export function assertCanManageAgents(db: DB, actor: Actor, agentRef?: string): void {
   if (actor.kind === 'owner') return;
-  if (actorHasEditAny(db, actor)) return;
-  throw new DomainError('forbidden', 'only the owner or a role marked as allowed to edit any item can create, change, archive or restore agents');
+  if (!actorHasEditAny(db, actor)) {
+    throw new DomainError('forbidden', 'only the owner or a role marked as allowed to edit any item can create, change, archive or restore agents');
+  }
+  const role = roleByRef(db, actor.memberId, actor.role!, true);
+  if (!role || role.archived_at || role.edit_any !== 1) {
+    throw new DomainError('forbidden', 'only the owner or a role marked as allowed to edit any item can create, change, archive or restore agents');
+  }
+  if (!actor.connectionId || !isRoleAllowedForConnection(db, actor.connectionId, role.id)) {
+    const confirmed = actor.connectionId ? get(db, 'SELECT 1 FROM connection WHERE client_id = ? AND roles_confirmed_at IS NOT NULL', actor.connectionId) : undefined;
+    const message = confirmed
+      ? `role "${role.slug}" is not on this connection's confirmed allow-list`
+      : `role "${role.slug}" is not on a confirmed allow-list for this connection (a suggested list, if any, has no effect until the owner confirms it)`;
+    throw new DomainError('forbidden', message);
+  }
+  const ref = (agentRef ?? actor.agent)?.trim();
+  if (!ref) return;
+  const a = get<{ id: string; slug: string; client_id: string | null; archived_at: string | null }>(
+    db,
+    'SELECT id, slug, client_id, archived_at FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)',
+    actor.memberId,
+    ref,
+    ref,
+  );
+  if (!a) throw new DomainError('forbidden', `agent not found: ${ref}`);
+  if (a.archived_at) throw new DomainError('forbidden', `agent "${a.slug}" is archived`);
+  if (a.client_id !== actor.connectionId) throw new DomainError('forbidden', `agent "${a.slug}" does not run on this platform`);
+  if (!agentMayTake(db, a.id, role.id)) {
+    throw new DomainError(
+      'forbidden',
+      `agent "${a.slug}" may not take the role "${role.slug}"; the owner sets an agent's roles, within the roles confirmed for its platform, on the Platforms screen`,
+    );
+  }
 }
 
 function roleIsPrivileged(db: DB, roleId: string): boolean {
@@ -142,7 +177,7 @@ function assertPrivilegedRolesUnchanged(db: DB, actor: Actor, heldIds: Set<strin
 function requirePlatform(db: DB, memberId: string, clientId: string, mustBeActive = true): { client_id: string; name: string } {
   const c = get<{ client_id: string; name: string; revoked_at: string | null }>(db, 'SELECT client_id, name, revoked_at FROM connection WHERE member_id = ? AND client_id = ?', memberId, clientId);
   if (!c) throw invalid(`platform not found: ${clientId}`);
-  if (c.revoked_at && mustBeActive) throw invalid(`platform "${c.name}" is revoked; approve it again before adding an agent to it`);
+  if (c.revoked_at && mustBeActive) throw invalid(`platform "${c.name}" is revoked; approve it again before adding or updating an agent on it`);
   return c;
 }
 
@@ -261,7 +296,16 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput) {
       throw invalid(`an agent's slug cannot be changed: its history, checkpoints and claims are recorded under "${a.slug}". Change the name, or remove the agent and add a new one`);
     }
     const moved = input.platform !== undefined && input.platform !== a.client_id;
-    const platform = moved ? requirePlatform(db, actor.memberId, input.platform!) : a.client_id ? requirePlatform(db, actor.memberId, a.client_id, false) : undefined;
+    // Non-owner updates (including role changes and moving to another platform) are
+    // refused when the agent's current platform is revoked. The owner dashboard may
+    // still edit an agent there. Archive/restore stay allowed for ordinary agents on
+    // a revoked platform (see setAgentArchived).
+    if (actor.kind !== 'owner' && a.client_id) requirePlatform(db, actor.memberId, a.client_id, true);
+    const platform = moved
+      ? requirePlatform(db, actor.memberId, input.platform!)
+      : a.client_id
+        ? requirePlatform(db, actor.memberId, a.client_id, actor.kind !== 'owner' ? true : false)
+        : undefined;
     const held = agentRoles(db, a.id);
     if (moved) {
       sets.push('client_id = ?');
@@ -312,6 +356,18 @@ export function setAgentArchived(db: DB, actor: Actor, ref: string, archived: bo
   assertCanManageAgents(db, actor);
   return tx(db, () => {
     const a = requireAgent(db, actor.memberId, ref);
+    // Archiving or restoring an agent that holds a privileged role would remove or
+    // return that privilege; over MCP that stays owner-only, like the role freeze.
+    if (actor.kind !== 'owner') {
+      const privileged = agentRoles(db, a.id).filter((r) => roleIsPrivileged(db, r.id));
+      if (privileged.length) {
+        throw new DomainError(
+          'forbidden',
+          `an agent that holds a role with edit_any or routes_tasks can only be archived or restored by the owner in the dashboard: ${privileged.map((r) => r.slug).join(', ')}`,
+          { roles: privileged.map((r) => r.slug) },
+        );
+      }
+    }
     if (!!a.archived_at === archived) return { ...agentView(db, a), unchanged: true };
     const before = agentSnapshot(db, a);
     if (archived) endSoleAgent(db, actor, a.client_id);

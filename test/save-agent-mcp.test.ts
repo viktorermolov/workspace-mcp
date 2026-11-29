@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { all, get } from '../src/db/db.ts';
 import { roleCandidateAgents } from '../src/domain/access.ts';
+import { setAgentArchived } from '../src/domain/agents.ts';
 import { call, connectAgent, registerOwner, startService, ToolError, type Browser, type TestEnv } from './helpers/harness.ts';
 
 const err = (e: unknown) => JSON.parse((e as ToolError).message) as { error: string; message: string };
@@ -54,35 +55,35 @@ function assertNoSecrets(data: unknown, path = 'data'): void {
   }
 }
 
+async function addRoles(owner: Browser) {
+  await owner.json('/api/owner/roles', { json: { name: 'Coordinator', slug: 'coordinator' } });
+  await owner.json('/api/owner/roles', { json: { name: 'Developer', slug: 'developer' } });
+  await owner.json('/api/owner/roles', { json: { name: 'Intern', slug: 'intern' } });
+  await owner.json('/api/owner/roles', { json: { name: 'Dispatcher', slug: 'dispatcher' } });
+  await owner.json('/api/owner/roles', { json: { name: 'Secret', slug: 'secret' } });
+  await owner.json('/api/owner/roles/coordinator/edit-any', { json: { edit_any: true } });
+  await owner.json('/api/owner/roles/dispatcher/routes-tasks', { json: { routes_tasks: true } });
+}
+
 describe('save_agent over MCP for the coordinator', () => {
   let env: TestEnv;
   let owner: Browser;
   let grok: Awaited<ReturnType<typeof connectAgent>>['client'];
   let grokId: string;
   let otherId: string;
-  let tempId: string;
   let ada: AgentView;
 
   before(async () => {
     env = await startService();
     owner = (await registerOwner(env)).browser;
-    await owner.json('/api/owner/roles', { json: { name: 'Coordinator', slug: 'coordinator' } });
-    await owner.json('/api/owner/roles', { json: { name: 'Developer', slug: 'developer' } });
-    await owner.json('/api/owner/roles', { json: { name: 'Intern', slug: 'intern' } });
-    await owner.json('/api/owner/roles', { json: { name: 'Dispatcher', slug: 'dispatcher' } });
-    await owner.json('/api/owner/roles', { json: { name: 'Secret', slug: 'secret' } });
-    await owner.json('/api/owner/roles/coordinator/edit-any', { json: { edit_any: true } });
-    await owner.json('/api/owner/roles/dispatcher/routes-tasks', { json: { routes_tasks: true } });
+    await addRoles(owner);
     grok = (await connectAgent(env, owner, 'Grok')).client;
     await connectAgent(env, owner, 'Home server');
-    await connectAgent(env, owner, 'Temp');
     const list = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
     grokId = list.connections.find((c) => c.name === 'Grok')!.client_id;
     otherId = list.connections.find((c) => c.name === 'Home server')!.client_id;
-    tempId = list.connections.find((c) => c.name === 'Temp')!.client_id;
     await confirmRoles(owner, grokId, ['coordinator', 'developer', 'intern', 'dispatcher']);
     await confirmRoles(owner, otherId, ['developer', 'intern']);
-    await confirmRoles(owner, tempId, ['developer']);
     ada = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Ada', platform: grokId, roles: ['coordinator'] } });
     await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'enforce', override: true } });
   });
@@ -116,54 +117,54 @@ describe('save_agent over MCP for the coordinator', () => {
     const before = get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM agent')!.n;
     await assert.rejects(call(grok, 'save_agent', asCoord({ name: 'Lost', platform: grokId })), (e) => err(e).error === 'invalid' && /idempotency_key is required/.test(err(e).message));
     assert.equal(get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM agent')!.n, before);
-    const other = await call<AgentView>(grok, 'save_agent', asCoord({ name: 'Nia', platform: grokId, roles: ['intern'], idempotency_key: 'create-nia-1' }));
-    assert.equal(other.slug, 'nia');
+    const other = await call<AgentView>(grok, 'save_agent', asCoord({ name: 'Keytwo', platform: grokId, roles: ['intern'], idempotency_key: 'create-keytwo-1' }));
+    assert.equal(other.slug, 'keytwo');
   });
 
   it('updates name and platform, assigns and removes roles with a full list, and refuses a stale rev or a slug change', async () => {
-    const cora = (await owner.json<{ agents: AgentView[] }>('/api/owner/agents')).agents.find((a) => a.slug === 'cora')!;
-    const stale = rowOf(env.svc.db, 'cora');
+    const subject = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Mira', platform: grokId, roles: ['developer'] } });
+    const stale = rowOf(env.svc.db, 'mira');
     await assert.rejects(
-      call(grok, 'save_agent', asCoord({ id: cora.id, rev: cora.rev + 9, name: 'Nope' })),
+      call(grok, 'save_agent', asCoord({ id: subject.id, rev: subject.rev + 9, name: 'Nope' })),
       (e) => err(e).error === 'conflict',
     );
-    assert.deepEqual(rowOf(env.svc.db, 'cora'), stale);
+    assert.deepEqual(rowOf(env.svc.db, 'mira'), stale);
     await assert.rejects(
-      call(grok, 'save_agent', asCoord({ id: cora.id, rev: cora.rev, slug: 'cora-2' })),
+      call(grok, 'save_agent', asCoord({ id: subject.id, rev: subject.rev, slug: 'mira-2' })),
       (e) => err(e).error === 'invalid' && /slug cannot be changed/.test(err(e).message),
     );
-    assert.deepEqual(rowOf(env.svc.db, 'cora'), stale);
-    const named = await call<AgentView>(grok, 'save_agent', asCoord({ id: cora.id, rev: cora.rev, name: 'Cora L.', platform: otherId, roles: ['developer', 'intern'] }));
-    assert.equal(named.name, 'Cora L.');
+    assert.deepEqual(rowOf(env.svc.db, 'mira'), stale);
+    const named = await call<AgentView>(grok, 'save_agent', asCoord({ id: subject.id, rev: subject.rev, name: 'Mira L.', platform: otherId, roles: ['developer', 'intern'] }));
+    assert.equal(named.name, 'Mira L.');
     assert.equal(named.platform?.id, otherId);
     assert.deepEqual(named.roles.map((r) => r.slug).sort(), ['developer', 'intern']);
-    assert.equal(named.rev, cora.rev + 1);
+    assert.equal(named.rev, subject.rev + 1);
     const trimmed = await call<AgentView>(grok, 'save_agent', asCoord({ id: named.id, rev: named.rev, roles: ['intern'] }));
     assert.deepEqual(trimmed.roles.map((r) => r.slug), ['intern']);
     assert.equal(trimmed.rev, named.rev + 1);
   });
 
   it('archives and restores: hidden from start and routing while archived, visible in the dashboard, slug kept', async () => {
-    const cora = (await owner.json<{ agents: AgentView[] }>('/api/owner/agents')).agents.find((a) => a.slug === 'cora')!;
+    const subject = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Pia', platform: grokId, roles: ['intern'] } });
     const internId = get<{ id: string }>(env.svc.db, "SELECT id FROM role WHERE slug = 'intern'")!.id;
-    assert.ok(roleCandidateAgents(env.svc.db, internId).some((a) => a.slug === 'cora'));
-    const archived = await call<AgentView>(grok, 'archive_agent', asCoord({ id: cora.id }));
+    assert.ok(roleCandidateAgents(env.svc.db, internId).some((a) => a.slug === 'pia'));
+    const archived = await call<AgentView>(grok, 'archive_agent', asCoord({ id: subject.id }));
     assert.equal(archived.archived, true);
-    assert.equal(archived.slug, 'cora');
-    assert.ok(archived.rev > cora.rev);
+    assert.equal(archived.slug, 'pia');
+    assert.ok(archived.rev > subject.rev);
     const start = await call<{ data: { agents: { slug: string }[] } }>(grok, 'start', { agent: 'ada', role: 'coordinator' });
-    assert.ok(!start.data.agents.some((a) => a.slug === 'cora'));
+    assert.ok(!start.data.agents.some((a) => a.slug === 'pia'));
     const dash = await owner.json<{ agents: AgentView[] }>('/api/owner/agents');
-    assert.equal(dash.agents.find((a) => a.slug === 'cora')!.archived, true);
-    assert.ok(!roleCandidateAgents(env.svc.db, internId).some((a) => a.slug === 'cora'));
-    await assert.rejects(call(grok, 'save_task', asCoord({ title: 'For Cora', role: 'intern', for_agent: 'cora' })), (e) => err(e).error === 'invalid' && /archived/.test(err(e).message));
-    const again = await call<AgentView & { unchanged?: boolean }>(grok, 'archive_agent', asCoord({ id: 'cora' }));
+    assert.equal(dash.agents.find((a) => a.slug === 'pia')!.archived, true);
+    assert.ok(!roleCandidateAgents(env.svc.db, internId).some((a) => a.slug === 'pia'));
+    await assert.rejects(call(grok, 'save_task', asCoord({ title: 'For Pia', role: 'intern', for_agent: 'pia' })), (e) => err(e).error === 'invalid' && /archived/.test(err(e).message));
+    const again = await call<AgentView & { unchanged?: boolean }>(grok, 'archive_agent', asCoord({ id: 'pia' }));
     assert.equal(again.unchanged, true);
-    const restored = await call<AgentView>(grok, 'restore_agent', asCoord({ id: 'cora' }));
+    const restored = await call<AgentView>(grok, 'restore_agent', asCoord({ id: 'pia' }));
     assert.equal(restored.archived, false);
     const start2 = await call<{ data: { agents: { slug: string }[] } }>(grok, 'start', { agent: 'ada', role: 'coordinator' });
-    assert.ok(start2.data.agents.some((a) => a.slug === 'cora'));
-    assert.ok(roleCandidateAgents(env.svc.db, internId).some((a) => a.slug === 'cora'));
+    assert.ok(start2.data.agents.some((a) => a.slug === 'pia'));
+    assert.ok(roleCandidateAgents(env.svc.db, internId).some((a) => a.slug === 'pia'));
   });
 
   it('a non-coordinator is forbidden, and the row is unchanged', async () => {
@@ -181,49 +182,111 @@ describe('save_agent over MCP for the coordinator', () => {
     assert.deepEqual(roleSlugs(env.svc.db, adaBefore.id), adaRoles);
   });
 
-  it('assigning or removing a privileged role is forbidden; an unconfirmed role is invalid; a revoked platform is refused', async () => {
-    const cora = (await owner.json<{ agents: AgentView[] }>('/api/owner/agents')).agents.find((a) => a.slug === 'cora')!;
-    const before = rowOf(env.svc.db, 'cora');
-    const beforeRoles = roleSlugs(env.svc.db, cora.id);
+  it('assigning or removing a privileged role is forbidden; an unconfirmed role is invalid', async () => {
+    const subject = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Reed', platform: grokId, roles: ['intern'] } });
+    const before = rowOf(env.svc.db, 'reed');
+    const beforeRoles = roleSlugs(env.svc.db, subject.id);
     await assert.rejects(
-      call(grok, 'save_agent', asCoord({ id: cora.id, rev: cora.rev, roles: ['intern', 'coordinator'] })),
+      call(grok, 'save_agent', asCoord({ id: subject.id, rev: subject.rev, roles: ['intern', 'coordinator'] })),
       (e) => err(e).error === 'forbidden' && /edit_any or routes_tasks/.test(err(e).message),
     );
     await assert.rejects(
-      call(grok, 'save_agent', asCoord({ id: cora.id, rev: cora.rev, roles: ['intern', 'dispatcher'] })),
+      call(grok, 'save_agent', asCoord({ id: subject.id, rev: subject.rev, roles: ['intern', 'dispatcher'] })),
       (e) => err(e).error === 'forbidden' && /edit_any or routes_tasks/.test(err(e).message),
     );
-    assert.deepEqual(rowOf(env.svc.db, 'cora'), before);
-    assert.deepEqual(roleSlugs(env.svc.db, cora.id), beforeRoles);
+    assert.deepEqual(rowOf(env.svc.db, 'reed'), before);
+    assert.deepEqual(roleSlugs(env.svc.db, subject.id), beforeRoles);
     // Keeping a privileged role the agent already holds, and adding an ordinary one, is allowed.
-    const widened = await call<AgentView>(grok, 'save_agent', asCoord({ id: ada.id, rev: ada.rev, roles: ['coordinator', 'developer'] }));
+    const holder = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Kira', platform: grokId, roles: ['coordinator'] } });
+    const widened = await call<AgentView>(grok, 'save_agent', asCoord({ id: holder.id, rev: holder.rev, roles: ['coordinator', 'developer'] }));
     assert.deepEqual(widened.roles.map((r) => r.slug).sort(), ['coordinator', 'developer']);
-    ada = widened;
     await assert.rejects(
-      call(grok, 'save_agent', asCoord({ id: ada.id, rev: ada.rev, roles: ['developer'] })),
+      call(grok, 'save_agent', asCoord({ id: holder.id, rev: widened.rev, roles: ['developer'] })),
       (e) => err(e).error === 'forbidden' && /edit_any or routes_tasks/.test(err(e).message),
     );
-    assert.deepEqual(roleSlugs(env.svc.db, ada.id).sort(), ['coordinator', 'developer']);
-    const cora2 = (await owner.json<{ agents: AgentView[] }>('/api/owner/agents')).agents.find((a) => a.slug === 'cora')!;
-    const before2 = rowOf(env.svc.db, 'cora');
+    assert.deepEqual(roleSlugs(env.svc.db, holder.id).sort(), ['coordinator', 'developer']);
+    const before2 = rowOf(env.svc.db, 'reed');
     await assert.rejects(
-      call(grok, 'save_agent', asCoord({ id: cora2.id, rev: cora2.rev, roles: ['intern', 'secret'] })),
+      call(grok, 'save_agent', asCoord({ id: subject.id, rev: subject.rev, roles: ['intern', 'secret'] })),
       (e) => err(e).error === 'invalid' && /not confirmed for the platform/.test(err(e).message),
     );
-    assert.deepEqual(rowOf(env.svc.db, 'cora'), before2);
-    await owner.json(`/api/owner/connections/${encodeURIComponent(tempId)}/revoke`, { json: {} });
+    assert.deepEqual(rowOf(env.svc.db, 'reed'), before2);
+  });
+
+  it('updates and role changes on a revoked platform are refused; archive of an ordinary agent there remains allowed', async () => {
+    // Own platform so this test does not depend on earlier revoke of Temp.
+    const platform = (await connectAgent(env, owner, 'Revoked house')).client;
+    await platform.close();
+    const list = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
+    const revokedId = list.connections.find((c) => c.name === 'Revoked house')!.client_id;
+    await confirmRoles(owner, revokedId, ['developer', 'intern']);
+    const subject = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Veda', platform: revokedId, roles: ['intern'] } });
+    await owner.json(`/api/owner/connections/${encodeURIComponent(revokedId)}/revoke`, { json: {} });
+    const before = rowOf(env.svc.db, 'veda');
+    const beforeRoles = roleSlugs(env.svc.db, subject.id);
     const beforeCount = get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM agent')!.n;
     await assert.rejects(
-      call(grok, 'save_agent', asCoord({ name: 'Late', platform: tempId, idempotency_key: 'late-1' })),
+      call(grok, 'save_agent', asCoord({ name: 'Late', platform: revokedId, idempotency_key: 'late-revoked-1' })),
       (e) => err(e).error === 'invalid' && /revoked/.test(err(e).message),
     );
     assert.equal(get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM agent')!.n, beforeCount);
+    await assert.rejects(
+      call(grok, 'save_agent', asCoord({ id: subject.id, rev: subject.rev, name: 'Veda renamed' })),
+      (e) => err(e).error === 'invalid' && /revoked/.test(err(e).message),
+    );
+    await assert.rejects(
+      call(grok, 'save_agent', asCoord({ id: subject.id, rev: subject.rev, roles: ['developer'] })),
+      (e) => err(e).error === 'invalid' && /revoked/.test(err(e).message),
+    );
+    await assert.rejects(
+      call(grok, 'save_agent', asCoord({ id: subject.id, rev: subject.rev, platform: grokId })),
+      (e) => err(e).error === 'invalid' && /revoked/.test(err(e).message),
+    );
+    assert.deepEqual(rowOf(env.svc.db, 'veda'), before);
+    assert.deepEqual(roleSlugs(env.svc.db, subject.id), beforeRoles);
+    // Archive remains allowed for an ordinary agent on a revoked platform; the owner can still edit it in the dashboard.
+    const archived = await call<AgentView>(grok, 'archive_agent', asCoord({ id: subject.id }));
+    assert.equal(archived.archived, true);
+    const ownerEdit = await owner.json<AgentView>('/api/owner/agents', { json: { id: subject.id, rev: archived.rev, name: 'Veda (owner)' } });
+    assert.equal(ownerEdit.name, 'Veda (owner)');
+  });
+
+  it('archive and restore of an agent that holds a privileged role are refused, including self and other coordinators', async () => {
+    const otherCoord = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Bea', platform: grokId, roles: ['coordinator'] } });
+    const dispatcher = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Dex', platform: grokId, roles: ['dispatcher'] } });
+    const adaBefore = rowOf(env.svc.db, 'ada');
+    const beaBefore = rowOf(env.svc.db, 'bea');
+    const dexBefore = rowOf(env.svc.db, 'dex');
+    await assert.rejects(
+      call(grok, 'archive_agent', asCoord({ id: otherCoord.id })),
+      (e) => err(e).error === 'forbidden' && /edit_any or routes_tasks/.test(err(e).message),
+    );
+    await assert.rejects(
+      call(grok, 'archive_agent', asCoord({ id: 'ada' })),
+      (e) => err(e).error === 'forbidden' && /edit_any or routes_tasks/.test(err(e).message),
+    );
+    await assert.rejects(
+      call(grok, 'archive_agent', asCoord({ id: dispatcher.id })),
+      (e) => err(e).error === 'forbidden' && /edit_any or routes_tasks/.test(err(e).message),
+    );
+    assert.deepEqual(rowOf(env.svc.db, 'ada'), adaBefore);
+    assert.deepEqual(rowOf(env.svc.db, 'bea'), beaBefore);
+    assert.deepEqual(rowOf(env.svc.db, 'dex'), dexBefore);
+    const memberId = get<{ id: string }>(env.svc.db, 'SELECT id FROM member WHERE is_owner = 1')!.id;
+    setAgentArchived(env.svc.db, { kind: 'owner', memberId }, otherCoord.id, true);
+    assert.ok(rowOf(env.svc.db, 'bea').archived_at);
+    const afterOwner = rowOf(env.svc.db, 'bea');
+    await assert.rejects(
+      call(grok, 'restore_agent', asCoord({ id: otherCoord.id })),
+      (e) => err(e).error === 'forbidden' && /edit_any or routes_tasks/.test(err(e).message),
+    );
+    assert.deepEqual(rowOf(env.svc.db, 'bea'), afterOwner);
   });
 
   it('there is no MCP delete tool, and the owner dashboard can still delete and can still assign a privileged role', async () => {
     const names = (await grok.listTools()).tools.map((t) => t.name);
     assert.ok(!names.includes('delete_agent') && !names.includes('purge_agent') && !names.some((t) => /^delete/.test(t) && /agent/.test(t)));
-    const nia = (await owner.json<{ agents: AgentView[] }>('/api/owner/agents')).agents.find((a) => a.slug === 'nia')!;
+    const nia = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Nia', platform: grokId, roles: ['intern'] } });
     const privileged = await owner.json<AgentView>('/api/owner/agents', { json: { id: nia.id, rev: nia.rev, roles: ['coordinator'] } });
     assert.ok(privileged.roles.some((r) => r.slug === 'coordinator'));
     const gone = await owner.json<{ deleted: boolean }>(`/api/owner/agents/${nia.id}`, { method: 'DELETE' });
@@ -232,8 +295,12 @@ describe('save_agent over MCP for the coordinator', () => {
   });
 
   it('every mutation writes an event with before/after and no secrets', async () => {
-    const cora = (await owner.json<{ agents: AgentView[] }>('/api/owner/agents')).agents.find((a) => a.slug === 'cora')!;
-    const evs = eventsFor(env.svc.db, cora.id);
+    const created = await call<AgentView>(grok, 'save_agent', asCoord({ name: 'Evie', platform: grokId, roles: ['developer'], idempotency_key: 'create-evie-1' }));
+    const updated = await call<AgentView>(grok, 'save_agent', asCoord({ id: created.id, rev: created.rev, name: 'Evie L.' }));
+    await call<AgentView>(grok, 'archive_agent', asCoord({ id: created.id }));
+    await call<AgentView>(grok, 'restore_agent', asCoord({ id: created.id }));
+    void updated;
+    const evs = eventsFor(env.svc.db, created.id);
     const actions = evs.map((e) => e.action);
     assert.ok(actions.includes('agent.created'));
     assert.ok(actions.includes('agent.updated'));
@@ -261,5 +328,72 @@ describe('save_agent over MCP for the coordinator', () => {
         assert.equal(data.after.state, 'active');
       }
     }
+  });
+});
+
+describe('save_agent coordinator checks in warn mode', () => {
+  let env: TestEnv;
+  let owner: Browser;
+  let grok: Awaited<ReturnType<typeof connectAgent>>['client'];
+  let devOnly: Awaited<ReturnType<typeof connectAgent>>['client'];
+  let grokId: string;
+  let devId: string;
+  let target: AgentView;
+
+  before(async () => {
+    env = await startService();
+    owner = (await registerOwner(env)).browser;
+    await addRoles(owner);
+    grok = (await connectAgent(env, owner, 'Grok')).client;
+    devOnly = (await connectAgent(env, owner, 'Dev box')).client;
+    const list = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
+    grokId = list.connections.find((c) => c.name === 'Grok')!.client_id;
+    devId = list.connections.find((c) => c.name === 'Dev box')!.client_id;
+    await confirmRoles(owner, grokId, ['coordinator', 'developer', 'intern', 'dispatcher']);
+    await confirmRoles(owner, devId, ['developer']);
+    await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Ada', platform: grokId, roles: ['coordinator'] } });
+    await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Devbot', platform: grokId, roles: ['developer'] } });
+    target = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Target', platform: grokId, roles: ['intern'] } });
+    // Warning mode: a spoofed coordinator claim must still be refused.
+    await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'warn', override: true } });
+  });
+
+  after(async () => {
+    await grok.close();
+    await devOnly.close();
+    await env.close();
+  });
+
+  it('a developer-only connection that claims coordinator is refused for all three tools, and the row is unchanged', async () => {
+    const beforeCount = get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM agent')!.n;
+    const before = rowOf(env.svc.db, 'target');
+    const beforeRoles = roleSlugs(env.svc.db, target.id);
+    const spoof = { claimed_role: 'coordinator', agent: 'ada' };
+    await assert.rejects(
+      call(devOnly, 'save_agent', { ...spoof, name: 'Spoofed', platform: grokId, idempotency_key: 'warn-spoof-1' }),
+      (e) => err(e).error === 'forbidden',
+    );
+    await assert.rejects(call(devOnly, 'archive_agent', { ...spoof, id: target.id }), (e) => err(e).error === 'forbidden');
+    await assert.rejects(call(devOnly, 'restore_agent', { ...spoof, id: target.id }), (e) => err(e).error === 'forbidden');
+    assert.equal(get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM agent')!.n, beforeCount);
+    assert.deepEqual(rowOf(env.svc.db, 'target'), before);
+    assert.deepEqual(roleSlugs(env.svc.db, target.id), beforeRoles);
+  });
+
+  it('a spoofed agent slug is refused for all three tools in warn mode, and the row is unchanged', async () => {
+    const beforeCount = get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM agent')!.n;
+    const before = rowOf(env.svc.db, 'target');
+    // Connection is allowed coordinator, but the named agent may not take that role (or does not exist).
+    for (const spoofed of ['devbot', 'no-such-agent']) {
+      const claim = { claimed_role: 'coordinator', agent: spoofed };
+      await assert.rejects(
+        call(grok, 'save_agent', { ...claim, name: 'From spoof', platform: grokId, idempotency_key: `warn-agent-${spoofed}` }),
+        (e) => err(e).error === 'forbidden',
+      );
+      await assert.rejects(call(grok, 'archive_agent', { ...claim, id: target.id }), (e) => err(e).error === 'forbidden');
+      await assert.rejects(call(grok, 'restore_agent', { ...claim, id: target.id }), (e) => err(e).error === 'forbidden');
+    }
+    assert.equal(get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM agent')!.n, beforeCount);
+    assert.deepEqual(rowOf(env.svc.db, 'target'), before);
   });
 });
