@@ -120,7 +120,7 @@ interface RoutineComment {
 }
 
 /** One routine with the owner's comments on it and a box to add one. */
-function RoutineItem({ routine }: { routine: NonNullable<RoleOverview['routines']>[number] }) {
+export function RoutineItem({ routine, link = true }: { routine: Omit<NonNullable<RoleOverview['routines']>[number], 'last_run'>; link?: boolean }) {
   const comments = useData(() => api<{ comments: RoutineComment[] }>(`/reviews?target_type=routine&target_id=${enc(routine.id)}&status=all`), [routine.id]);
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState('');
@@ -145,7 +145,7 @@ function RoutineItem({ routine }: { routine: NonNullable<RoleOverview['routines'
     <li class="routine-item">
       <div class="version-row">
         <div>
-          <strong>{routine.name}</strong>
+          <strong>{link ? <a href={`/routines/${enc(routine.id)}`}>{routine.name}</a> : routine.name}</strong>
           {routine.status === 'paused' && <Badge tone="warn">paused</Badge>}
           <div class="small muted">{routine.schedule}</div>
         </div>
@@ -1032,6 +1032,8 @@ export function entityHref(type: string, id: string | null): string | null {
       return `/documents/${enc(id)}`;
     case 'task':
       return `/tasks/${enc(id)}`;
+    case 'routine':
+      return `/routines/${enc(id)}`;
     case 'rules':
       return '/rules';
     case 'connection':
@@ -1045,8 +1047,22 @@ export function entityHref(type: string, id: string | null): string | null {
   }
 }
 
+export function useChangesFeed() {
+  return useData(() => api<Feed>('/changes'));
+}
+
 export function ChangesScreen({ onReviewed }: { onReviewed?: () => void }) {
-  const feed = useData(() => api<Feed>('/changes'));
+  const feed = useChangesFeed();
+  return <Page title="Changes"><ChangesFeedPanel feed={feed} onReviewed={onReviewed} /></Page>;
+}
+
+export function ChangesFeedPanel({
+  feed, onReviewed, showEmpty = true,
+}: {
+  feed: ReturnType<typeof useChangesFeed>;
+  onReviewed?: () => void;
+  showEmpty?: boolean;
+}) {
   const act = useAction();
   const f = feed.data;
   const markReviewed = () =>
@@ -1064,6 +1080,7 @@ export function ChangesScreen({ onReviewed }: { onReviewed?: () => void }) {
       const ent = await api<{ rev: number }>(`/entity/${c.versioned!.type}${c.versioned!.id ? `/${enc(c.versioned!.id)}` : ''}`);
       await post('/rollback', { type: c.versioned!.type, id: c.versioned!.id ?? undefined, to_version: target, rev: ent.rev });
       await feed.reload();
+      onReviewed?.();
     });
   };
   const critical = f?.items.filter((i) => i.critical) ?? [];
@@ -1071,7 +1088,7 @@ export function ChangesScreen({ onReviewed }: { onReviewed?: () => void }) {
   const Item = ({ c }: { c: ChangeItem }) => {
     const href = entityHref(c.entity_type, c.entity_id);
     return (
-      <li class={`change ${c.critical ? 'critical' : ''}`}>
+      <li id={`change-${c.id}`} class={`change ${c.critical ? 'critical' : ''}`}>
         <div class="change-head">
           <span>{href ? <a href={href}>{c.summary}</a> : c.summary}</span>
           <span class="small muted">
@@ -1100,20 +1117,25 @@ export function ChangesScreen({ onReviewed }: { onReviewed?: () => void }) {
     );
   };
   return (
-    <Page
-      title="Changes"
-      actions={
-        f && f.items.length > 0 ? (
+    <div class="changes-panel">
+      <div class="row wrap">
+        <p class="muted">What agents changed since you last marked changes as reviewed. Edits to working rules and role instructions come first.</p>
+        {f && f.items.length > 0 && (
           <Button kind="primary" onClick={markReviewed} busy={act.busy}>
             {f.has_more ? 'Mark these reviewed' : 'Mark all reviewed'}
           </Button>
-        ) : undefined
-      }
-    >
-      <p class="muted">What agents changed since you last marked changes as reviewed. Edits to working rules and role instructions come first.</p>
+        )}
+      </div>
       {act.error && <Alert>{act.error}</Alert>}
-      <Loading error={feed.error} loading={feed.loading}>
-        {f && !f.items.length && <Empty>Nothing new since your last review.</Empty>}
+      {feed.error && (
+        <div class="stack">
+          <Alert kind="error">{feed.error}</Alert>
+          <div><Button busy={feed.loading} onClick={feed.reload}>Try again</Button></div>
+        </div>
+      )}
+      {!feed.error && feed.loading && !f && <p class="muted" role="status">Loading changes…</p>}
+      {!feed.error && <>
+        {showEmpty && f && !f.items.length && <Empty>Nothing new since your last review.</Empty>}
         {critical.length > 0 && (
           <>
             <h2>Rules and role instructions</h2>
@@ -1140,7 +1162,7 @@ export function ChangesScreen({ onReviewed }: { onReviewed?: () => void }) {
                       {g.map((c) => {
                         const href = entityHref(c.entity_type, c.entity_id);
                         return (
-                          <li key={c.id}>
+                          <li key={c.id} id={`change-${c.id}`}>
                             <div class="change-head">
                               <span>{href ? <a href={href}>{c.summary}</a> : c.summary}</span>
                               <span class="small muted">
@@ -1176,8 +1198,8 @@ export function ChangesScreen({ onReviewed }: { onReviewed?: () => void }) {
           </>
         )}
         {f?.has_more && <p class="muted small">These are the oldest unreviewed changes. Mark them reviewed to see the next ones, or open the log.</p>}
-      </Loading>
-    </Page>
+      </>}
+    </div>
   );
 }
 

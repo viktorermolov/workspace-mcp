@@ -1,0 +1,211 @@
+import { useState } from 'preact/hooks';
+import { api, ApiError, enc, post } from '../api.ts';
+import { navigate } from '../router.ts';
+import { Alert, Badge, Button, Card, Empty, Field, Page, Time, useAction, useData } from '../ui.tsx';
+import { RoutineItem } from './content.tsx';
+import './routines.css';
+
+type RoutineStatus = 'enabled' | 'paused';
+interface Routine {
+  id: string;
+  name: string;
+  role: string;
+  schedule: string;
+  timezone: string;
+  status: RoutineStatus;
+  last_run_at: string | null;
+  last_run_result: string;
+  archived: boolean;
+}
+interface RoutineDetail extends Routine { rev: number }
+interface RoutineList { routines: Routine[]; next_offset: number | null }
+interface RoleChoice { slug: string; name: string }
+const statusLabel = (status: RoutineStatus) => status === 'enabled' ? 'Active' : 'Paused';
+const routineHref = (id: string) => `/routines/${enc(id)}`;
+
+function Skeleton({ label }: { label: string }) {
+  return <div class="routine-skeleton" role="status" aria-label={label}><span></span><span></span><span></span></div>;
+}
+
+function Retry({ error, onRetry }: { error: string; onRetry: () => unknown }) {
+  return <><Alert>{error}</Alert><Button onClick={() => void onRetry()}>Try again</Button></>;
+}
+
+function RoutineForm({ initial, roles, busy, onSave }: {
+  initial?: RoutineDetail;
+  roles: RoleChoice[];
+  busy: boolean;
+  onSave: (form: { name: string; role: string; schedule: string; timezone: string; status: RoutineStatus }) => void;
+}) {
+  const [name, setName] = useState(initial?.name ?? '');
+  const [role, setRole] = useState(initial?.role ?? '');
+  const [schedule, setSchedule] = useState(initial?.schedule ?? '');
+  const [timezone, setTimezone] = useState(initial?.timezone ?? 'UTC');
+  const [status, setStatus] = useState<RoutineStatus>(initial?.status ?? 'enabled');
+  const field = (setter: (value: string) => void) => (e: Event) => setter((e.currentTarget as HTMLInputElement).value);
+  const save = (e: Event) => {
+    e.preventDefault();
+    onSave({ name: name.trim(), role, schedule: schedule.trim(), timezone: timezone.trim(), status });
+  };
+  return (
+    <form class="form" onSubmit={save}>
+      <Field label="Name"><input required value={name} onInput={field(setName)} /></Field>
+      <Field label="Role">
+        <select required value={role} onChange={field(setRole)}>
+          <option value="">Choose a role</option>
+          {initial && !roles.some((r) => r.slug === initial.role) && <option value={initial.role}>{initial.role}</option>}
+          {roles.map((r) => <option key={r.slug} value={r.slug}>{r.name}</option>)}
+        </select>
+      </Field>
+      <Field label="Schedule"><input required value={schedule} onInput={field(setSchedule)} /></Field>
+      <Field label="Timezone" hint="Use an IANA name such as America/Los_Angeles.">
+        <input required value={timezone} onInput={field(setTimezone)} />
+      </Field>
+      <Field label="Status">
+        <select value={status} onChange={(e) => setStatus(e.currentTarget.value as RoutineStatus)}>
+          <option value="enabled">Active</option><option value="paused">Paused</option>
+        </select>
+      </Field>
+      <div class="row"><Button type="submit" kind="primary" busy={busy}>{initial ? 'Save routine' : 'Create routine'}</Button></div>
+    </form>
+  );
+}
+
+function RoutineInspector({ id, roles, rolesError, retryRoles, onMutation }: {
+  id: string;
+  roles: RoleChoice[] | undefined;
+  rolesError: string | null;
+  retryRoles: () => unknown;
+  onMutation: () => unknown;
+}) {
+  const creating = id === 'new';
+  const [editing, setEditing] = useState(creating);
+  const read = useData(async () => {
+    if (creating) return null;
+    try {
+      return await api<RoutineDetail>(routineHref(id));
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) return null;
+      throw err;
+    }
+  }, [id]);
+  const act = useAction();
+  const routine = read.data;
+  if (read.loading && routine === undefined) return <Skeleton label="Loading routine" />;
+  if (read.error) return <Retry error={read.error} onRetry={read.reload} />;
+  if (!creating && !routine) return <><Empty>Routine not found.</Empty><a href="/routines">Back to routines</a></>;
+
+  const changeStatus = () => {
+    if (!routine || act.busy) return;
+    void act.run(async () => {
+      await post('/routines', { id, rev: routine.rev, status: routine.status === 'enabled' ? 'paused' : 'enabled' });
+      await read.reload();
+      await onMutation();
+    });
+  };
+  const archive = () => {
+    if (!routine || act.busy || !window.confirm('Archive this routine?')) return;
+    void act.run(async () => {
+      await post('/archive', { type: 'routine', id });
+      navigate('/routines');
+      await onMutation();
+    });
+  };
+
+  return (
+    <section class="routine-inspector" aria-labelledby="routine-heading">
+      <h2 id="routine-heading">{creating ? 'New routine' : routine?.name}</h2>
+      {act.error && <Alert>{act.error} <Button onClick={() => void read.reload()}>Reload routine</Button></Alert>}
+      {editing ? (
+        rolesError ? <Retry error={rolesError} onRetry={retryRoles} /> : !roles ? <Skeleton label="Loading roles" /> :
+        <RoutineForm key={routine?.rev ?? 'new'} initial={routine ?? undefined} roles={roles} busy={act.busy} onSave={(form) => {
+          if (act.busy) return;
+          void act.run(async () => {
+            const { role, ...fields } = form;
+            const saved = await post<{ id: string }>('/routines', routine
+              ? { ...fields, ...(role !== routine.role ? { role } : {}), id, rev: routine.rev }
+              : form);
+            if (creating) navigate(routineHref(saved.id), true);
+            else {
+              setEditing(false);
+              await read.reload();
+            }
+            await onMutation();
+          });
+        }} />
+      ) : routine && (
+        <>
+          <dl class="routine-fields">
+            <dt>Status</dt><dd><Badge tone={routine.status === 'paused' ? 'warn' : 'neutral'}>{routine.archived ? 'Archived' : statusLabel(routine.status)}</Badge></dd>
+            <dt>Role</dt><dd><a href={`/roles/${enc(routine.role)}`}>{roles?.find((r) => r.slug === routine.role)?.name ?? routine.role}</a></dd>
+            <dt>Schedule</dt><dd>{routine.schedule}</dd>
+            <dt>Timezone</dt><dd>{routine.timezone}</dd>
+            <dt>Last run</dt><dd><Time at={routine.last_run_at} /></dd>
+            {routine.last_run_result && <><dt>Last result</dt><dd class="routine-result">{routine.last_run_result}</dd></>}
+          </dl>
+          {!routine.archived && (
+            <div class="row"><Button kind="primary" onClick={() => setEditing(true)}>Edit routine</Button>
+              <Button onClick={changeStatus} busy={act.busy}>{routine.status === 'enabled' ? 'Pause' : 'Resume'}</Button>
+              <Button kind="quiet" onClick={archive} busy={act.busy}>Archive</Button></div>
+          )}
+          <h3>Comments</h3>
+          <ul class="routine-comments"><RoutineItem routine={routine} link={false} /></ul>
+        </>
+      )}
+      {editing && !creating && <Button kind="quiet" busy={act.busy} onClick={() => setEditing(false)}>Cancel editing</Button>}
+    </section>
+  );
+}
+
+export function RoutinesScreen({ id }: { id?: string }) {
+  const [status, setStatus] = useState<'' | RoutineStatus>('');
+  const [role, setRole] = useState('');
+  const [offset, setOffset] = useState(0);
+  const args = new URLSearchParams();
+  if (status) args.set('status', status);
+  if (role) args.set('role', role);
+  if (offset) args.set('offset', String(offset));
+  const query = args.toString();
+  const list = useData(() => api<RoutineList>(`/routines${query ? `?${query}` : ''}`), [query]);
+  const roles = useData(() => api<{ roles: RoleChoice[] }>('/choices'));
+
+  return (
+    <Page title="Routines" actions={<a class="btn btn-primary" href="/routines/new">New routine</a>}>
+      {id && <a class="routine-back btn btn-quiet" href="/routines">Back to routines</a>}
+      <div class={`routine-layout${id ? ' routine-selected' : ''}`}>
+        <section class="routine-list" aria-label="Routine list">
+          <div class="routine-filters">
+            <div class="row" role="group" aria-label="Status filter">
+              {(['', 'enabled', 'paused'] as const).map((value) => (
+                <Button key={value} kind={status === value ? 'primary' : 'quiet'} aria-pressed={status === value} onClick={() => { setStatus(value); setOffset(0); }}>
+                  {value ? statusLabel(value) : 'All'}
+                </Button>
+              ))}
+            </div>
+            {roles.error ? <Retry error={roles.error} onRetry={roles.reload} /> :
+              <label>Role <select value={role} onChange={(e) => { setRole(e.currentTarget.value); setOffset(0); }}>
+                <option value="">All roles</option>
+                {(roles.data?.roles ?? []).map((r) => <option key={r.slug} value={r.slug}>{r.name}</option>)}
+              </select></label>}
+          </div>
+          {list.loading ? <Skeleton label="Loading routines" /> : list.error ? <Retry error={list.error} onRetry={list.reload} /> :
+            !list.data?.routines.length ? <Empty>{status || role ? 'No routines match these filters.' : 'No routines yet.'}</Empty> :
+              <ul class="routine-list-rows">
+                {list.data.routines.map((r) => (
+                  <li key={r.id}><a class="routine-row" href={routineHref(r.id)} aria-current={id === r.id ? 'page' : undefined}>
+                    <strong>{r.name}</strong><span>{roles.data?.roles.find((choice) => choice.slug === r.role)?.name ?? r.role}</span>
+                    <span class="muted">{r.schedule}</span><span><Badge tone={r.status === 'paused' ? 'warn' : 'neutral'}>{statusLabel(r.status)}</Badge></span>
+                    <span class="muted">Last run: <Time at={r.last_run_at} /></span>
+                  </a></li>
+                ))}
+              </ul>}
+          {(offset > 0 || list.data?.next_offset != null) && <div class="row">
+            {offset > 0 && <Button onClick={() => setOffset(Math.max(0, offset - 200))}>Previous page</Button>}
+            {list.data?.next_offset != null && <Button onClick={() => setOffset(list.data!.next_offset!)}>Next page</Button>}
+          </div>}
+        </section>
+        {id && <Card><RoutineInspector key={id} id={id} roles={roles.data?.roles} rolesError={roles.error} retryRoles={roles.reload} onMutation={list.reload} /></Card>}
+      </div>
+    </Page>
+  );
+}
