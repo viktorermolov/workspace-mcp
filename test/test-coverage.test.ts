@@ -27,7 +27,10 @@ function fixture(t: TestContext) {
     return git('rev-parse', 'HEAD');
   };
   const run = (...args: string[]) => {
-    const result = spawnSync(process.execPath, ['scripts/test-coverage.ts', ...args], { cwd, encoding: 'utf8' });
+    // The fixture needs a fresh test runner, not the parent test's recursive-run guard.
+    const env = { ...process.env };
+    delete env.NODE_TEST_CONTEXT;
+    const result = spawnSync(process.execPath, ['scripts/test-coverage.ts', ...args], { cwd, encoding: 'utf8', env });
     assert.ifError(result.error);
     return { status: result.status, output: result.stdout + result.stderr };
   };
