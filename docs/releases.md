@@ -75,3 +75,71 @@ When the product owner designates a later stable line, together with that line's
 4. After the new line is designated, do not expect further 0.8.x patches.
 
 Going back to an older release after a migration means restoring the pre-migration backup ([Undoing an upgrade](backups.md#undoing-an-upgrade)).
+
+## Release QA and hotfixes
+
+The release PR review and permission to merge are separate from permission to publish. On
+`master`, before build and again before the first version tag, the release workflow requires
+a successful commit status with context `workspace-mcp/release-qa` from an authorized recorder,
+on the **exact SHA that will be tagged**. A PASS on a PR head does not carry over to a
+different merge or squash commit. There is no implicit approval from a green CI run.
+
+### One-time setup
+
+An administrator sets these repository Actions variables (comma-separated GitHub logins):
+
+| Variable | Required for |
+| --- | --- |
+| `RELEASE_QA_RECORDERS` | Normal releases and hotfix follow-up; identifies the GitHub accounts or GitHub App bot accounts allowed to record the release QA status. |
+| `RELEASE_QA_REVIEWERS` | Release PR notifications and hotfix tracking; identifies the GitHub users that receive the mention. |
+| `RELEASE_HOTFIX_APPROVERS` | Hotfixes only; identifies owners or their explicitly authorized deputies who may manually dispatch one. |
+
+Use a distinct QA recorder identity with the least privilege needed to read the repository and
+write commit statuses. A reviewer who shares the release author's GitHub identity cannot be
+distinguished by this mechanism. The workflow's own token does not have status-write permission.
+If the recorder or reviewers change, update the variables as an administrative decision, not in a PR.
+
+### Normal release
+
+1. The notification workflow detects the release metadata edits in an opened, reopened, or
+   ready-for-review release PR and mentions the configured QA reviewers on that PR. Open the
+   release PR with those edits in place, or open it as a draft and mark it ready after the edits.
+2. Follow the separate [merging rules](../CONTRIBUTING.md#releasing). After merge, QA verifies the
+   resulting `master` commit. If QA passes, the authorized recorder uses its own credentials:
+   ```sh
+   SHA='<full QA-reviewed master commit SHA>'
+   gh api --method POST "repos/viktorermolov/workspace-mcp/statuses/$SHA" \
+     -f context='workspace-mcp/release-qa' -f state=success \
+     -f description='QA PASS on this exact release commit'
+   ```
+   A newer non-green status in the same context from an authorized recorder supersedes that PASS.
+3. Re-run the blocked release workflow on that exact commit. Do not merge other PRs until the
+   release is published. A new commit requires its own PASS.
+
+### Hotfix exception
+
+An authorized approver may manually dispatch the **release** workflow on `master` with
+`hotfix` enabled and a short public reason. All non-QA checks still apply. Before first
+version-tag publication, the workflow opens a linked GitHub tracking issue, mentions QA, and
+records the exact SHA, reason, approver and 24-hour deadline. The clock starts immediately before
+publication, conservatively even if publication is delayed or fails. Re-runs reuse that
+window; they do not reset the clock. If the tracker cannot be created, the tags are not published.
+
+QA records the same exact-SHA status within 24 hours. The follow-up workflow runs hourly and
+can also be run manually. It closes the tracking issue only on a timely PASS. If the deadline
+is missed, the issue is marked operationally as an incident by a comment that notifies QA;
+keep it open until the response is documented. A late PASS does not erase a missed deadline.
+
+### Release incidents
+
+If any artifact is published without a timely authorized PASS or a still-valid tracked hotfix
+exception, treat it as an incident immediately. For release actions performed outside this
+workflow, the operator who discovers the publication must open the incident themselves.
+The normal release workflow does not provide an exception switch for unattended pushes.
+
+1. Pause rollout and notify the owner and QA. Record version, exact commit, image digest,
+   observed publication time, reason and impact in a tracked issue. Keep secrets out of it.
+2. QA verifies that exact commit and records the result. Record the timeline and disposition in
+   the issue. A late confirmation is remedial evidence, not retroactive authorization.
+3. If the artifact is unsafe or QA fails, keep rollout halted and follow the documented
+   upgrade/rollback procedure. Ship a new version if needed. Do not move immutable tags.

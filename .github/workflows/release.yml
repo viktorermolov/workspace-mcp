@@ -5,7 +5,7 @@ name: release
 # yet. If so, this run releases that exact commit; otherwise it ends after the guard. In order:
 #   guard    the run is on master; if the package.json version is already released, the run ends here;
 #            otherwise it needs CHANGELOG notes, a matching package-lock.json, and no git tag elsewhere
-#            and no registry tag for it yet
+#            and no registry tag for it yet; requires exact-commit QA PASS (or an authorized hotfix)
 #   ci       the full CI (typecheck, unit tests, UI build, tree check, e2e) on the same commit
 #   build    per architecture: builds the image with SBOM and provenance, pushes it by digest (no tag),
 #            then pulls exactly that digest and runs the smoke test and the upgrade test from the previous release
@@ -19,6 +19,15 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
+    inputs:
+      hotfix:
+        description: Emergency release before QA PASS (authorized approvers only)
+        type: boolean
+        default: false
+      hotfix_reason:
+        description: Required public justification for an emergency release
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -37,6 +46,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      statuses: read
     outputs:
       release: ${{ steps.check.outputs.release }}
       version: ${{ steps.check.outputs.version }}
@@ -54,6 +64,10 @@ jobs:
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_QA_RECORDERS: ${{ vars.RELEASE_QA_RECORDERS }}
+          RELEASE_HOTFIX_APPROVERS: ${{ vars.RELEASE_HOTFIX_APPROVERS }}
+          HOTFIX: ${{ inputs.hotfix }}
+          HOTFIX_REASON: ${{ inputs.hotfix_reason }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$*"; exit 1; }
@@ -75,6 +89,7 @@ jobs:
             || fail "package.json names ${VERSION}, which is not released, but CHANGELOG.md has no non-empty section \"## [${VERSION}]\"."
           LOCK="$(node -p 'const l=require("./package-lock.json"); l.version + " " + l.packages[""].version')"
           [ "$LOCK" = "${VERSION} ${VERSION}" ] || fail "package-lock.json has version ${LOCK}, expected ${VERSION}."
+          node scripts/release-qa.ts authorize "$GITHUB_SHA"
           if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
             COMMIT="$(git rev-parse "refs/tags/${TAG}^{commit}")"
             [ "$COMMIT" = "$GITHUB_SHA" ] || fail "The git tag ${TAG} already exists on ${COMMIT}, not on ${GITHUB_SHA}."
@@ -194,6 +209,8 @@ jobs:
       contents: read
       packages: write
       id-token: write # keyless cosign signature
+      statuses: read
+      issues: write # emergency tracker, before the first public tag
     outputs:
       digest: ${{ steps.tags.outputs.digest }}
       latest: ${{ steps.tags.outputs.latest }}
@@ -268,6 +285,20 @@ jobs:
             --certificate-github-workflow-sha "$GITHUB_SHA" \
             "${IMAGE}@${DIGEST}" >/dev/null
           echo "Signed and verified ${IMAGE}@${DIGEST}"
+      - name: Recheck exact release authorization before tagging the image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_QA_RECORDERS: ${{ vars.RELEASE_QA_RECORDERS }}
+          RELEASE_QA_REVIEWERS: ${{ vars.RELEASE_QA_REVIEWERS }}
+          RELEASE_HOTFIX_APPROVERS: ${{ vars.RELEASE_HOTFIX_APPROVERS }}
+          HOTFIX: ${{ inputs.hotfix }}
+          HOTFIX_REASON: ${{ inputs.hotfix_reason }}
+        run: |
+          set -euo pipefail
+          MODE="$(node scripts/release-qa.ts authorize "$GITHUB_SHA")"
+          if [ "$MODE" = hotfix ]; then
+            node scripts/release-qa.ts track-hotfix "$GITHUB_SHA" "$TAG"
+          fi
       - name: Tag the signed image
         id: tags
         env:
@@ -314,6 +345,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      issues: read
+      statuses: read
     env:
       VERSION: ${{ needs.guard.outputs.version }}
       LATEST: ${{ needs.publish.outputs.latest }}
@@ -326,6 +359,20 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
+      - name: Recheck exact release authorization before creating the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_QA_RECORDERS: ${{ vars.RELEASE_QA_RECORDERS }}
+          RELEASE_QA_REVIEWERS: ${{ vars.RELEASE_QA_REVIEWERS }}
+          RELEASE_HOTFIX_APPROVERS: ${{ vars.RELEASE_HOTFIX_APPROVERS }}
+          HOTFIX: ${{ inputs.hotfix }}
+          HOTFIX_REASON: ${{ inputs.hotfix_reason }}
+        run: |
+          set -euo pipefail
+          MODE="$(node scripts/release-qa.ts authorize "$GITHUB_SHA")"
+          if [ "$MODE" = hotfix ]; then
+            node scripts/release-qa.ts check-hotfix "$GITHUB_SHA" "$TAG"
+          fi
       - name: Create the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
