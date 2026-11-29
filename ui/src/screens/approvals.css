@@ -9,7 +9,7 @@
 .approvals-tabs a[aria-current], .approvals-filters a[aria-current] {
   background: var(--accent-soft); border-color: var(--accent); font-weight: 600;
 }
-.approvals-inbox > section { min-width: 0; }
+.approvals-reviews > section { min-width: 0; }
 .approvals .btn { min-height: 44px; }
 .approvals .change, .approvals .review-card { overflow-wrap: anywhere; scroll-margin-top: 1rem; }
 .approvals .change-head { flex-wrap: wrap; }

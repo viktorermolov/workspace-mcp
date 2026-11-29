@@ -25,28 +25,35 @@ export function LegacyReviewsRedirect() {
 
 export function ApprovalsScreen({ onReviewed }: { onReviewed?: () => void }) {
   const { query } = useLocation();
-  const feedTab = query.get('tab') === 'feed';
-  const q = new URLSearchParams(query);
-  q.delete('tab');
-  const inbox = q.size ? `/changes?${q}` : '/changes';
-  q.set('tab', 'feed');
-  const feed = useChangesFeed();
   const fragment = location.hash.slice(1);
+  const tab = query.get('tab');
+  const changesTab = tab === 'changes' || tab === 'feed' || fragment.startsWith('change-');
+  const reviewsQuery = new URLSearchParams(query);
+  reviewsQuery.delete('tab');
+
   return (
     <Page title="Approvals">
       <div class="approvals">
         <nav class="approvals-tabs" aria-label="Approvals views">
-          <a href={inbox} aria-current={!feedTab ? 'page' : undefined}>Inbox</a>
-          <a href={`/changes?${q}`} aria-current={feedTab ? 'page' : undefined}>Feed</a>
+          <a href={reviewsQuery.size ? `/changes?${reviewsQuery}` : '/changes'} aria-current={!changesTab ? 'page' : undefined}>Reviews</a>
+          <a href="/changes?tab=changes" aria-current={changesTab ? 'page' : undefined}>Changes</a>
         </nav>
-        {feedTab ? (
-          <><h2>Changes feed</h2><ChangesFeedPanel feed={feed} onReviewed={onReviewed} /></>
-        ) : (
-          <Inbox filter={reviewFilter(query.get('status'))} fragment={fragment} feed={feed} onReviewed={onReviewed} />
+        {changesTab ? <Changes fragment={fragment} onReviewed={onReviewed} /> : (
+          <Reviews filter={reviewFilter(query.get('status'))} fragment={fragment} onReviewed={onReviewed} />
         )}
-        {feedTab && fragment.startsWith('change-') && <ScrollToItem id={fragment} ready={Boolean(feed.data)} />}
       </div>
     </Page>
+  );
+}
+
+function Changes({ fragment, onReviewed }: { fragment: string; onReviewed?: () => void }) {
+  const feed = useChangesFeed();
+  return (
+    <>
+      <h2>Unreviewed changes</h2>
+      <ChangesFeedPanel feed={feed} onReviewed={onReviewed} />
+      {fragment.startsWith('change-') && <ScrollToItem id={fragment} ready={Boolean(feed.data)} />}
+    </>
   );
 }
 
@@ -57,10 +64,9 @@ function ScrollToItem({ id, ready }: { id: string; ready: boolean }) {
   return null;
 }
 
-function Inbox({ filter, fragment, feed, onReviewed }: {
+function Reviews({ filter, fragment, onReviewed }: {
   filter: ReviewFilter;
   fragment: string;
-  feed: ReturnType<typeof useChangesFeed>;
   onReviewed?: () => void;
 }) {
   const status = filter === 'waiting' ? 'open,answered' : filter;
@@ -80,11 +86,11 @@ function Inbox({ filter, fragment, feed, onReviewed }: {
   const reviewComments = list.data?.comments ?? [];
   const visibleComments = list.data?.linked ? [list.data.linked, ...reviewComments] : reviewComments;
   const changed = async () => {
-    await Promise.all([list.reload(), feed.reload()]);
+    await list.reload();
     onReviewed?.();
   };
   return (
-    <div class="stack approvals-inbox">
+    <div class="stack approvals-reviews">
       <section aria-labelledby="approval-reviews" aria-busy={list.loading}>
         <h2 id="approval-reviews">Reviews</h2>
         <nav class="approvals-filters" aria-label="Review status">
@@ -113,13 +119,7 @@ function Inbox({ filter, fragment, feed, onReviewed }: {
           </>
         )}
       </section>
-      {Boolean(feed.error || feed.loading || feed.data?.items.length) && (
-        <section aria-labelledby="approval-changes">
-          <h2 id="approval-changes">Unreviewed changes</h2>
-          <ChangesFeedPanel feed={feed} onReviewed={onReviewed} showEmpty={false} />
-        </section>
-      )}
-      {loaded && !list.data?.linkError && !list.data?.linked && filter === 'waiting' && !reviewComments.length && feed.data && !feed.data.items.length && !feed.loading && !feed.error && (
+      {loaded && !list.data?.linkError && !visibleComments.length && filter === 'waiting' && (
         <Empty>Nothing needs a decision.</Empty>
       )}
     </div>
