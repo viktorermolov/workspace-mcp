@@ -14,6 +14,7 @@ const ICONS = {
   projects: 'M12 2 2 7l10 5 10-5-10-5ZM2 12l10 5 10-5M2 17l10 5 10-5',
   agents: 'M17 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M17 4a4 4 0 0 1 0 8m4 9v-2a4 4 0 0 0-3-4M14 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
   tasks: 'M6 5H4v16h16V5h-2M8 3h8v4H8zM8 14l3 3 5-6',
+  changes: 'M9 3H5v18h14V7l-4-4H9ZM14 3v5h5M8 12h8M8 16h8',
   routines: 'M12 7v5l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z',
 } as const;
 const WORK: { key: ActiveStatus; label: string }[] = [
@@ -96,9 +97,9 @@ export function OverviewScreen() {
                     <li><a href="/routines?status=enabled"><span>Active</span><strong>{data.routines.enabled}</strong></a></li>
                     <li><a href="/routines?status=paused"><span>Paused</span><strong>{data.routines.paused}</strong></a></li>
                   </ul>
-                  {data.routines.recent_runs.length > 0 && (
+                  {data.routines.recent_runs.length === 0 ? <p class="muted">No runs recorded yet.</p> : (
                     <>
-                      <h3>Recent runs</h3>
+                      <h3>Last run{data.routines.recent_runs.length > 1 ? "s" : ""}</h3>
                       <ul class="overview-rows">
                         {data.routines.recent_runs.map((r) => (
                           <li key={r.id}><a href={`/routines/${enc(r.id)}`}><span>{r.name}</span><Time at={r.last_run_at} /></a></li>
@@ -110,7 +111,14 @@ export function OverviewScreen() {
               )}
             </Card>
           </div>
-          <nav class="overview-links" aria-label="Workspace shortcuts"><a href="/tasks">All tasks</a><a href="/routines">All routines</a><a href="/changes">Go to Changes</a></nav>
+          <section aria-labelledby="overview-tools">
+            <h2 id="overview-tools">Tools</h2>
+            <nav class="overview-tools" aria-label="Workspace shortcuts">
+              <Shortcut href="/tasks" label="Tasks" icon="tasks" />
+              <Shortcut href="/routines" label="Routines" icon="routines" />
+              <Shortcut href="/changes?tab=changes" label="Changes" icon="changes" />
+            </nav>
+          </section>
         </div>
       ) : null}
     </Page>
@@ -122,6 +130,15 @@ function Count({ href, label, value, icon }: { href: string; label: string; valu
     <a class="overview-count" href={href}>
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d={ICONS[icon]} /></svg>
       <span class="overview-count-copy"><span>{label}</span><strong>{value}</strong></span>
+    </a>
+  );
+}
+
+function Shortcut({ href, label, icon }: { href: string; label: string; icon: keyof typeof ICONS }) {
+  return (
+    <a class="overview-count overview-tool" href={href}>
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d={ICONS[icon]} /></svg>
+      <strong>{label}</strong>
     </a>
   );
 }

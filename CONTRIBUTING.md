@@ -33,6 +33,8 @@ npx playwright install chromium && npm run test:e2e   # interface flows with a v
 docker build -t workspace-mcp:local . && scripts/container-smoke.sh workspace-mcp:local
 ```
 
+For dashboard UI changes, attach fresh screenshots from a synthetic workspace for every affected screen. Capture the viewport at **375 × 812** and **1280 × 800** (CSS pixels, one device pixel per CSS pixel), not the full page. In Playwright use `page.setViewportSize({ width, height })` and `page.screenshot({ fullPage: false })`. If an affected control starts below the fold, take an additional viewport capture after scrolling to it. The mobile tab bar should stay at the viewport bottom in every capture.
+
 ## Guidelines
 
 - **Tests check real behaviour.** Add or update tests with every change. Never weaken or skip an existing test to make a change pass.

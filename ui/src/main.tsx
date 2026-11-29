@@ -153,7 +153,13 @@ function Shell({ path }: { path: string }) {
       </a>
       <nav class="sidebar" aria-label="Main">
         <a class="side-brand" href="/">
-          <img src="/favicon.svg" alt="" width="28" height="28" /> Workspace
+          <svg class="side-mark" aria-hidden="true" width="28" height="28" viewBox="0 0 64 64">
+            <rect width="64" height="64" rx="14" fill="var(--accent)" />
+            <g fill="none" stroke="var(--accent-text)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="20" cy="22" r="6" /><circle cx="44" cy="22" r="6" /><circle cx="32" cy="44" r="6" />
+              <path d="M24 27l5 12M40 27l-5 12M26 22h12" />
+            </g>
+          </svg> Workspace
         </a>
         {DESKTOP.map((t) => (
           <a key={t.href} href={t.href} class={isActive(path, t) ? 'on' : ''} aria-current={isActive(path, t) ? 'page' : undefined} aria-description={t.href === CHANGES.href && unread ? `${unread > 99 ? '99 or more' : unread} pending items` : undefined}>
