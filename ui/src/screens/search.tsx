@@ -11,7 +11,8 @@ const categories = {
   agent: { label: 'Agents', route: '/agents/' },
 };
 type Category = keyof typeof categories;
-type Hit = { id: string; title: string; snippet?: string; status?: string };
+type Part = { text: string; match: boolean };
+type Hit = { id: string; title: string; title_parts?: Part[]; snippet?: string; snippet_parts?: Part[]; status?: string };
 type Group = { type: Category; results: Hit[]; total: number; total_exact: boolean; next_cursor: string | null };
 type Results = { groups: Group[] };
 
@@ -42,6 +43,10 @@ export function SearchShortcut() {
     return () => window.removeEventListener('keydown', open);
   }, []);
   return null;
+}
+
+function renderParts(parts: Part[] | undefined, fallback: string) {
+  return parts ? parts.map((part, index) => part.match ? <mark key={index}>{part.text}</mark> : part.text) : fallback;
 }
 
 export function SearchScreen() {
@@ -114,8 +119,8 @@ export function SearchScreen() {
                     {group.results.map((hit) => (
                       <li key={hit.id}>
                         <a href={categories[group.type].route + enc(hit.id)}>
-                          <strong>{hit.title}</strong>
-                          {hit.snippet && <span class="muted">{hit.snippet}</span>}
+                          <strong>{renderParts(hit.title_parts, hit.title)}</strong>
+                          {hit.snippet && <span class="muted">{renderParts(hit.snippet_parts, hit.snippet)}</span>}
                         </a>
                       </li>
                     ))}

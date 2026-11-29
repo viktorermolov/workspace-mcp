@@ -26,17 +26,32 @@ test('workspace-wide search is owner-only and searches the four record kinds wit
   const response = await owner.fetch(endpoint + '?q=ATLA');
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('cache-control'), 'no-store');
-  const { groups } = await response.json() as { groups: { type: string; results: { id: string; snippet?: string }[] }[] };
+  const { groups } = await response.json() as { groups: { type: string; results: { id: string; snippet?: string; title_parts: { text: string; match: boolean }[]; snippet_parts?: { text: string; match: boolean }[] }[] }[] };
   assert.deepEqual(groups.map((group) => [group.type, group.results.map((hit) => hit.id)]), [
     ['task', [task.id]], ['document', [document.id]], ['role', [role.id]], ['agent', [agent.id]],
   ]);
   const docHit = groups.find((group) => group.type === 'document')!.results[0]!;
+  const marks = (part: { text: string; match: boolean }[] = []) => part.filter((p) => p.match).map((p) => p.text);
+  assert.deepEqual(marks(docHit.snippet_parts), ['Atlas']);
+  assert.deepEqual(marks(groups.find((g) => g.type === 'task')!.results[0]!.title_parts), ['Atlas']);
+  assert.deepEqual(marks(groups.find((g) => g.type === 'agent')!.results[0]!.title_parts), ['Átlas']);
+  assert.deepEqual(marks(groups.find((g) => g.type === 'role')!.results[0]!.snippet_parts), ['atlas']);
+  assert.equal(docHit.snippet_parts?.map((p) => p.text).join(''), docHit.snippet);
   assert.equal(docHit.snippet, 'The [Atlas] rollout is due [Friday]. <b>Literal</b>.');
   assert.equal(groups.find((group) => group.type === 'role')!.results[0]!.snippet?.trim(), 'atlas-planner');
   const search = await call<any>(client, 'search', { query: 'atlas' });
-  assert.equal(search.results.find((hit: { id: string }) => hit.id === document.id)?.snippet,
-    'The [[Atlas]] rollout is due [Friday]. <b>Literal</b>.', 'MCP keeps the original bracketed format');
+  const mcpDoc = search.results.find((hit: { id: string }) => hit.id === document.id);
+  assert.equal(mcpDoc?.snippet, 'The [[Atlas]] rollout is due [Friday]. <b>Literal</b>.', 'MCP keeps the original bracketed format');
+  assert.ok(!('snippet_parts' in mcpDoc), 'MCP keeps the original result fields');
   assert.ok(!search.results.some((hit: { type: string }) => hit.type === 'agent'), 'do not add owner agent data to MCP search');
+
+  const seeded = await create('documents', { title: 'Sentinel test', body: 'Original literal passage' });
+  // Seed the index directly: normal document input sanitizes control characters.
+  run(env.svc.db, "UPDATE search_fts SET body = ? WHERE entity_type = 'document' AND entity_id = ?",
+    'Atlas \u0001literal\u0002 [original]', seeded.id);
+  const [collision] = (await owner.json(endpoint + '?q=literal&type=document')).groups[0].results;
+  assert.deepEqual(collision.snippet_parts, [{ text: collision.snippet, match: false }]);
+  assert.equal(collision.snippet, 'Atlas \u0001literal\u0002 [original]');
 
   assert.deepEqual(await owner.json(endpoint), { groups: [] });
   assert.equal((await owner.fetch(endpoint + '?q=!!!')).status, 400);

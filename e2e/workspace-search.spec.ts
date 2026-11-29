@@ -9,7 +9,7 @@ test('workspace search: shell entry, keyboard, grouped results, filters, links a
     const create = (kind: string, json: Record<string, unknown>) => owner.json<{ id: string }>('/api/owner/' + kind, { json });
     const role = await create('roles', { name: 'Atlas Editor' });
     const task = await create('tasks', { title: 'Publish Atlas' });
-    const doc = await create('documents', { title: 'Launch guide', body: 'The Atlas rollout is due [Friday]. <b>Literal</b>.' });
+    const doc = await create('documents', { title: 'Launch guide', body: 'The [Atlas] rollout is due [Friday]. <b>Literal</b>.' });
     await connectAgent(server, owner, 'Synthetic platform');
     const { connections } = await owner.json<{ connections: { client_id: string }[] }>('/api/owner/connections');
     const agent = await create('agents', { name: 'Atlas Runner', platform: connections[0]!.client_id });
@@ -32,13 +32,33 @@ test('workspace search: shell entry, keyboard, grouped results, filters, links a
       await expect(page.getByRole('link', { name: new RegExp(title) })).toHaveAttribute('href', href);
     }
     const docResult = page.getByRole('link', { name: /Launch guide/ });
-    await expect(docResult).toContainText('The Atlas rollout is due [Friday]. <b>Literal</b>.');
+    await expect(docResult).toContainText('The [Atlas] rollout is due [Friday]. <b>Literal</b>.');
     await expect(docResult.locator('b')).toHaveCount(0);
     await expect(page.getByRole('link', { name: /Atlas Editor/ })).toContainText('atlas-editor');
     await expect(page.getByRole('link', { name: /Atlas Editor/ })).not.toContainText('[atlas]');
+    for (const title of ['Publish Atlas', 'Launch guide', 'Atlas Editor', 'Atlas Runner']) {
+      await expect(page.getByRole('link', { name: new RegExp(title) }).locator('mark').first()).toHaveText(/^atlas$/i);
+    }
+    await expect(docResult.locator('mark')).toHaveCount(1);
     await expect(page).toHaveURL(/\/search\?q=atlas$/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-    if (process.env.WORKSPACE_SEARCH_SCREENSHOTS === '1') await page.screenshot({ path: info.outputPath('workspace-search.png'), fullPage: false });
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((name) => document.documentElement.setAttribute('data-theme', name), theme);
+      const ratio = await docResult.locator('mark').evaluate((mark) => {
+        const styles = getComputedStyle(mark);
+        const luminance = (color: string) => {
+          const rgb = color.match(/\d+/g)!.slice(0, 3).map((x) => Number(x) / 255)
+            .map((x) => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4);
+          return rgb[0]! * .2126 + rgb[1]! * .7152 + rgb[2]! * .0722;
+        };
+        const values = [luminance(styles.color), luminance(styles.backgroundColor)];
+        return (Math.max(...values) + .05) / (Math.min(...values) + .05);
+      });
+      expect(ratio).toBeGreaterThanOrEqual(4.5);
+      if (process.env.WORKSPACE_SEARCH_SCREENSHOTS === '1') {
+        await page.screenshot({ path: info.outputPath(`workspace-search-${theme}.png`) });
+      }
+    }
     await page.getByRole('navigation', { name: 'Search categories' }).getByRole('link', { name: 'Agents' }).click();
     await expect(page.getByRole('link', { name: /Atlas Runner/ })).toBeVisible();
     await expect(page.getByRole('link', { name: /Publish Atlas/ })).toHaveCount(0);

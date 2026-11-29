@@ -1,19 +1,27 @@
 import { all, type DB } from '../db/db.ts';
 import { ftsQuery, invalid } from '../domain/core.ts';
-import { search } from '../domain/views.ts';
+import { search, type SearchPart } from '../domain/views.ts';
 
 const kinds = ['task', 'document', 'role', 'agent'] as const;
 type Kind = (typeof kinds)[number];
 const pageSize = 12;
 const maxQueryLength = 200;
 
+const normalize = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+
 function words(text: string): string[] {
-  return text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [];
+  return normalize(text).match(/[\p{L}\p{N}_]+/gu) ?? [];
 }
 
-function searchAgents(db: DB, memberId: string, query: string, cursor?: string) {
+function matchWords(text: string, tokens: string[]): SearchPart[] {
+  return text.split(/([\p{L}\p{M}\p{N}_]+)/gu).map((part, index) => ({
+    text: part,
+    match: index % 2 === 1 && tokens.some((token) => normalize(part).startsWith(token)),
+  })).filter((part) => part.text.length > 0);
+}
+
+function searchAgents(db: DB, memberId: string, tokens: string[], cursor?: string) {
   // Keep agent lookup owner-only without adding agents to the shared MCP search index.
-  const tokens = words(query).slice(0, 12);
   const offset = cursor === undefined ? 0 : Number(cursor);
   if (!Number.isSafeInteger(offset) || offset < 0 || (cursor !== undefined && !/^\d+$/.test(cursor))) {
     throw invalid('Invalid search cursor.');
@@ -26,7 +34,7 @@ function searchAgents(db: DB, memberId: string, query: string, cursor?: string) 
     return tokens.every((token) => haystack.some((word) => word.startsWith(token)));
   });
   return {
-    results: hits.slice(offset, offset + pageSize).map((a) => ({ type: 'agent', id: a.id, title: a.name, snippet: '@' + a.slug })),
+    results: hits.slice(offset, offset + pageSize).map((a) => ({ type: 'agent', id: a.id, title: a.name, snippet: '@' + a.slug, snippet_parts: matchWords('@' + a.slug, tokens) })),
     total: hits.length,
     total_exact: true,
     next_cursor: offset + pageSize < hits.length ? String(offset + pageSize) : null,
@@ -42,13 +50,14 @@ export function ownerWorkspaceSearch(db: DB, memberId: string, input: { query?: 
   if (!query) return { groups: [] };
   if (!ftsQuery(query) || !words(query).length) throw invalid('Enter a word or number to search.');
 
+  const tokens = words(query).slice(0, 12);
   const selected = type ? [type as Kind] : kinds;
   return {
     groups: selected.map((kind) => {
       const page = kind === 'agent'
-        ? searchAgents(db, memberId, query, input.cursor)
-        : search(db, memberId, { query, types: [kind], cursor: input.cursor, limit: pageSize }, 'plain');
-      return { type: kind, results: page.results, total: page.total, total_exact: page.total_exact, next_cursor: page.next_cursor };
+        ? searchAgents(db, memberId, tokens, input.cursor)
+        : search(db, memberId, { query, types: [kind], cursor: input.cursor, limit: pageSize }, 'parts');
+      return { type: kind, results: page.results.map((hit) => ({ ...hit, title_parts: matchWords(hit.title, tokens) })), total: page.total, total_exact: page.total_exact, next_cursor: page.next_cursor };
     }),
   };
 }
