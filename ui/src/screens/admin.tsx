@@ -4,6 +4,7 @@ import { registerPasskey, signOut } from '../passkey.ts';
 import { navigate } from '../router.ts';
 import { Alert, Badge, Button, Card, Empty, Field, Loading, Page, Time, useAction, useData } from '../ui.tsx';
 import { entityHref } from './content.tsx';
+import { useWorkload, WorkloadCounts } from './workload.tsx';
 
 function Copy({ text, label = 'Copy' }: { text: string; label?: string }) {
   const [done, setDone] = useState(false);
@@ -115,6 +116,7 @@ export function ConnectionsScreen() {
   const me = useMe();
   const list = useData(() => api<ConnectionsPayload>('/connections'));
   const agents = useData(() => api<{ agents: Agent[] }>('/agents'));
+  const workload = useWorkload();
   const [diagFor, setDiagFor] = useState<string | null>(null);
   const [showManual, setShowManual] = useState(false);
   const act = useAction();
@@ -191,7 +193,7 @@ export function ConnectionsScreen() {
             run={act.run}
           />
         )}
-        <UnattachedAgents agents={(agents.data?.agents ?? []).filter((a) => !a.platform)} platforms={active} onChanged={() => agents.reload()} />
+        <UnattachedAgents workload={workload} agents={(agents.data?.agents ?? []).filter((a) => !a.platform)} platforms={active} onChanged={() => agents.reload()} />
         <h2>Active</h2>
         {!active.length && <Empty>No platform is connected yet.</Empty>}
         <ul class="list">
@@ -242,7 +244,7 @@ export function ConnectionsScreen() {
                 />
               )}
               {list.data && c.active && (
-                <AgentList connection={c} agents={(agents.data?.agents ?? []).filter((a) => a.platform?.id === c.client_id)} workspaceRoles={list.data.roles}
+                <AgentList workload={workload} connection={c} agents={(agents.data?.agents ?? []).filter((a) => a.platform?.id === c.client_id)} workspaceRoles={list.data.roles}
                   onChanged={() => {
                     agents.reload();
                     list.reload();
@@ -454,7 +456,7 @@ interface Agent {
  * Agents that came in with a zip import: connections are never exported, so each waits here until the
  * owner says which platform it runs on. It keeps the roles that are confirmed for that platform.
  */
-function UnattachedAgents({ agents, platforms, onChanged }: { agents: Agent[]; platforms: Connection[]; onChanged: () => void }) {
+function UnattachedAgents({ agents, platforms, onChanged, workload }: { agents: Agent[]; platforms: Connection[]; onChanged: () => void; workload: ReturnType<typeof useWorkload> }) {
   const [target, setTarget] = useState<Record<string, string>>({});
   const act = useAction();
   if (!agents.length) return null;
@@ -490,6 +492,7 @@ function UnattachedAgents({ agents, platforms, onChanged }: { agents: Agent[]; p
                 <strong>{a.name}</strong>
               </a>{' '}
               <span class="muted small">@{a.slug}</span>
+              <div class="row"><WorkloadCounts value={workload.data?.agents[a.id]} error={workload.error} loading={workload.loading} /></div>
               <div class="row">{a.roles.length ? a.roles.map((r) => <Badge key={r.id}>{r.name}</Badge>) : <span class="muted small">no roles</span>}</div>
             </div>
             <div class="row">
@@ -516,7 +519,7 @@ function UnattachedAgents({ agents, platforms, onChanged }: { agents: Agent[]; p
 }
 
 /** The named bots that run on one platform, and the roles each of them may take. */
-function AgentList({ connection, agents, workspaceRoles, onChanged }: { connection: Connection; agents: Agent[]; workspaceRoles: WorkspaceRole[]; onChanged: () => void }) {
+function AgentList({ connection, agents, workspaceRoles, onChanged, workload }: { connection: Connection; agents: Agent[]; workspaceRoles: WorkspaceRole[]; onChanged: () => void; workload: ReturnType<typeof useWorkload> }) {
   const [editing, setEditing] = useState<string | null>(null);
   const act = useAction();
   const remove = (a: Agent) => {
@@ -571,6 +574,7 @@ function AgentList({ connection, agents, workspaceRoles, onChanged }: { connecti
                   <strong>{a.name}</strong>
                 </a>{' '}
                 <span class="muted small">@{a.slug}</span>
+                <div class="row"><WorkloadCounts value={workload.data?.agents[a.id]} error={workload.error} loading={workload.loading} /></div>
                 <div class="row">{a.roles.length
                     ? a.roles.map((r) =>
                         r.usable ? (

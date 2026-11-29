@@ -6,6 +6,8 @@ import { api, enc, post, searchAll } from '../api.ts';
 import { navigate } from '../router.ts';
 import { Alert, ArchiveControls, Badge, Button, Card, Diff, Empty, Field, label, Loading, Page, STATUS_TONE, Time, useAction, useData, type DiffLine } from '../ui.tsx';
 
+import { useWorkload, WorkloadCounts } from './workload.tsx';
+
 type VType = 'rules' | 'role' | 'project' | 'document';
 const histHref = (type: VType, id?: string) => `/history/${type}${id ? `/${enc(id)}` : ''}`;
 
@@ -71,6 +73,7 @@ interface RoleFull {
 }
 
 export function RolesScreen() {
+  const workload = useWorkload();
   const [archived, setArchived] = useState(false);
   const list = useData(() => searchAll<{ id: string; title: string; snippet: string; updated_at: string; archived?: boolean }>(`/search?type=role${archived ? '&archived=1' : ''}`), [archived]);
   return (
@@ -92,6 +95,7 @@ export function RolesScreen() {
             <li key={r.id}>
               <a href={`/roles/${enc(r.id)}`}>
                 <strong>{r.title}</strong>
+                <WorkloadCounts value={workload.data?.roles[r.id]} error={workload.error} loading={workload.loading} />
                 {r.snippet && <span class="muted small">{r.snippet.slice(0, 140)}</span>}
               </a>
             </li>
@@ -208,6 +212,7 @@ export function RoleScreen({ id }: { id: string }) {
   );
   // A role that was just created stays in the form, so its links and reporting line can be set at once.
   const [editing, setEditing] = useState(isNew || new URLSearchParams(location.search).has('edit'));
+  const workload = useWorkload();
   const r = role.data;
   const o = r ? map.data?.roles.find((x) => x.slug === r.slug) : undefined;
   // Declared links and recorded hand-offs, in both directions, in words.
@@ -257,6 +262,11 @@ export function RoleScreen({ id }: { id: string }) {
               )}
             </p>
 
+            <section class="workload-detail">
+              <h2>Workload</h2>
+              <WorkloadCounts value={workload.data?.roles[r.id]} error={workload.error} loading={workload.loading} />
+              <p class="small muted">Tasks assigned to this role, including tasks not assigned to an individual agent.</p>
+            </section>
             <div class="section-head">
               <h2>Instruction · version {r.instruction_version}</h2>
               <a href={`/read/role/${enc(r.id)}`}>Comment on a passage</a>
