@@ -19,6 +19,7 @@ import { log } from '../util/log.ts';
 import { changeFeed, mapView, taskTree } from './owner-views.ts';
 import { workspaceOverview } from './overview.ts';
 import { ownerWorkspaceSearch } from './workspace-search.ts';
+import { ownerWorkload } from './workload.ts';
 import { createBackup, listBackups, backupPath, pruneBackups } from '../backup/backup.ts';
 import { buildExport, importExport, isWorkspaceEmpty } from '../backup/export.ts';
 import type { GithubSync } from '../github/sync.ts';
@@ -370,6 +371,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.get('/routines/:id', (c) => c.json(routineView(db, requireRoutine(db, actor(c).memberId, c.req.param('id')))));
   api.post('/routines', async (c) => c.json(saveRoutine(db, actor(c), await body(c))));
   // Agents: named bots on a platform with the roles they may take (owner only; MCP can only read them).
+  api.get('/workload', (c) => c.json(ownerWorkload(db, actor(c).memberId)));
   api.get('/agents', (c) => c.json({ agents: listAgents(db, actor(c).memberId) }));
   api.get('/agents/:id', (c) => c.json(agentOverview(db, actor(c).memberId, c.req.param('id'))));
   api.post('/agents', async (c) => c.json(saveAgent(db, actor(c), await body(c))));
