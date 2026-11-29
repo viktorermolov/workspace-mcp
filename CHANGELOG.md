@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- Review reply drafts in Approvals stay in place when a filter refreshes the same thread.
+- Muted archived and test Map cards meet WCAG AA contrast for the open-task count in dark mode. (#104)
+
 ## [0.9.0] - 2026-11-29
 
 ### Added

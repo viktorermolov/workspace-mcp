@@ -77,6 +77,16 @@
   color-scheme: dark;
 }
 
+/* The card's 70% opacity makes the normal muted/accent count too faint in dark mode. */
+:root[data-theme='dark'] .graph-card:is(.archived, .test) .graph-count {
+  color: var(--text);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .graph-card:is(.archived, .test) .graph-count {
+    color: var(--text);
+  }
+}
+
 *,
 *::before,
 *::after {
