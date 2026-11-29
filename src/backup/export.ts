@@ -28,6 +28,8 @@ const MAX_UNPACKED = 512 * 1024 * 1024;
  * Self-referential parent columns are applied in a second pass; see IMPORT_PARENT_SPECS.
  */
 const TABLES: { name: string; member: boolean; order: string }[] = [
+  // Import the optional facts first; older v1 exports backfill them via INSERT triggers.
+  { name: 'agent_slug_history', member: true, order: 'slug' },
   { name: 'version', member: true, order: 'id' },
   { name: 'role', member: true, order: 'created_at, id' },
   { name: 'setup_notes_history', member: true, order: 'id' },
@@ -347,6 +349,11 @@ export function importExport(db: DB, memberId: string, zip: Uint8Array): { count
           }
         }
         if (t.name === 'agent') vals.client_id = null;
+        if (t.name === 'agent_slug_history') {
+          if (typeof vals.slug !== 'string') throw invalid('import agent_slug_history.slug must be a string');
+          run(db, 'INSERT INTO agent_slug_history (member_id, slug) VALUES (?, ?) ON CONFLICT (member_id, slug) DO NOTHING', memberId, vals.slug);
+          continue;
+        }
         if (parentSpec) vals = omitParentColumn(vals, parentSpec);
         if (t.name === 'github_repo') importedRoleOrThrow(db, memberId, vals.default_role_id, 'github_repo.default_role_id');
         if (t.name === 'github_repo_assigner') importedRoleOrThrow(db, memberId, vals.role_id, 'github_repo_assigner.role_id');

@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 import { it } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { archiveOldAuditEvents } from '../src/backup/audit-retention.ts';
-import { buildExport, readExport } from '../src/backup/export.ts';
+import { buildExport, importExport, readExport } from '../src/backup/export.ts';
 import { changes } from '../src/domain/views.ts';
 import { recordEvent } from '../src/domain/core.ts';
-import { all, tx } from '../src/db/db.ts';
+import { all, openDatabase, run, runAppMigrations, tx, type DB } from '../src/db/db.ts';
+import { migrations } from '../src/db/schema.ts';
+import { ensureOwnerMember, saveRole } from '../src/domain/entities.ts';
 import { call, connectAgent, registerOwner, signIn, startService } from './helpers/harness.ts';
 
 it('audits representative owner actions without persisting setup codes, key material or OAuth secrets', async () => {
@@ -202,5 +206,67 @@ it('captures settings and webhook configuration changes without storing endpoint
     assert.doesNotMatch(JSON.stringify([log, persisted]), /owner-only-endpoint|changed-owner-endpoint|destination-secret|header-secret/);
   } finally {
     await env.close();
+  }
+});
+
+function editPortableAuditFixture(zip: Uint8Array, edit: (tables: Record<string, Record<string, unknown>[]>) => void) {
+  const files = unzipSync(zip);
+  const workspace = JSON.parse(Buffer.from(files['workspace.json']!).toString()) as {
+    tables: Record<string, Record<string, unknown>[]>;
+  };
+  const manifest = JSON.parse(Buffer.from(files['manifest.json']!).toString()) as { files: Record<string, string> };
+  edit(workspace.tables);
+  files['workspace.json'] = strToU8(JSON.stringify(workspace));
+  manifest.files['workspace.json'] = createHash('sha256').update(files['workspace.json']).digest('hex');
+  files['manifest.json'] = strToU8(JSON.stringify(manifest));
+  return zipSync(files);
+}
+
+it('backfills agent slug history from pre-upgrade events and checkpoints and transfers it in portable exports', () => {
+  const source = openDatabase(':memory:');
+  const target = openDatabase(':memory:');
+  const legacyTarget = openDatabase(':memory:');
+  const latest = migrations.pop()!;
+  try {
+    assert.equal(latest.name, 'agent-slug-history');
+    try {
+      runAppMigrations(source);
+    } finally {
+      migrations.push(latest);
+    }
+    const sourceOwner = ensureOwnerMember(source);
+    const owner = { kind: 'owner' as const, memberId: sourceOwner.id };
+    const sourceRole = saveRole(source, owner, { name: 'History', slug: 'history' });
+    recordEvent(source, { ...owner, agent: 'old-event-agent' }, 'audit', null, 'audit.fixture', 'Historical event');
+    run(source, `INSERT INTO checkpoint (id, member_id, role_id, done, stopped_at, next, actor_kind, created_at, agent)
+      VALUES ('cpt_history', ?, ?, '', '', '', 'owner', '2026-01-01T00:00:00.000Z', 'old-checkpoint-agent')`, owner.memberId, sourceRole.id);
+    assert.equal(runAppMigrations(source), 1);
+    // A later write updates the derived fact even though it is not doing agent management.
+    recordEvent(source, { ...owner, agent: 'later-agent' }, 'audit', null, 'audit.fixture', 'Later event');
+
+    const slugs = (db: DB, memberId: string) =>
+      all<{ slug: string }>(db, 'SELECT slug FROM agent_slug_history WHERE member_id = ? ORDER BY slug', memberId).map((row) => row.slug);
+    const history = ['later-agent', 'old-checkpoint-agent', 'old-event-agent'];
+    assert.deepEqual(slugs(source, owner.memberId), history);
+    assert.throws(() => run(source, "DELETE FROM event WHERE agent = 'old-event-agent'"), /append-only/);
+
+    for (const db of [target, legacyTarget]) runAppMigrations(db);
+    const { zip } = buildExport(source, owner.memberId);
+    const legacyZip = editPortableAuditFixture(zip, (tables) => { delete tables.agent_slug_history; });
+    const explicitFactsZip = editPortableAuditFixture(zip, (tables) => {
+      // Simulates portable facts that outlive their source events. This is not an actual prune.
+      tables.event = (tables.event ?? []).filter((row) => row.agent !== 'old-event-agent');
+    });
+    const targetOwner = ensureOwnerMember(target);
+    const legacyOwner = ensureOwnerMember(legacyTarget);
+    importExport(target, targetOwner.id, explicitFactsZip);
+    importExport(legacyTarget, legacyOwner.id, legacyZip);
+    assert.equal(all(target, "SELECT 1 FROM event WHERE agent = 'old-event-agent'").length, 0);
+    assert.deepEqual(slugs(target, targetOwner.id), history);
+    assert.deepEqual(slugs(legacyTarget, legacyOwner.id), history);
+  } finally {
+    source.close();
+    target.close();
+    legacyTarget.close();
   }
 });

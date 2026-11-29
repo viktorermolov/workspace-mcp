@@ -223,10 +223,7 @@ function setRoles(db: DB, agentId: string, roles: { id: string }[]): void {
  * it cannot be changed, and the slug of a removed agent that has history is not given to a new one (#141).
  */
 function slugHasHistory(db: DB, memberId: string, slug: string): boolean {
-  return (
-    !!get(db, 'SELECT 1 FROM event WHERE member_id = ? AND agent = ? LIMIT 1', memberId, slug) ||
-    !!get(db, 'SELECT 1 FROM checkpoint WHERE member_id = ? AND agent = ? LIMIT 1', memberId, slug)
-  );
+  return !!get(db, 'SELECT 1 FROM agent_slug_history WHERE member_id = ? AND slug = ? LIMIT 1', memberId, slug);
 }
 
 const slugTaken = (db: DB, memberId: string, slug: string) => !!findAgent(db, memberId, slug) || slugHasHistory(db, memberId, slug);

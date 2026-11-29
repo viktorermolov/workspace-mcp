@@ -698,4 +698,31 @@ ALTER TABLE agent ADD COLUMN archived_at TEXT;
 ALTER TABLE member ADD COLUMN event_pruned_through INTEGER NOT NULL DEFAULT 0;
 `,
   },
+  {
+    id: 19,
+    name: 'agent-slug-history',
+    sql: `
+CREATE TABLE agent_slug_history (
+  member_id TEXT NOT NULL REFERENCES member(id),
+  slug TEXT NOT NULL,
+  PRIMARY KEY (member_id, slug)
+) WITHOUT ROWID;
+
+INSERT INTO agent_slug_history (member_id, slug)
+SELECT member_id, agent FROM event WHERE agent IS NOT NULL
+UNION
+SELECT member_id, agent FROM checkpoint WHERE agent IS NOT NULL;
+
+-- Also covers portable v1 imports that predate the explicit history table.
+CREATE TRIGGER agent_slug_history_from_event AFTER INSERT ON event WHEN NEW.agent IS NOT NULL
+BEGIN
+  INSERT OR IGNORE INTO agent_slug_history (member_id, slug) VALUES (NEW.member_id, NEW.agent);
+END;
+
+CREATE TRIGGER agent_slug_history_from_checkpoint AFTER INSERT ON checkpoint WHEN NEW.agent IS NOT NULL
+BEGIN
+  INSERT OR IGNORE INTO agent_slug_history (member_id, slug) VALUES (NEW.member_id, NEW.agent);
+END;
+`,
+  },
 ];
