@@ -37,6 +37,45 @@ export function listRoutines(db: DB, memberId: string, opts: { roleId?: string; 
   return all<RoutineRow>(db, `SELECT r.* FROM routine r WHERE ${conds.join(' AND ')} ORDER BY r.name, r.id`, ...vals);
 }
 
+/** Owner dashboard listing. Filter before paging; archived rows remain reachable by direct ID. */
+export const ROUTINE_PAGE_SIZE = 200;
+
+export function listOwnerRoutines(db: DB, memberId: string, options: { status?: string; role?: string; offset?: string }) {
+  const { status, role } = options;
+  const offset = Number(options.offset ?? 0);
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > Number.MAX_SAFE_INTEGER - ROUTINE_PAGE_SIZE) {
+    throw invalid('offset must be a nonnegative integer');
+  }
+  if (status !== undefined && !(ROUTINE_STATUSES as readonly string[]).includes(status)) {
+    throw invalid('status must be enabled or paused');
+  }
+  const conditions = ['r.member_id = ?', 'r.archived_at IS NULL'];
+  const values: (string | number)[] = [memberId];
+  if (status !== undefined) {
+    conditions.push('r.status = ?');
+    values.push(status);
+  }
+  if (role !== undefined) {
+    conditions.push('(role.slug = ? OR role.id = ?)');
+    values.push(role, role);
+  }
+  const rows = all<RoutineRow & { role_slug: string }>(db,
+    `SELECT r.*, role.slug AS role_slug
+       FROM routine r JOIN role ON role.id = r.role_id AND role.member_id = r.member_id
+      WHERE ${conditions.join(' AND ')} ORDER BY r.name, r.id LIMIT ? OFFSET ?`,
+    ...values, ROUTINE_PAGE_SIZE + 1, offset,
+  );
+  const hasMore = rows.length > ROUTINE_PAGE_SIZE;
+  return {
+    routines: rows.slice(0, ROUTINE_PAGE_SIZE).map((r) => ({
+      id: r.id, name: r.name, role: r.role_slug, schedule: r.schedule, timezone: r.timezone,
+      status: r.status, last_run_at: r.last_run_at, last_run_result: r.last_run_result.slice(0, LIMITS.preview), archived: false,
+    })),
+    has_more: hasMore,
+    next_offset: hasMore ? offset + ROUTINE_PAGE_SIZE : null,
+  };
+}
+
 function roleSlug(db: DB, roleId: string): string {
   return get<{ slug: string }>(db, 'SELECT slug FROM role WHERE id = ?', roleId)?.slug ?? roleId;
 }

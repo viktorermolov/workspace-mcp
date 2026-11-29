@@ -9,7 +9,7 @@ import { all, get, now, run, type DB } from '../db/db.ts';
 import { setConnectionRoles, setEnforcement, setRoleEditAny, setRoleRoutesTasks, setSoleAgent, workspaceAccessSettings } from '../domain/access.ts';
 import { DomainError, getVersion, LIMITS, recordEvent, type Actor, type VersionedType } from '../domain/core.ts';
 import { listRules, memberByUser, purge, saveDocument, saveProject, saveRole, setArchived, updateRules, type ArchivableType } from '../domain/entities.ts';
-import { saveRoutine } from '../domain/routines.ts';
+import { listOwnerRoutines, requireRoutine, routineView, saveRoutine } from '../domain/routines.ts';
 import { agentOverview, agentSummaries, deleteAgent, listAgents, saveAgent } from '../domain/agents.ts';
 import { claimTask, commentTask, saveTask } from '../domain/tasks.ts';
 import { compareVersions, rollback, versionedId, versionHistory } from '../domain/versions.ts';
@@ -17,6 +17,7 @@ import { createReviewComment, getReviewComment, listReviewComments, listSetupNot
 import { changes, ENTITY_TYPES, getEntity, search, type EntityType } from '../domain/views.ts';
 import { log } from '../util/log.ts';
 import { changeFeed, mapView, taskTree } from './owner-views.ts';
+import { workspaceOverview } from './overview.ts';
 import { createBackup, listBackups, backupPath, pruneBackups } from '../backup/backup.ts';
 import { buildExport, importExport, isWorkspaceEmpty } from '../backup/export.ts';
 import type { GithubSync } from '../github/sync.ts';
@@ -270,6 +271,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
       agents: agentSummaries(db, actor(c).memberId, 200).agents,
     }),
   );
+  api.get('/overview', (c) => c.json(workspaceOverview(db, actor(c).memberId)));
   api.get('/map', (c) => c.json(mapView(db, actor(c).memberId)));
   api.get('/tasks', (c) =>
     c.json(taskTree(db, actor(c).memberId, { project: c.req.query('project') || undefined, role: c.req.query('role') || undefined, status: c.req.queries('status') ?? undefined, include_archived: c.req.query('archived') === '1' })),
@@ -360,6 +362,8 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.post('/projects', async (c) => c.json(saveProject(db, actor(c), await body(c))));
   api.post('/documents', async (c) => c.json(saveDocument(db, actor(c), await body(c))));
   api.post('/tasks', async (c) => c.json(saveTask(db, actor(c), await body(c))));
+  api.get('/routines', (c) => c.json(listOwnerRoutines(db, actor(c).memberId, c.req.query())));
+  api.get('/routines/:id', (c) => c.json(routineView(db, requireRoutine(db, actor(c).memberId, c.req.param('id')))));
   api.post('/routines', async (c) => c.json(saveRoutine(db, actor(c), await body(c))));
   // Agents: named bots on a platform with the roles they may take (owner only; MCP can only read them).
   api.get('/agents', (c) => c.json({ agents: listAgents(db, actor(c).memberId) }));
