@@ -84,6 +84,7 @@ workflow requires a successful commit status with context `workspace-mcp/release
 **exact SHA that will be tagged**. The check runs before building, before tagging the image,
 and again before creating the git tag and GitHub Release. A PASS on a different PR head or a
 green CI run is not enough.
+Once the gate merges, the [interim tree-match procedure](https://github.com/viktorermolov/workspace-mcp/issues/197#issuecomment-7263531223) ends: QA records the status on the resulting `master` commit itself, and a matching-tree PR-head PASS is not carried over automatically.
 
 No repository settings, credentials beyond the normal GitHub workflow token, or Actions
 variables are needed for the gate. Anyone already allowed to write commit statuses in this

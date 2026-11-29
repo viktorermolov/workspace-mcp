@@ -16,7 +16,8 @@ commit and rerun the blocked release after a merge changes SHA.
 
 The trusted base workflow detects release metadata without executing PR-head code and
 notifies the repository owner account. The [final product decision](https://github.com/viktorermolov/workspace-mcp/issues/197#issuecomment-7262344836)
-requires QA PASS before every release, including hotfixes. A release PR titled `Hotfix:`
+and the [binding QA decision](https://github.com/viktorermolov/workspace-mcp/issues/197#issuecomment-7262347951) require QA PASS before
+every release, including hotfixes. A release PR titled `Hotfix:`
 requests expedited QA: verification of the fix plus a smoke test of the affected area in
 place of the full manual QA run. The exact-commit gate and automated checks still apply;
 there is no dispatch bypass.
