@@ -33,6 +33,9 @@ Task statuses: `open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled
 | `search` | read | Full-text search or a filtered list. |
 | `save_role` | write | Create or update a role. |
 | `save_agent` | write | Create or update an agent (coordinator / `edit_any` only). |
+| `set_platform_roles` | write | Replace or amend a platform role allow-list (confirmed coordinator or owner). |
+| `set_role_routing` | write | Toggle `routes_tasks` (confirmed coordinator or owner). |
+| `save_platform` | write | Rename a platform or set its sole-agent mode (confirmed coordinator or owner). |
 | `archive_agent` | write, idempotent | Archive an agent (coordinator / `edit_any` only). |
 | `restore_agent` | write, idempotent | Restore an archived agent (coordinator / `edit_any` only). |
 | `save_routine` | write | Create or update a routine (schedule, timezone, status, last run). |
@@ -109,21 +112,29 @@ The instruction is versioned. Edits to instructions are highlighted to the owner
 
 Input: `id` and `rev` (omit `id` to create; both required to update), `name`, `slug` (optional on create; cannot be changed later), `platform` (an approved, non-revoked platform of this workspace; the connection id; required on create; an update is also refused if the agent's current platform is revoked), `roles` (optional; a full list of role slugs or ids, which replaces the agent's roles; omit on an update to leave them unchanged), `claimed_role`, `agent`, `idempotency_key` (required on create: a retry with the same key returns the same agent and does not create a duplicate).
 
-Only a role marked as allowed to edit any item (the coordinator) may call this, or the owner in the dashboard. The coordinator check applies in warning mode as well as once enforcement is on: the claimed role must be on this connection's confirmed allow-list, and a named agent must be allowed to take it; otherwise the call is refused and nothing is written. A role is accepted only if the owner has already confirmed it for that platform. Roles with `edit_any` or `routes_tasks` cannot be assigned or removed through this tool; those stay owner-only in the dashboard. There are no separate `assign_role` or `remove_role` tools.
+Only a role marked as allowed to edit any item (the coordinator) may call this, or the owner in the dashboard. The coordinator check applies in warning mode as well as once enforcement is on: the claimed role must be on this connection's confirmed allow-list, and a named agent must be allowed to take it; otherwise the call is refused and nothing is written. Roles must be confirmed for that platform. A coordinator can change `routes_tasks` assignments but cannot add or remove `edit_any` assignments or move an agent holding `edit_any` to another platform. There are no separate `assign_role` or `remove_role` tools.
 
 ### `archive_agent`
 
 Input: `id` (agent id or slug), `claimed_role`, `agent`.
 
-Archives the agent: it is hidden from `start` and from routing, and keeps its history and slug. Only a role marked as allowed to edit any item (the coordinator) may call this. The coordinator check applies in warning mode as well as once enforcement is on. An agent that holds a role with `edit_any` or `routes_tasks` cannot be archived through this tool (including another coordinator, or the acting agent itself). The owner interface has no archive or restore action for agents. Calling it again when the agent is already archived changes nothing.
+Archives the agent: it is hidden from `start` and from routing, and keeps its history and slug. Only a role marked as allowed to edit any item (the coordinator) may call this. The coordinator check applies in warning mode as well as once enforcement is on. Archiving a holder of `edit_any` or `routes_tasks` returns a warning. The caller cannot archive itself; name the acting agent to archive another agent on the same platform. The owner interface has no archive or restore action for agents. Calling it again when the agent is already archived changes nothing.
 
 ### `restore_agent`
 
 Input: `id` (agent id or slug), `claimed_role`, `agent`.
 
-Restores an archived agent so it is visible in `start` and routing again. Only a role marked as allowed to edit any item (the coordinator) may call this. The coordinator check applies in warning mode as well as once enforcement is on. An agent that holds a role with `edit_any` or `routes_tasks` cannot be restored through this tool. The owner interface has no archive or restore action for agents. Calling it again when the agent is not archived changes nothing.
+Restores an archived agent so it is visible in `start` and routing again. Only a role marked as allowed to edit any item (the coordinator) may call this. The coordinator check applies in warning mode as well as once enforcement is on. Restoring a holder of `edit_any` or `routes_tasks` returns a warning and does not add roles. The owner interface has no archive or restore action for agents. Calling it again when the agent is not archived changes nothing.
 
 There is no MCP tool that deletes an agent. Permanent delete stays owner-only in the dashboard.
+
+### Coordinator platform writes
+
+- `set_platform_roles`: pass a platform ID as `platform`, a replacement `roles` list or `add` / `remove` arrays of role slugs or IDs, and optionally `confirm` (otherwise preserve current confirmation). Returns `role_ids`, `confirmed`, and `agent_roles_removed`. Only the owner can change membership or activation of `edit_any` roles.
+- `set_role_routing`: pass role `id` (ID or slug) and `routes_tasks`. It never changes `edit_any`.
+- `save_platform`: pass platform `id`, and `name`, `sole_agent`, or both. Sole-agent mode needs exactly one active agent. Changes to implicit identity on a platform with any `edit_any` role are owner-only; this includes indirect changes caused by creating, moving, archiving, or restoring agents. Authentication and revocation are not exposed.
+- The three tools require a claimed role with confirmed `edit_any` and a valid acting agent when named, even in warning mode.
+
 
 ### `save_routine`
 
