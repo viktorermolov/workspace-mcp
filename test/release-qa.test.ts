@@ -22,11 +22,22 @@ test('release QA ignores other reviewers and contexts, and honors a later truste
   assert.equal(qaPass([status('qa-recorder', 'success', '2026-12-01T00:00:00Z')], ['qa-recorder'], base + 86_400_000), false);
 });
 
-test('release PR selection recognizes release metadata and ignores dependency lockfile edits', () => {
-  assert.equal(isReleasePR([{ filename: 'package.json', patch: '-  "version": "0.8.0",\n+  "version": "0.8.1",' }]), true);
-  assert.equal(isReleasePR([{ filename: 'CHANGELOG.md', patch: '+## [0.8.1] - 2026-11-29' }]), true);
-  assert.equal(isReleasePR([{ filename: 'package-lock.json', patch: '+      "version": "0.8.1",' }]), false);
-  assert.equal(isReleasePR([{ filename: 'CHANGELOG.md', patch: '+## [Unreleased]' }]), false);
+const versionBump = '-  "version": "0.8.0",\n+  "version": "0.8.1",';
+const releaseFiles = [
+  { filename: 'package.json', patch: versionBump },
+  { filename: 'package-lock.json', patch: versionBump },
+  { filename: 'CHANGELOG.md', patch: '+## [0.8.1] - 2026-11-29' },
+];
+
+test('release PR selection requires a matched version in both manifests and the changelog', () => {
+  assert.equal(isReleasePR(releaseFiles), true);
+  assert.equal(isReleasePR(releaseFiles.slice(0, 2)), false);
+  assert.equal(isReleasePR(releaseFiles.slice(1)), false);
+  assert.equal(isReleasePR(releaseFiles.slice(2)), false);
+  assert.equal(isReleasePR(releaseFiles.map((f) => f.filename === 'package-lock.json'
+    ? { ...f, patch: '+      "version": "0.8.1",' } : f)), false);
+  assert.equal(isReleasePR(releaseFiles.map((f) => f.filename === 'CHANGELOG.md'
+    ? { ...f, patch: '+## [0.8.2] - 2026-11-29' } : f)), false);
 });
 
 test('hotfix requires a manual dispatch, a trusted actor and a bounded reason; deadline is fixed', () => {
@@ -98,7 +109,7 @@ case "$*" in
   *"/issues?creator="*)
     if [ "$HAS_TRACKER" = 'true' ]; then printf '%s\\n' '${JSON.stringify([[tracker]])}'; else echo '[[]]'; fi
     ;;
-  *"/pulls/21/files"*) echo '${JSON.stringify([[{ filename: 'CHANGELOG.md', patch: '+## [0.8.1] ' }]])}' ;;
+  *"/pulls/21/files"*) printf '%s\\n' '${JSON.stringify([releaseFiles])}' ;;
   *"/issues/21/comments"*) echo '[[]]' ;;
   *"/commits/${sha}/statuses"*)
     if [ "$HAS_PASS" = 'true' ]; then echo '${JSON.stringify([[status('qa-recorder', 'success', '2020-01-01T01:00:00Z')]])}'; else echo '[[]]'; fi

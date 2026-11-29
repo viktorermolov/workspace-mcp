@@ -101,11 +101,14 @@ If the recorder or reviewers change, update the variables as an administrative d
 
 ### Normal release
 
-1. The notification workflow detects the release metadata edits in an opened, reopened, or
-   ready-for-review release PR and mentions the configured QA reviewers on that PR. Open the
+1. The notification workflow detects matching version changes in both manifests and a matching
+   new changelog section in an opened, reopened, or ready-for-review release PR and mentions the configured QA reviewers on that PR. Open the
    release PR with those edits in place, or open it as a draft and mark it ready after the edits.
 2. Follow the separate [merging rules](../CONTRIBUTING.md#releasing). After merge, QA verifies the
-   resulting `master` commit. If QA passes, the authorized recorder uses its own credentials:
+   resulting `master` commit. The coordinator supplies QA the full SHA from the completed PR's
+   merge record (or from the blocked release run) and waits for the attestation. The notification
+   opens that handoff; the workflow does not approve its own commit or impersonate QA. If QA
+   passes, the authorized recorder uses its own credentials:
    ```sh
    SHA='<full QA-reviewed master commit SHA>'
    gh api --method POST "repos/viktorermolov/workspace-mcp/statuses/$SHA" \

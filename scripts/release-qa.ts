@@ -45,11 +45,13 @@ export function hotfixAllowed(input: {requested: boolean; event: string; actor: 
 }
 
 export function isReleasePR(files: FileChange[]): boolean {
-  return files.some(({ filename, patch = '' }) =>
-    ((filename === 'package.json' || filename === 'package-lock.json') &&
-      /^\+ {2}"version":\s*"\d+\.\d+\.\d+"\s*,?\s*$/m.test(patch)) ||
-    (filename === 'CHANGELOG.md' && /^\+## \[\d+\.\d+\.\d+\](?:\s|$)/m.test(patch)),
-  );
+  const patch = (filename: string) => files.find((file) => file.filename === filename)?.patch ?? '';
+  const rootVersion = (filename: string) =>
+    /^\+ {2}"version":\s*"(\d+\.\d+\.\d+)"\s*,?\s*$/m.exec(patch(filename))?.[1];
+  const version = rootVersion('package.json');
+  if (!version || rootVersion('package-lock.json') !== version) return false;
+  const sections = patch('CHANGELOG.md').matchAll(/^\+## \[(\d+\.\d+\.\d+)\](?:[ \t]|$)/gm);
+  return [...sections].some((section) => section[1] === version);
 }
 
 export function hotfixDisposition(approval: boolean, trackedAt: number, now: number): 'pass' | 'pending' | 'incident' {
