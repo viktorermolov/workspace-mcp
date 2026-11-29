@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { recordEvent } from '../src/domain/core.ts';
+import { registerOwner, startService } from './helpers/harness.ts';
+
+test('owner overview counts current work and attention from the existing domain records', async (t) => {
+  const env = await startService({ adminChannel: false });
+  t.after(() => env.close());
+  const endpoint = '/api/owner/overview';
+  assert.equal((await fetch(env.base + endpoint)).status, 401);
+
+  const { browser } = await registerOwner(env);
+  const create = (kind: string, json: unknown) => browser.json('/api/owner/' + kind, { json });
+  const empty = await browser.json(endpoint);
+  assert.deepEqual(empty.totals, { projects: 0, roles: 0, agents: 0, open_tasks: 0, routines: 0 });
+  assert.deepEqual(empty.attention, { reviews: 0, changes: 0 });
+
+  const role = await create('roles', { name: 'Development', slug: 'development', instruction: 'Ship.' });
+  const project = await create('projects', { name: 'Atlas', slug: 'atlas' });
+  await create('tasks', { title: 'Open', project: project.id });
+  await create('tasks', { title: 'Review', project: project.id, status: 'in_review' });
+  await create('tasks', { title: 'Done', project: project.id, status: 'done' });
+  await create('tasks', { title: 'Cancelled', project: project.id, status: 'cancelled' });
+  const archived = await create('tasks', { title: 'Archived', project: project.id });
+  await create('archive', { type: 'task', id: archived.id });
+  const lastRun = '2026-11-28T12:30:00.000Z';
+  const routine = await create('routines', { name: 'Daily build', role: role.id, status: 'enabled', schedule: 'Daily', timezone: 'UTC', last_run_at: lastRun });
+  // The later local clock is earlier in UTC; recent runs are ordered by the actual instant.
+  const pausedRun = '2026-11-28T14:00:00.000+02:00';
+  const paused = await create('routines', { name: 'Paused', role: role.id, status: 'paused', schedule: 'Daily', timezone: 'UTC', last_run_at: pausedRun });
+  const retired = await create('routines', { name: 'Retired', role: role.id, schedule: 'Daily', timezone: 'UTC' });
+  await create('archive', { type: 'routine', id: retired.id });
+  assert.ok(paused.id);
+
+  await create('reviews', { target_type: 'role', target_id: role.id, field: 'instruction', body: 'Please review.' });
+  const { member_id: memberId } = await browser.json('/api/owner/me');
+  recordEvent(env.svc.db, { kind: 'system', memberId }, 'system', null, 'test.completed', 'Sample system change');
+  const view = await browser.json(endpoint);
+  assert.deepEqual(view.totals, { projects: 1, roles: 1, agents: 0, open_tasks: 2, routines: 2 });
+  assert.deepEqual(view.statuses, { open: 1, in_progress: 0, blocked: 0, in_review: 1, done: 1, cancelled: 1 });
+  assert.deepEqual(view.projects, [{ id: project.id, name: 'Atlas', open: 2, done: 1 }]);
+  assert.deepEqual(view.routines, { enabled: 1, paused: 1, recent_runs: [
+    { id: routine.id, name: 'Daily build', last_run_at: lastRun },
+    { id: paused.id, name: 'Paused', last_run_at: pausedRun },
+  ] });
+  const counts = await browser.json('/api/owner/reviews/counts');
+  const changes = await browser.json('/api/owner/changes');
+  assert.equal(view.attention.reviews, counts.open + counts.answered);
+  assert.equal(view.attention.changes, changes.items.length);
+  assert.deepEqual(view.attention, { reviews: 1, changes: 1 });
+});

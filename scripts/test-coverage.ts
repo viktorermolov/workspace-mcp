@@ -6,10 +6,9 @@ type Metric = typeof metrics[number];
 type Minimum = Record<Metric, number>;
 const coveragePath = '.github/coverage.json';
 
-function readMinimum(raw: string, path: string): Minimum | null {
+function readMinimum(raw: string, path: string): Minimum {
   const config = JSON.parse(raw) as { minimum?: unknown } | null;
   const minimum = config?.minimum;
-  if (minimum === null) return null;
   if (typeof minimum !== 'object' || !minimum || Object.keys(minimum).length !== metrics.length) {
     throw new Error(`${path} must specify minimums for lines, branches and functions.`);
   }
@@ -23,7 +22,6 @@ function readMinimum(raw: string, path: string): Minimum | null {
 }
 
 const minimum = readMinimum(readFileSync(new URL(`../${coveragePath}`, import.meta.url), 'utf8'), coveragePath);
-if (!minimum) throw new Error(`Configure the QA-approved coverage floor in ${coveragePath}.`);
 
 const [command, baseSha] = process.argv.slice(2);
 if (command === '--check-base') {
@@ -34,7 +32,7 @@ if (command === '--check-base') {
   if (git(['ls-tree', baseSha, '--', coveragePath])) {
     const base = readMinimum(git(['show', `${baseSha}:${coveragePath}`]), `base ${coveragePath}`);
     for (const metric of metrics) {
-      if (base && minimum[metric] < base[metric]) {
+      if (minimum[metric] < base[metric]) {
         throw new Error(`Cannot lower ${metric} coverage minimum from ${base[metric]}% to ${minimum[metric]}%.`);
       }
     }
