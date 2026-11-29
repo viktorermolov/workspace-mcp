@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Tasks includes Kanban and Dependencies views alongside the list. Desktop Kanban keeps all status lanes in one horizontally scrollable row without widening the page. (#222, #231)
 - Confirmed coordinators can use MCP `set_platform_roles`, `set_role_routing`, and `save_platform` to manage platform role permissions, task routing, and display names. (#240)
 
 - MCP `get` can read agents and platforms, and MCP `search` can opt in to agent results with `types: ["agent"]`. Platform reads are restricted to the owner or a confirmed coordinator. (#236)
