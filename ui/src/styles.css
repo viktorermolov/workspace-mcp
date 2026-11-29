@@ -12,6 +12,7 @@
   --accent: #1f7a4d;
   --accent-text: #ffffff;
   --accent-soft: #dcefe3;
+  --tab-active-text: #16643b;
   --danger: #b3261e;
   --danger-soft: #f9dedc;
   --warn: #8a5a00;
@@ -39,6 +40,7 @@
     --accent: #c1afff;
     --accent-text: #1a1030;
     --accent-soft: #352854;
+    --tab-active-text: var(--accent);
     --danger: #ff8a80;
     --danger-soft: #3a1e1c;
     --warn: #f0c060;
@@ -62,6 +64,7 @@
   --accent: #c1afff;
   --accent-text: #1a1030;
   --accent-soft: #352854;
+  --tab-active-text: var(--accent);
   --danger: #ff8a80;
   --danger-soft: #3a1e1c;
   --warn: #f0c060;
@@ -199,7 +202,7 @@ code.big {
   min-height: 56px;
 }
 .tabbar a.on {
-  color: var(--accent);
+  color: var(--tab-active-text);
   background: var(--accent-soft);
 }
 .tabbar .count {
