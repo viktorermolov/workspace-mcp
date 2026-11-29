@@ -95,6 +95,69 @@ describe('save_agent over MCP for the coordinator', () => {
 
   const asCoord = (extra: Record<string, unknown> = {}) => ({ claimed_role: 'coordinator', agent: 'ada', ...extra });
 
+  it('discovers platforms and completes the agent lifecycle using MCP reads and writes only', async () => {
+    type RegistryAgent = AgentView & {
+      tasks_for_agent: unknown[]; tasks_claimed: unknown[]; last_checkpoint: unknown;
+      recent: { action: string }[];
+    };
+    type Platform = { id: string; name: string; revoked: boolean; roles: { id: string; slug: string; name: string }[]; sole_agent: boolean };
+    const eventCount = () => get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM event')!.n;
+    const before = eventCount();
+    const { platforms } = await call<{ platforms: Platform[] }>(grok, 'get', asCoord({ type: 'platform' }));
+    const target = platforms.find(p => p.name === 'Home server')!;
+    assert.equal(target.id, otherId);
+    assert.deepEqual(Object.keys(target).sort(), ['id', 'name', 'revoked', 'roles', 'sole_agent']);
+    assert.ok(target.roles.every(role => Object.keys(role).sort().join(',') === 'id,name,slug'));
+    assertNoSecrets(platforms);
+    assert.equal(target.revoked, false);
+    assert.deepEqual(target.roles.map(r => r.slug), ['developer', 'intern']);
+    assert.deepEqual(await call(grok, 'get', asCoord({ type: 'platform', id: target.id })), target);
+    await assert.rejects(call(grok, 'get', asCoord({ type: 'platform', id: 'unknown' })), e => err(e).error === 'not_found');
+    await assert.rejects(call(grok, 'get', { type: 'platform' }), e => err(e).error === 'forbidden');
+    await assert.rejects(call(grok, 'get', { type: 'platform', claimed_role: 'developer', id: target.id }), e => err(e).error === 'forbidden');
+    assert.equal(eventCount(), before, 'allowed and forbidden platform reads add no events');
+
+    const created = await call<AgentView>(grok, 'save_agent', asCoord({
+      name: 'Registry Subject', platform: target.id, roles: [target.roles[0].slug], idempotency_key: 'registry-subject',
+    }));
+    const afterCreate = eventCount();
+    const own = await call<RegistryAgent>(grok, 'get', asCoord({ type: 'agent', id: created.slug }));
+    assert.equal(own.id, created.id);
+    assert.equal(own.rev, created.rev);
+    assert.deepEqual(own.platform, { id: target.id, name: target.name, active: true });
+    assert.equal(own.roles.length, 1);
+    assert.equal(own.archived, false);
+    assert.deepEqual(own.tasks_claimed, []);
+    assert.deepEqual(own.tasks_for_agent, []);
+    assert.ok(own.recent.every(e => !Object.hasOwn(e, 'data')));
+    const matching = await call<{ results: { id: string }[] }>(grok, 'search', { types: ['agent'], role: 'developer' });
+    assert.ok(matching.results.some(r => r.id === created.id));
+    const ordinary = await call<RegistryAgent>(grok, 'get', { type: 'agent', id: created.id });
+    assert.deepEqual(ordinary.platform, { name: target.name, active: true });
+    assert.equal(ordinary.last_checkpoint, null);
+    assert.deepEqual(ordinary.recent, []);
+    await assert.rejects(call(grok, 'get', { type: 'agent', id: 'unknown' }), e => err(e).error === 'not_found');
+    assert.equal(eventCount(), afterCreate);
+    await call(grok, 'save_agent', asCoord({ id: own.id, rev: own.rev, name: 'Проверка Renamed Registry Subject' }));
+    await call(grok, 'archive_agent', asCoord({ id: own.id }));
+
+    const archivedBefore = eventCount();
+    const find = (args = {}) => call<{ results: { id: string; type: string; archived: boolean }[] }>(grok, 'search', asCoord({
+      types: ['agent'], query: 'Renamed Registry', ...args,
+    }));
+    assert.deepEqual((await find()).results, []);
+    assert.equal((await find({ include_archived: true })).results[0]?.id, own.id);
+    assert.equal((await find({ include_archived: true, query: created.slug })).results[0]?.archived, true);
+    assert.equal((await find({ include_archived: true, query: 'ПРОВЕРКА' })).results[0]?.archived, true);
+    assert.deepEqual((await call<{ results: unknown[] }>(grok, 'search', { types: ['agent'], query: created.slug, include_archived: true })).results, []);
+    assert.deepEqual((await call<{ results: unknown[] }>(grok, 'search', { query: created.slug })).results, []);
+    await assert.rejects(call(grok, 'get', { type: 'agent', id: created.id }), e => err(e).error === 'not_found');
+    assert.equal((await call<RegistryAgent>(grok, 'get', asCoord({ type: 'agent', id: own.id }))).archived, true);
+    assert.equal(eventCount(), archivedBefore);
+    await call(grok, 'restore_agent', asCoord({ id: own.id }));
+    assert.equal((await find()).results[0]?.id, own.id);
+  });
+
   it('the coordinator creates an agent idempotently, and it is visible in start and the dashboard', async () => {
     const created = await call<AgentView>(grok, 'save_agent', asCoord({ name: 'Cora', platform: grokId, roles: ['developer'], idempotency_key: 'create-cora-1' }));
     assert.equal(created.slug, 'cora');
@@ -369,6 +432,11 @@ describe('save_agent coordinator checks in warn mode', () => {
     const before = rowOf(env.svc.db, 'target');
     const beforeRoles = roleSlugs(env.svc.db, target.id);
     const spoof = { claimed_role: 'coordinator', agent: 'ada' };
+    const eventCount = () => get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM event')!.n;
+    const beforeRead = eventCount();
+    await assert.rejects(call(devOnly, 'get', { ...spoof, type: 'platform' }), e => err(e).error === 'forbidden');
+    await assert.rejects(call(grok, 'get', { claimed_role: 'coordinator', agent: 'devbot', type: 'platform' }), e => err(e).error === 'forbidden');
+    assert.equal(eventCount(), beforeRead, 'denied registry reads do not write warn-mode audit events');
     await assert.rejects(
       call(devOnly, 'save_agent', { ...spoof, name: 'Spoofed', platform: grokId, idempotency_key: 'warn-spoof-1' }),
       (e) => err(e).error === 'forbidden',
