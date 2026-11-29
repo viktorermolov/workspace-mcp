@@ -4,9 +4,20 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- The owner dashboard now includes Overview and Routines screens, plus authenticated `GET /api/owner/overview`, `GET /api/owner/routines`, and `GET /api/owner/routines/:id` endpoints.
+
+### Changed
+
+- Overview is the new home page at `/`; the Map is at `/map`. The dashboard defaults to dark mode, with a theme setting under More.
+- Approvals at `/changes` separates Reviews from unreviewed Changes. Existing `/reviews` links redirect to Approvals and retain their review filters and permalinks.
+
 ### Fixed
 
-- In light mode, open-task counts on archived and test roles in the Map remain legible against their badge backgrounds. Dark mode is unchanged. (#104)
+- Review reply drafts in Approvals stay in place when a filter refreshes the same thread.
+- Muted archived and test Map cards meet WCAG AA contrast for the open-task count in dark mode. (#104)
+- In light mode, open-task counts on archived and test roles in the Map remain legible against their badge backgrounds. (#104)
 
 ## [0.9.0] - 2026-11-29
 
