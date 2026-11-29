@@ -18,6 +18,7 @@ import { changes, ENTITY_TYPES, getEntity, search, type EntityType } from '../do
 import { log } from '../util/log.ts';
 import { changeFeed, mapView, taskTree } from './owner-views.ts';
 import { workspaceOverview } from './overview.ts';
+import { ownerWorkspaceSearch } from './workspace-search.ts';
 import { ownerWorkload } from './workload.ts';
 import { createBackup, listBackups, backupPath, pruneBackups } from '../backup/backup.ts';
 import { buildExport, importExport, isWorkspaceEmpty } from '../backup/export.ts';
@@ -307,6 +308,9 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     }
     return c.json(data);
   });
+  api.get('/workspace-search', (c) => c.json(ownerWorkspaceSearch(db, actor(c).memberId, {
+    query: c.req.query('q'), type: c.req.query('type'), cursor: c.req.query('cursor'),
+  })));
   api.get('/search', (c) =>
     c.json(
       search(db, actor(c).memberId, {
