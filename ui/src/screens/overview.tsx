@@ -70,7 +70,7 @@ export function OverviewScreen() {
               {data.attention.reviews + data.attention.changes === 0 ? <Empty>Nothing needs a decision.</Empty> : (
                 <ul class="overview-rows">
                   {data.attention.reviews > 0 && <li><a href="/changes"><span>Pending reviews</span><strong>{data.attention.reviews}</strong></a></li>}
-                  {data.attention.changes > 0 && <li><a href="/changes?tab=feed"><span>Unreviewed changes</span><strong>{data.attention.changes}</strong></a></li>}
+                  {data.attention.changes > 0 && <li><a href="/changes?tab=changes"><span>Unreviewed changes</span><strong>{data.attention.changes}</strong></a></li>}
                 </ul>
               )}
             </Card>

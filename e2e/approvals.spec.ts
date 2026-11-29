@@ -6,7 +6,7 @@ import { saveRole } from '../src/domain/entities.ts';
 import { createReviewComment } from '../src/domain/reviews.ts';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
-test('Approvals preserves legacy review links and owner decisions across Inbox and Feed', async ({ context, page }) => {
+test('Approvals preserves legacy review links and owner decisions across separate Reviews and Changes tabs', async ({ context, page }) => {
   const env = await startService({ adminChannel: false, env: { UI_DIR: path.resolve('dist/ui') } });
   try {
     const { browser } = await registerOwner(env);
@@ -17,7 +17,33 @@ test('Approvals preserves legacy review links and owner decisions across Inbox a
     const review = createReviewComment(env.svc.db, actor, {
       target_type: 'role', target_id: role.id, field: 'instruction', body: 'Please clarify the checklist.',
     });
-    tx(env.svc.db, () => recordEvent(env.svc.db, { kind: 'agent', memberId, role: 'writer' }, 'role', role.id, 'role.updated', 'Checklist was updated.'));
+    const change = tx(env.svc.db, () => recordEvent(env.svc.db, { kind: 'agent', memberId, role: 'writer' }, 'role', role.id, 'role.updated', 'Checklist was updated.'));
+
+    const views = page.getByRole('navigation', { name: 'Approvals views' });
+    const reviewsTab = views.getByRole('link', { name: 'Reviews', exact: true });
+    const changesTab = views.getByRole('link', { name: 'Changes', exact: true });
+    const changeSummary = page.getByText('Checklist was updated.', { exact: true });
+
+    await page.goto(env.base);
+    await page.getByRole('link', { name: /Pending reviews/ }).click();
+    await expect(reviewsTab).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByText('Please clarify the checklist.')).toBeVisible();
+    await expect(changeSummary).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Unreviewed changes' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Mark all reviewed' })).toHaveCount(0);
+    await page.goBack();
+    await page.getByRole('link', { name: /Unreviewed changes/ }).click();
+    await expect(page).toHaveURL(/\/changes\?tab=changes$/);
+    await expect(changesTab).toHaveAttribute('aria-current', 'page');
+    await expect(changeSummary).toBeVisible();
+    await expect(page.getByText('Please clarify the checklist.')).toHaveCount(0);
+
+    const changeFragment = `change-${change.id}`;
+    for (const path of [`/changes?tab=feed#${changeFragment}`, `/changes#${changeFragment}`]) {
+      await page.goto(env.base + path);
+      await expect(changesTab).toHaveAttribute('aria-current', 'page');
+      await expect(page.locator(`#${changeFragment}`)).toContainText('Checklist was updated.');
+    }
 
     await page.goto(`${env.base}/reviews?status=open#${review.id}`);
     await expect(page).toHaveURL(new RegExp(`/changes\\?status=open#${review.id}$`));
@@ -53,18 +79,22 @@ test('Approvals preserves legacy review links and owner decisions across Inbox a
     await card.getByRole('button', { name: 'Resolve' }).click();
     await expect(card).toHaveCount(0);
 
-    await page.getByRole('link', { name: 'Feed', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Changes feed' })).toBeVisible();
-    await expect(page.getByText('Checklist was updated.')).toBeVisible();
+    await expect(page.getByText('Nothing needs a decision.')).toBeVisible();
+    await expect(changeSummary).toHaveCount(0);
+    await changesTab.click();
+    await expect(page.getByRole('heading', { name: 'Unreviewed changes' })).toBeVisible();
+    await expect(changeSummary).toBeVisible();
     await page.getByRole('button', { name: 'Mark all reviewed' }).click();
     await expect(page.getByText('Nothing new since your last review.')).toBeVisible();
-    await page.getByRole('link', { name: 'Inbox', exact: true }).click();
+    await reviewsTab.click();
     await expect(page.getByText('Nothing needs a decision.')).toBeVisible();
 
     await page.goto(`${env.base}/changes#${review.id}`);
     await expect(card.getByText('resolved', { exact: true })).toBeVisible();
     await card.getByRole('button', { name: 'Reopen' }).click();
     await expect(card.getByText('open', { exact: true })).toBeVisible();
+    await reviewsTab.click();
+    await expect(page).toHaveURL(/\/changes$/);
     const targets = await page.locator('.approvals-tabs a, .approvals-filters a, .approvals .review-card button').evaluateAll((nodes) =>
       nodes.map((el) => el.getBoundingClientRect().height));
     expect(targets.every((height) => height >= 44)).toBe(true);
