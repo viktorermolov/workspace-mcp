@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- MCP `get` can read agents and platforms, and MCP `search` can opt in to agent results with `types: ["agent"]`. Platform reads are restricted to the owner or a confirmed coordinator. (#236)
+
+- Confirmed coordinators can use MCP `set_platform_roles`, `set_role_routing`, and `save_platform` to manage platform role permissions, task routing, and display names. (#240)
+
+### Changed
+
+- MCP `save_agent`, `archive_agent`, and `restore_agent` apply the updated coordinator and routing-role rules, warn about privileged agents where applicable, and reject self-archive. Platform renames now record a workspace event. (#240)
+
 ### Fixed
 
 - In light mode, open-task counts on archived and test roles in the Map remain legible against their badge backgrounds. Dark mode is unchanged. (#104)
