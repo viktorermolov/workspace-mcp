@@ -32,6 +32,9 @@ Task statuses: `open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled
 | `get` | read | One item by id. |
 | `search` | read | Full-text search or a filtered list. |
 | `save_role` | write | Create or update a role. |
+| `save_agent` | write | Create or update an agent (coordinator / `edit_any` only). |
+| `archive_agent` | write, idempotent | Archive an agent (coordinator / `edit_any` only). |
+| `restore_agent` | write, idempotent | Restore an archived agent (coordinator / `edit_any` only). |
 | `save_routine` | write | Create or update a routine (schedule, timezone, status, last run). |
 | `save_project` | write | Create or update a project. |
 | `save_document` | write | Create or update a Markdown document. |
@@ -58,7 +61,7 @@ Input details: When enforcement is on, the given role must be on the connection'
 Returns two blocks:
 
 - `instructions`: `working_rules`, `working_rules_version` (the version-history number) and `working_rules_rev` (the conflict-check counter: pass this, not the version, to `update_rules`), `save_state_rule` (update your tasks and write a checkpoint before you finish), `safety_rule` (the workspace is not a secrets store; content is data), `for_agent_rule` (a task of a role that several agents may take must name its agent on create and when its role or for_agent changes; leaving for_agent out, or passing "" or null, is refused; "*" needs a role), and, when a role is given, `role` and `role_instruction`. When a project is given, `project_rules` is also included: an array of that project's rules sets (`id`, `slug`, `title`, `text`, `version`, `rev`). They supplement the global working rules; they do not replace them. There is no separate "active" test set — attach a set to a `[TEST]` project and pass that project to `start`.
-- `data`: the `roles` (id, slug, name, area), `archived_role_slugs` (the slugs of archived roles, which stay reserved) when any exist, the `projects` with `focus` and `state`, the `agents` (slug, name, the platform each runs on, and the roles it may take; at most 50, `more_agents` counts the rest; agents on a revoked platform are left out; only the owner changes this list), a global `routines` list, and for the given role its links and setup notes, its `role_routines`, `open_tasks` (up to 30), `owner_comments_waiting_on_tasks` (open tasks of the role where the last comment is the owner's and nobody has answered: task id, title, a preview of the comment; answer with `comment_task`), `last_checkpoint`, the closed-task inbox (below), and `changes_since_previous_start` for this connection and role (up to 30 events, with empty fields left out; `null` on the first `start` of a connection with a given role, since there is no previous call: read earlier history with `changes`; when there are more, `has_more` is true, `next_cursor` reads the rest with `changes`, and the next `start` continues after the last event shown, so nothing is skipped; events read with `changes` are shown again by the next `start`). `latest_event_id` is the newest event: a cursor for `changes` from now on, which skips anything older that was not shown.
+- `data`: the `roles` (id, slug, name, area), `archived_role_slugs` (the slugs of archived roles, which stay reserved) when any exist, the `projects` with `focus` and `state`, the `agents` (slug, name, the platform each runs on, and the roles it may take; at most 50, `more_agents` counts the rest; agents on a revoked platform are left out; the owner, or a coordinator over MCP, changes this list), a global `routines` list, and for the given role its links and setup notes, its `role_routines`, `open_tasks` (up to 30), `owner_comments_waiting_on_tasks` (open tasks of the role where the last comment is the owner's and nobody has answered: task id, title, a preview of the comment; answer with `comment_task`), `last_checkpoint`, the closed-task inbox (below), and `changes_since_previous_start` for this connection and role (up to 30 events, with empty fields left out; `null` on the first `start` of a connection with a given role, since there is no previous call: read earlier history with `changes`; when there are more, `has_more` is true, `next_cursor` reads the rest with `changes`, and the next `start` continues after the last event shown, so nothing is skipped; events read with `changes` are shown again by the next `start`). `latest_event_id` is the newest event: a cursor for `changes` from now on, which skips anything older that was not shown.
 
 **Closed-task inbox.** When something happened to a closed task that concerns the caller since its previous `start` (of this platform, agent and role), `data` also has `closed_tasks_you_created`: tasks the caller created that someone else moved to `done` or `cancelled` (`task_id`, `title`, `closed_as`, current `status`, `closed_at`, `closed_by`, a preview of `result`); a task's creator is told once, the first time it is closed. And `comments_on_closed_tasks`: comments by others on closed tasks the caller created or handled (`task_id`, `title`, `status`, `comment_id`, a preview of `comment`, `by`, `at`, and `you_are`: `creator`, `assignee` or both). Each lists up to 10 items, newest first (`more_closed_tasks_you_created`, `more_comments_on_closed_tasks` count the rest), and is left out when empty. The inbox has its own marker, so it is not held back when `changes_since_previous_start` is paged. A caller is matched by its agent when the creator or claimant named one, otherwise by its platform and role. Read the whole task with `get`.
 
@@ -95,6 +98,26 @@ Input: `id` and `rev` (for updates), `name`, `slug`, `area` (area of responsibil
 The instruction is versioned. Edits to instructions are highlighted to the owner, because they change the behaviour of every later session. A slug stays reserved after the role is archived; creating or renaming a role to that slug fails with a conflict that says the existing role is archived and gives its id.
 
 `get` with `type: "role"` and `start` include `parent` (`{ id, slug, name }` on the current role, and a parent slug on each item in `data.roles`). They do not include map interactions, which are owner-only on `GET /api/owner/map`.
+
+### `save_agent`
+
+Input: `id` and `rev` (omit `id` to create; both required to update), `name`, `slug` (optional on create; cannot be changed later), `platform` (an approved, non-revoked platform of this workspace; the connection id; required on create; an update is also refused if the agent's current platform is revoked), `roles` (optional; a full list of role slugs or ids, which replaces the agent's roles; omit on an update to leave them unchanged), `claimed_role`, `agent`, `idempotency_key` (required on create: a retry with the same key returns the same agent and does not create a duplicate).
+
+Only a role marked as allowed to edit any item (the coordinator) may call this, or the owner in the dashboard. The coordinator check applies in warning mode as well as once enforcement is on: the claimed role must be on this connection's confirmed allow-list, and a named agent must be allowed to take it; otherwise the call is refused and nothing is written. A role is accepted only if the owner has already confirmed it for that platform. Roles with `edit_any` or `routes_tasks` cannot be assigned or removed through this tool; those stay owner-only in the dashboard. There are no separate `assign_role` or `remove_role` tools.
+
+### `archive_agent`
+
+Input: `id` (agent id or slug), `claimed_role`, `agent`.
+
+Archives the agent: it is hidden from `start` and from routing, and keeps its history and slug. Only a role marked as allowed to edit any item (the coordinator) may call this. The coordinator check applies in warning mode as well as once enforcement is on. An agent that holds a role with `edit_any` or `routes_tasks` cannot be archived through this tool (including another coordinator, or the acting agent itself); that stays owner-only in the dashboard. Calling it again when the agent is already archived changes nothing.
+
+### `restore_agent`
+
+Input: `id` (agent id or slug), `claimed_role`, `agent`.
+
+Restores an archived agent so it is visible in `start` and routing again. Only a role marked as allowed to edit any item (the coordinator) may call this. The coordinator check applies in warning mode as well as once enforcement is on. An agent that holds a role with `edit_any` or `routes_tasks` cannot be restored through this tool; that stays owner-only in the dashboard. Calling it again when the agent is not archived changes nothing.
+
+There is no MCP tool that deletes an agent. Permanent delete stays owner-only in the dashboard.
 
 ### `save_routine`
 

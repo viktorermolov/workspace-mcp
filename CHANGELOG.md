@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- A role marked as allowed to edit any item (the coordinator) can create and update agents over MCP with `save_agent`, and can archive and restore them with `archive_agent` and `restore_agent`. `save_agent` takes a full role list (there are no separate assign/remove tools). Create requires `idempotency_key`. The coordinator check applies in warning mode as well as in enforce mode. Roles with `edit_any` or `routes_tasks` still cannot be assigned or removed this way, and an agent that holds such a role cannot be archived or restored over MCP; updates on a revoked platform are refused. Permanent delete stays owner-only in the dashboard. Decision 0006 is amended. (#206)
+
+### Upgrade
+
+- Upgrading from 0.8.0 applies one additive migration (17, `agent-archived-at`) automatically, after a pre-migration backup. Existing data is kept. Agents have no archived state until one is archived.
+
 ## [0.8.0] - 2026-11-28
 
 ### Security

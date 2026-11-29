@@ -2,7 +2,7 @@
 
 - Issue: [#106](https://github.com/viktorermolov/workspace-mcp/issues/106)
 - Date: 2026-11-26
-- Status: Accepted
+- Status: Accepted (amended 29 November 2026, [#206](https://github.com/viktorermolov/workspace-mcp/issues/206))
 
 ## Context
 
@@ -139,3 +139,16 @@ Existing tests that changed in these: the agents migration test (it expected the
 - There are no product-specific connection steps for platforms other than Claude, ChatGPT and Grok: none was checked against a real connection.
 - `rev` is still a number that agents can mix up with `version`.
 - The agent's own instruction stays with the role; an agent has no text of its own.
+
+## Amendment (29 November 2026)
+
+Issue [#206](https://github.com/viktorermolov/workspace-mcp/issues/206). The product owner approved letting a role with `edit_any` (the coordinator) manage agents over MCP. The original delivery, in which only the owner could change agents and MCP could only read them, is unchanged for everyone else and for permanent delete.
+
+- `save_agent` creates an agent (omit `id`; `idempotency_key` is required; a retry with the same key returns the same agent) or updates one (`id` + `rev`): `slug` (optional on create, immutable after), `name`, `platform` (only an approved, non-revoked platform of this workspace), and a full role list that replaces the agent's roles.
+- The platform's confirmed role list remains the ceiling. Assigning or removing a role that has `edit_any` or `routes_tasks` is refused; those stay owner-only in the dashboard. Keeping a privileged role the agent already holds is allowed.
+- The coordinator check for these tools applies in any enforcement mode, including warning mode: the claimed role must be on the connection's confirmed allow-list, and a named acting agent must be allowed to take it. A spoofed coordinator claim is refused and nothing is written.
+- `save_agent` updates (including role changes) are refused when the agent's platform is revoked. The owner dashboard may still edit an agent there. Archive and restore of an ordinary agent on a revoked platform remain allowed over MCP.
+- `archive_agent` and `restore_agent` are soft state. An archived agent is hidden from `start` and from routing, and keeps its history and slug. Archiving or restoring an agent that holds a privileged role (including another coordinator, or the acting agent itself) is refused over MCP, because that would remove or return the privilege; it stays owner-only in the dashboard, consistent with the freeze on removing privileged roles. There is no MCP delete tool; permanent delete stays owner-only in the dashboard.
+- Every create, update, role change, archive and restore writes `recordEvent` in the same transaction, with the actor, connection, `claimed_role`, agent, and the before and after of name, platform, roles and state. No secrets are stored in the event payload.
+- Owner dashboard paths, including permanent delete, are unchanged. The later audit-log work is out of scope for this change.
+

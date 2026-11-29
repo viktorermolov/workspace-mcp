@@ -683,4 +683,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS connection_pending_bind_incoming
   ON connection_pending_bind (incoming_client_id);
 `,
   },
+  // #206: an agent can be archived and restored over MCP; permanent delete stays owner-only.
+  {
+    id: 17,
+    name: 'agent-archived-at',
+    sql: `
+ALTER TABLE agent ADD COLUMN archived_at TEXT;
+`,
+  },
 ];

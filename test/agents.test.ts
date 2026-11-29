@@ -131,7 +131,7 @@ describe('agents on a platform', () => {
     await owner.json(`/api/owner/agents/${next.id}`, { method: 'DELETE' });
   });
 
-  it('start lists agents with their platform and roles, and MCP has no tool that changes them', async () => {
+  it('start lists agents with their platform and roles, and a connection without edit_any cannot change them', async () => {
     const start = await call<{ data: { agents: { slug: string; name: string; platform: string; roles: string[] }[] } }>(grok, 'start');
     assert.deepEqual(
       start.data.agents.map((a) => ({ ...a, roles: [...a.roles].sort() })),
@@ -142,7 +142,8 @@ describe('agents on a platform', () => {
       ],
     );
     const tools = (await grok.listTools()).tools.map((t) => t.name);
-    assert.ok(!tools.some((t) => /agent/.test(t)), `no agent tool among ${tools.join(', ')}`);
+    assert.ok(tools.includes('save_agent') && tools.includes('archive_agent') && tools.includes('restore_agent'));
+    assert.ok(!tools.includes('delete_agent') && !tools.some((t) => /delete.*agent|purge_agent/.test(t)), `unexpected delete tool among ${tools.join(', ')}`);
     const agentActor: Actor = { kind: 'agent', memberId: get<{ member_id: string }>(env.svc.db, 'SELECT member_id FROM agent LIMIT 1')!.member_id, connectionId: grokId };
     assert.throws(
       () => saveAgent(env.svc.db, agentActor, { name: 'Sneaky', platform: grokId }),

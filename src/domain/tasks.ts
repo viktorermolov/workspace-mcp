@@ -386,8 +386,9 @@ function soleCandidate(db: DB, roleId: string | null, verb: 'created' | 'changed
 }
 
 function requireTaskAgent(db: DB, memberId: string, ref: string): string {
-  const a = get<{ id: string }>(db, 'SELECT id FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)', memberId, ref, ref);
+  const a = get<{ id: string; slug: string; archived_at: string | null }>(db, 'SELECT id, slug, archived_at FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)', memberId, ref, ref);
   if (!a) throw invalid(`agent not found: ${ref}`);
+  if (a.archived_at) throw invalid(`agent "${a.slug}" is archived`);
   return a.id;
 }
 

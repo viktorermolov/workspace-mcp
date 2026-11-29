@@ -89,7 +89,7 @@ export function listConnectionRoles(db: DB, clientId: string): AllowedRole[] {
   );
 }
 
-function actorHasEditAny(db: DB, actor: Actor): boolean {
+export function actorHasEditAny(db: DB, actor: Actor): boolean {
   if (actor.kind !== 'agent' || !actor.role) return false;
   const r = roleByRef(db, actor.memberId, actor.role);
   return !!r && !r.archived_at && r.edit_any === 1;
@@ -226,7 +226,7 @@ export function agentMayTake(db: DB, agentId: string, roleId: string): boolean {
      JOIN role r ON r.id = ar.role_id
      JOIN connection c ON c.client_id = a.client_id
      JOIN connection_role cr ON cr.client_id = a.client_id AND cr.role_id = ar.role_id
-     WHERE ar.agent_id = ? AND ar.role_id = ? AND r.archived_at IS NULL AND c.roles_confirmed_at IS NOT NULL`,
+     WHERE ar.agent_id = ? AND ar.role_id = ? AND r.archived_at IS NULL AND a.archived_at IS NULL AND c.roles_confirmed_at IS NOT NULL`,
     agentId,
     roleId,
   );
@@ -240,7 +240,7 @@ export function roleCandidateAgents(db: DB, roleId: string): { id: string; slug:
   return all<{ id: string; slug: string }>(
     db,
     `SELECT a.id, a.slug FROM agent a JOIN connection c ON c.client_id = a.client_id
-     WHERE c.revoked_at IS NULL AND EXISTS (SELECT 1 FROM agent_role ar WHERE ar.agent_id = a.id AND ar.role_id = ?)
+     WHERE c.revoked_at IS NULL AND a.archived_at IS NULL AND EXISTS (SELECT 1 FROM agent_role ar WHERE ar.agent_id = a.id AND ar.role_id = ?)
      ORDER BY a.slug`,
     roleId,
   ).filter((a) => agentMayTake(db, a.id, roleId));
@@ -255,7 +255,7 @@ export function roleCandidateAgents(db: DB, roleId: string): { id: string; slug:
 /** The agent of a platform the owner marked as running exactly one. A second agent on the platform ends it. */
 export function soleAgent(db: DB, clientId: string): { id: string; slug: string } | undefined {
   if (get<{ sole_agent: number }>(db, 'SELECT sole_agent FROM connection WHERE client_id = ?', clientId)?.sole_agent !== 1) return undefined;
-  const agents = all<{ id: string; slug: string }>(db, 'SELECT id, slug FROM agent WHERE client_id = ? LIMIT 2', clientId);
+  const agents = all<{ id: string; slug: string }>(db, 'SELECT id, slug FROM agent WHERE client_id = ? AND archived_at IS NULL LIMIT 2', clientId);
   return agents.length === 1 ? agents[0] : undefined;
 }
 
@@ -265,7 +265,7 @@ export function setSoleAgent(db: DB, actor: Actor, clientId: string, on: boolean
   tx(db, () => {
     const c = get<{ name: string; revoked_at: string | null }>(db, 'SELECT name, revoked_at FROM connection WHERE member_id = ? AND client_id = ?', actor.memberId, clientId);
     if (!c) throw new DomainError('not_found', `connection not found: ${clientId}`);
-    const agents = all<{ slug: string }>(db, 'SELECT slug FROM agent WHERE client_id = ? LIMIT 2', clientId);
+    const agents = all<{ slug: string }>(db, 'SELECT slug FROM agent WHERE client_id = ? AND archived_at IS NULL LIMIT 2', clientId);
     if (on && agents.length !== 1) {
       throw new DomainError('invalid', `"${c.name}" has ${agents.length === 0 ? 'no agents' : 'more than one agent'}: this works only for a platform with exactly one agent`);
     }
@@ -281,18 +281,20 @@ export function resolveNamedAgent(db: DB, actor: Actor, agentRef: string | undef
     // The owner marked this platform as running one agent: a call that names nobody is that agent's.
     const sole = actor.connectionId ? soleAgent(db, actor.connectionId) : undefined;
     if (sole) return sole;
-    if (actor.connectionId && get(db, 'SELECT 1 FROM agent WHERE client_id = ? LIMIT 1', actor.connectionId)) {
+    if (actor.connectionId && get(db, 'SELECT 1 FROM agent WHERE client_id = ? AND archived_at IS NULL LIMIT 1', actor.connectionId)) {
       addWarning({ code: 'agent_missing', message: 'This platform has named agents: pass agent (your agent slug from start, data.agents) so the log shows who made the change. If your tools have no agent argument, your client holds the tool list from before agents existed: ask the owner to disconnect and reconnect this connector so it loads the current tools.' });
     }
     return undefined;
   }
   const mode = getEnforcement(db, actor.memberId);
-  const a = get<{ id: string; slug: string; client_id: string }>(db, 'SELECT id, slug, client_id FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)', actor.memberId, ref, ref);
+  const a = get<{ id: string; slug: string; client_id: string; archived_at: string | null }>(db, 'SELECT id, slug, client_id, archived_at FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)', actor.memberId, ref, ref);
   const problem = !a
     ? { code: 'agent_not_found', message: `agent not found: ${ref}` }
-    : a.client_id !== actor.connectionId
-      ? { code: 'agent_wrong_platform', message: `agent "${a.slug}" does not run on this platform` }
-      : undefined;
+    : a.archived_at
+      ? { code: 'agent_archived', message: `agent "${a.slug}" is archived` }
+      : a.client_id !== actor.connectionId
+        ? { code: 'agent_wrong_platform', message: `agent "${a.slug}" does not run on this platform` }
+        : undefined;
   if (!problem) return { id: a!.id, slug: a!.slug };
   if (mode === 'enforce') {
     auditRoleCheck(db, actor, 'rejected', { reason: problem.code, agent: ref });
@@ -311,7 +313,7 @@ export function assertStartRole(db: DB, actor: Actor, roleRef: string): void {
   const mode = getEnforcement(db, actor.memberId);
   if (actor.agent) {
     // Same rule as on writes: a named agent is checked against its own list only.
-    const a = get<{ id: string; slug: string }>(db, 'SELECT id, slug FROM agent WHERE member_id = ? AND slug = ? AND client_id = ?', actor.memberId, actor.agent, actor.connectionId);
+    const a = get<{ id: string; slug: string }>(db, 'SELECT id, slug FROM agent WHERE member_id = ? AND slug = ? AND client_id = ? AND archived_at IS NULL', actor.memberId, actor.agent, actor.connectionId);
     if (a) {
       if (agentMayTake(db, a.id, role.id)) return;
       const message = `agent "${a.slug}" may not take the role "${role.slug}"; the owner sets an agent's roles, within the roles confirmed for its platform, on the Platforms screen`;
