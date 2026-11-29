@@ -6,10 +6,18 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
-- The owner dashboard now includes Overview and Routines screens, plus authenticated `GET /api/owner/overview`, `GET /api/owner/routines`, and `GET /api/owner/routines/:id` endpoints.
 - Tasks includes Kanban and Dependencies views alongside the list. Desktop Kanban keeps all status lanes in one horizontally scrollable row without widening the page. (#222, #231)
+- Confirmed coordinators can use MCP `set_platform_roles`, `set_role_routing`, and `save_platform` to manage platform role permissions, task routing, and display names. (#240)
+
+- MCP `get` can read agents and platforms, and MCP `search` can opt in to agent results with `types: ["agent"]`. Platform reads are restricted to the owner or a confirmed coordinator. (#236)
+
+- The owner dashboard now includes Overview and Routines screens, plus authenticated `GET /api/owner/overview`, `GET /api/owner/routines`, and `GET /api/owner/routines/:id` endpoints.
+- Roles and agents now show open and in-progress workload counts. Open work is counted for the addressee and in-progress work for the claimant. The owner-only aggregate is available at `GET /api/owner/workload`. (#223)
+- Search the workspace from the owner dashboard across tasks, documents, roles, and agents. Matches are highlighted in both themes without changing shared MCP search results. (#224, #232)
 
 ### Changed
+
+- MCP `save_agent`, `archive_agent`, and `restore_agent` apply the updated coordinator and routing-role rules, warn about privileged agents where applicable, and reject self-archive. Platform renames now record a workspace event. (#240)
 
 - Overview is the new home page at `/`; the Map is at `/map`. The dashboard defaults to dark mode, with a theme setting under More.
 - Approvals at `/changes` separates Reviews from unreviewed Changes. Existing `/reviews` links redirect to Approvals and retain their review filters and permalinks.

@@ -21,6 +21,7 @@ import {
 import { getReviewComment, listReviewSearch, openReviewComments, searchReviewHits, startReviewComments } from './reviews.ts';
 import { listRoutines, requireRoutine, routineSummary, routineView } from './routines.ts';
 import { agentSelf, agentSummaries, findAgent } from './agents.ts';
+import { registryAgentHits } from './agent-registry.ts';
 
 import { lastCheckpoint, requireTask, taskSummary, taskView, type TaskRow } from './tasks.ts';
 import { closedTaskInbox, inboxView } from './task-notices.ts';
@@ -123,11 +124,14 @@ export interface SearchInput {
   cursor?: string;
 }
 
+export type SearchPart = { text: string; match: boolean };
+
 interface Hit {
   type: string;
   id: string;
   title: string;
   snippet?: string;
+  snippet_parts?: SearchPart[];
   status?: string;
   role?: string | null;
   project?: string | null;
@@ -150,32 +154,46 @@ const SEARCH_SCAN_MAX = 20_000;
  * Full-text search (FTS5) plus filtered listing. Without a query it lists items by recent update.
  * Results are paginated with an opaque cursor.
  */
-export function search(db: DB, memberId: string, input: SearchInput) {
+export function search(
+  db: DB, memberId: string, input: SearchInput, registry?: { manage: boolean },
+  snippetFormat: 'bracketed' | 'parts' = 'bracketed',
+) {
   const limit = Math.min(Math.max(input.limit ?? LIMITS.listDefault, 1), LIMITS.listMax);
   const offset = decodeCursor(input.cursor);
-  const unsupported = (input.types ?? []).filter((t) => !(SEARCH_TYPES as readonly string[]).includes(t));
+  const supported = registry ? [...SEARCH_TYPES, 'agent'] : SEARCH_TYPES;
+  const unsupported = (input.types ?? []).filter((t) => !(supported as readonly string[]).includes(t));
   if (unsupported.length) {
     throw invalid(`search covers ${SEARCH_TYPES.join(', ')}; not ${unsupported.join(', ')}. Read working rules with get, and checkpoints with start (last_checkpoint), changes (entity_type checkpoint) or get by id.`);
   }
-  const types: string[] = input.types?.length ? input.types : [...SEARCH_TYPES];
+  const types: string[] = input.types?.length ? input.types.filter(t => t !== 'agent') : [...SEARCH_TYPES];
   const roleId = input.role ? findRole(db, memberId, input.role)?.id ?? '__none__' : undefined;
   const projectId = input.project ? findProject(db, memberId, input.project)?.id ?? '__none__' : undefined;
   const agentRow = input.for_agent?.trim() ? findAgent(db, memberId, input.for_agent.trim()) : undefined;
   if (input.for_agent?.trim() && !agentRow) throw invalid(`agent not found: ${input.for_agent}. Agents are listed in start (data.agents)`);
   const agent = agentRow ? { id: agentRow.id, slug: agentRow.slug } : undefined;
   const fq = input.query ? ftsQuery(input.query) : null;
-  if (input.query && !fq) throw invalid('query must contain letters or digits');
+  if (input.query && !fq && !(registry && input.types?.includes('agent') && !types.length)) throw invalid('query must contain letters or digits');
 
-  const hits: Hit[] = [];
+  // Registry results are opt-in and form a stable tier before ranked legacy FTS results.
+  const hits: Hit[] = registry && input.types?.includes('agent') && !projectId && !input.status?.length && !agent
+    ? registryAgentHits(db, memberId, input.query, !!input.include_archived, registry.manage, roleId)
+    : [];
   let exact = true;
-  if (fq) {
+  if (fq && types.length) {
     // Filters (role, project, status, archived) apply after the text match, so the index is read
     // in batches until the requested page is full, up to a fixed amount of work per request.
     const batch = 500;
     for (let scanned = 0; ; scanned += batch) {
-      const rows = all<{ entity_type: string; entity_id: string; title: string; snip: string }>(
+      // A source containing either sentinel must never be parsed as marked text.
+      // SQLite supplies an unmarked snippet for those rows instead.
+      const partsColumns = `CASE WHEN instr(body, char(1)) > 0 OR instr(body, char(2)) > 0
+           THEN snippet(search_fts, 4, '', '', '…', 12)
+           ELSE snippet(search_fts, 4, ?, ?, '…', 12) END AS snip,
+         instr(body, char(1)) > 0 OR instr(body, char(2)) > 0 AS marker_collision`;
+      const bracketColumns = "snippet(search_fts, 4, ?, ?, '…', 12) AS snip";
+      const rows = all<{ entity_type: string; entity_id: string; snip: string; marker_collision?: number }>(
         db,
-        `SELECT entity_type, entity_id, title, snippet(search_fts, 4, ?, ?, '…', 12) AS snip FROM search_fts
+        `SELECT entity_type, entity_id, ${snippetFormat === 'parts' ? partsColumns : bracketColumns} FROM search_fts
          WHERE search_fts MATCH ? AND member_id = ? AND entity_type IN (${types.map(() => '?').join(',')}) ORDER BY rank LIMIT ? OFFSET ?`,
         MARK_OPEN,
         MARK_CLOSE,
@@ -187,7 +205,12 @@ export function search(db: DB, memberId: string, input: SearchInput) {
       );
       for (const r of rows) {
         const h = hydrate(db, r.entity_type, r.entity_id, input, roleId, projectId, agent);
-        if (h) hits.push({ ...h, snippet: markSnippet(r.snip) });
+        if (!h) continue;
+        if (snippetFormat === 'bracketed') hits.push({ ...h, snippet: markSnippet(r.snip) });
+        else {
+          const parts = r.marker_collision ? [{ text: r.snip, match: false }] : snippetParts(r.snip);
+          hits.push({ ...h, snippet: parts.map((part) => part.text).join(''), snippet_parts: parts });
+        }
       }
       if (rows.length < batch) break;
       if (hits.length > offset + limit || scanned + batch >= SEARCH_SCAN_MAX) {
@@ -197,8 +220,8 @@ export function search(db: DB, memberId: string, input: SearchInput) {
     }
   } else {
     for (const t of types) for (const h of listType(db, memberId, t, input, roleId, projectId, agent)) hits.push(h);
-    hits.sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? ''));
   }
+  if (!input.query) hits.sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? ''));
   const page = hits.slice(offset, offset + limit);
   // `total` counts every match unless the scan stopped early; then it is a lower bound.
   return { results: page, total: hits.length, total_exact: exact, has_more: offset + limit < hits.length, next_cursor: offset + limit < hits.length ? encodeCursor(offset + limit) : null };
@@ -212,6 +235,12 @@ const MARK_GAP = /\u0002([^\p{L}\p{N}\n\u0001\u0002]{1,3})\u0001/gu;
 /** Marks each matched phrase once: matched words separated only by spaces or punctuation form one mark. */
 export function markSnippet(raw: string): string {
   return raw.replace(MARK_GAP, '$1').replaceAll(MARK_OPEN, '[').replaceAll(MARK_CLOSE, ']');
+}
+
+function snippetParts(raw: string): SearchPart[] {
+  return raw.split(/\u0001([^\u0002]*)\u0002/g)
+    .map((text, index) => ({ text, match: index % 2 === 1 }))
+    .filter((part) => part.text.length > 0);
 }
 
 function statusOk(input: SearchInput, status?: string): boolean {
