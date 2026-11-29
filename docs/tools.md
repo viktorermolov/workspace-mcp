@@ -109,13 +109,13 @@ Only a role marked as allowed to edit any item (the coordinator) may call this, 
 
 Input: `id` (agent id or slug), `claimed_role`, `agent`.
 
-Archives the agent: it is hidden from `start` and from routing, and keeps its history and slug. Only a role marked as allowed to edit any item (the coordinator) may call this. The coordinator check applies in warning mode as well as once enforcement is on. An agent that holds a role with `edit_any` or `routes_tasks` cannot be archived through this tool (including another coordinator, or the acting agent itself); that stays owner-only in the dashboard. Calling it again when the agent is already archived changes nothing.
+Archives the agent: it is hidden from `start` and from routing, and keeps its history and slug. Only a role marked as allowed to edit any item (the coordinator) may call this. The coordinator check applies in warning mode as well as once enforcement is on. An agent that holds a role with `edit_any` or `routes_tasks` cannot be archived through this tool (including another coordinator, or the acting agent itself). The owner interface has no archive or restore action for agents. Calling it again when the agent is already archived changes nothing.
 
 ### `restore_agent`
 
 Input: `id` (agent id or slug), `claimed_role`, `agent`.
 
-Restores an archived agent so it is visible in `start` and routing again. Only a role marked as allowed to edit any item (the coordinator) may call this. The coordinator check applies in warning mode as well as once enforcement is on. An agent that holds a role with `edit_any` or `routes_tasks` cannot be restored through this tool; that stays owner-only in the dashboard. Calling it again when the agent is not archived changes nothing.
+Restores an archived agent so it is visible in `start` and routing again. Only a role marked as allowed to edit any item (the coordinator) may call this. The coordinator check applies in warning mode as well as once enforcement is on. An agent that holds a role with `edit_any` or `routes_tasks` cannot be restored through this tool. The owner interface has no archive or restore action for agents. Calling it again when the agent is not archived changes nothing.
 
 There is no MCP tool that deletes an agent. Permanent delete stays owner-only in the dashboard.
 
