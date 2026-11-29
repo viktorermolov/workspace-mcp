@@ -200,6 +200,14 @@ Input: `type` (`rules`, `role`, `project` or `document`), `id` (not needed for t
 - `get`: the full text of version `number`.
 - `compare`: a line-by-line diff from version `from` to version `to`. `from: 0` compares with an empty text.
 
+Use `versions` with `type: "role_setup_notes"` and a role ID or slug to read the setup-notes
+history, newest first. It supports `action: "list"` (the default) and an optional smaller
+`limit`, up to the owner view's 50-entry cap. `history` uses the same fields as the owner
+view: entry ID, body, actor kind, connection display name, claimed role, and timestamp.
+History starts when setup-note tracking was added; it does not include credentials or
+connection internals. Keep secrets out of setup notes themselves. Existing role-instruction
+history and rollback are unchanged.
+
 ### `rollback`
 
 Input: `type`, `id`, `to_version`, `rev` (optional conflict check), `note`, `claimed_role`.
