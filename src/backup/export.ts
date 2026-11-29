@@ -295,8 +295,10 @@ export function importExport(db: DB, memberId: string, zip: Uint8Array): { count
     // entries are shifted after them so the append-only log stays ordered and ids never collide.
     const offset = get<{ m: number | null }>(db, 'SELECT max(id) AS m FROM event')!.m ?? 0;
     for (const t of TABLES) {
-      const rows = data.tables[t.name] ?? [];
-      if (!Array.isArray(rows)) throw new DomainError('invalid', `workspace.json: ${t.name} is not a list`);
+      const payload = data.tables[t.name] ?? [];
+      if (!Array.isArray(payload)) throw new DomainError('invalid', `workspace.json: ${t.name} is not a list`);
+      // Chronological replay also rebuilds creation facts from the earliest recorded event in legacy exports.
+      const rows = t.name === 'event' ? [...payload].sort((a, b) => Number(a.id) - Number(b.id)) : payload;
       const cols = (all<{ name: string }>(db, `PRAGMA table_info(${t.name})`)).map((c) => c.name);
       if (t.name === 'rules') {
         const importedHaveIds = rows.some((row) => row && typeof row === 'object' && (row as { id?: unknown }).id);
@@ -371,7 +373,7 @@ export function importExport(db: DB, memberId: string, zip: Uint8Array): { count
       if (!Number.isSafeInteger(pruned) || pruned < 0 || !Number.isSafeInteger(pruned + offset)) throw invalid('Invalid archived audit cursor');
       // Some retained operational facts may precede the boundary, but an archive receipt
       // and the retained suffix follow it.
-      const last = (data.tables.event ?? []).at(-1)?.id;
+      const last = (data.tables.event ?? []).reduce((max, row) => Math.max(max, Number(row.id)), 0);
       if (pruned > 0 && (!Number.isSafeInteger(last) || pruned >= Number(last))) throw invalid('Archived audit cursor must precede the latest retained event');
       if (pruned > 0) run(db, 'UPDATE member SET event_pruned_through = ? WHERE id = ?', pruned + offset, memberId);
     }

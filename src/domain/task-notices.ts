@@ -23,14 +23,15 @@ export interface TaskParty {
 
 const FINISHED = ['done', 'cancelled'];
 
-/** The task's creator. The creating agent is not a task column; it is read from the task.created journal entry. */
+/** The task's creator, including the agent captured on first creation. */
 export function taskCreator(db: DB, t: TaskRow): TaskParty | null {
   if (t.created_by_kind === 'owner') return { kind: 'owner', connection: null, role_id: null, role: null, agent: null };
   if (t.created_by_kind !== 'agent') return null;
   const created = get<{ agent: string | null }>(
     db,
-    "SELECT agent FROM event WHERE entity_type = 'task' AND entity_id = ? AND action = 'task.created' ORDER BY id LIMIT 1",
+    'SELECT creator_agent AS agent FROM task WHERE id = ? AND member_id = ?',
     t.id,
+    t.member_id,
   );
   const role = t.created_by_role ? findRole(db, t.member_id, t.created_by_role) : undefined;
   return { kind: 'agent', connection: t.created_by_connection, role_id: role?.id ?? null, role: role?.slug ?? t.created_by_role, agent: created?.agent ?? null };
@@ -62,7 +63,7 @@ function isActor(actor: Actor, p: TaskParty): boolean {
 export function noticeTaskClosed(db: DB, actor: Actor, t: TaskRow): void {
   const creator = taskCreator(db, t);
   if (!creator || isActor(actor, creator)) return;
-  if (get(db, "SELECT 1 FROM event WHERE entity_type = 'task' AND entity_id = ? AND action = 'task.closed' LIMIT 1", t.id)) return;
+  if (get(db, 'SELECT 1 FROM task WHERE id = ? AND member_id = ? AND closure_notice_recorded = 1', t.id, t.member_id)) return;
   recordEvent(db, actor, 'task', t.id, 'task.closed', `Task "${t.title}" ${t.status === 'done' ? 'done' : 'cancelled'}; its creator is notified`, withOwnerRole(db, t.role_id, {
     role_id: t.role_id,
     project_id: t.project_id,

@@ -11,6 +11,8 @@ import { recordEvent } from '../src/domain/core.ts';
 import { all, openDatabase, run, runAppMigrations, tx, type DB } from '../src/db/db.ts';
 import { migrations } from '../src/db/schema.ts';
 import { ensureOwnerMember, saveRole } from '../src/domain/entities.ts';
+import { requireTask } from '../src/domain/tasks.ts';
+import { closedCommentData, noticeTaskClosed, taskCreator } from '../src/domain/task-notices.ts';
 import { call, connectAgent, registerOwner, signIn, startService } from './helpers/harness.ts';
 
 it('audits representative owner actions without persisting setup codes, key material or OAuth secrets', async () => {
@@ -226,13 +228,13 @@ it('backfills agent slug history from pre-upgrade events and checkpoints and tra
   const source = openDatabase(':memory:');
   const target = openDatabase(':memory:');
   const legacyTarget = openDatabase(':memory:');
-  const latest = migrations.pop()!;
+  const newer = migrations.splice(migrations.findIndex((m) => m.id === 19));
   try {
-    assert.equal(latest.name, 'agent-slug-history');
     try {
+      assert.equal(newer[0]?.name, 'agent-slug-history');
       runAppMigrations(source);
     } finally {
-      migrations.push(latest);
+      migrations.push(...newer);
     }
     const sourceOwner = ensureOwnerMember(source);
     const owner = { kind: 'owner' as const, memberId: sourceOwner.id };
@@ -240,7 +242,7 @@ it('backfills agent slug history from pre-upgrade events and checkpoints and tra
     recordEvent(source, { ...owner, agent: 'old-event-agent' }, 'audit', null, 'audit.fixture', 'Historical event');
     run(source, `INSERT INTO checkpoint (id, member_id, role_id, done, stopped_at, next, actor_kind, created_at, agent)
       VALUES ('cpt_history', ?, ?, '', '', '', 'owner', '2026-01-01T00:00:00.000Z', 'old-checkpoint-agent')`, owner.memberId, sourceRole.id);
-    assert.equal(runAppMigrations(source), 1);
+    assert.equal(runAppMigrations(source), newer.length);
     // A later write updates the derived fact even though it is not doing agent management.
     recordEvent(source, { ...owner, agent: 'later-agent' }, 'audit', null, 'audit.fixture', 'Later event');
 
@@ -264,6 +266,66 @@ it('backfills agent slug history from pre-upgrade events and checkpoints and tra
     assert.equal(all(target, "SELECT 1 FROM event WHERE agent = 'old-event-agent'").length, 0);
     assert.deepEqual(slugs(target, targetOwner.id), history);
     assert.deepEqual(slugs(legacyTarget, legacyOwner.id), history);
+  } finally {
+    source.close();
+    target.close();
+    legacyTarget.close();
+  }
+});
+
+it('retains the original task creator and deduplicates closure after journal-independent export', () => {
+  const source = openDatabase(':memory:');
+  const target = openDatabase(':memory:');
+  const legacyTarget = openDatabase(':memory:');
+  const latest = migrations.pop()!;
+  try {
+    try {
+      assert.equal(latest.name, 'task-notice-facts');
+      runAppMigrations(source);
+    } finally {
+      migrations.push(latest);
+    }
+    const sourceOwner = ensureOwnerMember(source);
+    const owner = { kind: 'owner' as const, memberId: sourceOwner.id };
+    const maker = { kind: 'agent' as const, memberId: owner.memberId, agent: 'old-task-maker' };
+    const at = '2026-01-01T00:00:00.000Z';
+    for (const id of ['t_known', 't_unnamed']) run(source, `INSERT INTO task (id, member_id, title, status, created_by_kind, created_at, updated_at)
+      VALUES (?, ?, 'Legacy task', 'done', 'agent', ?, ?)`, id, owner.memberId, at, at);
+    recordEvent(source, maker, 'task', 't_known', 'task.created', 'Task created');
+    recordEvent(source, { ...maker, agent: undefined }, 'task', 't_unnamed', 'task.created', 'Task created without an agent name');
+    recordEvent(source, maker, 'task', 't_unnamed', 'task.created', 'A later event must not replace an unnamed creator');
+    recordEvent(source, owner, 'task', 't_known', 'task.closed', 'Creator already notified');
+    assert.equal(runAppMigrations(source), 1);
+
+    const { zip } = buildExport(source, owner.memberId);
+    const factsOnly = editPortableAuditFixture(zip, (tables) => {
+      tables.event = (tables.event ?? []).filter((row) => row.action !== 'task.created' && row.action !== 'task.closed');
+    });
+    const legacyZip = editPortableAuditFixture(zip, (tables) => {
+      tables.event?.reverse(); // The earliest event ID wins, not incidental ZIP ordering.
+      for (const t of tables.task ?? []) {
+        delete t.creator_agent;
+        delete t.creator_event_seen;
+        delete t.closure_notice_recorded;
+      }
+    });
+    for (const [db, archive] of [[target, factsOnly], [legacyTarget, legacyZip]] as const) {
+      runAppMigrations(db);
+      const importedOwner = { kind: 'owner' as const, memberId: ensureOwnerMember(db).id };
+      importExport(db, importedOwner.memberId, archive);
+      const known = requireTask(db, importedOwner.memberId, 't_known');
+      const unnamed = requireTask(db, importedOwner.memberId, 't_unnamed');
+      assert.equal(taskCreator(db, known)?.agent, maker.agent);
+      assert.equal(taskCreator(db, unnamed)?.agent, null);
+      assert.equal((closedCommentData(db, importedOwner, known).creator as { agent: string }).agent, maker.agent);
+      const count = () => all(db, "SELECT id FROM event WHERE action = 'task.closed'").length;
+      const before = count();
+      noticeTaskClosed(db, importedOwner, known);
+      assert.equal(count(), before, 'reopening and closing must not notify the creator again');
+      noticeTaskClosed(db, importedOwner, unnamed);
+      noticeTaskClosed(db, importedOwner, unnamed);
+      assert.equal(count(), before + 1, 'a task without its first notice still gets one');
+    }
   } finally {
     source.close();
     target.close();

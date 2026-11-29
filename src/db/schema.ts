@@ -725,4 +725,43 @@ BEGIN
 END;
 `,
   },
+  {
+    id: 20,
+    name: 'task-notice-facts',
+    sql: `
+ALTER TABLE task ADD COLUMN creator_agent TEXT;
+ALTER TABLE task ADD COLUMN creator_event_seen INTEGER NOT NULL DEFAULT 0 CHECK (creator_event_seen IN (0,1));
+ALTER TABLE task ADD COLUMN closure_notice_recorded INTEGER NOT NULL DEFAULT 0 CHECK (closure_notice_recorded IN (0,1));
+
+WITH first_creation AS (
+  SELECT e.entity_id AS task_id, min(e.id) AS id FROM event e
+  JOIN task t ON t.id = e.entity_id AND t.member_id = e.member_id
+  WHERE e.entity_type = 'task' AND e.action = 'task.created' GROUP BY e.entity_id
+)
+UPDATE task SET creator_event_seen = 1,
+  creator_agent = (SELECT e.agent FROM first_creation c JOIN event e ON e.id = c.id WHERE c.task_id = task.id)
+WHERE id IN (SELECT task_id FROM first_creation);
+
+UPDATE task SET closure_notice_recorded = 1 WHERE id IN (
+  SELECT e.entity_id FROM event e JOIN task t ON t.id = e.entity_id AND t.member_id = e.member_id
+  WHERE e.entity_type = 'task' AND e.action = 'task.closed'
+);
+
+-- The first creation may have no agent; a later event may not fill in a different identity.
+-- These triggers also rebuild the facts when importing an older portable workspace.
+CREATE TRIGGER task_creator_fact_from_event AFTER INSERT ON event
+WHEN NEW.entity_type = 'task' AND NEW.action = 'task.created'
+BEGIN
+  UPDATE task SET creator_agent = NEW.agent, creator_event_seen = 1
+    WHERE id = NEW.entity_id AND member_id = NEW.member_id AND creator_event_seen = 0;
+END;
+
+CREATE TRIGGER task_closure_fact_from_event AFTER INSERT ON event
+WHEN NEW.entity_type = 'task' AND NEW.action = 'task.closed'
+BEGIN
+  UPDATE task SET closure_notice_recorded = 1
+    WHERE id = NEW.entity_id AND member_id = NEW.member_id AND closure_notice_recorded = 0;
+END;
+`,
+  },
 ];
