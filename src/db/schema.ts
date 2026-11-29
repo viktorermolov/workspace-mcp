@@ -764,4 +764,39 @@ BEGIN
 END;
 `,
   },
+  {
+    id: 21,
+    name: 'connection-activity-facts',
+    sql: `
+CREATE TABLE connection_activity_fact (
+  member_id TEXT NOT NULL REFERENCES member(id),
+  kind TEXT NOT NULL CHECK (kind IN ('platform', 'agent_id', 'agent_slug')),
+  ref TEXT NOT NULL,
+  PRIMARY KEY (member_id, kind, ref)
+) WITHOUT ROWID;
+
+INSERT INTO connection_activity_fact (member_id, kind, ref)
+SELECT member_id, 'platform', connection_id FROM event WHERE action <> 'connection.approved' AND connection_id IS NOT NULL
+UNION
+SELECT member_id, 'platform', entity_id FROM event WHERE action <> 'connection.approved' AND entity_type = 'connection' AND entity_id IS NOT NULL
+UNION
+SELECT member_id, 'agent_id', entity_id FROM event WHERE action <> 'connection.approved' AND entity_type = 'agent' AND entity_id IS NOT NULL
+UNION
+SELECT member_id, 'agent_slug', agent FROM event WHERE action <> 'connection.approved' AND agent IS NOT NULL AND trim(agent) <> '';
+
+CREATE TRIGGER connection_activity_fact_from_event AFTER INSERT ON event
+WHEN NEW.action <> 'connection.approved'
+BEGIN
+  INSERT INTO connection_activity_fact (member_id, kind, ref)
+    SELECT NEW.member_id, 'platform', NEW.connection_id WHERE NEW.connection_id IS NOT NULL
+    UNION
+    SELECT NEW.member_id, 'platform', NEW.entity_id WHERE NEW.entity_type = 'connection' AND NEW.entity_id IS NOT NULL
+    UNION
+    SELECT NEW.member_id, 'agent_id', NEW.entity_id WHERE NEW.entity_type = 'agent' AND NEW.entity_id IS NOT NULL
+    UNION
+    SELECT NEW.member_id, 'agent_slug', NEW.agent WHERE NEW.agent IS NOT NULL AND trim(NEW.agent) <> ''
+    ON CONFLICT (member_id, kind, ref) DO NOTHING;
+END;
+`,
+  },
 ];

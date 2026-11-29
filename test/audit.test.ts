@@ -4,11 +4,13 @@ import { strToU8, unzipSync, zipSync } from 'fflate';
 import { it } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { getConnection, hasActivityBesidesApproval, qualifiesAsEmptyDuplicate } from '../src/auth/connections.ts';
 import { archiveOldAuditEvents } from '../src/backup/audit-retention.ts';
 import { buildExport, importExport, readExport } from '../src/backup/export.ts';
 import { changes } from '../src/domain/views.ts';
 import { recordEvent } from '../src/domain/core.ts';
-import { all, openDatabase, run, runAppMigrations, tx, type DB } from '../src/db/db.ts';
+import { all, backupTo, openDatabase, run, runAppMigrations, tx, type DB } from '../src/db/db.ts';
 import { migrations } from '../src/db/schema.ts';
 import { ensureOwnerMember, saveRole } from '../src/domain/entities.ts';
 import { requireTask } from '../src/domain/tasks.ts';
@@ -277,13 +279,13 @@ it('retains the original task creator and deduplicates closure after journal-ind
   const source = openDatabase(':memory:');
   const target = openDatabase(':memory:');
   const legacyTarget = openDatabase(':memory:');
-  const latest = migrations.pop()!;
+  const newer = migrations.splice(migrations.findIndex((m) => m.id === 20));
   try {
     try {
-      assert.equal(latest.name, 'task-notice-facts');
+      assert.equal(newer[0]?.name, 'task-notice-facts');
       runAppMigrations(source);
     } finally {
-      migrations.push(latest);
+      migrations.push(...newer);
     }
     const sourceOwner = ensureOwnerMember(source);
     const owner = { kind: 'owner' as const, memberId: sourceOwner.id };
@@ -295,7 +297,7 @@ it('retains the original task creator and deduplicates closure after journal-ind
     recordEvent(source, { ...maker, agent: undefined }, 'task', 't_unnamed', 'task.created', 'Task created without an agent name');
     recordEvent(source, maker, 'task', 't_unnamed', 'task.created', 'A later event must not replace an unnamed creator');
     recordEvent(source, owner, 'task', 't_known', 'task.closed', 'Creator already notified');
-    assert.equal(runAppMigrations(source), 1);
+    assert.equal(runAppMigrations(source), newer.length);
 
     const { zip } = buildExport(source, owner.memberId);
     const factsOnly = editPortableAuditFixture(zip, (tables) => {
@@ -330,5 +332,71 @@ it('retains the original task creator and deduplicates closure after journal-ind
     source.close();
     target.close();
     legacyTarget.close();
+  }
+});
+
+it('preserves duplicate protection independently from retained connection events', async () => {
+  const source = openDatabase(':memory:');
+  const portable = openDatabase(':memory:');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'connection-activity-fact-'));
+  const newer = migrations.splice(migrations.findIndex((m) => m.id === 21));
+  try {
+    try {
+      assert.equal(newer[0]?.name, 'connection-activity-facts');
+      runAppMigrations(source);
+    } finally {
+      migrations.push(...newer);
+    }
+    const owner = { kind: 'owner' as const, memberId: ensureOwnerMember(source).id };
+    const at = '2026-01-01T00:00:00.000Z';
+    const create = (db: DB, member: string, id: string) =>
+      run(db, 'INSERT INTO connection (client_id, member_id, name, created_at, approved_at) VALUES (?, ?, ?, ?, ?)', id, member, id, at, at);
+    for (const id of ['empty', 'direct', 'entity', 'agent-origin', 'agent-target']) create(source, owner.memberId, id);
+    recordEvent(source, { ...owner, connectionId: 'empty' }, 'connection', 'empty', 'connection.approved', 'Approval alone');
+    recordEvent(source, { ...owner, connectionId: 'direct' }, 'task', 'task-1', 'task.created', 'Direct activity');
+    recordEvent(source, owner, 'connection', 'entity', 'connection.renamed', 'Entity activity');
+    recordEvent(source, { ...owner, agent: 'tracked-agent' }, 'task', 'task-2', 'task.created', 'Named agent activity');
+    run(source, `INSERT INTO agent (id, member_id, client_id, slug, name, rev, created_at, updated_at)
+      VALUES ('test-agent-id', ?, 'agent-origin', 'tracked-agent', 'Agent', 1, ?, ?)`, owner.memberId, at, at);
+    assert.equal(runAppMigrations(source), newer.length);
+    const has = (db: DB, clientId: string) => hasActivityBesidesApproval(db, getConnection(db, clientId)!);
+    assert.equal(qualifiesAsEmptyDuplicate(source, getConnection(source, 'empty')!), true);
+    assert.equal(qualifiesAsEmptyDuplicate(source, getConnection(source, 'direct')!), false);
+    assert.equal(has(source, 'entity'), true);
+    assert.equal(has(source, 'agent-origin'), true);
+    run(source, "UPDATE agent SET client_id = 'agent-target' WHERE id = 'test-agent-id'");
+    assert.equal(has(source, 'agent-origin'), false);
+    assert.equal(has(source, 'agent-target'), true, 'activity follows the agent current assignment');
+    run(source, "UPDATE agent SET slug = 'unused-in-events' WHERE id = 'test-agent-id'");
+    assert.equal(has(source, 'agent-target'), false, 'no prior activity for the unrelated slug');
+    recordEvent(source, owner, 'agent', 'test-agent-id', 'agent.updated', 'Agent ID activity');
+    assert.equal(has(source, 'agent-target'), true, 'an agent entity event is also evidence');
+    recordEvent(source, owner, 'connection', 'empty', 'connection.renamed', 'New activity after migration');
+    assert.equal(has(source, 'empty'), true);
+    assert.throws(() => run(source, 'DELETE FROM event'), /append-only/);
+
+    const file = path.join(dir, 'workspace.sqlite');
+    await backupTo(source, file);
+    const restored = openDatabase(file);
+    try {
+      assert.equal(runAppMigrations(restored), 0);
+      assert.equal(has(restored, 'direct'), true);
+      assert.equal(has(restored, 'agent-target'), true);
+    } finally {
+      restored.close();
+    }
+
+    const { zip } = buildExport(source, owner.memberId);
+    assert.equal(readExport(zip).data.tables.connection_activity_fact, undefined, 'portable workspace does not export private connection-state tables');
+    runAppMigrations(portable);
+    const portableOwner = ensureOwnerMember(portable).id;
+    importExport(portable, portableOwner, zip);
+    assert.equal(getConnection(portable, 'direct'), undefined, 'portable import does not create or trust any OAuth connection');
+    create(portable, portableOwner, 'direct');
+    assert.equal(has(portable, 'direct'), true, 'event replay rebuilds history for a subsequently authorized matching platform');
+  } finally {
+    source.close();
+    portable.close();
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

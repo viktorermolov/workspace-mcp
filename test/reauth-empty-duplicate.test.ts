@@ -7,7 +7,7 @@ import {
   approveConnection,
   checkAccess,
   getConnection,
-  journalEntriesBesidesApprove,
+  hasActivityBesidesApproval,
   listConnections,
   pendingTransfer,
   qualifiesAsEmptyDuplicate,
@@ -331,7 +331,7 @@ describe('re-auth with an empty same-type duplicate', () => {
       entityType: 'connection',
       entityId: callDup,
     });
-    assert.ok(journalEntriesBesidesApprove(env.svc.db, callDup) >= 1);
+    assert.ok(hasActivityBesidesApproval(env.svc.db, getConnection(env.svc.db, callDup)!));
 
     const incoming = await registerTestClient(env, 'Journal Guard');
     const info = await owner.json<{
@@ -417,8 +417,8 @@ describe('re-auth with an empty same-type duplicate', () => {
   });
 });
 
-describe('journalEntriesBesidesApprove attribution', () => {
-  it('counts an event attributed only through event.agent, not only entity_id or connection_id', () => {
+describe('hasActivityBesidesApproval attribution', () => {
+  it('recognizes activity attributed only through event.agent, not only entity_id or connection_id', () => {
     const { db, close } = tmpDb();
     try {
       stubOauth(db);
@@ -435,7 +435,7 @@ describe('journalEntriesBesidesApprove attribution', () => {
         entityId: 'plat_agent_attr',
         connectionId: null,
       });
-      assert.equal(journalEntriesBesidesApprove(db, 'plat_agent_attr'), 0);
+      assert.equal(hasActivityBesidesApproval(db, getConnection(db, 'plat_agent_attr')!), false);
       putEvent(db, {
         memberId: 'mem_1',
         action: 'task.created',
@@ -445,7 +445,7 @@ describe('journalEntriesBesidesApprove attribution', () => {
         entityId: 'task_only_agent',
         connectionId: null,
       });
-      assert.equal(journalEntriesBesidesApprove(db, 'plat_agent_attr'), 1);
+      assert.equal(hasActivityBesidesApproval(db, getConnection(db, 'plat_agent_attr')!), true);
       assert.equal(qualifiesAsEmptyDuplicate(db, getConnection(db, 'plat_agent_attr')!), false);
     } finally {
       close();

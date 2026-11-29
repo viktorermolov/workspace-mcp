@@ -69,27 +69,24 @@ export function platformIsConfigured(db: DB, clientId: string): boolean {
 }
 
 /**
- * Journal rows under this platform other than its own `connection.approved`.
- * Attribution is by `connection_id`, by `entity_id` on the platform or one of its agents,
- * and by `event.agent` when that slug belongs to an agent on the platform.
+ * Any journal activity besides approval. Agent evidence follows the current assignment,
+ * just as when the deduplication guard read the journal directly.
  */
-export function journalEntriesBesidesApprove(db: DB, platformClientId: string): number {
-  const row = get<{ n: number }>(
+export function hasActivityBesidesApproval(db: DB, platform: ConnectionRow): boolean {
+  return !!get(
     db,
-    `SELECT COUNT(*) AS n FROM event e
-      WHERE e.action != 'connection.approved'
-        AND (
-          e.connection_id = ?
-          OR (e.entity_type = 'connection' AND e.entity_id = ?)
-          OR (e.entity_type = 'agent' AND e.entity_id IN (SELECT id FROM agent WHERE client_id = ?))
-          OR (e.agent IS NOT NULL AND TRIM(e.agent) != '' AND e.agent IN (SELECT slug FROM agent WHERE client_id = ?))
-        )`,
-    platformClientId,
-    platformClientId,
-    platformClientId,
-    platformClientId,
+    `SELECT 1 FROM connection_activity_fact f WHERE f.member_id = ? AND f.kind = 'platform' AND f.ref = ?
+     UNION ALL
+     SELECT 1 FROM agent a JOIN connection_activity_fact f ON f.member_id = a.member_id AND f.kind = 'agent_id' AND f.ref = a.id
+     WHERE a.member_id = ? AND a.client_id = ?
+     UNION ALL
+     SELECT 1 FROM agent a JOIN connection_activity_fact f ON f.member_id = a.member_id AND f.kind = 'agent_slug' AND f.ref = a.slug
+     WHERE a.member_id = ? AND a.client_id = ?
+     LIMIT 1`,
+    platform.member_id, platform.client_id,
+    platform.member_id, platform.client_id,
+    platform.member_id, platform.client_id,
   );
-  return row?.n ?? 0;
 }
 
 /** An empty same-type duplicate may be archived only when all of these hold. */
@@ -100,7 +97,7 @@ export function qualifiesAsEmptyDuplicate(db: DB, platform: ConnectionRow): bool
   const roles = get<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM connection_role WHERE client_id = ?', platform.client_id)?.n ?? 0;
   if (roles > 0) return false;
   if (platform.roles_confirmed_at) return false;
-  if (journalEntriesBesidesApprove(db, platform.client_id) > 0) return false;
+  if (hasActivityBesidesApproval(db, platform)) return false;
   return true;
 }
 
