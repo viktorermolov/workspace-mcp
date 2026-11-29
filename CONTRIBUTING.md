@@ -38,6 +38,10 @@ CI measures the server's `src/**/*.ts` with Node's unit/integration tests, inclu
 
 The minimum lives in [`.github/coverage.json`](.github/coverage.json): QA Engineer sets the three percentages, and CI fails below any configured minimum. Do not set, lower or remove a minimum without QA Engineer's explicit acceptance recorded on the pull request. `null` is the initial measurement-only state while that first decision is pending.
 
+The **tests-changed** pull-request label is informational and is not a required check. After PR CI runs, it flags deletions or edits in existing tests, newly introduced skip/only/fixme markers, or a drop in line, branch or function coverage against the PR base. New test files alone are not flagged. The job posts no comments. It removes the label when a later run finds none of those conditions; if the matching coverage reports are unavailable (for example, before the first baseline run or after artifact expiry), it can flag test changes but does not clear a potentially valid coverage label.
+
+For a no-write dry run, save a GitHub PR files response (an array) and the two LCOV reports, then run `node scripts/tests-changed.ts dry-run files.json base.lcov head.lcov`. Leave the reports off to check diff signals only.
+
 ## Guidelines
 
 - **Tests check real behaviour.** Add or update tests with every change. Never weaken or skip an existing test to make a change pass.
