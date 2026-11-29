@@ -74,12 +74,10 @@ test('coverage guard rejects invalid current or base configurations and invalid 
   assert.match(missing.output, /cat-file/);
 });
 
-test('below threshold exits non-zero after running instrumented tests', t => {
-  const f = fixture(t);
-  f.configure({ lines: 100, branches: 100, functions: 100 });
-  mkdirSync(join(f.cwd, 'src'));
-  mkdirSync(join(f.cwd, 'test'));
-  writeFileSync(join(f.cwd, 'src/fixture.ts'), [
+function writeCoverageFixture(cwd: string, full = false) {
+  mkdirSync(join(cwd, 'src'));
+  mkdirSync(join(cwd, 'test'));
+  writeFileSync(join(cwd, 'src/fixture.ts'), [
     'export function choose(value: boolean) {',
     '  if (value) {',
     '    return 1;',
@@ -88,10 +86,34 @@ test('below threshold exits non-zero after running instrumented tests', t => {
     '}',
     '',
   ].join('\n'));
-  writeFileSync(join(f.cwd, 'test/fixture.test.ts'),
-    "import test from 'node:test'; import assert from 'node:assert/strict'; import { choose } from '../src/fixture.ts'; test('fixture runs', () => assert.equal(choose(true), 1));\n");
+  const secondBranch = full ? 'assert.equal(choose(false), 0);' : '';
+  writeFileSync(join(cwd, 'test/fixture.test.ts'),
+    `import test from 'node:test'; import assert from 'node:assert/strict'; import { choose } from '../src/fixture.ts'; test('fixture runs', () => { assert.equal(choose(true), 1); ${secondBranch} });\n`);
+}
+
+test('below threshold exits non-zero after running instrumented tests', t => {
+  const f = fixture(t);
+  f.configure({ lines: 100, branches: 100, functions: 100 });
+  writeCoverageFixture(f.cwd);
   const check = f.run();
   assert.equal(check.status, 1);
   assert.match(check.output, /fixture runs/);
   assert.match(check.output, /coverage.*threshold/i);
+});
+
+
+test('coverage meeting or exceeding the configured threshold exits zero', t => {
+  const exact = fixture(t);
+  exact.configure({ lines: 100, branches: 100, functions: 100 });
+  writeCoverageFixture(exact.cwd, true);
+  const at = exact.run();
+  assert.equal(at.status, 0, at.output);
+  assert.match(at.output, /fixture runs/);
+
+  const partial = fixture(t);
+  partial.configure({ lines: 50, branches: 25, functions: 50 });
+  writeCoverageFixture(partial.cwd);
+  const above = partial.run();
+  assert.equal(above.status, 0, above.output);
+  assert.match(above.output, /fixture runs/);
 });
