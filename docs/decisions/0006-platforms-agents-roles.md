@@ -2,7 +2,7 @@
 
 - Issue: [#106](https://github.com/viktorermolov/workspace-mcp/issues/106)
 - Date: 2026-11-26
-- Status: Accepted
+- Status: Accepted (amended 29 November 2026, [#206](https://github.com/viktorermolov/workspace-mcp/issues/206))
 
 ## Context
 
@@ -139,3 +139,14 @@ Existing tests that changed in these: the agents migration test (it expected the
 - There are no product-specific connection steps for platforms other than Claude, ChatGPT and Grok: none was checked against a real connection.
 - `rev` is still a number that agents can mix up with `version`.
 - The agent's own instruction stays with the role; an agent has no text of its own.
+
+## Amendment (29 November 2026)
+
+Issue [#206](https://github.com/viktorermolov/workspace-mcp/issues/206). The product owner approved letting a role with `edit_any` (the coordinator) manage agents over MCP. The original delivery, in which only the owner could change agents and MCP could only read them, is unchanged for everyone else and for permanent delete.
+
+- `save_agent` creates an agent (omit `id`; `idempotency_key` is required; a retry with the same key returns the same agent) or updates one (`id` + `rev`): `slug` (optional on create, immutable after), `name`, `platform` (only an approved, non-revoked platform of this workspace), and a full role list that replaces the agent's roles.
+- The platform's confirmed role list remains the ceiling. Assigning or removing a role that has `edit_any` or `routes_tasks` is refused; those stay owner-only in the dashboard. Keeping a privileged role the agent already holds is allowed.
+- `archive_agent` and `restore_agent` are soft state. An archived agent is hidden from `start` and from routing, and keeps its history and slug. There is no MCP delete tool; permanent delete stays owner-only in the dashboard.
+- Every create, update, role change, archive and restore writes `recordEvent` in the same transaction, with the actor, connection, `claimed_role`, agent, and the before and after of name, platform, roles and state. No secrets are stored in the event payload.
+- Owner dashboard paths, including permanent delete, are unchanged. The later audit-log work is out of scope for this change.
+

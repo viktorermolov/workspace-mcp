@@ -3,6 +3,7 @@ import * as z from 'zod';
 import type { DB } from '../db/db.ts';
 import { assertStartRole, attachWarnings, resolveAgentActor, resolveNamedAgent, runWithWarnings } from '../domain/access.ts';
 import { DomainError, getVersion, LIMITS, MAX_RESPONSE_CHARS, type Actor } from '../domain/core.ts';
+import { saveAgent, setAgentArchived } from '../domain/agents.ts';
 import { saveDocument, saveProject, saveRole, setArchived, updateRules } from '../domain/entities.ts';
 import { ROUTINE_STATUSES, saveRoutine } from '../domain/routines.ts';
 import { claimTask, commentTask, PRIORITIES, saveTask, TASK_STATUSES, writeCheckpoint } from '../domain/tasks.ts';
@@ -248,6 +249,60 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
       annotations: WRITE,
     },
     writeWrap(claimed, ({ claimed_role: _c, ...input }, actor) => saveRole(db, actor, input)),
+  );
+
+  register(
+    'save_agent',
+    {
+      title: 'Create or update an agent',
+      description:
+        'Create an agent (omit id) or update one (id + rev). Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. slug is optional on create and cannot be changed later. platform must be an approved, non-revoked platform of this workspace. roles is the full list of role slugs or ids and replaces the agent\'s roles; omit it on an update to leave the list unchanged. A role is accepted only if the owner has confirmed it for that platform. A role the owner marked as allowed to edit any item, or as allowed to address any task to an agent, cannot be assigned or removed through this tool; those stay owner-only in the dashboard. Create requires idempotency_key: a retry with the same key returns the same agent and does not create a duplicate.',
+      inputSchema: z.object({
+        id: id.optional(),
+        rev: rev.optional(),
+        name: z.string().max(LIMITS.title).optional(),
+        slug: z.string().max(100).optional().describe('Optional on create; lowercase letters, digits and dashes. Cannot be changed later.'),
+        platform: z.string().max(200).optional().describe('The platform (connection id) the agent runs on. Required on create; must be approved and not revoked.'),
+        roles: z.array(z.string().min(1).max(200)).max(50).optional().describe('Full list of role slugs or ids. Replaces the agent\'s roles. Omit on an update to leave them unchanged.'),
+        claimed_role: z.string().max(200).optional().describe('Your own role, for the log. Required on writes once the owner turns on enforcement. Must be a role with edit_any.'),
+        agent: agentArg,
+        idempotency_key: idem.optional().describe('Required on create. A retry with the same key returns the same agent and does not create a duplicate.'),
+      }),
+      annotations: WRITE,
+    },
+    writeWrap(claimed, ({ claimed_role: _c, ...input }, actor) => saveAgent(db, actor, input)),
+  );
+
+  register(
+    'archive_agent',
+    {
+      title: 'Archive an agent',
+      description:
+        'Archive an agent by id or slug. The agent is hidden from start and routing, and keeps its history and slug. Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. There is no MCP tool that deletes an agent; permanent delete stays owner-only in the dashboard.',
+      inputSchema: z.object({
+        id: id.describe('Agent id or slug.'),
+        claimed_role: z.string().max(200).optional().describe('Your own role, for the log. Required on writes once the owner turns on enforcement. Must be a role with edit_any.'),
+        agent: agentArg,
+      }),
+      annotations: WRITE_IDEMPOTENT,
+    },
+    writeWrap(claimed, ({ claimed_role: _c, id: ref }, actor) => setAgentArchived(db, actor, ref, true)),
+  );
+
+  register(
+    'restore_agent',
+    {
+      title: 'Restore an archived agent',
+      description:
+        'Restore an archived agent by id or slug so it is visible in start and routing again. Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this.',
+      inputSchema: z.object({
+        id: id.describe('Agent id or slug.'),
+        claimed_role: z.string().max(200).optional().describe('Your own role, for the log. Required on writes once the owner turns on enforcement. Must be a role with edit_any.'),
+        agent: agentArg,
+      }),
+      annotations: WRITE_IDEMPOTENT,
+    },
+    writeWrap(claimed, ({ claimed_role: _c, id: ref }, actor) => setAgentArchived(db, actor, ref, false)),
   );
 
   register(

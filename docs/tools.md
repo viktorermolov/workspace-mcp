@@ -32,6 +32,9 @@ Task statuses: `open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled
 | `get` | read | One item by id. |
 | `search` | read | Full-text search or a filtered list. |
 | `save_role` | write | Create or update a role. |
+| `save_agent` | write | Create or update an agent (coordinator / `edit_any` only). |
+| `archive_agent` | write, idempotent | Archive an agent (coordinator / `edit_any` only). |
+| `restore_agent` | write, idempotent | Restore an archived agent (coordinator / `edit_any` only). |
 | `save_routine` | write | Create or update a routine (schedule, timezone, status, last run). |
 | `save_project` | write | Create or update a project. |
 | `save_document` | write | Create or update a Markdown document. |
@@ -95,6 +98,26 @@ Input: `id` and `rev` (for updates), `name`, `slug`, `area` (area of responsibil
 The instruction is versioned. Edits to instructions are highlighted to the owner, because they change the behaviour of every later session. A slug stays reserved after the role is archived; creating or renaming a role to that slug fails with a conflict that says the existing role is archived and gives its id.
 
 `get` with `type: "role"` and `start` include `parent` (`{ id, slug, name }` on the current role, and a parent slug on each item in `data.roles`). They do not include map interactions, which are owner-only on `GET /api/owner/map`.
+
+### `save_agent`
+
+Input: `id` and `rev` (omit `id` to create; both required to update), `name`, `slug` (optional on create; cannot be changed later), `platform` (an approved, non-revoked platform of this workspace; the connection id; required on create), `roles` (optional; a full list of role slugs or ids, which replaces the agent's roles; omit on an update to leave them unchanged), `claimed_role`, `idempotency_key` (required on create: a retry with the same key returns the same agent and does not create a duplicate).
+
+Only a role marked as allowed to edit any item (the coordinator) may call this, or the owner in the dashboard. A role is accepted only if the owner has already confirmed it for that platform. Roles with `edit_any` or `routes_tasks` cannot be assigned or removed through this tool; those stay owner-only in the dashboard. There are no separate `assign_role` or `remove_role` tools.
+
+### `archive_agent`
+
+Input: `id` (agent id or slug), `claimed_role`.
+
+Archives the agent: it is hidden from `start` and from routing, and keeps its history and slug. Only a role marked as allowed to edit any item (the coordinator) may call this. Calling it again when the agent is already archived changes nothing.
+
+### `restore_agent`
+
+Input: `id` (agent id or slug), `claimed_role`.
+
+Restores an archived agent so it is visible in `start` and routing again. Only a role marked as allowed to edit any item (the coordinator) may call this. Calling it again when the agent is not archived changes nothing.
+
+There is no MCP tool that deletes an agent. Permanent delete stays owner-only in the dashboard.
 
 ### `save_routine`
 
