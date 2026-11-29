@@ -4,13 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-29
+
 ### Added
 
 - Tasks includes Kanban and Dependencies views alongside the list. Desktop Kanban keeps all status lanes in one horizontally scrollable row without widening the page. (#222, #231)
 - Confirmed coordinators can use MCP `set_platform_roles`, `set_role_routing`, and `save_platform` to manage platform role permissions, task routing, and display names. (#240)
-
 - MCP `get` can read agents and platforms, and MCP `search` can opt in to agent results with `types: ["agent"]`. Platform reads are restricted to the owner or a confirmed coordinator. (#236)
-
 - The owner dashboard now includes Overview and Routines screens, plus authenticated `GET /api/owner/overview`, `GET /api/owner/routines`, and `GET /api/owner/routines/:id` endpoints.
 - Roles and agents now show open and in-progress workload counts. Open work is counted for the addressee and in-progress work for the claimant. The owner-only aggregate is available at `GET /api/owner/workload`. (#223)
 - Search the workspace from the owner dashboard across tasks, documents, roles, and agents. Matches are highlighted in both themes without changing shared MCP search results. (#224, #232)
@@ -19,7 +19,6 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - Polished the owner dashboard: clearer Overview shortcuts and recent routine runs, more responsive routine lists and details, and simpler Approvals headings and review controls. (#233)
 - MCP `save_agent`, `archive_agent`, and `restore_agent` apply the updated coordinator and routing-role rules, warn about privileged agents where applicable, and reject self-archive. Platform renames now record a workspace event. (#240)
-
 - Overview is the new home page at `/`; the Map is at `/map`. The dashboard defaults to dark mode, with a theme setting under More.
 - Approvals at `/changes` separates Reviews from unreviewed Changes. Existing `/reviews` links redirect to Approvals and retain their review filters and permalinks.
 
@@ -29,6 +28,19 @@ All notable changes to this project are documented here. The format follows [Kee
 - Review reply drafts in Approvals stay in place when a filter refreshes the same thread.
 - Muted archived and test Map cards meet WCAG AA contrast for the open-task count in dark mode. (#104)
 - In light mode, open-task counts on archived and test roles in the Map remain legible against their badge backgrounds. (#104)
+- A review comment remapped to a unique quote outside the usual window is accepted only when a neighbouring line has meaningful context (letters or numbers). A blank or punctuation-only neighbour is not enough. (#210)
+
+### Upgrade
+
+- Make a consistent local backup of the database before upgrading, for example with `cli backup` or with the container stopped.
+- Upgrading from 0.9.0 adds no schema migration. Existing data is kept.
+- Connected platforms will see 24 MCP tools instead of 21 (`set_platform_roles`, `set_role_routing`, and `save_platform` are new). If a client has cached an older tool list, disconnect and reconnect the connector so it loads the current tools.
+- This release starts the 0.10.x stable line. From this release, 0.9.x and earlier are unsupported and receive no further patches. There is no grace period. To upgrade from 0.9.x: pin `WORKSPACE_IMAGE=ghcr.io/viktorermolov/workspace-mcp:0.10.0`, run `docker compose pull workspace` and `docker compose up -d --force-recreate workspace`. If you are on 0.8.x or earlier, read the 0.9.0 Upgrade notes first (and the 0.8.0 notes if you are on 0.7.x or earlier), then this section.
+
+### Docs
+
+- The stable line is 0.10.x from this release: that line receives only security and bug-fix patches, and 0.9.x receives no further patches. See `docs/releases.md`.
+- The Grok connector guide no longer treats a live Grok connection as a remaining verification step. If Grok asks for client credentials, use the manual setup with the callback it shows. (#211)
 
 ## [0.9.0] - 2026-11-29
 
@@ -39,7 +51,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Security
 
 - The coordinator check for `save_agent`, `archive_agent` and `restore_agent` applies in every enforcement mode, including warning mode: the claimed role must be on the connection's confirmed allow-list, and a named agent must be allowed to take it; otherwise the call is refused and nothing is written. (#206)
-- Roles with `edit_any` or `routes_tasks` cannot be assigned or removed over MCP; those stay owner-only in the dashboard. An agent that holds such a role cannot be archived or restored over MCP (the owner interface has no archive or restore action for agents). Permanent delete stays owner-only in the dashboard. Updates on a revoked platform are refused. (#206)
+- Roles with `edit_any` or `routes_tasks` cannot be assigned or removed over MCP; those stay owner-only in the dashboard. An agent that holds such a role cannot be archived or restored over MCP (the owner interface has no archive or restore action for agents). Permanent delete stays owner-only in the dashboard. Updates on a revoked platform are refused over MCP. (#206)
 
 ### Upgrade
 
