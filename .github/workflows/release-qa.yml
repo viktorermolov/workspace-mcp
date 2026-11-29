@@ -1,23 +1,19 @@
-name: Release QA notifications and hotfix follow-up
+name: Release QA notifications
 
 on:
   pull_request_target:
     branches: [master]
     types: [opened, reopened, ready_for_review]
-  schedule:
-    - cron: '17 * * * *'
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-qa-${{ github.event.pull_request.number || 'hotfix-audit' }}
+  group: release-qa-${{ github.event.pull_request.number }}
   cancel-in-progress: false
 
 jobs:
   notify:
-    if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -36,26 +32,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           ACTION: ${{ github.event.action }}
-          RELEASE_QA_REVIEWERS: ${{ vars.RELEASE_QA_REVIEWERS }}
         run: node scripts/release-qa.ts notify "$PR" "$ACTION"
-
-  hotfix-audit:
-    if: github.event_name != 'pull_request_target' && github.ref == 'refs/heads/master'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      statuses: read
-      issues: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_QA_RECORDERS: ${{ vars.RELEASE_QA_RECORDERS }}
-          RELEASE_QA_REVIEWERS: ${{ vars.RELEASE_QA_REVIEWERS }}
-        run: node scripts/release-qa.ts audit-hotfixes

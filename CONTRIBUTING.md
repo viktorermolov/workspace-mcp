@@ -55,9 +55,9 @@ docker build -t workspace-mcp:local . && scripts/container-smoke.sh workspace-mc
 ## Releasing
 
 Releases are made only from `master`, with no tag to push by hand. After merge,
-publish requires an authorized QA PASS on the exact resulting commit (not just the PR head).
-See [release QA and hotfixes](docs/releases.md#release-qa-and-hotfixes) for recording the PASS,
-the manual emergency exception, and what to do when an artifact is published without authorization.
+publish requires a recorded QA PASS on the exact resulting commit (not just the PR head).
+See [release QA](docs/releases.md#release-qa) for recording the PASS and handling releases
+published outside the workflow. The same rule applies to hotfixes.
 
 A release pull request is one that changes the version in `package.json` or `package-lock.json`, or that adds a `## [X.Y.Z]` section to `CHANGELOG.md`. It is merged only after Viktor's explicit yes, relayed by Арина, plus Dev Guardian's PASS and green CI. Every other pull request is merged after Dev Guardian's PASS and green CI.
 
