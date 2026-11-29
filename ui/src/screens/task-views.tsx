@@ -1,0 +1,152 @@
+import { useMemo, useState } from 'preact/hooks';
+import { enc, post } from '../api.ts';
+import { Alert, Badge, Button, Card, Empty, Field, label, STATUS_TONE, useAction } from '../ui.tsx';
+import './task-views.css';
+
+export type BoardTask = {
+  id: string;
+  title: string;
+  status: string;
+  role: string | null;
+  project: string | null;
+  priority: string;
+  due_date: string | null;
+  rev: number;
+  archived: boolean;
+  blocking_reason: string | null;
+};
+export type DependencyEdge = { task_id: string; depends_on_id: string; depends_on_title: string; depends_on_status: string };
+
+function BoardCard({ task, statuses, onSaved }: { task: BoardTask; statuses: string[]; onSaved: () => void }) {
+  const [status, setStatus] = useState(task.status);
+  const [why, setWhy] = useState(task.blocking_reason ?? '');
+  const action = useAction();
+  const save = () => {
+    if (status === task.status || (status === 'blocked' && !why.trim())) return;
+    void action.run(async () => {
+      // Use the same revision-checked, audited owner mutation as the task form, not a parallel status API.
+      await post('/tasks', { id: task.id, rev: task.rev, status, ...(status === 'blocked' ? { blocking_reason: why.trim() } : {}) });
+      onSaved();
+    });
+  };
+  return (
+    <Card class="task-board-card">
+      <a href={`/tasks/${enc(task.id)}`} class="task-view-title">{task.title}</a>
+      <div class="row task-view-meta">
+        {task.role && <Badge>@{task.role}</Badge>}
+        {task.project && <Badge>{task.project}</Badge>}
+        {task.due_date && <span class="muted small">Due {task.due_date}</span>}
+        {task.archived && <Badge>Archived</Badge>}
+      </div>
+      {task.status === 'blocked' && task.blocking_reason && <p class="muted small">{task.blocking_reason}</p>}
+      {!task.archived && (
+        <div class="task-board-controls">
+          <select aria-label={`Move ${task.title} to`} value={status} disabled={action.busy} onChange={(e) => { setStatus(e.currentTarget.value); action.setError(null); }}>
+            {statuses.map((s) => <option key={s} value={s}>{label(s)}</option>)}
+          </select>
+          <Button kind="primary" onClick={save} busy={action.busy} disabled={status === task.status || (status === 'blocked' && !why.trim())}>Move</Button>
+        </div>
+      )}
+      {!task.archived && status === 'blocked' && status !== task.status && (
+        <Field label="Why it is blocked">
+          <input value={why} onInput={(e) => setWhy(e.currentTarget.value)} maxLength={1000} required />
+        </Field>
+      )}
+      {action.error && <><Alert>{action.error}</Alert><Button onClick={onSaved}>Refresh tasks</Button></>}
+    </Card>
+  );
+}
+
+export function KanbanView({ tasks, statuses, onSaved }: { tasks: BoardTask[]; statuses: string[]; onSaved: () => void }) {
+  const byStatus = useMemo(() => {
+    const by = new Map<string, BoardTask[]>();
+    for (const task of tasks) {
+      const group = by.get(task.status);
+      if (group) group.push(task);
+      else by.set(task.status, [task]);
+    }
+    return by;
+  }, [tasks]);
+  return (
+    <div class="task-board" role="region" aria-label="Kanban board" tabIndex={0}>
+      {statuses.map((status) => {
+        const group = byStatus.get(status) ?? [];
+        return (
+          <section key={status} class="task-board-lane" aria-label={label(status)}>
+            <h2><Badge tone={STATUS_TONE[status]}>{label(status)}</Badge> <span class="muted">{group.length}</span></h2>
+            {group.length === 0
+              ? <p class="muted small task-board-empty">No tasks</p>
+              : group.map((task) => <BoardCard key={`${task.id}:${task.rev}`} task={task} statuses={statuses} onSaved={onSaved} />)}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+type GraphNode = { id: string; title: string; status: string };
+
+export function DependencyGraph({ tasks, edges, selectedId, selectTask }: {
+  tasks: BoardTask[]; edges: DependencyEdge[]; selectedId: string; selectTask: (id: string) => void;
+}) {
+  const graph = useMemo(() => {
+    const visible = new Map<string, GraphNode>(tasks.map((t) => [t.id, t]));
+    const graph = new Map(visible);
+    const before = new Map<string, GraphNode[]>();
+    const after = new Map<string, GraphNode[]>();
+    for (const edge of edges) {
+      const task = visible.get(edge.task_id);
+      if (!task) continue;
+      const prerequisite = graph.get(edge.depends_on_id) ?? { id: edge.depends_on_id, title: edge.depends_on_title, status: edge.depends_on_status };
+      graph.set(prerequisite.id, prerequisite);
+      const preceding = before.get(task.id);
+      if (preceding) preceding.push(prerequisite);
+      else before.set(task.id, [prerequisite]);
+      const following = after.get(prerequisite.id);
+      if (following) following.push(task);
+      else after.set(prerequisite.id, [task]);
+    }
+    return { graph, before, after };
+  }, [tasks, edges]);
+  const current = graph.graph.get(selectedId) ?? tasks.find((task) => graph.before.has(task.id) || graph.after.has(task.id)) ?? tasks[0];
+  if (!current) return <Empty>No tasks match these filters.</Empty>;
+  const sides = (key: string, title: string, nodes: GraphNode[]) => (
+    <section class={`task-graph-side task-graph-${key}`} aria-label={title}>
+      <h2>{title}</h2>
+      {nodes.length === 0
+        ? <p class="muted small">None in this view</p>
+        : <ul>{nodes.map((item) => (
+          <li key={item.id}>
+            <button type="button" class="task-graph-node" onClick={() => selectTask(item.id)}>
+              <strong>{item.title}</strong>
+              <Badge tone={STATUS_TONE[item.status]}>{label(item.status)}</Badge>
+            </button>
+          </li>
+        ))}</ul>}
+    </section>
+  );
+  return (
+    <section class="task-graph" aria-label="Task dependency graph">
+      <Field label="Focus task">
+        <select value={current.id} onChange={(e) => selectTask(e.currentTarget.value)}>
+          {!tasks.some((task) => task.id === current.id) && <option value={current.id}>{current.title} (outside filters)</option>}
+          {tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
+        </select>
+      </Field>
+      <p class="muted small">Follow the arrows from prerequisites to dependent tasks. Select a connected task to follow its edges; dependent tasks reflect the current filters.</p>
+      <div class="task-graph-layout">
+        {sides('before', 'Prerequisites', graph.before.get(current.id) ?? [])}
+        <span class="task-graph-arrow" aria-hidden="true">→</span>
+        <section class="task-graph-focus" aria-label="Selected task">
+          <h2>Selected task</h2>
+          <a class="task-graph-node" href={`/tasks/${enc(current.id)}`}>
+            <strong>{current.title}</strong>
+            <Badge tone={STATUS_TONE[current.status]}>{label(current.status)}</Badge>
+          </a>
+        </section>
+        <span class="task-graph-arrow" aria-hidden="true">→</span>
+        {sides('after', 'Dependent tasks', graph.after.get(current.id) ?? [])}
+      </div>
+    </section>
+  );
+}
