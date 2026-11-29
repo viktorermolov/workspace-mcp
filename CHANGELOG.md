@@ -6,17 +6,24 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Confirmed coordinators can use MCP `set_platform_roles`, `set_role_routing`, and `save_platform` to manage platform role permissions, task routing, and display names. (#240)
+
 - MCP `get` can read agents and platforms, and MCP `search` can opt in to agent results with `types: ["agent"]`. Platform reads are restricted to the owner or a confirmed coordinator. (#236)
 
-- Confirmed coordinators can use MCP `set_platform_roles`, `set_role_routing`, and `save_platform` to manage platform role permissions, task routing, and display names. (#240)
+- The owner dashboard now includes Overview and Routines screens, plus authenticated `GET /api/owner/overview`, `GET /api/owner/routines`, and `GET /api/owner/routines/:id` endpoints.
 
 ### Changed
 
 - MCP `save_agent`, `archive_agent`, and `restore_agent` apply the updated coordinator and routing-role rules, warn about privileged agents where applicable, and reject self-archive. Platform renames now record a workspace event. (#240)
 
+- Overview is the new home page at `/`; the Map is at `/map`. The dashboard defaults to dark mode, with a theme setting under More.
+- Approvals at `/changes` separates Reviews from unreviewed Changes. Existing `/reviews` links redirect to Approvals and retain their review filters and permalinks.
+
 ### Fixed
 
-- In light mode, open-task counts on archived and test roles in the Map remain legible against their badge backgrounds. Dark mode is unchanged. (#104)
+- Review reply drafts in Approvals stay in place when a filter refreshes the same thread.
+- Muted archived and test Map cards meet WCAG AA contrast for the open-task count in dark mode. (#104)
+- In light mode, open-task counts on archived and test roles in the Map remain legible against their badge backgrounds. (#104)
 
 ## [0.9.0] - 2026-11-29
 

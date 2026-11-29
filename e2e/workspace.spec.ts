@@ -35,13 +35,11 @@ test.afterAll(async () => {
 const isPhone = () => (page.viewportSize()?.width ?? 1000) < 900;
 
 async function go(name: string) {
-  if (isPhone()) {
-    const tab = page.locator('nav.tabbar').getByRole('link', { name });
-    if (await tab.count()) return tab.click();
-    await page.locator('nav.tabbar').getByRole('link', { name: 'More' }).click();
-    return page.locator('main').getByRole('link', { name: new RegExp(`^${name}`) }).click();
-  }
-  return page.locator('nav.sidebar').getByRole('link', { name, exact: true }).click();
+  const nav = page.locator(isPhone() ? 'nav.tabbar' : 'nav.sidebar');
+  const direct = nav.getByRole('link', { name, exact: true });
+  if (await direct.count()) return direct.click();
+  await nav.getByRole('link', { name: 'More', exact: true }).click();
+  return page.locator('main').getByRole('link', { name: new RegExp(`^${name}`) }).click();
 }
 
 /** Sideways overflow, in pixels, of the page and of the Map graph (0 means no horizontal scrolling). */
@@ -153,7 +151,7 @@ test('the map lays a parent and child out as a tree, including at 390×844', asy
   await expect(page.locator('.works-with')).toHaveText('is delegated to by @editor');
   await page.goto('/roles/editor');
   await expect(page.locator('.works-with')).toContainText('@writer reports to it');
-  await page.goto('/');
+  await page.goto('/map');
   await expect(graph).toBeVisible();
 
   const box = async (slug: string) => {
@@ -528,7 +526,7 @@ test('an agent is added under its platform and has a page of its own, reachable 
   await platform.getByRole('button', { name: 'Add agent' }).click();
   await expect(platform.getByRole('link', { name: 'Ada' })).toBeVisible();
 
-  await page.goto('/');
+  await page.goto('/map');
   const block = page.locator('.platform').filter({ hasText: 'Agent on my phone' });
   await expect(block.getByRole('link', { name: 'Writer' })).toBeVisible();
   await block.getByRole('link', { name: 'Ada' }).click();
@@ -779,7 +777,7 @@ test('the map shows a large team as a vertical card tree with no sideways scroll
   const prev = page.viewportSize();
   for (const width of [prev?.width ?? 1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    await page.goto('/');
+    await page.goto('/map');
     const graph = page.locator('.graph[data-layout="tree"]');
     await expect(graph).toBeVisible();
     await expect(page.locator('.graph-card[data-slug="hermes"]')).toBeVisible();
@@ -824,9 +822,15 @@ test('the map shows a large team as a vertical card tree with no sideways scroll
 
 test('navigation fits the screen and the page breaks no content security rule', async () => {
   await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
   if (isPhone()) {
     await expect(page.locator('nav.tabbar')).toBeVisible();
     await expect(page.locator('nav.sidebar')).toBeHidden();
+    await expect(page.locator('nav.tabbar a > span:first-of-type')).toHaveText(['Overview', 'Tasks', 'Routines', 'Changes', 'More']);
+    for (const tab of await page.locator('nav.tabbar a').all()) {
+      expect((await tab.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      expect((await tab.boundingBox())?.width).toBeGreaterThanOrEqual(44);
+    }
     const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(await overflow()).toBeLessThanOrEqual(1);
     // The More screen shows long addresses (MCP endpoint, source code); they must wrap, not widen the page.
@@ -836,6 +840,8 @@ test('navigation fits the screen and the page breaks no content security rule', 
   } else {
     await expect(page.locator('nav.sidebar')).toBeVisible();
     await expect(page.locator('nav.tabbar')).toBeHidden();
+    await expect(page.locator('nav.sidebar').getByRole('link', { name: 'Projects' })).toBeVisible();
+    await expect(page.locator('nav.sidebar').getByRole('link', { name: 'Reviews' })).toHaveCount(0);
   }
   expect(cspErrors).toEqual([]);
 });

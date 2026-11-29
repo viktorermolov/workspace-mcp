@@ -1627,17 +1627,16 @@ export function PasskeysScreen() {
 
 export function getTheme(): string {
   try {
-    return localStorage.getItem('theme') ?? 'auto';
+    return localStorage.getItem('theme') ?? 'dark';
   } catch {
-    return 'auto';
+    return 'dark';
   }
 }
 export function applyTheme(t: string): void {
   if (t === 'auto') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme', t);
   try {
-    if (t === 'auto') localStorage.removeItem('theme');
-    else localStorage.setItem('theme', t);
+    localStorage.setItem('theme', t);
   } catch {
     /* storage blocked */
   }
@@ -1650,7 +1649,7 @@ export function MoreScreen() {
   const links: [string, string, string][] = [
     ['/rules', 'Working rules', 'Shared by every role'],
     ['/read', 'Reading', 'Rendered rules, instructions and documents'],
-    ['/reviews', 'Reviews', 'Review comments waiting for a reply or a resolution'],
+    ['/map', 'Map', 'Roles and how they work together'],
     ['/roles', 'Roles', 'Who does what'],
     ['/projects', 'Projects and documents', 'Descriptions, specs, notes'],
     ['/github', 'GitHub issues', 'Read-only mirror'],
