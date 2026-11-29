@@ -150,7 +150,7 @@ const SEARCH_SCAN_MAX = 20_000;
  * Full-text search (FTS5) plus filtered listing. Without a query it lists items by recent update.
  * Results are paginated with an opaque cursor.
  */
-export function search(db: DB, memberId: string, input: SearchInput) {
+export function search(db: DB, memberId: string, input: SearchInput, snippetFormat: 'bracketed' | 'plain' = 'bracketed') {
   const limit = Math.min(Math.max(input.limit ?? LIMITS.listDefault, 1), LIMITS.listMax);
   const offset = decodeCursor(input.cursor);
   const unsupported = (input.types ?? []).filter((t) => !(SEARCH_TYPES as readonly string[]).includes(t));
@@ -177,8 +177,8 @@ export function search(db: DB, memberId: string, input: SearchInput) {
         db,
         `SELECT entity_type, entity_id, title, snippet(search_fts, 4, ?, ?, '…', 12) AS snip FROM search_fts
          WHERE search_fts MATCH ? AND member_id = ? AND entity_type IN (${types.map(() => '?').join(',')}) ORDER BY rank LIMIT ? OFFSET ?`,
-        MARK_OPEN,
-        MARK_CLOSE,
+        snippetFormat === 'plain' ? '' : MARK_OPEN,
+        snippetFormat === 'plain' ? '' : MARK_CLOSE,
         fq,
         memberId,
         ...types,
@@ -187,7 +187,7 @@ export function search(db: DB, memberId: string, input: SearchInput) {
       );
       for (const r of rows) {
         const h = hydrate(db, r.entity_type, r.entity_id, input, roleId, projectId, agent);
-        if (h) hits.push({ ...h, snippet: markSnippet(r.snip) });
+        if (h) hits.push({ ...h, snippet: snippetFormat === 'plain' ? r.snip : markSnippet(r.snip) });
       }
       if (rows.length < batch) break;
       if (hits.length > offset + limit || scanned + batch >= SEARCH_SCAN_MAX) {

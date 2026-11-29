@@ -47,7 +47,7 @@ export function ownerWorkspaceSearch(db: DB, memberId: string, input: { query?: 
     groups: selected.map((kind) => {
       const page = kind === 'agent'
         ? searchAgents(db, memberId, query, input.cursor)
-        : search(db, memberId, { query, types: [kind], cursor: input.cursor, limit: pageSize });
+        : search(db, memberId, { query, types: [kind], cursor: input.cursor, limit: pageSize }, 'plain');
       return { type: kind, results: page.results, total: page.total, total_exact: page.total_exact, next_cursor: page.next_cursor };
     }),
   };

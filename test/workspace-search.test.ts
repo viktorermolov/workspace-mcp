@@ -13,7 +13,7 @@ test('workspace-wide search is owner-only and searches the four record kinds wit
   const create = (kind: string, json: Record<string, unknown>) => owner.json<{ id: string }>('/api/owner/' + kind, { json });
   const role = await create('roles', { name: 'Atlas Planner', slug: 'atlas-planner' });
   const task = await create('tasks', { title: 'Publish Atlas' });
-  const document = await create('documents', { title: 'Launch guide', body: 'The Atlas rollout is due Friday.' });
+  const document = await create('documents', { title: 'Launch guide', body: 'The [Atlas] rollout is due [Friday]. <b>Literal</b>.' });
   const archived = await create('tasks', { title: 'Archived Atlas task' });
   await create('archive', { type: 'task', id: archived.id });
 
@@ -26,11 +26,16 @@ test('workspace-wide search is owner-only and searches the four record kinds wit
   const response = await owner.fetch(endpoint + '?q=ATLA');
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('cache-control'), 'no-store');
-  const { groups } = await response.json() as { groups: { type: string; results: { id: string }[] }[] };
+  const { groups } = await response.json() as { groups: { type: string; results: { id: string; snippet?: string }[] }[] };
   assert.deepEqual(groups.map((group) => [group.type, group.results.map((hit) => hit.id)]), [
     ['task', [task.id]], ['document', [document.id]], ['role', [role.id]], ['agent', [agent.id]],
   ]);
+  const docHit = groups.find((group) => group.type === 'document')!.results[0]!;
+  assert.equal(docHit.snippet, 'The [Atlas] rollout is due [Friday]. <b>Literal</b>.');
+  assert.equal(groups.find((group) => group.type === 'role')!.results[0]!.snippet?.trim(), 'atlas-planner');
   const search = await call<any>(client, 'search', { query: 'atlas' });
+  assert.equal(search.results.find((hit: { id: string }) => hit.id === document.id)?.snippet,
+    'The [[Atlas]] rollout is due [Friday]. <b>Literal</b>.', 'MCP keeps the original bracketed format');
   assert.ok(!search.results.some((hit: { type: string }) => hit.type === 'agent'), 'do not add owner agent data to MCP search');
 
   assert.deepEqual(await owner.json(endpoint), { groups: [] });

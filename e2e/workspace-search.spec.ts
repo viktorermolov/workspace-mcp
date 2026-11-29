@@ -9,7 +9,7 @@ test('workspace search: shell entry, keyboard, grouped results, filters, links a
     const create = (kind: string, json: Record<string, unknown>) => owner.json<{ id: string }>('/api/owner/' + kind, { json });
     const role = await create('roles', { name: 'Atlas Editor' });
     const task = await create('tasks', { title: 'Publish Atlas' });
-    const doc = await create('documents', { title: 'Launch guide', body: 'The Atlas rollout is due Friday.' });
+    const doc = await create('documents', { title: 'Launch guide', body: 'The Atlas rollout is due [Friday]. <b>Literal</b>.' });
     await connectAgent(server, owner, 'Synthetic platform');
     const { connections } = await owner.json<{ connections: { client_id: string }[] }>('/api/owner/connections');
     const agent = await create('agents', { name: 'Atlas Runner', platform: connections[0]!.client_id });
@@ -31,9 +31,14 @@ test('workspace search: shell entry, keyboard, grouped results, filters, links a
     ]) {
       await expect(page.getByRole('link', { name: new RegExp(title) })).toHaveAttribute('href', href);
     }
+    const docResult = page.getByRole('link', { name: /Launch guide/ });
+    await expect(docResult).toContainText('The Atlas rollout is due [Friday]. <b>Literal</b>.');
+    await expect(docResult.locator('b')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /Atlas Editor/ })).toContainText('atlas-editor');
+    await expect(page.getByRole('link', { name: /Atlas Editor/ })).not.toContainText('[atlas]');
     await expect(page).toHaveURL(/\/search\?q=atlas$/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-    if (process.env.WORKSPACE_SEARCH_SCREENSHOTS === '1') await page.screenshot({ path: info.outputPath('workspace-search.png'), fullPage: true });
+    if (process.env.WORKSPACE_SEARCH_SCREENSHOTS === '1') await page.screenshot({ path: info.outputPath('workspace-search.png'), fullPage: false });
     await page.getByRole('navigation', { name: 'Search categories' }).getByRole('link', { name: 'Agents' }).click();
     await expect(page.getByRole('link', { name: /Atlas Runner/ })).toBeVisible();
     await expect(page.getByRole('link', { name: /Publish Atlas/ })).toHaveCount(0);
