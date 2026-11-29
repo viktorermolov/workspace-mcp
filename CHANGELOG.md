@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- Search highlights follow the dashboard’s light and dark palettes. (#241)
+
 ## [0.10.0] - 2026-11-29
 
 ### Added
