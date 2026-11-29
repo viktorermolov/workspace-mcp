@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 
 - The owner dashboard now includes Overview and Routines screens, plus authenticated `GET /api/owner/overview`, `GET /api/owner/routines`, and `GET /api/owner/routines/:id` endpoints.
+- Tasks includes Kanban and Dependencies views alongside the list. Desktop Kanban keeps all status lanes in one horizontally scrollable row without widening the page. (#222, #231)
 
 ### Changed
 
