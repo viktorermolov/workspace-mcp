@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 
 - The owner dashboard now includes Overview and Routines screens, plus authenticated `GET /api/owner/overview`, `GET /api/owner/routines`, and `GET /api/owner/routines/:id` endpoints.
+- Roles and agents now show open and in-progress workload counts. Open work is counted for the addressee and in-progress work for the claimant. The owner-only aggregate is available at `GET /api/owner/workload`. (#223)
 
 ### Changed
 
