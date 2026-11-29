@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- Overview puts Tools near the top and uses the same destination icons as the main navigation. (#245)
+
 ## [0.10.0] - 2026-11-29
 
 ### Added

@@ -24,7 +24,20 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
     await expect(lastRun.locator('time')).toHaveAttribute('datetime', run);
     const shortcuts = page.getByRole('navigation', { name: 'Workspace shortcuts' });
     await expect(shortcuts.getByRole('link', { name: 'Tasks' })).toHaveAttribute('href', '/tasks');
-    await expect(shortcuts.getByRole('link', { name: 'Changes' })).toHaveAttribute('href', '/changes?tab=changes');
+    const shortcutChanges = shortcuts.getByRole('link', { name: 'Changes', exact: true });
+    await expect(shortcutChanges).toHaveAttribute('href', '/changes?tab=changes');
+    await expect(shortcutChanges).toHaveAccessibleDescription('Review log');
+    const navChanges = page.locator(phone ? '.tabbar' : '.sidebar').getByRole('link', { name: 'Changes', exact: true });
+    const navIcon = await navChanges.locator('path').getAttribute('d');
+    expect(navIcon).toBeTruthy();
+    expect(await shortcutChanges.locator('path').getAttribute('d')).toBe(navIcon);
+    const toolsBox = await shortcuts.boundingBox();
+    const workBox = await page.getByRole('heading', { name: 'Work status' }).boundingBox();
+    expect(toolsBox!.y + toolsBox!.height).toBeLessThan(workBox!.y);
+    if (phone) {
+      const bar = await page.locator('.tabbar').boundingBox();
+      expect(toolsBox!.y + toolsBox!.height).toBeLessThan(bar!.y);
+    }
     if (!phone) {
       const mark = page.locator('.side-mark rect');
       await expect(mark).toBeVisible();
