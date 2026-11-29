@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- Polished the owner dashboard: clearer Overview shortcuts and recent routine runs, more responsive routine lists and details, and simpler Approvals headings and review controls. (#233)
 - MCP `save_agent`, `archive_agent`, and `restore_agent` apply the updated coordinator and routing-role rules, warn about privileged agents where applicable, and reject self-archive. Platform renames now record a workspace event. (#240)
 
 - Overview is the new home page at `/`; the Map is at `/map`. The dashboard defaults to dark mode, with a theme setting under More.
@@ -24,6 +25,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- The dashboard applies the saved theme before the first paint, preventing a dark-theme flash for users who selected light mode. (#233)
 - Review reply drafts in Approvals stay in place when a filter refreshes the same thread.
 - Muted archived and test Map cards meet WCAG AA contrast for the open-task count in dark mode. (#104)
 - In light mode, open-task counts on archived and test roles in the Map remain legible against their badge backgrounds. (#104)

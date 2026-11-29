@@ -91,8 +91,7 @@ function Reviews({ filter, fragment, onReviewed }: {
   };
   return (
     <div class="stack approvals-reviews">
-      <section aria-labelledby="approval-reviews" aria-busy={list.loading}>
-        <h2 id="approval-reviews">Reviews</h2>
+      <section aria-label="Reviews" aria-busy={list.loading}>
         <nav class="approvals-filters" aria-label="Review status">
           {filters.map((f) => (
             <a key={f} href={f === 'waiting' ? '/changes' : `/changes?status=${f}`} aria-current={filter === f ? 'page' : undefined}>
