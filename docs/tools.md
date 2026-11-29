@@ -84,6 +84,10 @@ Roles include their links and the current instruction; projects include open tas
 
 `get` with `type: "platform"` lists approved connections as `{ platforms: [...] }`; pass a connection `id` for one object. Each entry contains `id`, `name`, `revoked`, confirmed `roles` (id, slug, name), and `sole_agent`. Draft role suggestions are not included. An MCP caller must pass `claimed_role` for a coordinator role confirmed on its platform and `agent` if it acts as a named agent. The same check applies in all enforcement modes. No OAuth details are exposed beyond the connection id needed by `save_agent`.
 
+For `get` with `type: "task"`, `dependents` lists up to 100 tasks that depend on this task,
+with ID, title and status; `more_dependents` reports the remainder. An active task does not
+list archived dependents. For an archived task, both active and archived dependents can appear.
+
 ### `search`
 
 Input: `query` (optional full-text query), `types` (any of `role`, `project`, `document`, `task`, `issue`, `routine`, `review_comment`; default all of them), `status` (task statuses), `role`, `project`, `include_archived`, `limit`, `cursor`.
@@ -93,6 +97,11 @@ Working rules and checkpoints are not searched, and asking for them is an error:
 With a query, results are ranked by SQLite FTS5 relevance with a short snippet, where each matched word or phrase is marked once in square brackets (words separated only by spaces or punctuation count as one phrase). `total` counts the matches; when `total_exact` is `false`, the search stopped early (the page was full, or a very common query hit the work limit per request) and `total` is a lower bound. Without a query, it lists items by most recent update, filtered by the other fields. Archived items are left out unless `include_archived` is true.
 
 Explicitly include `"agent"` in `types` to search agent names and slugs; agent results are not included by default. Query matches are case-insensitive substrings, listed before ordinary full-text hits in a mixed query. For archived agents, pass `include_archived: true` and the same confirmed coordinator credentials as for `get`. Normal callers see only the active directory.
+
+Set `include_dependencies: true` to add a `depends_on` array of prerequisite IDs to each
+task result on the returned page, including an empty array when a task has none.
+Like task `get`, these IDs can refer to prerequisites outside the page, including archived
+prerequisites. The flag does not affect matching, visibility or pagination.
 
 Like `changes`, a page ends with `has_more` and `next_cursor`: while `has_more` is true, pass `next_cursor` to read on; otherwise `has_more` is false and `next_cursor` is `null`. If `total_exact` is also `false`, the search stopped early and there may be more matches: narrow the query or the filters to find them.
 
