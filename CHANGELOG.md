@@ -7,13 +7,18 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 
 - The owner dashboard now includes Overview and Routines screens, plus authenticated `GET /api/owner/overview`, `GET /api/owner/routines`, and `GET /api/owner/routines/:id` endpoints.
+- Roles and agents now show open and in-progress workload counts. Open work is counted for the addressee and in-progress work for the claimant. The owner-only aggregate is available at `GET /api/owner/workload`. (#223)
 
 ### Changed
+
+- Polished the owner dashboard: clearer Overview shortcuts and recent routine runs, more responsive routine lists and details, and simpler Approvals headings and review controls. (#233)
 
 - Overview is the new home page at `/`; the Map is at `/map`. The dashboard defaults to dark mode, with a theme setting under More.
 - Approvals at `/changes` separates Reviews from unreviewed Changes. Existing `/reviews` links redirect to Approvals and retain their review filters and permalinks.
 
 ### Fixed
+
+- The dashboard applies the saved theme before the first paint, preventing a dark-theme flash for users who selected light mode. (#233)
 
 - Review reply drafts in Approvals stay in place when a filter refreshes the same thread.
 - Muted archived and test Map cards meet WCAG AA contrast for the open-task count in dark mode. (#104)
