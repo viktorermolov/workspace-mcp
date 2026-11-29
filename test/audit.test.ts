@@ -167,3 +167,40 @@ it('compensates task priorities and agent roles without rewriting history or gra
     await env.close();
   }
 });
+
+it('captures settings and webhook configuration changes without storing endpoint or authorization data', async () => {
+  const env = await startService();
+  try {
+    const { browser } = await registerOwner(env);
+    const role = await browser.json('/api/owner/roles', { json: { name: 'Audit receiver', slug: 'audit-receiver' } });
+    const hook = await browser.json('/api/owner/webhooks', {
+      json: { role: 'audit-receiver', url: 'https://example.test/owner-only-endpoint?token=destination-secret', authorization: 'Bearer header-secret', events: ['task.assigned'] },
+    });
+    await browser.json('/api/owner/webhooks', {
+      json: { id: hook.id, enabled: false, authorization: null, url: 'https://example.test/changed-owner-endpoint' },
+    });
+    await browser.json(`/api/owner/webhooks/${hook.id}`, { method: 'DELETE' });
+    const eventsBefore = all<{ id: number }>(env.svc.db, 'SELECT id FROM event ORDER BY id');
+    const cursor = eventsBefore.at(-1)!.id;
+    await browser.json('/api/owner/changes/reviewed', { json: { up_to: cursor } });
+    await browser.json('/api/owner/changes/reviewed', { json: { up_to: cursor } });
+
+    const log = await browser.json('/api/owner/log/latest');
+    const rows = log.events.filter((e: { action: string }) => e.action === 'settings.changes_reviewed');
+    assert.equal(rows.length, 1);
+    assert.deepEqual(rows[0].audit, { before: { cursor: 0 }, after: { cursor }, irreversible: false });
+    const updated = log.events.find((e: { action: string }) => e.action === 'webhook.updated');
+    assert.deepEqual(updated.audit, {
+      before: { exists: true, enabled: true, role_id: role.id, authorization_configured: true },
+      after: { exists: true, enabled: false, role_id: role.id, authorization_configured: false },
+      irreversible: true,
+    });
+    const deleted = log.events.find((e: { action: string }) => e.action === 'webhook.deleted');
+    assert.deepEqual(deleted.audit.after, { exists: false });
+    assert.equal(deleted.audit.irreversible, true);
+    const persisted = all(env.svc.db, "SELECT data, summary FROM event WHERE entity_type = 'webhook'");
+    assert.doesNotMatch(JSON.stringify([log, persisted]), /owner-only-endpoint|changed-owner-endpoint|destination-secret|header-secret/);
+  } finally {
+    await env.close();
+  }
+});

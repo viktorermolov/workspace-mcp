@@ -273,6 +273,10 @@ export class WebhookDispatcher {
     };
   }
 
+  private auditConfig(h: WebhookRow) {
+    return { exists: true, enabled: h.enabled === 1, role_id: h.role_id, authorization_configured: h.auth_enc !== null };
+  }
+
   save(actor: Actor, input: { id?: string; role?: string; url?: string; authorization?: string | null; events?: string[]; enabled?: boolean }) {
     const memberId = actor.memberId;
     const events = input.events?.filter((e): e is WebhookEvent => (WEBHOOK_EVENTS as readonly string[]).includes(e));
@@ -307,8 +311,11 @@ export class WebhookDispatcher {
           t,
           t,
         );
-        recordEvent(this.db, actor, 'webhook', id, 'webhook.created', `Webhook for role ${role.slug} created`);
-        return this.view(get<WebhookRow>(this.db, 'SELECT * FROM webhook WHERE id = ?', id)!);
+        const saved = get<WebhookRow>(this.db, 'SELECT * FROM webhook WHERE id = ?', id)!;
+        recordEvent(this.db, actor, 'webhook', id, 'webhook.created', 'Webhook created', {
+          before: { exists: false }, after: this.auditConfig(saved),
+        });
+        return this.view(saved);
       }
       const h = get<WebhookRow>(this.db, 'SELECT * FROM webhook WHERE id = ? AND member_id = ?', input.id, memberId);
       if (!h) throw new DomainError('not_found', `webhook not found: ${input.id}`);
@@ -325,9 +332,19 @@ export class WebhookDispatcher {
         t,
         h.id,
       );
-      if (input.enabled === false) run(this.db, "UPDATE webhook_delivery SET status = 'failed', last_error = 'subscription disabled' WHERE webhook_id = ? AND status = 'pending'", h.id);
-      recordEvent(this.db, actor, 'webhook', h.id, 'webhook.updated', `Webhook ${h.id} updated`);
-      return this.view(get<WebhookRow>(this.db, 'SELECT * FROM webhook WHERE id = ?', h.id)!);
+      const cancelled = input.enabled === false
+        ? Number(run(this.db, "UPDATE webhook_delivery SET status = 'failed', last_error = 'subscription disabled' WHERE webhook_id = ? AND status = 'pending'", h.id).changes)
+        : 0;
+      const saved = get<WebhookRow>(this.db, 'SELECT * FROM webhook WHERE id = ?', h.id)!;
+      recordEvent(this.db, actor, 'webhook', h.id, 'webhook.updated', 'Webhook updated', {
+        before: this.auditConfig(h), after: this.auditConfig(saved),
+        destination_changed: h.url !== saved.url,
+        authorization_written: input.authorization !== undefined,
+        subscription_changed: h.events !== saved.events,
+        cancelled_deliveries: cancelled,
+        irreversible: cancelled > 0 || input.authorization !== undefined,
+      });
+      return this.view(saved);
     });
   }
 
@@ -336,7 +353,9 @@ export class WebhookDispatcher {
       const h = get<WebhookRow>(this.db, 'SELECT * FROM webhook WHERE id = ? AND member_id = ?', id, actor.memberId);
       if (!h) throw new DomainError('not_found', `webhook not found: ${id}`);
       run(this.db, 'DELETE FROM webhook WHERE id = ?', id);
-      recordEvent(this.db, actor, 'webhook', id, 'webhook.deleted', `Webhook ${id} deleted`);
+      recordEvent(this.db, actor, 'webhook', id, 'webhook.deleted', 'Webhook deleted', {
+        before: this.auditConfig(h), after: { exists: false }, irreversible: true,
+      });
     });
   }
 

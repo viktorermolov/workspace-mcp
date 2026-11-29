@@ -363,7 +363,15 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     const b = await body<{ up_to?: number }>(c);
     const upTo = Number(b.up_to);
     if (!Number.isInteger(upTo) || upTo < 0) throw new DomainError('invalid', 'up_to must be an event id');
-    run(db, 'UPDATE member SET last_review_event_id = max(last_review_event_id, ?) WHERE id = ?', upTo, actor(c).memberId);
+    const owner = actor(c);
+    tx(db, () => {
+      const previous = get<{ last_review_event_id: number }>(db, 'SELECT last_review_event_id FROM member WHERE id = ?', owner.memberId)!.last_review_event_id;
+      if (upTo <= previous) return;
+      run(db, 'UPDATE member SET last_review_event_id = ? WHERE id = ?', upTo, owner.memberId);
+      recordEvent(db, owner, 'settings', owner.memberId, 'settings.changes_reviewed', 'Owner marked changes reviewed', {
+        before: { cursor: previous }, after: { cursor: upTo },
+      });
+    });
     return c.json({ ok: true });
   });
 
@@ -467,7 +475,14 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     github.removeRepo(actor(c), Number(c.req.param('id')));
     return c.json({ ok: true });
   });
-  api.post('/github/sync', async (c) => c.json(await github.sync(actor(c).memberId)));
+  api.post('/github/sync', async (c) => {
+    const owner = actor(c);
+    const result = await github.sync(owner.memberId);
+    recordEvent(db, owner, 'github', null, 'github.sync_requested', 'Owner requested GitHub sync', {
+      after: { ok: result.ok, issues: result.issues },
+    });
+    return c.json(result);
+  });
   api.post('/issues/:id/role', async (c) => {
     github.setIssueRole(actor(c), c.req.param('id'), (await body<{ role?: string | null }>(c)).role || null);
     return c.json({ ok: true });

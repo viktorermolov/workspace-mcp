@@ -1,0 +1,16 @@
+# Audit retention and remaining coverage
+
+`workspace-mcp audit-prune <keep> <archive.jsonl>` bounds the eligible live audit rows, not the whole database or the sum of the private archives. It does not run automatically. Use an independent storage/expiry policy for those files (which can contain pre-redaction legacy data), and do not delete one until its retention obligations are satisfied. Pending webhook references can delay pruning; the live feeds report when some history has moved to an archive.
+
+## Path to a total live-log cap
+
+1. Split durable facts from event history. Maintain narrowly keyed facts for previously used agent slugs (including purged agents), prior connection activity and per-connection claimed roles (including client aliases), and each surviving task's creator/first-notice state. Keep these transactionally updated on the existing write paths. Key and clear them by the lifecycle of the relevant object except where tombstones are required to protect identity. This state can grow with distinct identities; a log cap cannot also promise a fixed database size.
+2. Backfill facts from current events and other canonical sources. Include the facts in the portable format and local backups; check equivalent decisions after migration/export/import, including restoring data with a previously advanced archive cursor. Continue dual-reading in the migration release and do not prune facts needed by installations with older readers.
+3. Remove retention exemptions only after domain consumers use the fact tables. Retain pending delivery references until queue payloads are standalone or delivered. Provide a real cap with a disclosed buffer for in-flight work (or backpressure when the buffer fills), explicit cursor-gap responses, and private durable archives. Archived rollback targets may require manual recovery; do not replay a compensating change from an untrusted archive. Row limits do not reclaim SQLite disk pages automatically.
+
+## Remaining coverage
+
+- Existing connection repair/transfer maintenance and automatic role prefill rely on legacy event formats or internal reconciliation. They are not a complete per-field change history.
+- Selective rollback covers versioned content and supported task, role-list and archival mutations. Credential rotation, destructive mirror/webhook removal and restore are not reversible through the audit log.
+- A manual GitHub sync emits one result receipt without logging upstream errors or content. Scheduled mirror refreshes retain their existing role-assignment events, not per-issue mirror diffs.
+- Better Auth commits and filesystem replacements are external boundaries. Recording the audit receipt after success is not a distributed transaction across those changes and SQLite.
