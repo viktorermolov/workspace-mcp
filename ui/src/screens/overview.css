@@ -32,3 +32,12 @@
 .overview-in_progress { background: var(--success, var(--ok)); }
 .overview-blocked { background: var(--warn); }
 .overview-in_review { background: var(--accent); }
+
+#overview-tools { margin: 0 0 .6rem; }
+.overview-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
+.overview-tool { min-height: 3.5rem; padding: .55rem .65rem; }
+.overview-tool strong { font-size: .95rem; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .overview-tools { gap: .5rem; }
+  .overview-tool { justify-items: start; grid-template-columns: minmax(0, 1fr); gap: .3rem; }
+}

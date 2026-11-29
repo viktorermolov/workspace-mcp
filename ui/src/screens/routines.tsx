@@ -92,9 +92,7 @@ function RoutineInspector({ id, statusSearch, roles, rolesError, retryRoles, onM
   }, [id]);
   const act = useAction();
   const routine = read.data;
-  if (read.loading && routine === undefined) return <Skeleton label="Loading routine" />;
-  if (read.error) return <Retry error={read.error} onRetry={read.reload} />;
-  if (!creating && !routine) return <><Empty>Routine not found.</Empty><a href={`/routines${statusSearch}`}>Back to routines</a></>;
+  const title = creating ? 'New routine' : routine?.name ?? 'Routine details';
 
   const changeStatus = () => {
     if (!routine || act.busy) return;
@@ -114,46 +112,54 @@ function RoutineInspector({ id, statusSearch, roles, rolesError, retryRoles, onM
   };
 
   return (
-    <section class="routine-inspector" aria-labelledby="routine-heading">
-      <h2 id="routine-heading">{creating ? 'New routine' : routine?.name}</h2>
-      {act.error && <Alert>{act.error} <Button onClick={() => void read.reload()}>Reload routine</Button></Alert>}
-      {editing ? (
-        rolesError ? <Retry error={rolesError} onRetry={retryRoles} /> : !roles ? <Skeleton label="Loading roles" /> :
-        <RoutineForm key={routine?.rev ?? 'new'} initial={routine ?? undefined} roles={roles} busy={act.busy} onSave={(form) => {
-          if (act.busy) return;
-          void act.run(async () => {
-            const { role, ...fields } = form;
-            const saved = await post<{ id: string }>('/routines', routine
-              ? { ...fields, ...(role !== routine.role ? { role } : {}), id, rev: routine.rev }
-              : form);
-            if (creating) navigate(routineHref(saved.id) + statusSearch, true);
-            else {
-              setEditing(false);
-              await read.reload();
-            }
-            await onMutation();
-          });
-        }} />
-      ) : routine && (
-        <>
-          <dl class="routine-fields">
-            <dt>Status</dt><dd><Badge tone={routine.status === 'paused' ? 'warn' : 'neutral'}>{routine.archived ? 'Archived' : statusLabel(routine.status)}</Badge></dd>
-            <dt>Role</dt><dd><a href={`/roles/${enc(routine.role)}`}>{roles?.find((r) => r.slug === routine.role)?.name ?? routine.role}</a></dd>
-            <dt>Schedule</dt><dd>{routine.schedule}</dd>
-            <dt>Timezone</dt><dd>{routine.timezone}</dd>
-            <dt>Last run</dt><dd><Time at={routine.last_run_at} /></dd>
-            {routine.last_run_result && <><dt>Last result</dt><dd class="routine-result">{routine.last_run_result}</dd></>}
-          </dl>
-          {!routine.archived && (
-            <div class="row"><Button kind="primary" onClick={() => setEditing(true)}>Edit routine</Button>
-              <Button onClick={changeStatus} busy={act.busy}>{routine.status === 'enabled' ? 'Pause' : 'Resume'}</Button>
-              <Button kind="quiet" onClick={archive} busy={act.busy}>Archive</Button></div>
-          )}
-          <h3>Comments</h3>
-          <ul class="routine-comments"><RoutineItem routine={routine} link={false} /></ul>
-        </>
-      )}
-      {editing && !creating && <Button kind="quiet" busy={act.busy} onClick={() => setEditing(false)}>Cancel editing</Button>}
+    <section class="routine-inspector" aria-label={title}>
+      <header class="routine-mobile-head">
+        <a class="back" href={`/routines${statusSearch}`} aria-label="Back to routines">‹</a>
+        <h1>{title}</h1>
+      </header>
+      <h2 class="routine-desktop-heading">{title}</h2>
+      {read.loading && routine === undefined ? <Skeleton label="Loading routine" /> :
+        read.error ? <Retry error={read.error} onRetry={read.reload} /> :
+        !creating && !routine ? <Empty>Routine not found.</Empty> : <>
+        {act.error && <Alert>{act.error} <Button onClick={() => void read.reload()}>Reload routine</Button></Alert>}
+        {editing ? (
+          rolesError ? <Retry error={rolesError} onRetry={retryRoles} /> : !roles ? <Skeleton label="Loading roles" /> :
+          <RoutineForm key={routine?.rev ?? 'new'} initial={routine ?? undefined} roles={roles} busy={act.busy} onSave={(form) => {
+            if (act.busy) return;
+            void act.run(async () => {
+              const { role, ...fields } = form;
+              const saved = await post<{ id: string }>('/routines', routine
+                ? { ...fields, ...(role !== routine.role ? { role } : {}), id, rev: routine.rev }
+                : form);
+              if (creating) navigate(routineHref(saved.id) + statusSearch, true);
+              else {
+                setEditing(false);
+                await read.reload();
+              }
+              await onMutation();
+            });
+          }} />
+        ) : routine && (
+          <>
+            <dl class="routine-fields">
+              <dt>Status</dt><dd><RoutineStatusBadge status={routine.status} archived={routine.archived} /></dd>
+              <dt>Role</dt><dd><a href={`/roles/${enc(routine.role)}`}>{roles?.find((r) => r.slug === routine.role)?.name ?? routine.role}</a></dd>
+              <dt>Schedule</dt><dd>{routine.schedule}</dd>
+              <dt>Timezone</dt><dd>{routine.timezone}</dd>
+              <dt>Last run</dt><dd><Time at={routine.last_run_at} /></dd>
+              {routine.last_run_result && <><dt>Last result</dt><dd class="routine-result">{routine.last_run_result}</dd></>}
+            </dl>
+            {!routine.archived && (
+              <div class="row"><Button kind="primary" onClick={() => setEditing(true)}>Edit routine</Button>
+                <Button onClick={changeStatus} busy={act.busy}>{routine.status === 'enabled' ? 'Pause' : 'Resume'}</Button>
+                <Button kind="quiet" onClick={archive} busy={act.busy}>Archive</Button></div>
+            )}
+            <h3>Comments</h3>
+            <ul class="routine-comments"><RoutineItem routine={routine} link={false} /></ul>
+          </>
+        )}
+        {editing && !creating && <Button kind="quiet" busy={act.busy} onClick={() => setEditing(false)}>Cancel editing</Button>}
+      </>}
     </section>
   );
 }
@@ -177,7 +183,6 @@ export function RoutinesScreen({ id }: { id?: string }) {
 
   return (
     <Page title="Routines" actions={<a class="btn btn-primary" href={routineHref('new') + statusSearch}>New routine</a>}>
-      {id && <a class="routine-back btn btn-quiet" href={`/routines${statusSearch}`}>Back to routines</a>}
       <div class={`routine-layout${id ? ' routine-selected' : ''}`}>
         <section class="routine-list" aria-label="Routine list">
           <div class="routine-filters">
@@ -196,15 +201,19 @@ export function RoutinesScreen({ id }: { id?: string }) {
           </div>
           {list.loading ? <Skeleton label="Loading routines" /> : list.error ? <Retry error={list.error} onRetry={list.reload} /> :
             !list.data?.routines.length ? <Empty>{status || role ? 'No routines match these filters.' : 'No routines yet.'}</Empty> :
-              <ul class="routine-list-rows">
-                {list.data.routines.map((r) => (
-                  <li key={r.id}><a class="routine-row" href={routineHref(r.id) + statusSearch} aria-current={id === r.id ? 'page' : undefined}>
-                    <strong>{r.name}</strong><span>{roles.data?.roles.find((choice) => choice.slug === r.role)?.name ?? r.role}</span>
-                    <span class="muted">{r.schedule}</span><span><Badge tone={r.status === 'paused' ? 'warn' : 'neutral'}>{statusLabel(r.status)}</Badge></span>
-                    <span class="muted">Last run: <Time at={r.last_run_at} /></span>
-                  </a></li>
-                ))}
-              </ul>}
+              <>
+                <div class="routine-columns" aria-hidden="true">
+                  <span>Name</span><span>Role</span><span>Schedule</span><span>Status</span><span>Last run</span>
+                </div>
+                <ul class="routine-list-rows">
+                  {list.data.routines.map((r) => (
+                    <li key={r.id}><a class="routine-row" href={routineHref(r.id) + statusSearch} aria-current={id === r.id ? 'page' : undefined}>
+                      <strong>{r.name}</strong><span>{roles.data?.roles.find((choice) => choice.slug === r.role)?.name ?? r.role}</span>
+                      <span class="muted">{r.schedule}</span><span><RoutineStatusBadge status={r.status} /></span>
+                      <span class="muted"><span class="routine-run-label">Last run: </span><Time at={r.last_run_at} /></span>
+                    </a></li>
+                  ))}
+                </ul></>}
           {(offset > 0 || list.data?.next_offset != null) && <div class="row">
             {offset > 0 && <Button onClick={() => setOffset(Math.max(0, offset - 200))}>Previous page</Button>}
             {list.data?.next_offset != null && <Button onClick={() => setOffset(list.data!.next_offset!)}>Next page</Button>}
@@ -213,5 +222,15 @@ export function RoutinesScreen({ id }: { id?: string }) {
         {id && <Card><RoutineInspector key={id} id={id} statusSearch={statusSearch} roles={roles.data?.roles} rolesError={roles.error} retryRoles={roles.reload} onMutation={list.reload} /></Card>}
       </div>
     </Page>
+  );
+}
+
+function RoutineStatusBadge({ status, archived }: { status: RoutineStatus; archived?: boolean }) {
+  return (
+    <span class="routine-status">
+      <Badge tone={archived ? 'neutral' : status === 'paused' ? 'warn' : 'ok'}>
+        {archived ? 'Archived' : statusLabel(status)}
+      </Badge>
+    </span>
   );
 }
