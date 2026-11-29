@@ -56,7 +56,11 @@ For dashboard UI changes, attach fresh screenshots from a synthetic workspace fo
 
 ## Releasing
 
-Releases are made by merging, only from `master`, with no tag to push by hand.
+Releases are made only from `master`, with no tag to push by hand. After merge,
+publish requires a recorded QA PASS on the exact resulting commit (not just the PR head).
+See [release QA](docs/releases.md#release-qa) for recording the PASS and handling releases
+published outside the workflow. For an expedited hotfix check, prefix the release PR title with
+`Hotfix:` and name the affected area; the same pre-publication PASS still applies.
 
 A release pull request is one that changes the version in `package.json` or `package-lock.json`, or that adds a `## [X.Y.Z]` section to `CHANGELOG.md`. It is merged only after Viktor's explicit yes, relayed by Арина, plus Dev Guardian's PASS and green CI. Every other pull request is merged after Dev Guardian's PASS and green CI.
 
@@ -65,7 +69,7 @@ A release pull request is one that changes the version in `package.json` or `pac
 
 While `master` holds an unreleased version (the version in `package.json` has a `## [X.Y.Z]` changelog section and no published GitHub Release yet), do not merge any other pull request into `master`, documentation included, until that Release is published. Otherwise the release is cut from a later, unrelated commit.
 
-On every push to `master`, the release workflow checks whether the version in `package.json` is released yet; if it is, it does nothing. If not, that commit is the release: it requires a non-empty `CHANGELOG.md` section for that version (a missing one fails the run rather than skipping the release), `package-lock.json` to match and the version to be absent from the registry and from git tags elsewhere, runs the full CI on that commit, builds and tests the images, signs them, then tags them, and creates the git tag `vX.Y.Z` on that commit and the GitHub Release from the changelog section. If a release fails before its images are tagged, fix the cause and merge again, or run the workflow manually on `master` (Actions → release → Run workflow); if it fails after that, re-run its failed jobs, which finishes the same signed image. `latest` moves only when the new version is the highest. A released version is never rebuilt or republished: to fix one, release a new version.
+On every push to `master`, the release workflow checks whether the version in `package.json` is released yet; if it is, it does nothing. If not, that commit is the release: it requires a non-empty `CHANGELOG.md` section for that version (a missing one fails the run rather than skipping the release), `package-lock.json` to match and the version to be absent from the registry and from git tags elsewhere, checks the exact-commit QA authorization, runs the full CI on that commit, builds and tests the images, signs them, then tags them, and creates the git tag `vX.Y.Z` on that commit and the GitHub Release from the changelog section. If a release fails before its images are tagged, fix the cause and merge again, or run the workflow manually on `master` (Actions → release → Run workflow); if it fails after that, re-run its failed jobs, which finishes the same signed image. `latest` moves only when the new version is the highest. A released version is never rebuilt or republished: to fix one, release a new version.
 
 Tags matching `v*` are protected by a [repository ruleset](https://github.com/viktorermolov/workspace-mcp/rules/28173546): they can be created, but they cannot be moved or deleted.
 
