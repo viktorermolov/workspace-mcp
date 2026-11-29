@@ -18,6 +18,7 @@ import { changes, ENTITY_TYPES, getEntity, search, type EntityType } from '../do
 import { log } from '../util/log.ts';
 import { changeFeed, mapView, taskTree } from './owner-views.ts';
 import { workspaceOverview } from './overview.ts';
+import { ownerWorkspaceSearch } from './workspace-search.ts';
 import { ownerWorkload } from './workload.ts';
 import { createBackup, listBackups, backupPath, pruneBackups } from '../backup/backup.ts';
 import { buildExport, importExport, isWorkspaceEmpty } from '../backup/export.ts';
@@ -198,7 +199,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.post('/connections/:id/rename', async (c) => {
     const b = await body<{ name?: string }>(c);
     if (typeof b.name !== 'string' || !b.name.trim()) throw new DomainError('invalid', 'name is required');
-    renameConnection(db, c.req.param('id'), b.name);
+    renameConnection(db, actor(c), c.req.param('id'), b.name);
     return c.json({ ok: true });
   });
   api.get('/diagnostics', (c) => c.json({ entries: listDiag(db, { client_id: c.req.query('client_id') || undefined, limit: Number(c.req.query('limit') ?? 200) }) }));
@@ -307,6 +308,9 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     }
     return c.json(data);
   });
+  api.get('/workspace-search', (c) => c.json(ownerWorkspaceSearch(db, actor(c).memberId, {
+    query: c.req.query('q'), type: c.req.query('type'), cursor: c.req.query('cursor'),
+  })));
   api.get('/search', (c) =>
     c.json(
       search(db, actor(c).memberId, {

@@ -11,6 +11,7 @@ import { AgentScreen } from './screens/agent.tsx';
 import { RoutinesScreen } from './screens/routines.tsx';
 import { OverviewScreen } from './screens/overview.tsx';
 import { MapScreen } from './screens/map.tsx';
+import { SearchIcon, SearchScreen, SearchShortcut } from './screens/search.tsx';
 import { TaskScreen, TasksScreen } from './screens/tasks.tsx';
 import { Alert, Button } from './ui.tsx';
 import './styles.css';
@@ -23,6 +24,7 @@ type Route = [string, (p: Record<string, string>, refresh: () => void) => preact
 const ROUTES: Route[] = [
   ['/', () => <OverviewScreen />],
   ['/map', () => <MapScreen />],
+  ['/search', () => <SearchScreen />],
   ['/tasks', () => <TasksScreen />],
   ['/tasks/:id', (p) => <TaskScreen key={p.id} id={p.id!} />],
   ['/projects', () => <ProjectsScreen />],
@@ -148,6 +150,7 @@ function Shell({ path }: { path: string }) {
   }
   return (
     <div class="shell">
+      <SearchShortcut />
       <a class="skip" href="#main">
         Skip to content
       </a>
@@ -160,6 +163,9 @@ function Shell({ path }: { path: string }) {
               <path d="M24 27l5 12M40 27l-5 12M26 22h12" />
             </g>
           </svg> Workspace
+        </a>
+        <a href="/search" class={`workspace-search-entry${path === '/search' ? ' on' : ''}`} aria-current={path === '/search' ? 'page' : undefined} aria-keyshortcuts="Control+k Meta+k">
+          <SearchIcon /> Search <kbd class="muted" aria-hidden="true">⌘ / Ctrl K</kbd>
         </a>
         {DESKTOP.map((t) => (
           <a key={t.href} href={t.href} class={isActive(path, t) ? 'on' : ''} aria-current={isActive(path, t) ? 'page' : undefined} aria-description={t.href === CHANGES.href && unread ? `${unread > 99 ? '99 or more' : unread} pending items` : undefined}>
@@ -178,6 +184,9 @@ function Shell({ path }: { path: string }) {
         <a href="/more" class={within(path, '/more') || within(path, '/map') ? 'on' : ''} aria-current={path === '/more' ? 'page' : undefined}>More</a>
       </nav>
       <main id="main" class="main">
+        {path !== '/search' && <div class="workspace-search-mobile">
+          <a href="/search" class="workspace-search-entry"><SearchIcon /> Search</a>
+        </div>}
         {screen ?? (
           <section class="page">
             <h1>Not found</h1>

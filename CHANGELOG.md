@@ -6,12 +6,18 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Confirmed coordinators can use MCP `set_platform_roles`, `set_role_routing`, and `save_platform` to manage platform role permissions, task routing, and display names. (#240)
+
+- MCP `get` can read agents and platforms, and MCP `search` can opt in to agent results with `types: ["agent"]`. Platform reads are restricted to the owner or a confirmed coordinator. (#236)
+
 - The owner dashboard now includes Overview and Routines screens, plus authenticated `GET /api/owner/overview`, `GET /api/owner/routines`, and `GET /api/owner/routines/:id` endpoints.
 - Roles and agents now show open and in-progress workload counts. Open work is counted for the addressee and in-progress work for the claimant. The owner-only aggregate is available at `GET /api/owner/workload`. (#223)
+- Search the workspace from the owner dashboard across tasks, documents, roles, and agents. Matches are highlighted in both themes without changing shared MCP search results. (#224, #232)
 
 ### Changed
 
 - Polished the owner dashboard: clearer Overview shortcuts and recent routine runs, more responsive routine lists and details, and simpler Approvals headings and review controls. (#233)
+- MCP `save_agent`, `archive_agent`, and `restore_agent` apply the updated coordinator and routing-role rules, warn about privileged agents where applicable, and reject self-archive. Platform renames now record a workspace event. (#240)
 
 - Overview is the new home page at `/`; the Map is at `/map`. The dashboard defaults to dark mode, with a theme setting under More.
 - Approvals at `/changes` separates Reviews from unreviewed Changes. Existing `/reviews` links redirect to Approvals and retain their review filters and permalinks.
@@ -19,7 +25,6 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 
 - The dashboard applies the saved theme before the first paint, preventing a dark-theme flash for users who selected light mode. (#233)
-
 - Review reply drafts in Approvals stay in place when a filter refreshes the same thread.
 - Muted archived and test Map cards meet WCAG AA contrast for the open-task count in dark mode. (#104)
 - In light mode, open-task counts on archived and test roles in the Map remain legible against their badge backgrounds. (#104)
