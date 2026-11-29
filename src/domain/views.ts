@@ -124,11 +124,14 @@ export interface SearchInput {
   cursor?: string;
 }
 
+export type SearchPart = { text: string; match: boolean };
+
 interface Hit {
   type: string;
   id: string;
   title: string;
   snippet?: string;
+  snippet_parts?: SearchPart[];
   status?: string;
   role?: string | null;
   project?: string | null;
@@ -151,7 +154,10 @@ const SEARCH_SCAN_MAX = 20_000;
  * Full-text search (FTS5) plus filtered listing. Without a query it lists items by recent update.
  * Results are paginated with an opaque cursor.
  */
-export function search(db: DB, memberId: string, input: SearchInput, registry?: { manage: boolean }) {
+export function search(
+  db: DB, memberId: string, input: SearchInput, registry?: { manage: boolean },
+  snippetFormat: 'bracketed' | 'parts' = 'bracketed',
+) {
   const limit = Math.min(Math.max(input.limit ?? LIMITS.listDefault, 1), LIMITS.listMax);
   const offset = decodeCursor(input.cursor);
   const supported = registry ? [...SEARCH_TYPES, 'agent'] : SEARCH_TYPES;
@@ -178,9 +184,16 @@ export function search(db: DB, memberId: string, input: SearchInput, registry?: 
     // in batches until the requested page is full, up to a fixed amount of work per request.
     const batch = 500;
     for (let scanned = 0; ; scanned += batch) {
-      const rows = all<{ entity_type: string; entity_id: string; title: string; snip: string }>(
+      // A source containing either sentinel must never be parsed as marked text.
+      // SQLite supplies an unmarked snippet for those rows instead.
+      const partsColumns = `CASE WHEN instr(body, char(1)) > 0 OR instr(body, char(2)) > 0
+           THEN snippet(search_fts, 4, '', '', '…', 12)
+           ELSE snippet(search_fts, 4, ?, ?, '…', 12) END AS snip,
+         instr(body, char(1)) > 0 OR instr(body, char(2)) > 0 AS marker_collision`;
+      const bracketColumns = "snippet(search_fts, 4, ?, ?, '…', 12) AS snip";
+      const rows = all<{ entity_type: string; entity_id: string; snip: string; marker_collision?: number }>(
         db,
-        `SELECT entity_type, entity_id, title, snippet(search_fts, 4, ?, ?, '…', 12) AS snip FROM search_fts
+        `SELECT entity_type, entity_id, ${snippetFormat === 'parts' ? partsColumns : bracketColumns} FROM search_fts
          WHERE search_fts MATCH ? AND member_id = ? AND entity_type IN (${types.map(() => '?').join(',')}) ORDER BY rank LIMIT ? OFFSET ?`,
         MARK_OPEN,
         MARK_CLOSE,
@@ -192,7 +205,12 @@ export function search(db: DB, memberId: string, input: SearchInput, registry?: 
       );
       for (const r of rows) {
         const h = hydrate(db, r.entity_type, r.entity_id, input, roleId, projectId, agent);
-        if (h) hits.push({ ...h, snippet: markSnippet(r.snip) });
+        if (!h) continue;
+        if (snippetFormat === 'bracketed') hits.push({ ...h, snippet: markSnippet(r.snip) });
+        else {
+          const parts = r.marker_collision ? [{ text: r.snip, match: false }] : snippetParts(r.snip);
+          hits.push({ ...h, snippet: parts.map((part) => part.text).join(''), snippet_parts: parts });
+        }
       }
       if (rows.length < batch) break;
       if (hits.length > offset + limit || scanned + batch >= SEARCH_SCAN_MAX) {
@@ -217,6 +235,12 @@ const MARK_GAP = /\u0002([^\p{L}\p{N}\n\u0001\u0002]{1,3})\u0001/gu;
 /** Marks each matched phrase once: matched words separated only by spaces or punctuation form one mark. */
 export function markSnippet(raw: string): string {
   return raw.replace(MARK_GAP, '$1').replaceAll(MARK_OPEN, '[').replaceAll(MARK_CLOSE, ']');
+}
+
+function snippetParts(raw: string): SearchPart[] {
+  return raw.split(/\u0001([^\u0002]*)\u0002/g)
+    .map((text, index) => ({ text, match: index % 2 === 1 }))
+    .filter((part) => part.text.length > 0);
 }
 
 function statusOk(input: SearchInput, status?: string): boolean {
