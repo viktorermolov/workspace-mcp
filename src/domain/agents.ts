@@ -410,7 +410,7 @@ export function agentSelf(db: DB, memberId: string, ref: string) {
  * Everything the owner wants to see about one agent on its page: the record, the open tasks addressed
  * to it or claimed by it, its last checkpoint and what it changed most recently. Read-only.
  */
-export function agentOverview(db: DB, memberId: string, ref: string) {
+export function agentOverview(db: DB, memberId: string, ref: string, includeHistory = true) {
   const a = requireAgent(db, memberId, ref);
   const task = (t: { id: string; title: string; status: string; role: string | null; project: string | null }) => t;
   const cols = `t.id, t.title, t.status, r.slug AS role, p.slug AS project FROM task t LEFT JOIN role r ON r.id = t.role_id LEFT JOIN project p ON p.id = t.project_id`;
@@ -423,19 +423,19 @@ export function agentOverview(db: DB, memberId: string, ref: string) {
     a.slug,
     a.id,
   ).map(task);
-  const checkpoint = get<{ id: string; done: string; stopped_at: string; next: string; created_at: string; role: string; project: string | null }>(
+  const checkpoint = includeHistory ? get<{ id: string; done: string; stopped_at: string; next: string; created_at: string; role: string; project: string | null }>(
     db,
     `SELECT c.id, c.done, c.stopped_at, c.next, c.created_at, r.slug AS role, p.slug AS project FROM checkpoint c
      JOIN role r ON r.id = c.role_id LEFT JOIN project p ON p.id = c.project_id
      WHERE c.member_id = ? AND c.agent = ? ORDER BY c.created_at DESC, c.rowid DESC LIMIT 1`,
     memberId,
     a.slug,
-  );
-  const recent = all<{ id: number; at: string; claimed_role: string | null; entity_type: string; entity_id: string | null; action: string; summary: string }>(
+  ) : undefined;
+  const recent = includeHistory ? all<{ id: number; at: string; claimed_role: string | null; entity_type: string; entity_id: string | null; action: string; summary: string }>(
     db,
     'SELECT id, at, claimed_role, entity_type, entity_id, action, summary FROM event WHERE member_id = ? AND agent = ? ORDER BY id DESC LIMIT 20',
     memberId,
     a.slug,
-  );
+  ) : [];
   return { ...agentView(db, a), tasks_for_agent: addressed, tasks_claimed: claimed, last_checkpoint: checkpoint ?? null, recent };
 }

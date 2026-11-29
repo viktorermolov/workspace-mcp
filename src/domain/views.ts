@@ -21,6 +21,7 @@ import {
 import { getReviewComment, listReviewSearch, openReviewComments, searchReviewHits, startReviewComments } from './reviews.ts';
 import { listRoutines, requireRoutine, routineSummary, routineView } from './routines.ts';
 import { agentSelf, agentSummaries, findAgent } from './agents.ts';
+import { registryAgentHits } from './agent-registry.ts';
 
 import { lastCheckpoint, requireTask, taskSummary, taskView, type TaskRow } from './tasks.ts';
 import { closedTaskInbox, inboxView } from './task-notices.ts';
@@ -150,25 +151,29 @@ const SEARCH_SCAN_MAX = 20_000;
  * Full-text search (FTS5) plus filtered listing. Without a query it lists items by recent update.
  * Results are paginated with an opaque cursor.
  */
-export function search(db: DB, memberId: string, input: SearchInput) {
+export function search(db: DB, memberId: string, input: SearchInput, registry?: { manage: boolean }) {
   const limit = Math.min(Math.max(input.limit ?? LIMITS.listDefault, 1), LIMITS.listMax);
   const offset = decodeCursor(input.cursor);
-  const unsupported = (input.types ?? []).filter((t) => !(SEARCH_TYPES as readonly string[]).includes(t));
+  const supported = registry ? [...SEARCH_TYPES, 'agent'] : SEARCH_TYPES;
+  const unsupported = (input.types ?? []).filter((t) => !(supported as readonly string[]).includes(t));
   if (unsupported.length) {
     throw invalid(`search covers ${SEARCH_TYPES.join(', ')}; not ${unsupported.join(', ')}. Read working rules with get, and checkpoints with start (last_checkpoint), changes (entity_type checkpoint) or get by id.`);
   }
-  const types: string[] = input.types?.length ? input.types : [...SEARCH_TYPES];
+  const types: string[] = input.types?.length ? input.types.filter(t => t !== 'agent') : [...SEARCH_TYPES];
   const roleId = input.role ? findRole(db, memberId, input.role)?.id ?? '__none__' : undefined;
   const projectId = input.project ? findProject(db, memberId, input.project)?.id ?? '__none__' : undefined;
   const agentRow = input.for_agent?.trim() ? findAgent(db, memberId, input.for_agent.trim()) : undefined;
   if (input.for_agent?.trim() && !agentRow) throw invalid(`agent not found: ${input.for_agent}. Agents are listed in start (data.agents)`);
   const agent = agentRow ? { id: agentRow.id, slug: agentRow.slug } : undefined;
   const fq = input.query ? ftsQuery(input.query) : null;
-  if (input.query && !fq) throw invalid('query must contain letters or digits');
+  if (input.query && !fq && !(registry && input.types?.includes('agent') && !types.length)) throw invalid('query must contain letters or digits');
 
-  const hits: Hit[] = [];
+  // Registry results are opt-in and form a stable tier before ranked legacy FTS results.
+  const hits: Hit[] = registry && input.types?.includes('agent') && !projectId && !input.status?.length && !agent
+    ? registryAgentHits(db, memberId, input.query, !!input.include_archived, registry.manage, roleId)
+    : [];
   let exact = true;
-  if (fq) {
+  if (fq && types.length) {
     // Filters (role, project, status, archived) apply after the text match, so the index is read
     // in batches until the requested page is full, up to a fixed amount of work per request.
     const batch = 500;
@@ -197,8 +202,8 @@ export function search(db: DB, memberId: string, input: SearchInput) {
     }
   } else {
     for (const t of types) for (const h of listType(db, memberId, t, input, roleId, projectId, agent)) hits.push(h);
-    hits.sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? ''));
   }
+  if (!input.query) hits.sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? ''));
   const page = hits.slice(offset, offset + limit);
   // `total` counts every match unless the scan stopped early; then it is a lower bound.
   return { results: page, total: hits.length, total_exact: exact, has_more: offset + limit < hits.length, next_cursor: offset + limit < hits.length ? encodeCursor(offset + limit) : null };
