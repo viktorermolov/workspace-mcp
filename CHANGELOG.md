@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- The owner dashboard now includes Overview and Routines screens, plus authenticated `GET /api/owner/overview`, `GET /api/owner/routines`, and `GET /api/owner/routines/:id` endpoints.
+
+### Changed
+
+- Overview is the new home page at `/`; the Map is at `/map`. The dashboard defaults to dark mode, with a theme setting under More.
+- Approvals at `/changes` separates Reviews from unreviewed Changes. Existing `/reviews` links redirect to Approvals and retain their review filters and permalinks.
+
 ### Fixed
 
 - Review reply drafts in Approvals stay in place when a filter refreshes the same thread.
