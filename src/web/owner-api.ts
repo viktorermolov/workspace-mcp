@@ -199,7 +199,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.post('/connections/:id/rename', async (c) => {
     const b = await body<{ name?: string }>(c);
     if (typeof b.name !== 'string' || !b.name.trim()) throw new DomainError('invalid', 'name is required');
-    renameConnection(db, c.req.param('id'), b.name);
+    renameConnection(db, actor(c), c.req.param('id'), b.name);
     return c.json({ ok: true });
   });
   api.get('/diagnostics', (c) => c.json({ entries: listDiag(db, { client_id: c.req.query('client_id') || undefined, limit: Number(c.req.query('limit') ?? 200) }) }));
