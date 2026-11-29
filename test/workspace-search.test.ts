@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { run } from '../src/db/db.ts';
+import { call, connectAgent, registerOwner, startService } from './helpers/harness.ts';
+
+test('workspace-wide search is owner-only and searches the four record kinds without archived results', async (t) => {
+  const env = await startService({ adminChannel: false });
+  t.after(() => env.close());
+  const endpoint = '/api/owner/workspace-search';
+  assert.equal((await fetch(env.base + endpoint + '?q=atlas')).status, 401);
+
+  const owner = (await registerOwner(env)).browser;
+  const create = (kind: string, json: Record<string, unknown>) => owner.json<{ id: string }>('/api/owner/' + kind, { json });
+  const role = await create('roles', { name: 'Atlas Planner', slug: 'atlas-planner' });
+  const task = await create('tasks', { title: 'Publish Atlas' });
+  const document = await create('documents', { title: 'Launch guide', body: 'The Atlas rollout is due Friday.' });
+  const archived = await create('tasks', { title: 'Archived Atlas task' });
+  await create('archive', { type: 'task', id: archived.id });
+
+  const { client } = await connectAgent(env, owner, 'Synthetic platform');
+  const { connections } = await owner.json<{ connections: { client_id: string }[] }>('/api/owner/connections');
+  const agent = await create('agents', { name: 'Átlas Runner', slug: 'atlas-runner', platform: connections[0]!.client_id });
+  const retired = await create('agents', { name: 'Atlas Retired', platform: connections[0]!.client_id });
+  run(env.svc.db, 'UPDATE agent SET archived_at = ? WHERE id = ?', '2026-11-29T00:00:00Z', retired.id);
+
+  const response = await owner.fetch(endpoint + '?q=ATLA');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const { groups } = await response.json() as { groups: { type: string; results: { id: string }[] }[] };
+  assert.deepEqual(groups.map((group) => [group.type, group.results.map((hit) => hit.id)]), [
+    ['task', [task.id]], ['document', [document.id]], ['role', [role.id]], ['agent', [agent.id]],
+  ]);
+  const search = await call<any>(client, 'search', { query: 'atlas' });
+  assert.ok(!search.results.some((hit: { type: string }) => hit.type === 'agent'), 'do not add owner agent data to MCP search');
+
+  assert.deepEqual(await owner.json(endpoint), { groups: [] });
+  assert.equal((await owner.fetch(endpoint + '?q=!!!')).status, 400);
+  assert.equal((await owner.fetch(endpoint + '?q=' + 'q'.repeat(201))).status, 400);
+  assert.equal((await owner.fetch(endpoint + '?q=atlas&type=project')).status, 400);
+  assert.equal((await owner.fetch(endpoint + '?q=atlas&cursor=12')).status, 400);
+  assert.equal((await owner.fetch(endpoint + '?q=atlas&type=agent&cursor=-2')).status, 400);
+});
+
+test('workspace search exposes canonical category cursors without dropping subsequent matches', async (t) => {
+  const env = await startService({ adminChannel: false });
+  t.after(() => env.close());
+  const owner = (await registerOwner(env)).browser;
+  for (let i = 0; i < 13; i++) {
+    await owner.json('/api/owner/tasks', { json: { title: 'Atlas card ' + i } });
+  }
+  const url = '/api/owner/workspace-search?q=atlas&type=task';
+  const first = (await owner.json(url)).groups[0];
+  assert.equal(first.results.length, 12);
+  assert.equal(first.total, 13);
+  const second = (await owner.json(url + '&cursor=' + encodeURIComponent(first.next_cursor))).groups[0];
+  assert.equal(second.results.length, 1);
+  assert.equal(second.next_cursor, null);
+  assert.equal(new Set([...first.results, ...second.results].map((hit: { id: string }) => hit.id)).size, 13);
+});
