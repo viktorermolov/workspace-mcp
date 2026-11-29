@@ -68,7 +68,7 @@ export function KanbanView({ tasks, statuses, onSaved }: { tasks: BoardTask[]; s
     return by;
   }, [tasks]);
   return (
-    <div class="task-board" aria-label="Kanban board">
+    <div class="task-board" role="region" aria-label="Kanban board" tabIndex={0}>
       {statuses.map((status) => {
         const group = byStatus.get(status) ?? [];
         return (

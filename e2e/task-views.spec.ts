@@ -4,6 +4,8 @@ import { all } from '../src/db/db.ts';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
 test('owner tasks: switch views, move with validation and audit, and follow dependency edges', async ({ page, context }, info) => {
+  const desktop = info.project.name === 'desktop';
+  await page.setViewportSize(desktop ? { width: 1280, height: 800 } : { width: 375, height: 812 });
   const server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
   try {
     const owner = (await registerOwner(server)).browser;
@@ -19,7 +21,24 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
     await page.goto(server.base + '/tasks');
     await page.getByRole('button', { name: 'Kanban', exact: true }).click();
     await expect(page).toHaveURL(/view=kanban/);
-    const lanes = page.getByLabel('Kanban board');
+    const lanes = page.getByRole('region', { name: 'Kanban board' });
+    await expect(lanes.getByRole('region')).toHaveCount(6);
+    const layout = () => lanes.evaluate((board) => ({
+      viewportOverflow: document.documentElement.scrollWidth > innerWidth,
+      boardOverflow: board.scrollWidth > board.clientWidth,
+      laneRows: new Set(Array.from(board.children, (lane) => lane.getBoundingClientRect().top)).size,
+    }));
+    await expect.poll(layout).toEqual({
+      viewportOverflow: false,
+      boardOverflow: desktop,
+      laneRows: desktop ? 1 : 6,
+    });
+    if (desktop) {
+      await lanes.focus();
+      await page.keyboard.press('ArrowRight');
+      await expect.poll(() => lanes.evaluate((board) => board.scrollLeft)).toBeGreaterThan(0);
+      await lanes.evaluate((board) => { board.scrollLeft = 0; });
+    }
     const card = lanes.locator('.task-board-card').filter({ has: page.getByRole('link', { name: 'Build dashboard cards', exact: true }) });
     const mover = card.getByRole('combobox');
     await expect(lanes.getByRole('region', { name: /^done$/i })).toContainText('Sketch dashboard cards');
@@ -33,7 +52,14 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
     expect(audit).toHaveLength(1);
     expect(audit[0]!.summary).toContain('status');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    if (process.env.WORKSPACE_TASK_VIEW_SCREENSHOTS === '1') await page.screenshot({ path: info.outputPath('kanban.png'), fullPage: true, scale: 'css' });
+    if (process.env.WORKSPACE_TASK_VIEW_SCREENSHOTS === '1') {
+      await lanes.evaluate((board) => { board.scrollLeft = 0; });
+      await page.screenshot({ path: info.outputPath('kanban.png'), fullPage: true, scale: 'css' });
+      if (desktop) {
+        await lanes.evaluate((board) => { board.scrollLeft = board.scrollWidth; });
+        await page.screenshot({ path: info.outputPath('kanban-scrolled.png'), fullPage: true, scale: 'css' });
+      }
+    }
 
     await page.getByRole('button', { name: 'Dependencies', exact: true }).click();
     await page.getByRole('combobox', { name: 'Role', exact: true }).selectOption('engineering');
