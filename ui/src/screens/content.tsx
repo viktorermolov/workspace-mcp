@@ -1061,17 +1061,11 @@ export function useChangesFeed() {
   return useData(() => api<Feed>('/changes'));
 }
 
-export function ChangesScreen({ onReviewed }: { onReviewed?: () => void }) {
-  const feed = useChangesFeed();
-  return <Page title="Changes"><ChangesFeedPanel feed={feed} onReviewed={onReviewed} /></Page>;
-}
-
 export function ChangesFeedPanel({
-  feed, onReviewed, showEmpty = true,
+  feed, onReviewed,
 }: {
   feed: ReturnType<typeof useChangesFeed>;
   onReviewed?: () => void;
-  showEmpty?: boolean;
 }) {
   const act = useAction();
   const f = feed.data;
@@ -1145,7 +1139,7 @@ export function ChangesFeedPanel({
       )}
       {!feed.error && feed.loading && !f && <p class="muted" role="status">Loading changes…</p>}
       {!feed.error && <>
-        {showEmpty && f && !f.items.length && <Empty>Nothing new since your last review.</Empty>}
+        {f && !f.items.length && <Empty>Nothing new since your last review.</Empty>}
         {critical.length > 0 && (
           <>
             <h2>Rules and role instructions</h2>
