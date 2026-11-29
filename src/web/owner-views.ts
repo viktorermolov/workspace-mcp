@@ -324,7 +324,9 @@ const VERSIONED_ACTIONS: Record<string, VersionedType> = {
  * later session), then newest first.
  */
 export function changeFeed(db: DB, memberId: string, limit = 200) {
-  const m = get<{ last_review_event_id: number }>(db, 'SELECT last_review_event_id FROM member WHERE id = ?', memberId)!;
+  const m = get<{ last_review_event_id: number; event_pruned_through: number }>(
+    db, 'SELECT last_review_event_id, event_pruned_through FROM member WHERE id = ?', memberId,
+  )!;
   const rows = all<Record<string, unknown>>(
     db,
     "SELECT * FROM event WHERE member_id = ? AND id > ? AND actor_kind <> 'owner' ORDER BY id LIMIT ?",
@@ -373,5 +375,58 @@ export function changeFeed(db: DB, memberId: string, limit = 200) {
   // remain hidden, otherwise everything (including the owner's own events).
   const reviewUpTo = more ? Math.max(...items.map((i) => i.id)) : latest;
   items.sort((a, b) => Number(b.critical) - Number(a.critical) || b.id - a.id);
-  return { last_review_event_id: m.last_review_event_id, latest_event_id: latest, review_up_to: reviewUpTo, has_more: more, items };
+  return {
+    last_review_event_id: m.last_review_event_id, latest_event_id: latest, review_up_to: reviewUpTo, has_more: more, items,
+    ...(m.event_pruned_through > m.last_review_event_id ? { history_pruned_through: m.event_pruned_through } : {}),
+  };
+}
+
+
+// Publish only bounded metadata for the new audit events, never arbitrary legacy event.data.
+const AUDIT_FIELDS: Record<string, readonly string[]> = {
+  'passkey.added': ['registered'],
+  'passkey.deleted': ['passkeys'],
+  'passkey.renamed': ['named'],
+  'session.signed_in': ['authenticated'],
+  'session.signed_out': ['authenticated'],
+  'oauth.client_created': ['registration'],
+  'oauth.client_deleted': ['exists'],
+  'oauth.consent': ['decision'],
+  'oauth.token_issued': ['grant'],
+  'oauth.token_refreshed': ['grant'],
+  'oauth.revocation_requested': ['accepted'],
+  'connection.renamed': ['name'],
+  'backup.created': ['reason'],
+  'backup.downloaded': ['bytes'],
+  'workspace.exported': ['bytes'],
+  'workspace.imported': ['empty'],
+  'webhook.test_queued': ['status', 'attempts'],
+  'webhook.delivery_attempt': ['status', 'attempts', 'http_status'],
+  'audit.archived': ['rows', 'archived_rows', 'archived_through'],
+};
+
+export function ownerAuditPage(db: DB, memberId: string, before: number, limit: number) {
+  const rows = all<Record<string, unknown>>(db, `
+    SELECT id, at, actor_kind, connection_name, claimed_role, agent, entity_type, entity_id, action, summary, data
+    FROM event WHERE member_id = ? AND id < ? ORDER BY id DESC LIMIT ?
+  `, memberId, before, limit).map(parseEvent);
+  const events = rows.map(({ data, connection_id: _connection, member_id: _member, ...r }) => {
+    const keys = Object.hasOwn(AUDIT_FIELDS, r.action) ? AUDIT_FIELDS[r.action] : undefined;
+    const audit = (key: 'before' | 'after') => {
+      const input = data[key];
+      if (!keys || !input || typeof input !== 'object' || Array.isArray(input)) return undefined;
+      const out = Object.fromEntries(keys.flatMap((name) => {
+        const v = (input as Record<string, unknown>)[name];
+        return v === null || typeof v === 'boolean' || typeof v === 'number' || typeof v === 'string'
+          ? [[name, typeof v === 'string' ? v.slice(0, 100) : v]]
+          : [];
+      }));
+      return Object.keys(out).length ? out : undefined;
+    };
+    const before = audit('before');
+    const after = audit('after');
+    return { ...r, owner_role: data.owner_role ?? null, ...(before || after ? { audit: { before, after, irreversible: data.irreversible === true } } : {}) };
+  });
+  const floor = get<{ event_pruned_through: number }>(db, 'SELECT event_pruned_through FROM member WHERE id = ?', memberId)?.event_pruned_through;
+  return { events, ...(floor ? { history_pruned_through: floor } : {}) };
 }

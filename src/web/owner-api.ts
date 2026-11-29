@@ -5,7 +5,7 @@ import { approveConnection, clientInfo, getConnection, liveConnectionForClient, 
 import { listDiag, recordDiag } from '../auth/diagnostics.ts';
 import { issueCode } from '../auth/setup.ts';
 import type { Config } from '../config.ts';
-import { all, get, now, run, type DB } from '../db/db.ts';
+import { all, get, now, run, tx, type DB } from '../db/db.ts';
 import { setConnectionRoles, setEnforcement, setRoleEditAny, setRoleRoutesTasks, setSoleAgent, workspaceAccessSettings } from '../domain/access.ts';
 import { DomainError, getVersion, LIMITS, recordEvent, type Actor, type VersionedType } from '../domain/core.ts';
 import { listRules, memberByUser, purge, saveDocument, saveProject, saveRole, setArchived, updateRules, type ArchivableType } from '../domain/entities.ts';
@@ -16,7 +16,7 @@ import { compareVersions, rollback, versionedId, versionHistory } from '../domai
 import { createReviewComment, getReviewComment, listReviewComments, listSetupNotesHistory, replyReviewComment, reviewCounts, setReviewCommentStatus, type ReviewStatus } from '../domain/reviews.ts';
 import { changes, ENTITY_TYPES, getEntity, search, type EntityType } from '../domain/views.ts';
 import { log } from '../util/log.ts';
-import { changeFeed, mapView, taskTree } from './owner-views.ts';
+import { changeFeed, mapView, ownerAuditPage, taskTree } from './owner-views.ts';
 import { createBackup, listBackups, backupPath, pruneBackups } from '../backup/backup.ts';
 import { buildExport, importExport, isWorkspaceEmpty } from '../backup/export.ts';
 import type { GithubSync } from '../github/sync.ts';
@@ -141,7 +141,10 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     if (!res.ok || !out.url) {
       return c.json({ error: out.error ?? 'consent_failed', message: out.error_description ?? out.message ?? 'The authorization request is invalid or expired. Start the connection again from the platform.' }, 400);
     }
-    if (b.accept) approveConnection(db, actor(c), clientId, b.name!, { continueClientId, autoContinue, offeredChoice: options.mode === 'choice' && !continueClientId });
+    tx(db, () => {
+      if (b.accept) approveConnection(db, actor(c), clientId, b.name!, { continueClientId, autoContinue, offeredChoice: options.mode === 'choice' && !continueClientId });
+      recordEvent(db, actor(c), 'oauth', null, 'oauth.consent', 'OAuth consent decision recorded', { after: { decision: b.accept ? 'accepted' : 'denied' } });
+    });
     return c.json({ url: out.url });
   });
 
@@ -196,7 +199,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.post('/connections/:id/rename', async (c) => {
     const b = await body<{ name?: string }>(c);
     if (typeof b.name !== 'string' || !b.name.trim()) throw new DomainError('invalid', 'name is required');
-    renameConnection(db, c.req.param('id'), b.name);
+    renameConnection(db, actor(c), c.req.param('id'), b.name);
     return c.json({ ok: true });
   });
   api.get('/diagnostics', (c) => c.json({ entries: listDiag(db, { client_id: c.req.query('client_id') || undefined, limit: Number(c.req.query('limit') ?? 200) }) }));
@@ -226,6 +229,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
         response_types: ['code'],
       },
     })) as { client_id: string; client_secret?: string };
+    recordEvent(db, actor(c), 'oauth', null, 'oauth.client_created', 'Manual OAuth client created', { after: { registration: 'manual' } });
     return c.json({ client_id: created.client_id, client_secret: created.client_secret ?? null, token_endpoint_auth_method: b.confidential === false ? 'none' : 'client_secret_post' });
   });
   api.delete('/clients/:id', async (c) => {
@@ -236,6 +240,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
       throw new DomainError('invalid', 'This client is bound to a platform; revoke the platform first');
     }
     await auth.api.deleteOAuthClient({ headers: c.req.raw.headers, body: { client_id: id } });
+    recordEvent(db, actor(c), 'oauth', null, 'oauth.client_deleted', 'OAuth client deleted', { before: { exists: true }, after: { exists: false }, irreversible: true });
     return c.json({ ok: true });
   });
 
@@ -244,20 +249,41 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     c.json({ passkeys: all(db, 'SELECT id, name, deviceType, backedUp, createdAt FROM passkey WHERE userId = ? ORDER BY createdAt', c.get('userId')) }),
   );
   api.delete('/passkeys/:id', (c) => {
-    const n = get<{ n: number }>(db, 'SELECT count(*) AS n FROM passkey WHERE userId = ?', c.get('userId'))!.n;
-    if (n <= 1) throw new DomainError('invalid', 'You cannot delete your only passkey. Add another one first.');
-    run(db, 'DELETE FROM passkey WHERE id = ? AND userId = ?', c.req.param('id'), c.get('userId'));
+    tx(db, () => {
+      const id = c.req.param('id');
+      if (!get(db, 'SELECT 1 FROM passkey WHERE id = ? AND userId = ?', id, c.get('userId'))) throw new DomainError('not_found', 'passkey not found');
+      const n = get<{ n: number }>(db, 'SELECT count(*) AS n FROM passkey WHERE userId = ?', c.get('userId'))!.n;
+      if (n <= 1) throw new DomainError('invalid', 'You cannot delete your only passkey. Add another one first.');
+      run(db, 'DELETE FROM passkey WHERE id = ? AND userId = ?', id, c.get('userId'));
+      recordEvent(db, actor(c), 'passkey', null, 'passkey.deleted', 'Owner passkey deleted', {
+        before: { passkeys: n }, after: { passkeys: n - 1 }, irreversible: true,
+      });
+    });
     return c.json({ ok: true });
   });
   /** A one-time code for adding a passkey on another device (the same flow as recovery). */
   api.post('/passkeys/code', (c) => {
-    const { code, expiresAt } = issueCode(db, 'recovery');
-    recordEvent(db, actor(c), 'passkey', null, 'passkey.code_issued', 'One-time code for a new passkey issued');
+    const { code, expiresAt } = tx(db, () => {
+      const r = issueCode(db, 'recovery');
+      recordEvent(db, actor(c), 'passkey', null, 'passkey.code_issued', 'One-time code for a new passkey issued');
+      return r;
+    });
     return c.json({ code, expires_at: expiresAt, setup_url: `${config.publicUrl}/setup` });
   });
   api.post('/passkeys/:id/rename', async (c) => {
     const b = await body<{ name?: string }>(c);
-    run(db, 'UPDATE passkey SET name = ? WHERE id = ? AND userId = ?', String(b.name ?? '').slice(0, 100), c.req.param('id'), c.get('userId'));
+    tx(db, () => {
+      const id = c.req.param('id');
+      const old = get<{ name: string | null }>(db, 'SELECT name FROM passkey WHERE id = ? AND userId = ?', id, c.get('userId'));
+      if (!old) throw new DomainError('not_found', 'passkey not found');
+      const name = String(b.name ?? '').slice(0, 100);
+      if (name === old.name) return;
+      run(db, 'UPDATE passkey SET name = ? WHERE id = ? AND userId = ?', name, id, c.get('userId'));
+      // Do not retain device labels or credential identifiers.
+      recordEvent(db, actor(c), 'passkey', null, 'passkey.renamed', 'Owner passkey renamed', {
+        before: { named: !!old.name }, after: { named: !!name },
+      });
+    });
     return c.json({ ok: true });
   });
 
@@ -324,7 +350,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.get('/log/latest', (c) => {
     const limit = Math.min(Number(c.req.query('limit') ?? 100) || 100, 200);
     const before = Number(c.req.query('before') ?? 0) || Number.MAX_SAFE_INTEGER;
-    return c.json({ events: all(db, "SELECT id, at, actor_kind, connection_name, claimed_role, agent, json_extract(data, '$.owner_role') AS owner_role, entity_type, entity_id, action, summary FROM event WHERE member_id = ? AND id < ? ORDER BY id DESC LIMIT ?", actor(c).memberId, before, limit) });
+    return c.json(ownerAuditPage(db, actor(c).memberId, before, Math.max(1, limit)));
   });
   api.get('/changes', (c) => c.json(changeFeed(db, actor(c).memberId)));
   api.post('/changes/reviewed', async (c) => {
@@ -449,13 +475,14 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     return c.json({ ok: true });
   });
   api.get('/webhooks/:id/secret', (c) => c.json({ signing_secret: webhooks.signingSecret(actor(c).memberId, c.req.param('id')) }));
-  api.post('/webhooks/:id/test', (c) => c.json({ delivery_id: webhooks.test(actor(c).memberId, c.req.param('id')) }));
+  api.post('/webhooks/:id/test', (c) => c.json({ delivery_id: webhooks.test(actor(c), c.req.param('id')) }));
   api.get('/webhooks/:id/deliveries', (c) => c.json({ deliveries: webhooks.deliveries(actor(c).memberId, c.req.param('id'), Number(c.req.query('limit') ?? 50)) }));
 
   // ---------- backups, export, import ----------
   api.get('/backups', (c) => c.json({ backups: listBackups(config), interval_hours: config.backupIntervalHours, keep: config.backupKeep }));
   api.post('/backups', async (c) => {
     const file = await createBackup(db, config, 'manual');
+    recordEvent(db, actor(c), 'backup', null, 'backup.created', 'Manual backup created', { after: { reason: 'manual' } });
     pruneBackups(config);
     return c.json({ name: file.split('/').pop() });
   });
@@ -468,10 +495,13 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     }
     c.header('content-type', 'application/vnd.sqlite3');
     c.header('content-disposition', `attachment; filename="${c.req.param('name')}"`);
-    return c.body(fs.readFileSync(p));
+    const data = fs.readFileSync(p);
+    recordEvent(db, actor(c), 'backup', null, 'backup.downloaded', 'Backup downloaded', { after: { bytes: data.byteLength } });
+    return c.body(data);
   });
   api.get('/export', (c) => {
     const { zip } = buildExport(db, actor(c).memberId);
+    recordEvent(db, actor(c), 'backup', null, 'workspace.exported', 'Workspace exported', { after: { bytes: zip.byteLength } });
     const name = `workspace-export-${new Date().toISOString().slice(0, 10)}.zip`;
     c.header('content-type', 'application/zip');
     c.header('content-disposition', `attachment; filename="${name}"`);
@@ -482,7 +512,13 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     const buf = new Uint8Array(await c.req.arrayBuffer());
     if (!isWorkspaceEmpty(db, actor(c).memberId)) throw new DomainError('conflict', 'Import only goes into an empty workspace.');
     await createBackup(db, config, 'pre-import');
-    return c.json(importExport(db, actor(c).memberId, buf));
+    recordEvent(db, actor(c), 'backup', null, 'backup.created', 'Backup created before importing', { after: { reason: 'pre-import' } });
+    const result = tx(db, () => {
+      const imported = importExport(db, actor(c).memberId, buf);
+      recordEvent(db, actor(c), 'backup', null, 'workspace.imported', 'Workspace imported', { before: { empty: true }, after: { counts: imported.counts } });
+      return imported;
+    });
+    return c.json(result);
   });
 
   return api;

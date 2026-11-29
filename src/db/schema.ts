@@ -691,4 +691,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS connection_pending_bind_incoming
 ALTER TABLE agent ADD COLUMN archived_at TEXT;
 `,
   },
+  {
+    id: 18,
+    name: 'audit-retention-cursor',
+    sql: `
+ALTER TABLE member ADD COLUMN event_pruned_through INTEGER NOT NULL DEFAULT 0;
+`,
+  },
 ];

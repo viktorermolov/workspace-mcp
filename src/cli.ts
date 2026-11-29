@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { backupPath, createBackup, listBackups, pruneBackups, restoreBackup, verifyDatabaseFile } from './backup/backup.ts';
+import { archiveOldAuditEvents } from './backup/audit-retention.ts';
 import { buildExport, importExport, isWorkspaceEmpty, readExport } from './backup/export.ts';
 import { createAuth } from './auth/auth.ts';
 import { askService } from './auth/admin-channel.ts';
@@ -31,6 +32,8 @@ Commands
   setup-code              Print a new one-time setup code (only before the owner passkey exists).
                           A new code makes the previous unused one invalid.
   recovery-code           Print a one-time code that lets the owner register a new passkey.
+  audit-prune <keep> <archive.jsonl>
+                          Archive a prefix of eligible audit rows to a new private file, then prune.
   backup                  Write a consistent backup to the backup directory.
   backups                 List backups.
   restore <name|path>     Replace the database with a backup (the current one is saved first).
@@ -115,6 +118,17 @@ async function main(argv: string[]): Promise<number> {
         const { code, expiresAt } = issueCode(db, purpose);
         printCode(code, expiresAt);
         out('The service is not running: start it before using the code.');
+        return 0;
+      });
+    }
+    case 'audit-prune': {
+      const keep = Number(args[0]);
+      if (!Number.isSafeInteger(keep) || keep < 1 || !args[1]) throw new ConfigError('audit-prune needs a positive retained row count and a new archive file path');
+      return withDb(config, (db) => {
+        const actor = { kind: 'owner' as const, memberId: ensureOwnerMember(db).id };
+        const result = archiveOldAuditEvents(db, actor, keep, path.resolve(args[1]!));
+        out(`${result.archived} exported and pruned; ${result.remaining} eligible rows retained.`);
+        if (result.more) out('Retention target not reached. Retry with a fresh archive path after pending webhooks finish.');
         return 0;
       });
     }

@@ -1014,6 +1014,7 @@ interface ChangeItem {
   diff: { from: number; to: number; added: number; removed: number; lines: DiffLine[]; truncated: boolean } | null;
 }
 interface Feed {
+  history_pruned_through?: number;
   last_review_event_id: number;
   latest_event_id: number;
   review_up_to: number;
@@ -1113,6 +1114,7 @@ export function ChangesScreen({ onReviewed }: { onReviewed?: () => void }) {
       <p class="muted">What agents changed since you last marked changes as reviewed. Edits to working rules and role instructions come first.</p>
       {act.error && <Alert>{act.error}</Alert>}
       <Loading error={feed.error} loading={feed.loading}>
+        {f?.history_pruned_through && <Alert kind="info">Some earlier log entries were archived by the server operator. This page lists the retained changes.</Alert>}
         {f && !f.items.length && <Empty>Nothing new since your last review.</Empty>}
         {critical.length > 0 && (
           <>

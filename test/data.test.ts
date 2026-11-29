@@ -470,8 +470,8 @@ describe('data safety', () => {
     );
 
     const applied = runAppMigrations(db);
-    // titled-rules-sets (3) plus later migrations that also sit after 2 (connection_roles is 4 … agent-archived-at is 17).
-    assert.equal(applied, 15);
+    // All migrations after the legacy schema must run, including titled-rules-sets.
+    assert.equal(applied, migrations.filter((migration) => migration.id > 2).length);
     const row = get<{ id: string; slug: string; title: string; is_default: number; project_id: string | null; member_id: string }>(
       db,
       'SELECT id, slug, title, is_default, project_id, member_id FROM rules WHERE member_id = ?',

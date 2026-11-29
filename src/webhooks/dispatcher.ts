@@ -170,7 +170,7 @@ export class WebhookDispatcher {
   }
 
   private async deliver(deliveryId: string): Promise<void> {
-    const d = get<{ id: string; webhook_id: string; events: string; attempts: number }>(this.db, "SELECT * FROM webhook_delivery WHERE id = ? AND status = 'pending'", deliveryId);
+    const d = get<{ id: string; webhook_id: string; member_id: string; events: string; attempts: number }>(this.db, "SELECT * FROM webhook_delivery WHERE id = ? AND status = 'pending'", deliveryId);
     if (!d) return;
     const h = get<WebhookRow>(this.db, 'SELECT * FROM webhook WHERE id = ?', d.webhook_id);
     if (!h || !h.enabled) {
@@ -214,23 +214,35 @@ export class WebhookDispatcher {
       this.sending.delete(d.id);
     }
     if (!error) {
-      run(this.db, "UPDATE webhook_delivery SET status = 'delivered', attempts = ?, last_status = ?, last_error = NULL, delivered_at = ? WHERE id = ?", attempt, status, now(), d.id);
+      tx(this.db, () => {
+        const result = run(this.db, "UPDATE webhook_delivery SET status = 'delivered', attempts = ?, last_status = ?, last_error = NULL, delivered_at = ? WHERE id = ?", attempt, status, now(), d.id);
+        if (result.changes) this.auditDelivery(d, 'delivered', attempt, status);
+      });
       log.info('webhook delivered', { delivery: d.id, webhook: h.id, attempt });
       return;
     }
     const permanent = attempt >= MAX_ATTEMPTS;
     const next = permanent ? now() : new Date(Date.now() + BACKOFF_MS[attempt - 1]!).toISOString();
-    run(
-      this.db,
-      'UPDATE webhook_delivery SET status = ?, attempts = ?, last_status = ?, last_error = ?, next_attempt_at = ? WHERE id = ?',
-      permanent ? 'failed' : 'pending',
-      attempt,
-      status,
-      error,
-      next,
-      d.id,
-    );
+    tx(this.db, () => {
+      const outcome = permanent ? 'failed' : 'pending';
+      const result = run(
+        this.db,
+        'UPDATE webhook_delivery SET status = ?, attempts = ?, last_status = ?, last_error = ?, next_attempt_at = ? WHERE id = ?',
+        outcome, attempt, status, error, next, d.id,
+      );
+      if (result.changes) this.auditDelivery(d, outcome, attempt, status);
+    });
     log.warn('webhook delivery failed', { delivery: d.id, webhook: h.id, attempt, final: permanent, status });
+  }
+
+  private auditDelivery(d: { id: string; webhook_id: string; member_id: string; attempts: number }, status: 'pending' | 'failed' | 'delivered', attempt: number, httpStatus: number | null) {
+    // The delivery id points to the durable delivery row. Do not retain endpoint URLs,
+    // response bodies, error snippets, headers or payloads in the workspace audit log.
+    recordEvent(this.db, { kind: 'system', memberId: d.member_id }, 'webhook_delivery', d.id, 'webhook.delivery_attempt', 'Webhook delivery status recorded', {
+      webhook_id: d.webhook_id,
+      before: { status: 'pending', attempts: d.attempts },
+      after: { status, attempts: attempt, http_status: httpStatus },
+    });
   }
 
   // ---------- owner management (web interface only, never MCP) ----------
@@ -336,20 +348,22 @@ export class WebhookDispatcher {
   }
 
   /** Queues an immediate test delivery. */
-  test(memberId: string, id: string): string {
-    const h = get<WebhookRow>(this.db, 'SELECT * FROM webhook WHERE id = ? AND member_id = ?', id, memberId);
-    if (!h) throw new DomainError('not_found', `webhook not found: ${id}`);
-    const did = newId('dlv');
-    run(
-      this.db,
-      "INSERT INTO webhook_delivery (id, webhook_id, member_id, status, events, attempts, next_attempt_at, created_at) VALUES (?,?,?,'pending',?,0,?,?)",
-      did,
-      h.id,
-      memberId,
-      JSON.stringify([{ id: 0, type: 'test', at: now() }]),
-      now(),
-      now(),
-    );
+  test(actor: Actor, id: string): string {
+    const did = tx(this.db, () => {
+      const h = get<WebhookRow>(this.db, 'SELECT * FROM webhook WHERE id = ? AND member_id = ?', id, actor.memberId);
+      if (!h) throw new DomainError('not_found', `webhook not found: ${id}`);
+      const deliveryId = newId('dlv');
+      const at = now();
+      run(
+        this.db,
+        "INSERT INTO webhook_delivery (id, webhook_id, member_id, status, events, attempts, next_attempt_at, created_at) VALUES (?,?,?,'pending',?,0,?,?)",
+        deliveryId, h.id, actor.memberId, JSON.stringify([{ id: 0, type: 'test', at }]), at, at,
+      );
+      recordEvent(this.db, actor, 'webhook_delivery', deliveryId, 'webhook.test_queued', 'Webhook test queued', {
+        webhook_id: h.id, after: { status: 'pending', attempts: 0 },
+      });
+      return deliveryId;
+    });
     void this.tick();
     return did;
   }
