@@ -264,11 +264,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   });
   /** A one-time code for adding a passkey on another device (the same flow as recovery). */
   api.post('/passkeys/code', (c) => {
-    const { code, expiresAt } = tx(db, () => {
-      const r = issueCode(db, 'recovery');
-      recordEvent(db, actor(c), 'passkey', null, 'passkey.code_issued', 'One-time code for a new passkey issued');
-      return r;
-    });
+    const { code, expiresAt } = issueCode(db, 'recovery', actor(c));
     return c.json({ code, expires_at: expiresAt, setup_url: `${config.publicUrl}/setup` });
   });
   api.post('/passkeys/:id/rename', async (c) => {

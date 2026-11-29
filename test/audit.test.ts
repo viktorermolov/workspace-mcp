@@ -37,7 +37,7 @@ it('audits representative owner actions without persisting setup codes, key mate
       const records = all<{ action: string; data: string; summary: string }>(env.svc.db, 'SELECT action, data, summary FROM event ORDER BY id');
       const actions = records.map((row) => row.action);
       for (const action of [
-        'passkey.added', 'passkey.renamed', 'passkey.deleted', 'session.signed_in', 'session.signed_out',
+        'passkey.added', 'passkey.code_issued', 'passkey.renamed', 'passkey.deleted', 'session.signed_in', 'session.signed_out',
         'oauth.client_created', 'oauth.consent', 'oauth.token_issued', 'connection.renamed',
         'backup.created', 'backup.downloaded', 'workspace.exported',
       ]) assert.ok(actions.includes(action), `missing ${action}`);

@@ -386,6 +386,7 @@ export function changeFeed(db: DB, memberId: string, limit = 200) {
 // Publish only bounded metadata for the new audit events, never arbitrary legacy event.data.
 const AUDIT_FIELDS: Record<string, readonly string[]> = {
   'passkey.added': ['registered'],
+  'passkey.code_issued': ['purpose', 'issued'],
   'passkey.deleted': ['passkeys'],
   'passkey.renamed': ['named'],
   'session.signed_in': ['authenticated'],
