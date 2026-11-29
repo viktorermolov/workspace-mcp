@@ -4,13 +4,27 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-29
+
 ### Added
 
-- A role marked as allowed to edit any item (the coordinator) can create and update agents over MCP with `save_agent`, and can archive and restore them with `archive_agent` and `restore_agent`. `save_agent` takes a full role list (there are no separate assign/remove tools). Create requires `idempotency_key`. The coordinator check applies in warning mode as well as in enforce mode. Roles with `edit_any` or `routes_tasks` still cannot be assigned or removed this way, and an agent that holds such a role cannot be archived or restored over MCP; updates on a revoked platform are refused. Permanent delete stays owner-only in the dashboard. Decision 0006 is amended. (#206)
+- A role marked as allowed to edit any item (the coordinator) can create and update agents over MCP with `save_agent`, and can archive and restore them with `archive_agent` and `restore_agent`. `save_agent` takes a full role list (there are no separate assign/remove tools). Create requires `idempotency_key`. There are 21 MCP tools (was 18). Decision 0006 is amended. (#206)
+
+### Security
+
+- The coordinator check for `save_agent`, `archive_agent` and `restore_agent` applies in every enforcement mode, including warning mode: the claimed role must be on the connection's confirmed allow-list, and a named agent must be allowed to take it; otherwise the call is refused and nothing is written. (#206)
+- Roles with `edit_any` or `routes_tasks` cannot be assigned or removed over MCP; those stay owner-only in the dashboard. An agent that holds such a role cannot be archived or restored over MCP (the owner interface has no archive or restore action for agents). Permanent delete stays owner-only in the dashboard. Updates on a revoked platform are refused. (#206)
 
 ### Upgrade
 
+- Make a consistent local backup of the database before upgrading, for example with `cli backup` or with the container stopped.
 - Upgrading from 0.8.0 applies one additive migration (17, `agent-archived-at`) automatically, after a pre-migration backup. Existing data is kept. Agents have no archived state until one is archived.
+- Connected platforms will see 21 MCP tools instead of 18. If a client has cached an older tool list, disconnect and reconnect the connector so it loads the current tools.
+- This release starts the 0.9.x stable line. From this release, 0.8.x and earlier are unsupported and receive no further patches. There is no grace period. To upgrade from 0.8.x: pin `WORKSPACE_IMAGE=ghcr.io/viktorermolov/workspace-mcp:0.9.0`, run `docker compose pull workspace` and `docker compose up -d --force-recreate workspace`. If you are on 0.7.x or earlier, read the 0.8.0 Upgrade notes first, then this section.
+
+### Docs
+
+- The stable line is 0.9.x from this release: that line receives only security and bug-fix patches, and 0.8.x receives no further patches. See `docs/releases.md`.
 
 ## [0.8.0] - 2026-11-28
 
