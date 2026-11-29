@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- MCP `summary` reads exact workspace counts, routine previews, review counts, and workload per visible role or agent without paging through tasks. (#237)
+
 ## [0.10.0] - 2026-11-29
 
 ### Added
