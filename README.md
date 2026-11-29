@@ -10,7 +10,7 @@ The service stores, shows and notifies. It does not run agents, assign work, set
 - Open source under the [GNU Affero General Public License v3.0](LICENSE). No paid features today; self-hosting stays free. No telemetry, no external services or accounts.
 - One Docker container with SQLite. Runs on a Raspberry Pi 4.
 
-> **Status:** 0.9.0. Versions follow Semantic Versioning: a patch is a fix, a minor adds functionality, and before 1.0 a breaking change is also a minor; 1.0.0 is only by the owner's decision; see [Versions and compatibility](#versions-and-compatibility). Platform connections are documented from each platform's own documentation and have not yet been confirmed against every platform in production. See [CHANGELOG.md](CHANGELOG.md).
+> **Status:** 0.10.0. Versions follow Semantic Versioning: a patch is a fix, a minor adds functionality, and before 1.0 a breaking change is also a minor; 1.0.0 is only by the owner's decision; see [Versions and compatibility](#versions-and-compatibility). Platform connections are documented from each platform's own documentation and have not yet been confirmed against every platform in production. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Hosted early access
 
@@ -90,7 +90,7 @@ Versions follow [Semantic Versioning](https://semver.org/) and [0008](docs/decis
 - **A minor version (0.6 → 0.7)** adds functionality, and before 1.0 also covers a breaking change: configuration, MCP tools and their results, the owner API, the export format or the database can change in ways that need you to do something. The [changelog](CHANGELOG.md) says what and how; read it before such an update.
 - **1.0.0** is released only on the owner's explicit decision, never as a side effect of a feature or of a breaking change.
 - **Upgrades go forward only.** Migrations run automatically at start, after a `pre-migration` backup. An older version refuses to open a database a newer one has migrated; going back means restoring that backup ([Undoing an upgrade](docs/backups.md#undoing-an-upgrade)).
-- **A designated stable line** receives only security and bug-fix patches, with no new functionality. The line is 0.9.x, starting at `v0.9.0`. See [docs/releases.md](docs/releases.md).
+- **A designated stable line** receives only security and bug-fix patches, with no new functionality. The line is 0.10.x, starting at `v0.10.0`. See [docs/releases.md](docs/releases.md).
 
 Each release is a GitHub Release with notes and a signed multi-arch image at `ghcr.io/viktorermolov/workspace-mcp` ([Published images](docs/deployment.md#published-images)).
 
