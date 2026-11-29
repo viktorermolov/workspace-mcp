@@ -1,9 +1,10 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import type { DB } from '../db/db.ts';
-import { assertStartRole, attachWarnings, resolveAgentActor, resolveNamedAgent, runWithWarnings } from '../domain/access.ts';
+import { assertStartRole, attachWarnings, resolveAgentActor, resolveNamedAgent, runWithWarnings, savePlatform, setPlatformRoles, setRoleRoutesTasks } from '../domain/access.ts';
 import { DomainError, getVersion, LIMITS, MAX_RESPONSE_CHARS, type Actor } from '../domain/core.ts';
 import { assertCanManageAgents, saveAgent, setAgentArchived } from '../domain/agents.ts';
+import { assertCanReadPlatform, canReadPlatform, registryAgent, registryPlatform } from '../domain/agent-registry.ts';
 import { saveDocument, saveProject, saveRole, setArchived, updateRules } from '../domain/entities.ts';
 import { ROUTINE_STATUSES, saveRoutine } from '../domain/routines.ts';
 import { claimTask, commentTask, PRIORITIES, saveTask, TASK_STATUSES, writeCheckpoint } from '../domain/tasks.ts';
@@ -199,11 +200,28 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Get by id',
       description:
-        'Fetch one item by id (roles and projects also by slug). type "rules" needs no id (returns the default working rules); pass id or slug for another rules set. Tasks include the newest comments; pass comments_cursor as cursor for older ones. Projects include open tasks and documents. Roles, projects, documents and rules include open review comments. Routines include their schedule, timezone, status and last run. type review_comment returns one comment and its replies.',
-      inputSchema: z.object({ type: z.enum(ENTITY_TYPES), id: id.optional(), cursor: z.string().max(100).optional().describe('For tasks: comments_cursor from a previous get, to page to older comments.') }),
+        'Fetch one item by id (roles and projects also by slug). type "rules" needs no id (returns the default working rules); pass id or slug for another rules set. Tasks include the newest comments; pass comments_cursor as cursor for older ones. Projects include open tasks and documents. Roles, projects, documents and rules include open review comments. Routines include their schedule, timezone, status and last run. type review_comment returns one comment and its replies. type agent accepts an id or slug. type platform lists approved platforms or returns one by id, for the owner or a confirmed coordinator only.',
+      inputSchema: z.object({
+        type: z.enum([...ENTITY_TYPES, 'agent', 'platform']),
+        id: id.optional(),
+        cursor: z.string().max(100).optional().describe('For tasks: comments_cursor from a previous get, to page to older comments.'),
+        claimed_role: z.string().max(200).optional().describe('Your own confirmed coordinator role, for platform and agent registry reads only.'),
+        agent: agentArg,
+      }),
       annotations: READ,
     },
-    wrap(({ type, id: ref, cursor }) => getEntity(db, actorOf().memberId, type, ref, { cursor })),
+    wrap(({ type, id: ref, cursor, claimed_role, agent }) => {
+      const caller = actorOf();
+      if (type === 'platform') {
+        assertCanReadPlatform(db, caller, claimed_role, agent);
+        return registryPlatform(db, caller.memberId, ref);
+      }
+      if (type === 'agent') {
+        if (!ref) throw new DomainError('invalid', 'id is required for this type');
+        return registryAgent(db, caller.memberId, ref, canReadPlatform(db, caller, claimed_role, agent));
+      }
+      return getEntity(db, caller.memberId, type, ref, { cursor });
+    }),
   );
 
   register(
@@ -213,18 +231,24 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
       description: 'Full-text search across the workspace, or a filtered list by recent update when query is empty. While has_more is true, pass next_cursor for the next page.',
       inputSchema: z.object({
         query: z.string().max(500).optional(),
-        types: z.array(z.enum(SEARCH_TYPES)).max(10).optional().describe('Types to include (default all of them). Working rules and checkpoints are not searched: read them with get, or checkpoints with start. Routines and review comments are included.'),
+        types: z.array(z.enum([...SEARCH_TYPES, 'agent'])).max(10).optional().describe('Types to include. Agent registry search requires explicit type agent and matches name or slug. Working rules and checkpoints are not searched.'),
         status: z.array(z.string().max(40)).max(10).optional().describe('Statuses to include (task, issue, routine or review_comment).'),
         role: z.string().max(200).optional(),
         project: z.string().max(200).optional(),
         for_agent: z.string().max(200).optional().describe('An agent slug: only tasks addressed to that agent or taken by it.'),
+        claimed_role: z.string().max(200).optional().describe('Your own confirmed coordinator role, for agent registry reads only.'),
+        agent: agentArg,
         include_archived: z.boolean().optional(),
         limit: z.number().int().min(1).max(LIMITS.listMax).optional(),
         cursor: z.string().max(100).optional(),
       }),
       annotations: READ,
     },
-    wrap((args) => search(db, actorOf().memberId, args)),
+    wrap(({ claimed_role, agent, ...args }) => {
+      const caller = actorOf();
+      const registry = args.types?.includes('agent') ? { manage: canReadPlatform(db, caller, claimed_role, agent) } : undefined;
+      return search(db, caller.memberId, args, registry);
+    }),
   );
 
   register(
@@ -256,7 +280,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Create or update an agent',
       description:
-        'Create an agent (omit id) or update one (id + rev). Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. slug is optional on create and cannot be changed later. platform must be an approved, non-revoked platform of this workspace; an update is also refused if the agent\'s current platform is revoked. roles is the full list of role slugs or ids and replaces the agent\'s roles; omit it on an update to leave the list unchanged. A role is accepted only if the owner has confirmed it for that platform. A role the owner marked as allowed to edit any item, or as allowed to address any task to an agent, cannot be assigned or removed through this tool; those stay owner-only in the dashboard. Create requires idempotency_key: a retry with the same key returns the same agent and does not create a duplicate.',
+        'Create an agent (omit id) or update one (id + rev). Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. slug is optional on create and cannot be changed later. platform must be an approved, non-revoked platform of this workspace; an update is also refused if the agent\'s current platform is revoked. roles is the full list of role slugs or ids and replaces the agent\'s roles; omit it on an update to leave the list unchanged. Roles must be confirmed for the platform. Only the owner can assign, remove, or move an agent holding edit_any. Create requires idempotency_key: a retry with the same key returns the same agent and does not create a duplicate.',
       inputSchema: z.object({
         id: id.optional(),
         rev: rev.optional(),
@@ -281,7 +305,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Archive an agent',
       description:
-        'Archive an agent by id or slug. The agent is hidden from start and routing, and keeps its history and slug. Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. An agent that holds a role the owner marked as allowed to edit any item, or as allowed to address any task to an agent, cannot be archived through this tool; that stays owner-only in the dashboard. There is no MCP tool that deletes an agent; permanent delete stays owner-only in the dashboard.',
+        'Archive an agent by id or slug. The agent is hidden from start and routing, and keeps its history and slug. Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. The calling agent cannot archive itself. Archiving an agent holding edit_any or routes_tasks returns a warning. There is no MCP tool that deletes an agent; permanent delete stays owner-only in the dashboard.',
       inputSchema: z.object({
         id: id.describe('Agent id or slug.'),
         claimed_role: z.string().max(200).optional().describe('Your own role, for the log. Required on writes once the owner turns on enforcement. Must be a role with edit_any.'),
@@ -300,7 +324,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Restore an archived agent',
       description:
-        'Restore an archived agent by id or slug so it is visible in start and routing again. Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. An agent that holds a role the owner marked as allowed to edit any item, or as allowed to address any task to an agent, cannot be restored through this tool; that stays owner-only in the dashboard.',
+        'Restore an archived agent by id or slug so it is visible in start and routing again. Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. Restoring an agent holding edit_any or routes_tasks returns a warning; it cannot add new roles.',
       inputSchema: z.object({
         id: id.describe('Agent id or slug.'),
         claimed_role: z.string().max(200).optional().describe('Your own role, for the log. Required on writes once the owner turns on enforcement. Must be a role with edit_any.'),
@@ -311,6 +335,56 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     writeWrap(claimed, ({ claimed_role: _c, agent, id: ref }, actor) => {
       assertCanManageAgents(db, actor, agent);
       return setAgentArchived(db, actor, ref, false);
+    }),
+  );
+
+  register(
+    'set_platform_roles',
+    {
+      title: 'Manage platform role allow-list',
+      description: 'Coordinator with confirmed edit_any, or owner only. Replace roles or add/remove roles by slug or ID. Omit confirm to preserve the current confirmation. Only the owner can add, remove, or change confirmation of edit_any roles. Reports agent-role assignments dropped when roles are removed.',
+      inputSchema: z.object({
+        platform: id,
+        roles: z.array(id).max(100).optional(),
+        add: z.array(id).max(100).optional(),
+        remove: z.array(id).max(100).optional(),
+        confirm: z.boolean().optional(),
+        claimed_role: id.optional(),
+        agent: agentArg,
+      }),
+      annotations: WRITE,
+    },
+    writeWrap(claimed, ({ platform, agent, claimed_role: _claimed, ...input }, actor) => {
+      assertCanManageAgents(db, actor, agent);
+      return setPlatformRoles(db, actor, platform, input);
+    }),
+  );
+
+  register(
+    'set_role_routing',
+    {
+      title: 'Manage role task routing',
+      description: 'Coordinator with confirmed edit_any, or owner only. Toggle whether a role can address a task to an agent. Does not change edit_any.',
+      inputSchema: z.object({ id, routes_tasks: z.boolean(), claimed_role: id.optional(), agent: agentArg }),
+      annotations: WRITE_IDEMPOTENT,
+    },
+    writeWrap(claimed, ({ id: role, routes_tasks, agent }, actor) => {
+      assertCanManageAgents(db, actor, agent);
+      return setRoleRoutesTasks(db, actor, role, routes_tasks);
+    }),
+  );
+
+  register(
+    'save_platform',
+    {
+      title: 'Manage platform display and sole agent',
+      description: 'Coordinator with confirmed edit_any, or owner only. Change the name or whether unnamed calls are attributed to the single active agent. Only the owner may change implicit identity on platforms with edit_any roles. Never changes authentication or secrets.',
+      inputSchema: z.object({ id, name: z.string().max(100).optional(), sole_agent: z.boolean().optional(), claimed_role: id.optional(), agent: agentArg }),
+      annotations: WRITE_IDEMPOTENT,
+    },
+    writeWrap(claimed, ({ id: platform, agent, claimed_role: _claimed, ...input }, actor) => {
+      assertCanManageAgents(db, actor, agent);
+      return savePlatform(db, actor, platform, input);
     }),
   );
 

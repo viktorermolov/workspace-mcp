@@ -110,9 +110,14 @@ the result as part of the workflow handoff.
 3. Re-run the blocked release workflow on that exact commit. Do not merge other PRs until the
    release is published. A new commit requires its own PASS.
 
-The strict exact-commit rule supersedes the proposed 24-hour post-publication hotfix exception.
-Emergency fixes can be reviewed and released quickly, but they need the same QA PASS before
-publication; a manual workflow run does not bypass it.
+### Expedited hotfix QA
+
+Prefix the release PR title with `Hotfix:` and identify the fix and affected area in its
+description. In the QA handoff, include the exact release SHA and the steps to verify the
+fix and smoke-test the affected area. QA runs those focused checks instead of the full
+manual QA run, then records PASS using the same commit status before publication. The
+release workflow's automated checks still run normally. The title is a routing signal,
+not a way to skip the gate; a manual workflow run does not bypass it.
 
 ### Release incidents
 

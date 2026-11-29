@@ -132,64 +132,35 @@ function stripTrailingCR(s: string): string {
   return s.endsWith('\r') ? s.slice(0, -1) : s;
 }
 
-/** The last line in a stored before-slice, ignoring a separating newline and a trailing CR. */
-function lastAdjacentLine(stored: string): string {
-  let s = stored;
-  if (s.endsWith('\n')) s = s.slice(0, -1);
-  if (s.endsWith('\r')) s = s.slice(0, -1);
-  const i = s.lastIndexOf('\n');
-  let line = i < 0 ? s : s.slice(i + 1);
-  if (line.endsWith('\r')) line = line.slice(0, -1);
-  return line.length > CONTEXT_CHARS ? line.slice(-CONTEXT_CHARS) : line;
+// Compare at most the first two neighbours on each side. Keep the raw content for
+// matching but remove the separator at the quote boundary (including CRLF).
+function contextLines(slice: string, side: 'before' | 'after'): string[] {
+  return side === 'before'
+    ? slice.replace(/\r?\n$|\r$/, '').split(/\r?\n/).reverse()
+    : slice.replace(/^\r?\n|^\r/, '').split(/\r?\n/);
 }
 
-/** The first line in a stored after-slice, ignoring a separating newline and a trailing CR. */
-function firstAdjacentLine(stored: string): string {
-  let s = stored;
-  if (s.startsWith('\r\n')) s = s.slice(2);
-  else if (s.startsWith('\n') || s.startsWith('\r')) s = s.slice(1);
-  const i = s.indexOf('\n');
-  let line = i < 0 ? s : s.slice(0, i);
-  if (line.endsWith('\r')) line = line.slice(0, -1);
-  return line.slice(0, CONTEXT_CHARS);
+function meaningfulContext(line: string): boolean {
+  return /[\p{L}\p{N}]/u.test(line);
 }
 
-function adjacentLineBeforeAt(text: string, index: number): string {
-  let end = index;
-  if (end > 0 && text[end - 1] === '\n') end--;
-  if (end > 0 && text[end - 1] === '\r') end--;
-  const start = end === 0 ? 0 : text.lastIndexOf('\n', end - 1) + 1;
-  return lastAdjacentLine(text.slice(start, end));
+function adjacentContextMatches(stored: string, current: string, side: 'before' | 'after'): boolean {
+  const [s0 = '', s1 = ''] = contextLines(stored, side);
+  const [c0 = '', c1 = ''] = contextLines(current, side);
+  const informative = meaningfulContext(s0) || meaningfulContext(c0);
+  // A blank line or a standalone delimiter is not evidence. If both immediate
+  // neighbours lack evidence, look one line further out on the same side.
+  const a = informative ? s0 : s1;
+  const b = informative ? c0 : c1;
+  if (!meaningfulContext(a) || !meaningfulContext(b)) return false;
+  return side === 'before' ? a.endsWith(b) || b.endsWith(a) : a.startsWith(b) || b.startsWith(a);
 }
 
-function adjacentLineAfterAt(text: string, afterIndex: number): string {
-  let start = afterIndex;
-  if (text.startsWith('\r\n', start)) start += 2;
-  else if (text[start] === '\n' || text[start] === '\r') start += 1;
-  const nl = text.indexOf('\n', start);
-  const end = nl < 0 ? text.length : nl;
-  return firstAdjacentLine(text.slice(start, end));
-}
-
-function adjacentBeforeMatch(stored: string, hitLine: string): boolean {
-  const a = lastAdjacentLine(stored);
-  if (!a && !hitLine) return true;
-  if (!a || !hitLine) return false;
-  return a === hitLine || hitLine.endsWith(a) || a.endsWith(hitLine);
-}
-
-function adjacentAfterMatch(stored: string, hitLine: string): boolean {
-  const a = firstAdjacentLine(stored);
-  if (!a && !hitLine) return true;
-  if (!a || !hitLine) return false;
-  return a === hitLine || hitLine.startsWith(a) || a.startsWith(hitLine);
-}
-
-/** Unique out-of-window hits: compare only the adjacent line on each side and accept if either matches. */
+/** Accept a unique far hit only if at least one side has matching meaningful context. */
 function uniqueHitContextOk(text: string, index: number, quote: string, ctxBefore: string, ctxAfter: string): boolean {
-  const beforeOk = adjacentBeforeMatch(ctxBefore, adjacentLineBeforeAt(text, index));
-  const afterOk = adjacentAfterMatch(ctxAfter, adjacentLineAfterAt(text, index + quote.length));
-  return beforeOk || afterOk;
+  const before = text.slice(Math.max(0, index - CONTEXT_CHARS), index);
+  const after = text.slice(index + quote.length, index + quote.length + CONTEXT_CHARS);
+  return adjacentContextMatches(ctxBefore, before, 'before') || adjacentContextMatches(ctxAfter, after, 'after');
 }
 
 function contextAround(text: string, start: number, end: number, quote: string): { ctx_before: string; ctx_after: string } {
@@ -1002,7 +973,7 @@ function findExact(
     if (i < 0) return null;
     if (clock() >= deadline) return 'timeout';
     if (text.indexOf(quote, i + 1) >= 0) return null;
-    if ((ctxBefore || ctxAfter) && !uniqueHitContextOk(text, i, quote, ctxBefore, ctxAfter)) return null;
+    if (!uniqueHitContextOk(text, i, quote, ctxBefore, ctxAfter)) return null;
     return { start: lineAtIndex(starts, i), end: lineAtIndex(starts, i + Math.max(quote.length - 1, 0)) };
   }
   if (hits.length === 1) return { start: hits[0]!.start, end: hits[0]!.end };
