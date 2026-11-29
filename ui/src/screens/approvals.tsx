@@ -78,13 +78,14 @@ function Inbox({ filter, fragment, feed, onReviewed }: {
   }, [status, selected]);
   const loaded = Boolean(list.data && !list.loading && !list.error);
   const reviewComments = list.data?.comments ?? [];
+  const visibleComments = list.data?.linked ? [list.data.linked, ...reviewComments] : reviewComments;
   const changed = async () => {
     await Promise.all([list.reload(), feed.reload()]);
     onReviewed?.();
   };
   return (
     <div class="stack approvals-inbox">
-      <section aria-labelledby="approval-reviews">
+      <section aria-labelledby="approval-reviews" aria-busy={list.loading}>
         <h2 id="approval-reviews">Reviews</h2>
         <nav class="approvals-filters" aria-label="Review status">
           {filters.map((f) => (
@@ -96,17 +97,18 @@ function Inbox({ filter, fragment, feed, onReviewed }: {
         {list.error && (
           <div class="stack"><Alert kind="error">{list.error}</Alert><div><Button busy={list.loading} onClick={list.reload}>Try again</Button></div></div>
         )}
-        {list.loading && !list.error && (
+        {list.loading && !list.data && !list.error && (
           <div class="approvals-skeleton" role="status" aria-label="Loading reviews"><span /><span /><span /></div>
         )}
-        {loaded && (
+        {/* Keep keyed cards mounted while a filter or action refreshes the list. A surviving thread
+            retains its reply draft and focus, whether included directly or through a permalink. */}
+        {list.data && (
           <>
-            {list.data?.linkError && <Alert kind="error">{list.data.linkError}</Alert>}
-            {list.data?.linked && <CommentCard key={list.data.linked.id} c={list.data.linked} onChanged={changed} />}
+            {loaded && list.data.linkError && <Alert kind="error">{list.data.linkError}</Alert>}
             <div class="review-list">
-              {reviewComments.map((c) => <CommentCard key={c.id} c={c} onChanged={changed} />)}
+              {visibleComments.map((c) => <CommentCard key={c.id} c={c} onChanged={changed} />)}
             </div>
-            {!reviewComments.length && filter !== 'waiting' && !list.data?.linked && <Empty>No review comments in this filter.</Empty>}
+            {loaded && !visibleComments.length && filter !== 'waiting' && <Empty>No review comments in this filter.</Empty>}
             <ScrollToItem id={selected} ready={loaded} />
           </>
         )}
