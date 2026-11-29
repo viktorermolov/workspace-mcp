@@ -63,6 +63,7 @@ describe('role checks on writes', () => {
         [14, 'repair-reauth-duplicate-connections'],
         [15, 'repair-empty-active-duplicates'],
         [16, 'pending-client-bind'],
+        [17, 'agent-archived-at'],
       ],
     );
   });
