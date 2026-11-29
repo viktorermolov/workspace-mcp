@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- In light mode, open-task counts on archived and test roles in the Map remain legible against their badge backgrounds. Dark mode is unchanged. (#104)
+
 ## [0.9.0] - 2026-11-29
 
 ### Added
