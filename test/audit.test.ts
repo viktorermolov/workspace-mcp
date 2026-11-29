@@ -53,8 +53,11 @@ it('audits representative owner actions without persisting setup codes, key mate
         before: { name: 'Audit agent connection' }, after: { name: 'Renamed connection' }, irreversible: false,
       });
       assert.ok(ownerLog.events.every((row: object) => !Object.hasOwn(row, 'data')));
-      const feed = await call(agent, 'changes', { entity_type: 'connection' });
-      assert.ok(feed.events.some((e: { action: string }) => e.action === 'connection.renamed'));
+      const feed = await call(agent, 'changes', { entity_type: 'connection', action: 'connection.renamed', actor_kind: 'owner', since: '2026-01-01T00:00:00Z' });
+      assert.deepEqual(feed.events.map((e: { action: string }) => e.action), ['connection.renamed']);
+      const authEvents = await browser.json('/api/owner/log/latest?entity_type=oauth&actor_kind=system');
+      assert.ok(authEvents.events.length > 0);
+      assert.ok(authEvents.events.every((e: { entity_type: string; actor_kind: string }) => e.entity_type === 'oauth' && e.actor_kind === 'system'));
       assert.doesNotMatch(JSON.stringify(feed), /Renamed connection/);
     } finally {
       await agent.close();
@@ -72,8 +75,10 @@ it('archives old audit rows before pruning, discloses the gap and preserves the 
     const { member_id: memberId } = await browser.json('/api/owner/me');
     const db = env.svc.db;
     const actor = { kind: 'owner' as const, memberId };
+    const pinned = tx(db, () => recordEvent(db, { ...actor, kind: 'agent', agent: 'old-agent' }, 'task', 'task-old', 'task.created', 'Operational fact'));
     for (let i = 0; i < 5; i++) tx(db, () => recordEvent(db, actor, 'audit', null, 'audit.fixture', 'Fixture'));
     const previous = all<{ id: number }>(db, 'SELECT id FROM event ORDER BY id');
+    const eligible = previous.filter((row) => row.id !== pinned.id);
     const archive = path.join(env.dataDir, 'private-audit.jsonl');
     fs.writeFileSync(archive, 'existing archive');
     assert.throws(() => archiveOldAuditEvents(db, actor, 3, archive), /EEXIST/);
@@ -81,11 +86,13 @@ it('archives old audit rows before pruning, discloses the gap and preserves the 
     assert.equal(fs.readFileSync(archive, 'utf8'), 'existing archive');
     fs.unlinkSync(archive);
     const result = archiveOldAuditEvents(db, actor, 3, archive);
-    assert.deepEqual(result, { archived: previous.length - 2, remaining: 3, more: false });
+    assert.deepEqual(result, { archived: eligible.length - 2, remaining: 3, more: false });
     const [header, ...rows] = fs.readFileSync(archive, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
     assert.equal(fs.statSync(archive).mode & 0o777, 0o600);
-    assert.deepEqual(rows.map((row) => row.id), previous.slice(0, -2).map((row) => row.id));
+    assert.deepEqual(rows.map((row) => row.id), eligible.slice(0, -2).map((row) => row.id));
     assert.equal(header.archived_through, rows.at(-1).id);
+    assert.ok(all<{ id: number }>(db, 'SELECT id FROM event').some((row) => row.id === pinned.id));
+    assert.ok(changes(db, memberId, { cursor: 0 }).events.some((row) => row.id === pinned.id));
     assert.equal(changes(db, memberId, { cursor: 0 }).history_pruned_through, header.archived_through);
     assert.equal(changes(db, memberId, { cursor: header.archived_through }).history_pruned_through, undefined);
     assert.equal((await browser.json('/api/owner/log/latest')).history_pruned_through, header.archived_through);
@@ -93,6 +100,69 @@ it('archives old audit rows before pruning, discloses the gap and preserves the 
     assert.equal(data.member?.event_pruned_through, header.archived_through);
     assert.throws(() => db.exec('DELETE FROM event'), /append-only/);
     assert.throws(() => db.exec("UPDATE event SET summary = 'changed'"), /append-only/);
+  } finally {
+    await env.close();
+  }
+});
+
+it('compensates task priorities and agent roles without rewriting history or granting new permissions', async () => {
+  const env = await startService();
+  try {
+    const { browser } = await registerOwner(env);
+    const db = env.svc.db;
+    const dev = await browser.json('/api/owner/roles', { json: { name: 'Developer', slug: 'developer' } });
+    const reviewer = await browser.json('/api/owner/roles', { json: { name: 'Reviewer', slug: 'reviewer' } });
+    const task = await browser.json('/api/owner/tasks', { json: { title: 'Prepare change', role: 'developer', priority: 'normal' } });
+    await browser.json('/api/owner/tasks', { json: { id: task.id, rev: task.rev, priority: 'high' } });
+    const original = all<{ id: number; data: string }>(db, "SELECT id, data FROM event WHERE action = 'task.updated' AND entity_id = ?", task.id)[0]!;
+    const { client } = await connectAgent(env, browser, 'Restricted platform');
+    try {
+      const { connections } = await browser.json('/api/owner/connections');
+      const platform = connections.find((c: { name: string }) => c.name === 'Restricted platform').client_id;
+      await browser.json(`/api/owner/connections/${encodeURIComponent(platform)}/roles`, { json: { roles: [dev.id, reviewer.id] } });
+      await browser.json('/api/owner/settings/role-enforcement', { json: { mode: 'enforce', override: true } });
+      const settings = all<{ data: string }>(db, "SELECT data FROM event WHERE action = 'settings.role_enforcement' ORDER BY id DESC")[0]!;
+      const delta = JSON.parse(settings.data);
+      assert.equal(delta.before.mode, 'warn');
+      assert.equal(delta.after.mode, 'enforce');
+      await assert.rejects(call(client, 'rollback_event', { event_id: original.id, claimed_role: 'reviewer' }), /belongs to role/);
+      const restored = await call(client, 'rollback_event', { event_id: original.id, claimed_role: 'developer' });
+      assert.equal(restored.priority, 'normal');
+      const taskEvents = all<{ id: number; data: string }>(db, "SELECT id, data FROM event WHERE action = 'task.updated' AND entity_id = ? ORDER BY id", task.id);
+      assert.deepEqual(taskEvents[0], original);
+      assert.equal(JSON.parse(taskEvents[1]!.data).reverts_event_id, original.id);
+      assert.equal((await browser.fetch(`/api/owner/log/${original.id}/rollback`, { method: 'POST' })).status, 409);
+
+      const ownerAgent = await browser.json('/api/owner/agents', { json: { name: 'Audit Test Agent', slug: 'audit-test', platform, roles: [dev.id] } });
+      await browser.json('/api/owner/agents', { json: { id: ownerAgent.id, rev: ownerAgent.rev, roles: [reviewer.id] } });
+      const event = all<{ id: number }>(db, "SELECT id FROM event WHERE action = 'agent.updated' AND entity_id = ?", ownerAgent.id)[0]!;
+      const restoredAgent = await browser.json(`/api/owner/log/${event.id}/rollback`, { method: 'POST' });
+      assert.deepEqual(restoredAgent.roles.map((r: { id: string }) => r.id), [dev.id]);
+      const logged = all<{ data: string }>(db, "SELECT data FROM event WHERE action = 'agent.updated' AND entity_id = ? ORDER BY id DESC", ownerAgent.id)[0]!;
+      assert.equal(JSON.parse(logged.data).reverts_event_id, event.id);
+
+      const prerequisite = await browser.json('/api/owner/tasks', { json: { title: 'Prerequisite' } });
+      const leaf = await browser.json('/api/owner/tasks', { json: { title: 'Audit dependent' } });
+      await browser.json('/api/owner/tasks', { json: { id: leaf.id, rev: leaf.rev, parent_id: prerequisite.id, depends_on: [prerequisite.id] } });
+      const structure = all<{ id: number }>(db, "SELECT id FROM event WHERE action = 'task.updated' AND entity_id = ?", leaf.id)[0]!;
+      const reverted = await browser.json(`/api/owner/log/${structure.id}/rollback`, { method: 'POST' });
+      assert.equal(reverted.parent_id, null);
+      assert.deepEqual(reverted.depends_on, []);
+      await browser.json('/api/owner/tasks', { json: { id: leaf.id, rev: reverted.rev, description: 'private free-form task content' } });
+      assert.ok(!JSON.stringify(all(db, 'SELECT data FROM event WHERE entity_id = ?', leaf.id)).includes('private free-form task content'));
+
+      await browser.json('/api/owner/archive', { json: { type: 'task', id: leaf.id } });
+      const archived = all<{ id: number }>(db, "SELECT id FROM event WHERE action = 'task.archived' AND entity_id = ?", leaf.id)[0]!;
+      const unarchived = await browser.json(`/api/owner/log/${archived.id}/rollback`, { method: 'POST' });
+      assert.equal(unarchived.archived, false);
+      await browser.json('/api/owner/archive', { json: { type: 'task', id: leaf.id } });
+      await browser.json('/api/owner/purge', { json: { type: 'task', id: leaf.id } });
+      const deleted = all<{ id: number; data: string }>(db, "SELECT id, data FROM event WHERE action = 'task.deleted' AND entity_id = ?", leaf.id)[0]!;
+      assert.equal(JSON.parse(deleted.data).irreversible, true);
+      assert.equal((await browser.fetch(`/api/owner/log/${deleted.id}/rollback`, { method: 'POST' })).status, 400);
+    } finally {
+      await client.close();
+    }
   } finally {
     await env.close();
   }

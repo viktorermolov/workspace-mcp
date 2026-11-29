@@ -1,3 +1,4 @@
+import { auditEntryCanRollback } from '../domain/audit-rollback.ts';
 import { all, get, type DB } from '../db/db.ts';
 import { editedWhoseLabel } from '../domain/access.ts';
 import { actorLabel, parseEvent, type VersionedType } from '../domain/core.ts';
@@ -396,20 +397,37 @@ const AUDIT_FIELDS: Record<string, readonly string[]> = {
   'oauth.token_refreshed': ['grant'],
   'oauth.revocation_requested': ['accepted'],
   'connection.renamed': ['name'],
+  'connection.sole_agent_updated': ['sole_agent'],
+  'connection.roles_updated': ['confirmed', 'role_count'],
+  'connection.roles_confirmed': ['confirmed', 'role_count'],
+  'role.privilege_updated': ['edit_any', 'routes_tasks'],
+  'settings.role_enforcement': ['mode'],
   'backup.created': ['reason'],
+  'backup.restored': ['previous_database', 'restored', 'pre_restore_backup'],
   'backup.downloaded': ['bytes'],
   'workspace.exported': ['bytes'],
   'workspace.imported': ['empty'],
   'webhook.test_queued': ['status', 'attempts'],
   'webhook.delivery_attempt': ['status', 'attempts', 'http_status'],
   'audit.archived': ['rows', 'archived_rows', 'archived_through'],
+  'task.created': ['exists', 'status', 'priority'],
+  'task.claimed': ['status', 'claimed'],
+  ...Object.fromEntries(['task', 'role', 'project', 'document', 'routine'].flatMap((type) => [
+    [`${type}.archived`, ['archived']], [`${type}.restored`, ['archived']], [`${type}.deleted`, ['exists']],
+  ])),
 };
 
-export function ownerAuditPage(db: DB, memberId: string, before: number, limit: number) {
+export function ownerAuditPage(db: DB, memberId: string, before: number, limit: number, filter: {
+  entity_type?: string; actor_kind?: 'owner' | 'agent' | 'system';
+} = {}) {
+  const clauses = ['member_id = ?', 'id < ?'];
+  const args: unknown[] = [memberId, before];
+  if (filter.entity_type) (clauses.push('entity_type = ?'), args.push(filter.entity_type));
+  if (filter.actor_kind) (clauses.push('actor_kind = ?'), args.push(filter.actor_kind));
   const rows = all<Record<string, unknown>>(db, `
     SELECT id, at, actor_kind, connection_name, claimed_role, agent, entity_type, entity_id, action, summary, data
-    FROM event WHERE member_id = ? AND id < ? ORDER BY id DESC LIMIT ?
-  `, memberId, before, limit).map(parseEvent);
+    FROM event WHERE ${clauses.join(' AND ')} ORDER BY id DESC LIMIT ?
+  `, ...args, limit).map(parseEvent);
   const events = rows.map(({ data, connection_id: _connection, member_id: _member, ...r }) => {
     const keys = Object.hasOwn(AUDIT_FIELDS, r.action) ? AUDIT_FIELDS[r.action] : undefined;
     const audit = (key: 'before' | 'after') => {
@@ -425,7 +443,20 @@ export function ownerAuditPage(db: DB, memberId: string, before: number, limit: 
     };
     const before = audit('before');
     const after = audit('after');
-    return { ...r, owner_role: data.owner_role ?? null, ...(before || after ? { audit: { before, after, irreversible: data.irreversible === true } } : {}) };
+    const item = { ...r, data };
+    const rollback = auditEntryCanRollback(item);
+    const task = rollback && r.action === 'task.updated' ? data.changes as Record<string, { from: unknown; to: unknown }> : undefined;
+    const agent = rollback && r.action === 'agent.updated';
+    const displayBefore = task ? Object.fromEntries(Object.entries(task).map(([k, v]) => [k, v.from]))
+      : agent ? { roles: (data.before as { roles: string[] }).roles } : before;
+    const displayAfter = task ? Object.fromEntries(Object.entries(task).map(([k, v]) => [k, v.to]))
+      : agent ? { roles: (data.after as { roles: string[] }).roles } : after;
+    return {
+      ...r, owner_role: data.owner_role ?? null,
+      ...(Number.isSafeInteger(data.reverts_event_id) ? { reverts_event_id: data.reverts_event_id } : {}),
+      ...(rollback ? { rollback_supported: true } : {}),
+      ...(displayBefore || displayAfter ? { audit: { before: displayBefore, after: displayAfter, irreversible: data.irreversible === true } } : {}),
+    };
   });
   const floor = get<{ event_pruned_through: number }>(db, 'SELECT event_pruned_through FROM member WHERE id = ?', memberId)?.event_pruned_through;
   return { events, ...(floor ? { history_pruned_through: floor } : {}) };

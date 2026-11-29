@@ -839,3 +839,30 @@ test('navigation fits the screen and the page breaks no content security rule', 
   }
   expect(cspErrors).toEqual([]);
 });
+
+test('the owner can compensate an audit entry from the log', async () => {
+  await page.goto('/log');
+  const taskId = await page.evaluate(async () => {
+    const save = async (body: object) => {
+      const res = await fetch('/api/owner/tasks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error(`Unable to seed audit fixture: ${res.status}`);
+      return res.json() as Promise<{ id: string; rev: number }>;
+    };
+    const task = await save({ title: 'Audit rollback browser fixture', priority: 'normal' });
+    await save({ id: task.id, rev: task.rev, priority: 'high' });
+    return task.id;
+  });
+  await page.reload();
+  const row = page.locator('.log li').filter({ hasText: 'Audit rollback browser fixture" updated: priority' });
+  await expect(row).toBeVisible();
+  await row.getByText('Recorded change').click();
+  await expect(row).toContainText('{"priority":"normal"}');
+  page.once('dialog', (d) => d.accept());
+  await row.getByRole('button', { name: 'Restore earlier values' }).click();
+  await expect(page.getByText(/Compensates event #/)).toBeVisible();
+  const priority = await page.evaluate(async (id) => {
+    const r = await fetch(`/api/owner/entity/task/${encodeURIComponent(id)}`);
+    return (await r.json()).priority;
+  }, taskId);
+  expect(priority).toBe('normal');
+});

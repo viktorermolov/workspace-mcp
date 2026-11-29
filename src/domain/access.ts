@@ -55,9 +55,9 @@ export function withOwnerRole(db: DB, ownerRoleId: string | null | undefined, da
 }
 
 export function roleByRef(db: DB, memberId: string, ref: string, includeArchived = true) {
-  return get<{ id: string; slug: string; name: string; archived_at: string | null; edit_any: number }>(
+  return get<{ id: string; slug: string; name: string; archived_at: string | null; edit_any: number; routes_tasks: number }>(
     db,
-    `SELECT id, slug, name, archived_at, edit_any FROM role WHERE member_id = ? AND (id = ? OR slug = ?) ${includeArchived ? '' : 'AND archived_at IS NULL'}`,
+    `SELECT id, slug, name, archived_at, edit_any, routes_tasks FROM role WHERE member_id = ? AND (id = ? OR slug = ?) ${includeArchived ? '' : 'AND archived_at IS NULL'}`,
     memberId,
     ref,
     ref,
@@ -263,14 +263,14 @@ export function soleAgent(db: DB, clientId: string): { id: string; slug: string 
 export function setSoleAgent(db: DB, actor: Actor, clientId: string, on: boolean): void {
   if (actor.kind !== 'owner') throw new DomainError('forbidden', 'only the owner can change this');
   tx(db, () => {
-    const c = get<{ name: string; revoked_at: string | null }>(db, 'SELECT name, revoked_at FROM connection WHERE member_id = ? AND client_id = ?', actor.memberId, clientId);
+    const c = get<{ name: string; revoked_at: string | null; sole_agent: number }>(db, 'SELECT name, revoked_at, sole_agent FROM connection WHERE member_id = ? AND client_id = ?', actor.memberId, clientId);
     if (!c) throw new DomainError('not_found', `connection not found: ${clientId}`);
     const agents = all<{ slug: string }>(db, 'SELECT slug FROM agent WHERE client_id = ? AND archived_at IS NULL LIMIT 2', clientId);
     if (on && agents.length !== 1) {
       throw new DomainError('invalid', `"${c.name}" has ${agents.length === 0 ? 'no agents' : 'more than one agent'}: this works only for a platform with exactly one agent`);
     }
     run(db, 'UPDATE connection SET sole_agent = ? WHERE client_id = ?', on ? 1 : 0, clientId);
-    recordEvent(db, actor, 'connection', clientId, 'connection.sole_agent_updated', on ? `Calls from "${c.name}" that name no agent count as its agent "${agents[0]!.slug}"` : `Calls from "${c.name}" that name no agent no longer count as its agent`, { sole_agent: on, ...(on ? { agent: agents[0]!.slug } : {}) });
+    recordEvent(db, actor, 'connection', clientId, 'connection.sole_agent_updated', on ? `Calls from "${c.name}" that name no agent count as its agent "${agents[0]!.slug}"` : `Calls from "${c.name}" that name no agent no longer count as its agent`, { sole_agent: on, before: { sole_agent: c.sole_agent === 1 }, after: { sole_agent: on }, ...(on ? { agent: agents[0]!.slug } : {}) });
   });
 }
 
@@ -565,7 +565,7 @@ export function setConnectionRoles(db: DB, actor: Actor, clientId: string, roleR
     );
     if (confirm) {
       run(db, 'UPDATE connection SET roles_confirmed_at = ? WHERE client_id = ?', now(), clientId);
-      recordEvent(db, actor, 'connection', clientId, 'connection.roles_confirmed', `Allow-list confirmed for a connection`, { role_ids: ids, ...(dropped ? { agent_roles_removed: dropped } : {}) });
+      recordEvent(db, actor, 'connection', clientId, 'connection.roles_confirmed', `Allow-list confirmed for a connection`, { role_ids: ids, before: { confirmed: beforeConfirmed, role_count: beforeIds.length }, after: { confirmed: true, role_count: ids.length }, ...(dropped ? { agent_roles_removed: dropped } : {}) });
     } else {
       run(db, 'UPDATE connection SET roles_confirmed_at = NULL WHERE client_id = ?', clientId);
       // Lock the draft so a later prefill cannot add back roles the owner removed.
@@ -577,6 +577,8 @@ export function setConnectionRoles(db: DB, actor: Actor, clientId: string, roleR
         recordEvent(db, actor, 'connection', clientId, 'connection.roles_updated', `Allow-list updated for a connection`, {
           role_ids: ids,
           confirmed: false,
+          before: { confirmed: beforeConfirmed, role_count: beforeIds.length },
+          after: { confirmed: false, role_count: ids.length },
         });
       }
     }
@@ -587,10 +589,11 @@ export function setRoleEditAny(db: DB, actor: Actor, roleRef: string, editAny: b
   if (actor.kind !== 'owner') throw new DomainError('forbidden', 'only the owner can mark a role as allowed to edit any item');
   const role = roleByRef(db, actor.memberId, roleRef, true);
   if (!role) throw new DomainError('not_found', `role not found: ${roleRef}`);
-  run(db, 'UPDATE role SET edit_any = ?, updated_at = ? WHERE id = ?', editAny ? 1 : 0, now(), role.id);
-  recordEvent(db, actor, 'role', role.id, 'role.privilege_updated', `Role "${role.name}" ${editAny ? 'may' : 'may no longer'} edit any item`, {
-    edit_any: editAny,
-    owner_role: role.slug,
+  tx(db, () => {
+    run(db, 'UPDATE role SET edit_any = ?, updated_at = ? WHERE id = ?', editAny ? 1 : 0, now(), role.id);
+    recordEvent(db, actor, 'role', role.id, 'role.privilege_updated', `Role "${role.name}" ${editAny ? 'may' : 'may no longer'} edit any item`, {
+      edit_any: editAny, owner_role: role.slug, before: { edit_any: role.edit_any === 1 }, after: { edit_any: editAny },
+    });
   });
 }
 
@@ -598,10 +601,11 @@ export function setRoleRoutesTasks(db: DB, actor: Actor, roleRef: string, routes
   if (actor.kind !== 'owner') throw new DomainError('forbidden', 'only the owner can mark a role as allowed to address tasks to agents');
   const role = roleByRef(db, actor.memberId, roleRef, true);
   if (!role) throw new DomainError('not_found', `role not found: ${roleRef}`);
-  run(db, 'UPDATE role SET routes_tasks = ?, updated_at = ? WHERE id = ?', routes ? 1 : 0, now(), role.id);
-  recordEvent(db, actor, 'role', role.id, 'role.privilege_updated', `Role "${role.name}" ${routes ? 'may' : 'may no longer'} address any task to an agent`, {
-    routes_tasks: routes,
-    owner_role: role.slug,
+  tx(db, () => {
+    run(db, 'UPDATE role SET routes_tasks = ?, updated_at = ? WHERE id = ?', routes ? 1 : 0, now(), role.id);
+    recordEvent(db, actor, 'role', role.id, 'role.privilege_updated', `Role "${role.name}" ${routes ? 'may' : 'may no longer'} address any task to an agent`, {
+      routes_tasks: routes, owner_role: role.slug, before: { routes_tasks: role.routes_tasks === 1 }, after: { routes_tasks: routes },
+    });
   });
 }
 
@@ -628,11 +632,13 @@ export function setEnforcement(
     override = pending.length > 0 && !!opts?.override;
   }
 
-  run(db, 'UPDATE member SET role_enforcement = ? WHERE id = ?', mode, actor.memberId);
-  recordEvent(db, actor, 'settings', actor.memberId, 'settings.role_enforcement', `Role enforcement set to ${mode}${override ? ' (override)' : ''}`, {
-    mode,
-    override,
-    unconfirmed: override ? unconfirmedActiveConnections(db, actor.memberId).map((c) => c.client_id) : [],
+  tx(db, () => {
+    const previous = getEnforcement(db, actor.memberId);
+    run(db, 'UPDATE member SET role_enforcement = ? WHERE id = ?', mode, actor.memberId);
+    recordEvent(db, actor, 'settings', actor.memberId, 'settings.role_enforcement', `Role enforcement set to ${mode}${override ? ' (override)' : ''}`, {
+      mode, override, before: { mode: previous }, after: { mode },
+      unconfirmed: override ? unconfirmedActiveConnections(db, actor.memberId).map((c) => c.client_id) : [],
+    });
   });
   if (override) {
     auditRoleCheck(db, actor, 'override', {

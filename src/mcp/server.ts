@@ -7,6 +7,7 @@ import { assertCanManageAgents, saveAgent, setAgentArchived } from '../domain/ag
 import { saveDocument, saveProject, saveRole, setArchived, updateRules } from '../domain/entities.ts';
 import { ROUTINE_STATUSES, saveRoutine } from '../domain/routines.ts';
 import { claimTask, commentTask, PRIORITIES, saveTask, TASK_STATUSES, writeCheckpoint } from '../domain/tasks.ts';
+import { rollbackAuditEntry } from '../domain/audit-rollback.ts';
 import { compareVersions, rollback, versionedId, versionHistory } from '../domain/versions.ts';
 import { replyReviewComment } from '../domain/reviews.ts';
 import { changes, ENTITY_TYPES, getEntity, search, SEARCH_TYPES, startView } from '../domain/views.ts';
@@ -535,6 +536,17 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
   );
 
   register(
+    'rollback_event',
+    {
+      title: 'Compensate a supported audit event',
+      description: 'Restore the earlier priority, due date, parent or dependencies of a task, the earlier role list of an agent, or a prior archive state, through the item’s existing write permissions. The entire change must be supported, and current values must match the recorded values. Appends a new event; never rewrites history.',
+      inputSchema: z.object({ event_id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), claimed_role: z.string().max(200).optional(), agent: agentArg }),
+      annotations: WRITE,
+    },
+    writeWrap(claimed, ({ event_id }, actor) => rollbackAuditEntry(db, actor, event_id)),
+  );
+
+  register(
     'checkpoint',
     {
       title: 'Write a checkpoint',
@@ -575,12 +587,15 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     'changes',
     {
       title: 'Changes by cursor',
-      description: 'Read the change log after a cursor (event id). While has_more is true, pass next_cursor for the next page. Optionally filter by entity, for example entity_type checkpoint to find earlier checkpoints.',
+      description: 'Read the change log after a cursor (event id). While has_more is true, pass next_cursor for the next page. Filter by entity, action, actor (owner, agent or system), or ISO date-time since. Audit payloads stay private.',
       inputSchema: z.object({
         cursor: z.number().int().min(0).optional(),
         limit: z.number().int().min(1).max(200).optional(),
         entity_type: z.string().max(50).optional(),
         entity_id: id.optional(),
+        action: z.string().max(80).optional(),
+        actor_kind: z.enum(['owner', 'agent', 'system']).optional(),
+        since: z.iso.datetime({ offset: true }).optional(),
       }),
       annotations: READ,
     },

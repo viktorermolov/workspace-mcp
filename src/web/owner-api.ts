@@ -6,6 +6,7 @@ import { listDiag, recordDiag } from '../auth/diagnostics.ts';
 import { issueCode } from '../auth/setup.ts';
 import type { Config } from '../config.ts';
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
+import { rollbackAuditEntry } from '../domain/audit-rollback.ts';
 import { setConnectionRoles, setEnforcement, setRoleEditAny, setRoleRoutesTasks, setSoleAgent, workspaceAccessSettings } from '../domain/access.ts';
 import { DomainError, getVersion, LIMITS, recordEvent, type Actor, type VersionedType } from '../domain/core.ts';
 import { listRules, memberByUser, purge, saveDocument, saveProject, saveRole, setArchived, updateRules, type ArchivableType } from '../domain/entities.ts';
@@ -350,7 +351,16 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.get('/log/latest', (c) => {
     const limit = Math.min(Number(c.req.query('limit') ?? 100) || 100, 200);
     const before = Number(c.req.query('before') ?? 0) || Number.MAX_SAFE_INTEGER;
-    return c.json(ownerAuditPage(db, actor(c).memberId, before, Math.max(1, limit)));
+    const kind = c.req.query('actor_kind');
+    if (kind && kind !== 'owner' && kind !== 'agent' && kind !== 'system') throw new DomainError('invalid', 'Unknown audit actor kind');
+    return c.json(ownerAuditPage(db, actor(c).memberId, before, Math.max(1, limit), {
+      entity_type: c.req.query('entity_type') || undefined, actor_kind: kind === 'owner' || kind === 'agent' || kind === 'system' ? kind : undefined,
+    }));
+  });
+  api.post('/log/:id/rollback', (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isSafeInteger(id) || id < 1) throw new DomainError('invalid', 'Expected a valid audit event id');
+    return c.json(rollbackAuditEntry(db, actor(c), id));
   });
   api.get('/changes', (c) => c.json(changeFeed(db, actor(c).memberId)));
   api.post('/changes/reviewed', async (c) => {
@@ -481,8 +491,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   // ---------- backups, export, import ----------
   api.get('/backups', (c) => c.json({ backups: listBackups(config), interval_hours: config.backupIntervalHours, keep: config.backupKeep }));
   api.post('/backups', async (c) => {
-    const file = await createBackup(db, config, 'manual');
-    recordEvent(db, actor(c), 'backup', null, 'backup.created', 'Manual backup created', { after: { reason: 'manual' } });
+    const file = await createBackup(db, config, 'manual', actor(c));
     pruneBackups(config);
     return c.json({ name: file.split('/').pop() });
   });
@@ -511,8 +520,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.post('/import', async (c) => {
     const buf = new Uint8Array(await c.req.arrayBuffer());
     if (!isWorkspaceEmpty(db, actor(c).memberId)) throw new DomainError('conflict', 'Import only goes into an empty workspace.');
-    await createBackup(db, config, 'pre-import');
-    recordEvent(db, actor(c), 'backup', null, 'backup.created', 'Backup created before importing', { after: { reason: 'pre-import' } });
+    await createBackup(db, config, 'pre-import', actor(c));
     const result = tx(db, () => {
       const imported = importExport(db, actor(c).memberId, buf);
       recordEvent(db, actor(c), 'backup', null, 'workspace.imported', 'Workspace imported', { before: { empty: true }, after: { counts: imported.counts } });

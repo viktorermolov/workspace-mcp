@@ -245,7 +245,7 @@ function freeSlug(db: DB, memberId: string, name: string): string {
   throw new DomainError('conflict', `could not find a free slug for "${name}"; pass slug`);
 }
 
-export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput) {
+export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: { reverts_event_id: number }) {
   assertCanManageAgents(db, actor);
   checkLen('name', input.name, LIMITS.title);
   if (input.slug !== undefined && !/^[a-z0-9][a-z0-9-]{0,59}$/.test(input.slug)) throw invalid('slug must be lowercase letters, digits and dashes (max 60)');
@@ -346,6 +346,7 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput) {
       roles: view.roles.map((r) => r.slug),
       before,
       after,
+      ...audit,
     });
     return view;
   });

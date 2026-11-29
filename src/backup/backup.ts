@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Config } from '../config.ts';
-import { backupTo, openOffline, type DB } from '../db/db.ts';
+import { backupTo, get, now, openOffline, run, type DB } from '../db/db.ts';
+import { recordEvent, type Actor } from '../domain/core.ts';
 import { log } from '../util/log.ts';
 
 /**
@@ -30,11 +32,12 @@ function stamp(d = new Date()): string {
   return d.toISOString().replace(/[-:]/g, '').replace('.', '');
 }
 
-export async function createBackup(db: DB, config: Config, reason: BackupReason): Promise<string> {
+export async function createBackup(db: DB, config: Config, reason: BackupReason, actor?: Actor): Promise<string> {
   fs.mkdirSync(config.backupDir, { recursive: true });
   let file = path.join(config.backupDir, `workspace-${stamp()}-${reason}.sqlite`);
   for (let n = 1; fs.existsSync(file); n++) file = path.join(config.backupDir, `workspace-${stamp(new Date(Date.now() + n))}-${reason}.sqlite`);
   await backupTo(db, file);
+  if (actor) recordEvent(db, actor, 'backup', null, 'backup.created', 'Backup created', { after: { reason } });
   log.info('backup written', { file: path.basename(file), reason });
   return file;
 }
@@ -112,8 +115,29 @@ export async function restoreBackup(config: Config, source: string): Promise<{ s
     }
   }
   fs.mkdirSync(path.dirname(config.dbPath), { recursive: true });
-  const tmp = `${config.dbPath}.restoring`;
+  const tmp = `${config.dbPath}.restoring-${randomUUID()}`;
   fs.copyFileSync(source, tmp);
+  // Add the restore receipt to the candidate, using columns supported by the oldest
+  // workspace schema. A journaling failure leaves the original database in place.
+  try {
+    const next = new DatabaseSync(tmp);
+    try {
+      next.exec('PRAGMA journal_mode = DELETE');
+      const owner = get<{ id: string }>(next, 'SELECT id FROM member WHERE is_owner = 1 LIMIT 1');
+      if (owner) {
+        run(next,
+          `INSERT INTO event (member_id, at, actor_kind, entity_type, action, summary, data)
+           VALUES (?, ?, 'owner', 'backup', 'backup.restored', 'Database restored from backup', ?)`,
+          owner.id, now(), JSON.stringify({ before: { previous_database: !!saved }, after: { restored: true, pre_restore_backup: !!saved }, irreversible: true }),
+        );
+      }
+    } finally {
+      next.close();
+    }
+  } catch (e) {
+    for (const ext of ['', '-wal', '-shm', '-journal']) fs.rmSync(tmp + ext, { force: true });
+    throw e;
+  }
   for (const ext of ['-wal', '-shm']) fs.rmSync(config.dbPath + ext, { force: true });
   fs.renameSync(tmp, config.dbPath);
   return { saved };

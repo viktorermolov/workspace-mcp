@@ -322,7 +322,9 @@ function listType(db: DB, memberId: string, type: string, input: SearchInput, ro
 
 // ---------- changes (log by cursor) ----------
 
-export function changes(db: DB, memberId: string, input: { cursor?: number; limit?: number; entity_type?: string; entity_id?: string }) {
+export function changes(db: DB, memberId: string, input: {
+  cursor?: number; limit?: number; entity_type?: string; entity_id?: string; actor_kind?: Actor['kind']; action?: string; since?: string;
+}) {
   const limit = Math.min(Math.max(input.limit ?? 50, 1), 200);
   const conds = ['member_id = ?', 'id > ?'];
   const prunedThrough = get<{ event_pruned_through: number }>(db, 'SELECT event_pruned_through FROM member WHERE id = ?', memberId)?.event_pruned_through ?? 0;
@@ -332,6 +334,9 @@ export function changes(db: DB, memberId: string, input: { cursor?: number; limi
   const vals: unknown[] = [memberId, requestedCursor];
   if (input.entity_type) (conds.push('entity_type = ?'), vals.push(input.entity_type));
   if (input.entity_id) (conds.push('entity_id = ?'), vals.push(input.entity_id));
+  if (input.actor_kind) (conds.push('actor_kind = ?'), vals.push(input.actor_kind));
+  if (input.action) (conds.push('action = ?'), vals.push(input.action));
+  if (input.since) (conds.push('at >= ?'), vals.push(new Date(input.since).toISOString()));
   const rows = all(db, `SELECT * FROM event WHERE ${conds.join(' AND ')} ORDER BY id LIMIT ?`, ...vals, limit + 1).map(parseEvent);
   const more = rows.length > limit;
   const page = rows.slice(0, limit);
@@ -350,6 +355,7 @@ export function changes(db: DB, memberId: string, input: { cursor?: number; limi
         entity_id: e.entity_id,
         action: e.action,
         summary: e.summary,
+        ...(Number.isSafeInteger(e.data?.reverts_event_id) ? { reverts_event_id: e.data.reverts_event_id } : {}),
       };
     }),
     next_cursor: page.length ? page[page.length - 1]?.id ?? requestedCursor : Math.max(requestedCursor, prunedThrough),
