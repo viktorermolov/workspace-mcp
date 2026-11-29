@@ -35,6 +35,15 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
     };
     await checkWidth();
     await shortcuts.getByRole('link', { name: 'Routines' }).click();
+    const newRoutine = page.getByRole('link', { name: 'New routine' });
+    await expect(newRoutine).toBeVisible();
+    expect((await newRoutine.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await newRoutine.click();
+    const createRoutine = page.getByRole('button', { name: 'Create routine' });
+    await expect(createRoutine).toBeVisible();
+    expect((await createRoutine.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await checkWidth();
+    await page.goBack();
     const list = page.getByRole('region', { name: 'Routine list' });
     const entry = list.getByRole('link', { name: /Daily build check/ });
     await expect(entry).toBeVisible();
