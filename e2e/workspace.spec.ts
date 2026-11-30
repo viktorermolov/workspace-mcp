@@ -596,16 +596,28 @@ test('log shows owner actions and the theme can be switched', async () => {
   await page.goto('/log');
   await expect(page.locator('.log li').first()).toBeVisible();
   await expect(page.locator('.log')).toContainText('Style guide');
-  const roleConfirmation = page.locator('.log li').filter({ hasText: 'connection.roles_confirmed' }).first();
-  const disclosure = roleConfirmation.locator('summary');
+  // Generate a fresh event instead of depending on an earlier suite action being
+  // present on the first page of the log.
+  const connections = await page.request.get('/api/owner/connections');
+  expect(connections.ok()).toBe(true);
+  const { connections: platforms } = await connections.json() as { connections: { client_id: string; name: string }[] };
+  const platform = platforms.find((p) => p.name === 'Typed right away');
+  expect(platform).toBeDefined();
+  const renamed = await page.request.post(`/api/owner/connections/${encodeURIComponent(platform!.client_id)}/rename`, {
+    data: { name: 'Audit disclosure browser fixture' },
+  });
+  expect(renamed.ok()).toBe(true);
+  await page.reload();
+  const auditRow = page.locator('.log li').filter({ hasText: 'connection.renamed' }).first();
+  const disclosure = auditRow.locator('summary');
   const prev = page.viewportSize();
   if (isPhone()) await page.setViewportSize({ width: 375, height: 812 });
   try {
     await expect(disclosure).toHaveText('Recorded change');
     expect((await disclosure.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     await disclosure.click();
-    await expect(roleConfirmation.getByText(/Before:/)).toBeVisible();
-    await expect(roleConfirmation.getByText(/After:/)).toBeVisible();
+    await expect(auditRow.getByText(/Before:.*Typed right away/)).toBeVisible();
+    await expect(auditRow.getByText(/After:.*Audit disclosure browser fixture/)).toBeVisible();
   } finally {
     if (prev) await page.setViewportSize(prev);
   }
