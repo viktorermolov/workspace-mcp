@@ -299,7 +299,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.get('/overview', (c) => c.json(workspaceOverview(db, actor(c).memberId)));
   api.get('/map', (c) => c.json(mapView(db, actor(c).memberId)));
   api.get('/tasks', (c) =>
-    c.json(taskTree(db, actor(c).memberId, { project: c.req.query('project') || undefined, role: c.req.query('role') || undefined, status: c.req.queries('status') ?? undefined, include_archived: c.req.query('archived') === '1' })),
+    c.json(taskTree(db, actor(c).memberId, { project: c.req.query('project') || undefined, role: c.req.query('role') || undefined, agent: c.req.query('agent') || undefined, status: c.req.queries('status') ?? undefined, include_archived: c.req.query('archived') === '1' })),
   );
   api.get('/entity/:type/:id?', (c) => {
     const type = c.req.param('type') as EntityType;

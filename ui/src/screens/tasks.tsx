@@ -17,6 +17,7 @@ interface TaskSummary {
   role: string | null;
   project: string | null;
   parent_id: string | null;
+  for_agent: string | null;
   due_date: string | null;
   rev: number;
   updated_at: string;
@@ -39,6 +40,8 @@ interface Tree {
   tasks: TaskSummary[];
   dependencies: { task_id: string; depends_on_id: string; depends_on_title: string; depends_on_status: string }[];
   issues: Issue[];
+  truncated: boolean;
+  filter_options: { archived_roles: { slug: string; name: string }[]; agents: { slug: string; name: string }[] };
 }
 
 interface AgentChoice {
@@ -55,18 +58,19 @@ export function useChoices() {
 
 type Dep = { title: string; status: string };
 
-function TaskRow({ t, depth, deps }: { t: TaskSummary; depth: number; deps: Map<string, Dep[]> }) {
+function TaskRow({ t, depth, deps, agentName }: { t: TaskSummary; depth: number; deps: Map<string, Dep[]>; agentName?: string }) {
   // Dependencies come with their own title and status, so a filter never hides what a task waits for.
   const waiting = (deps.get(t.id) ?? []).filter((d) => !['done', 'cancelled'].includes(d.status));
   return (
     <li class={`task depth-${Math.min(depth, 4)}`}>
       <a href={`/tasks/${enc(t.id)}`} class="task-link">
         <span class="task-title">
-          {t.priority === 'urgent' || t.priority === 'high' ? <Badge tone="warn">{t.priority}</Badge> : null} {t.title}
+          {t.priority !== 'normal' && <Badge tone={t.priority === 'low' ? 'neutral' : 'warn'}>{t.priority}</Badge>} {t.title}
         </span>
         <span class="task-meta">
           <TaskStatusPill status={t.status} />
           {t.role && <span>@{t.role}</span>}
+          <span>{t.for_agent ? `for ${agentName ?? t.for_agent}` : 'No agent assigned'}</span>
           {t.project && <span>{t.project}</span>}
           {t.due_date && <span>due {t.due_date}</span>}
           {t.archived && <Badge>archived</Badge>}
@@ -126,6 +130,7 @@ export function TasksScreen() {
   lastListUrl = listUrl();
   const [project, setProject] = useState(q.get('project') ?? '');
   const [role, setRole] = useState(q.get('role') ?? '');
+  const [agent, setAgent] = useState(q.get('agent') ?? '');
   const requested = q.get('view');
   const [mode, setMode] = useState(requested === 'kanban' || requested === 'dependencies' ? requested : 'list');
   const [focus, setFocus] = useState(q.get('focus') ?? '');
@@ -136,12 +141,13 @@ export function TasksScreen() {
   const tree = useData(() => {
     const p = new URLSearchParams();
     if (project) p.set('project', project);
-    if (role && role !== '-') p.set('role', role);
+    if (role) p.set('role', role);
+    if (agent) p.set('agent', agent);
     const st = selectedStatus === 'active' ? OPEN : selectedStatus === 'all' ? [] : [selectedStatus];
     for (const s of st) p.append('status', s);
     if (archived) p.set('archived', '1');
     return api<Tree>(`/tasks?${p}`);
-  }, [project, role, selectedStatus, archived]);
+  }, [project, role, agent, selectedStatus, archived]);
 
   const setFilter = (k: string, v: string, set: (v: string) => void) => {
     set(v);
@@ -155,7 +161,7 @@ export function TasksScreen() {
   const view = useMemo(() => {
     const d = tree.data;
     if (!d) return null;
-    const tasks = role === '-' ? d.tasks.filter((t) => !t.role) : d.tasks;
+    const tasks = d.tasks;
     const byId = new Map(tasks.map((t) => [t.id, t]));
     const deps = new Map<string, Dep[]>();
     for (const x of d.dependencies) deps.set(x.task_id, [...(deps.get(x.task_id) ?? []), { title: x.depends_on_title, status: x.depends_on_status }]);
@@ -174,8 +180,11 @@ export function TasksScreen() {
     };
     const seen = new Set<string>();
     for (const r of roots) walk(r, 0, seen);
-    return { rows, tasks, edges: d.dependencies, deps, issues: role === '-' ? d.issues.filter((i) => !i.role) : d.issues };
-  }, [tree.data, role]);
+    return { rows, tasks, edges: d.dependencies, deps, issues: d.issues };
+  }, [tree.data]);
+  const archivedRoles = tree.data?.filter_options?.archived_roles ?? [];
+  const assignedAgents = tree.data?.filter_options?.agents ?? [];
+  const agentNames = new Map(assignedAgents.map((a) => [a.slug, a.name]));
 
   return (
     <Page
@@ -210,6 +219,14 @@ export function TasksScreen() {
               {r.name}
             </option>
           ))}
+          {archivedRoles.length > 0 && <optgroup label="Archived">
+            {archivedRoles.map((r) => <option key={r.slug} value={r.slug}>{r.name} (archived)</option>)}
+          </optgroup>}
+        </select>
+        <select aria-label="Agent" value={agent} onChange={(e) => setFilter('agent', e.currentTarget.value, setAgent)}>
+          <option value="">All agents</option>
+          <option value="-">No assigned agent</option>
+          {assignedAgents.map((a) => <option key={a.slug} value={a.slug}>{a.name}</option>)}
         </select>
         <select aria-label="Project" value={project} onChange={(e) => setFilter('project', (e.target as HTMLSelectElement).value, setProject)}>
           <option value="">All projects</option>
@@ -231,12 +248,13 @@ export function TasksScreen() {
       <Loading error={tree.error} loading={tree.loading && !tree.data}>
         {view && (
           <>
-            {mode === 'kanban' && <KanbanView tasks={view.tasks} statuses={STATUSES} onSaved={tree.reload} />}
+            {tree.data?.truncated && <Alert kind="warn">Showing the first 2,000 matching tasks. Narrow the filters to see omitted tasks.</Alert>}
+            {mode === 'kanban' && <KanbanView tasks={view.tasks} statuses={STATUSES} agentNames={agentNames} onSaved={tree.reload} />}
             {mode === 'dependencies' && <DependencyGraph tasks={view.tasks} edges={view.edges} selectedId={focus} selectTask={(value) => setFilter('focus', value, setFocus)} />}
             {mode === 'list' && (view.rows.length ? (
               <ul class="tasks">
                 {view.rows.map(({ t, depth }) => (
-                  <TaskRow key={t.id} t={t} depth={depth} deps={view.deps} />
+                  <TaskRow key={t.id} t={t} depth={depth} deps={view.deps} agentName={t.for_agent ? agentNames.get(t.for_agent) : undefined} />
                 ))}
               </ul>
             ) : (
@@ -263,7 +281,6 @@ export function TasksScreen() {
 type TaskRelation = { id: string; title: string; status: string };
 
 interface TaskFull extends TaskSummary {
-  for_agent?: string | null;
   description: string;
   result: string;
   blocking_reason: string;
