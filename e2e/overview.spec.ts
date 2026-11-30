@@ -166,7 +166,9 @@ test('Overview progress, routine links and shared workspace page headers', async
         expect(tile.height).toBe(tile.width);
         await expect(icon.locator('svg')).toHaveAttribute('aria-hidden', 'true');
         if (!phone) {
-          const navIcon = page.locator(`.sidebar a[href="${navHref}"] svg`).last();
+          const navIcon = navHref === '/search'
+            ? page.locator('.desktop-topbar a[href="/search"] svg')
+            : page.locator(`.sidebar a[href="${navHref}"] svg`).last();
           expect(await icon.locator('svg').innerHTML()).toBe(await navIcon.innerHTML());
         }
         const copy = header.locator('.page-subtitle');
