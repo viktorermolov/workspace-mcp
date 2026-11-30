@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- Kanban uses compact cards, colored lane headers, and a disclosure for revision-checked moves. (#280)
 - On screens below 900 px, Overview puts Tools near the top and uses the same destination icons as the main navigation. (#245)
 - The dashboard uses navy dark surfaces, one contrast-safe violet accent across both themes, and filled, labelled status chips. (#269, #270)
 - Search highlights follow the dashboard’s light and dark palettes. (#241)
