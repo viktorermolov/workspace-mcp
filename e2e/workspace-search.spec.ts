@@ -8,6 +8,10 @@ test('workspace search: shell entry, keyboard, grouped results, filters, links a
     const owner = (await registerOwner(server)).browser;
     const create = (kind: string, json: Record<string, unknown>) => owner.json<{ id: string }>('/api/owner/' + kind, { json });
     const role = await create('roles', { name: 'Atlas Editor' });
+    const project = await create('projects', { name: 'Atlas Migration' });
+    const routine = await create('routines', { name: 'Atlas Check', role: role.id, schedule: 'Daily' });
+    const retired = await create('routines', { name: 'Atlas Retired Routine', role: role.id, schedule: 'Weekends' });
+    await create('archive', { type: 'routine', id: retired.id });
     const task = await create('tasks', { title: 'Publish Atlas' });
     const doc = await create('documents', { title: 'Launch guide', body: 'The [Atlas] rollout is due [Friday]. <b>Literal</b>.' });
     await connectAgent(server, owner, 'Synthetic platform');
@@ -28,6 +32,7 @@ test('workspace search: shell entry, keyboard, grouped results, filters, links a
     for (const [title, href] of [
       ['Publish Atlas', '/tasks/' + task.id], ['Launch guide', '/read/document/' + doc.id],
       ['Atlas Editor', '/roles/' + role.id], ['Atlas Runner', '/agents/' + agent.id],
+      ['Atlas Migration', '/projects/' + project.id], ['Atlas Check', '/routines/' + routine.id],
     ]) {
       await expect(page.getByRole('link', { name: new RegExp(title) })).toHaveAttribute('href', href);
     }
@@ -59,6 +64,23 @@ test('workspace search: shell entry, keyboard, grouped results, filters, links a
         await page.screenshot({ path: info.outputPath(`workspace-search-${theme}.png`) });
       }
     }
+    const archive = page.getByRole('checkbox', { name: 'Include archived' });
+    await expect(page.getByRole('link', { name: /Atlas Retired Routine/ })).toHaveCount(0);
+    await archive.check();
+    const categories = page.getByRole('navigation', { name: 'Search categories' });
+    await categories.getByRole('link', { name: 'Routines' }).click();
+    await expect(archive).toBeChecked();
+    await expect(page).toHaveURL(/type=routine&archived=1$/);
+    const retiredLink = page.getByRole('link', { name: /Atlas Retired Routine/ });
+    await expect(retiredLink).toHaveAttribute('href', '/routines/' + retired.id);
+    await expect(retiredLink.getByText('Archived', { exact: true })).toBeVisible();
+    await retiredLink.click();
+    await expect(page.getByRole('heading', { name: 'Atlas Retired Routine', exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(archive).toBeChecked();
+    await archive.uncheck();
+    await expect(retiredLink).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     await page.getByRole('navigation', { name: 'Search categories' }).getByRole('link', { name: 'Agents' }).click();
     await expect(page.getByRole('link', { name: /Atlas Runner/ })).toBeVisible();
     await expect(page.getByRole('link', { name: /Publish Atlas/ })).toHaveCount(0);
