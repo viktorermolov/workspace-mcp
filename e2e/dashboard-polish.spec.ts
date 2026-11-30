@@ -139,8 +139,19 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
       if (!phone) {
         await page.goto(server.base + '/search');
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-        const activeSearch = '.sidebar .workspace-search-entry.on';
+        const activeSearch = '.desktop-topbar .workspace-search-entry.on';
         await assertContrast(`${activeSearch} kbd`, activeSearch);
+        await assertContrast('.desktop-topbar .count', '.desktop-topbar');
+        await assertContrast('.sidebar .count', '.sidebar');
+        expect(await page.locator('.sidebar').evaluate((node) => {
+          const styles = getComputedStyle(node);
+          const probe = document.createElement('span');
+          probe.style.backgroundColor = 'var(--sidebar)';
+          node.append(probe);
+          const matches = styles.backgroundColor === getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          return matches;
+        })).toBe(true);
         if (process.env.PALETTE_CAPTURE === '1' && (!process.env.PALETTE_CAPTURE_THEME || process.env.PALETTE_CAPTURE_THEME === theme)) {
           await page.screenshot({ path: `docs/screenshots/269/search-desktop-${theme}.png` });
         }
@@ -188,7 +199,9 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
       }
     }
     await test.step('Appearance theme choices have a 44px tap target', async () => {
-      await page.goto(server.base + '/more');
+      if (phone) await page.locator('.tabbar').getByRole('link', { name: 'More', exact: true }).click();
+      else await page.locator('.sidebar').getByRole('link', { name: 'More', exact: true }).click();
+      await expect(page).toHaveURL(/\/more$/);
       const theme = page.getByRole('radiogroup', { name: 'Theme' });
       for (const name of ['System', 'Light', 'Dark']) {
         const option = theme.getByRole('radio', { name, exact: true });

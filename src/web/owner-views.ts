@@ -123,9 +123,9 @@ export function mapView(db: DB, memberId: string) {
   );
 
   // Who runs where: active platforms with their agents, and for each role the agents that may take it.
-  const agentRows = all<{ id: string; slug: string; name: string; client_id: string; platform: string }>(
+  const agentRows = all<{ id: string; slug: string; name: string; client_id: string; platform: string; archived_at: string | null }>(
     db,
-    `SELECT a.id, a.slug, a.name, a.client_id, c.name AS platform FROM agent a JOIN connection c ON c.client_id = a.client_id
+    `SELECT a.id, a.slug, a.name, a.client_id, c.name AS platform, a.archived_at FROM agent a JOIN connection c ON c.client_id = a.client_id
      WHERE a.member_id = ? AND c.revoked_at IS NULL ORDER BY a.name, a.slug`,
     memberId,
   );
@@ -140,7 +140,7 @@ export function mapView(db: DB, memberId: string) {
   const agentsByRole = new Map<string, { slug: string; name: string; platform: string }[]>();
   for (const ar of agentRoleRows) {
     const a = agentById.get(ar.agent_id);
-    if (!a) continue;
+    if (!a || a.archived_at) continue;
     rolesByAgent.set(a.id, [...(rolesByAgent.get(a.id) ?? []), { slug: ar.slug, name: ar.name }]);
     agentsByRole.set(ar.role_id, [...(agentsByRole.get(ar.role_id) ?? []), { slug: a.slug, name: a.name, platform: a.platform }]);
   }
@@ -152,7 +152,7 @@ export function mapView(db: DB, memberId: string) {
     id: c.client_id,
     name: c.name,
     last_activity_at: c.last_activity_at,
-    agents: agentRows.filter((a) => a.client_id === c.client_id).map((a) => ({ slug: a.slug, name: a.name, roles: rolesByAgent.get(a.id) ?? [] })),
+    agents: agentRows.filter((a) => a.client_id === c.client_id).map((a) => ({ slug: a.slug, name: a.name, archived: !!a.archived_at, roles: rolesByAgent.get(a.id) ?? [] })),
   }));
 
   const nodes = roles.map((r) => {
@@ -261,19 +261,25 @@ export function mapView(db: DB, memberId: string) {
   };
 }
 
-export function taskTree(db: DB, memberId: string, f: { project?: string; role?: string; status?: string[]; include_archived?: boolean }) {
+export function taskTree(db: DB, memberId: string, f: { project?: string; role?: string; agent?: string; status?: string[]; include_archived?: boolean }) {
   const conds = ['t.member_id = ?'];
   const vals: unknown[] = [memberId];
   if (!f.include_archived) conds.push('t.archived_at IS NULL');
   if (f.project) (conds.push('(p.slug = ? OR p.id = ?)'), vals.push(f.project, f.project));
-  if (f.role) (conds.push('(r.slug = ? OR r.id = ?)'), vals.push(f.role, f.role));
+  if (f.role === '-') conds.push('t.role_id IS NULL');
+  else if (f.role) (conds.push('(r.slug = ? OR r.id = ?)'), vals.push(f.role, f.role));
+  if (f.agent === '-') conds.push('t.agent_id IS NULL');
+  else if (f.agent) (conds.push('(a.slug = ? OR a.id = ?)'), vals.push(f.agent, f.agent));
   if (f.status?.length) (conds.push(`t.status IN (${f.status.map(() => '?').join(',')})`), vals.push(...f.status));
-  const tasks = all<TaskRow>(
+  const limit = 2000;
+  const matching = all<TaskRow>(
     db,
     `SELECT t.* FROM task t LEFT JOIN project p ON p.id = t.project_id LEFT JOIN role r ON r.id = t.role_id
-     WHERE ${conds.join(' AND ')} ORDER BY t.created_at LIMIT 2000`,
-    ...vals,
+     LEFT JOIN agent a ON a.id = t.agent_id AND a.member_id = t.member_id
+     WHERE ${conds.join(' AND ')} ORDER BY t.created_at, t.id LIMIT ?`,
+    ...vals, limit + 1,
   );
+  const tasks = matching.slice(0, limit);
   const ids = new Set(tasks.map((t) => t.id));
   // Each dependency carries the title and status of the task it waits for, which may be outside the
   // filter (another role, project or status): the list still shows what a task waits for.
@@ -286,14 +292,15 @@ export function taskTree(db: DB, memberId: string, f: { project?: string; role?:
   const issueConds = ['i.member_id = ?'];
   const issueVals: unknown[] = [memberId];
   if (f.project) (issueConds.push('(p.slug = ? OR p.id = ?)'), issueVals.push(f.project, f.project));
-  if (f.role) (issueConds.push('(ro.slug = ? OR ro.id = ?)'), issueVals.push(f.role, f.role));
+  if (f.role === '-') issueConds.push('i.role_id IS NULL');
+  else if (f.role) (issueConds.push('(ro.slug = ? OR ro.id = ?)'), issueVals.push(f.role, f.role));
   if (f.status?.length) {
     const open = f.status.some((s) => !['done', 'cancelled'].includes(s));
     const closed = f.status.some((s) => ['done', 'cancelled'].includes(s));
     if (open && !closed) issueConds.push("i.state = 'open'");
     if (closed && !open) issueConds.push("i.state = 'closed'");
   }
-  const issues = all<Record<string, unknown>>(
+  const issues = f.agent ? [] : all<Record<string, unknown>>(
     db,
     `SELECT i.id, i.number, i.title, i.state, i.url, i.labels, i.updated_at, r.full_name AS repo, p.slug AS project, ro.slug AS role
      FROM github_issue i JOIN github_repo r ON r.id = i.repo_id LEFT JOIN project p ON p.id = r.project_id LEFT JOIN role ro ON ro.id = i.role_id
@@ -304,6 +311,17 @@ export function taskTree(db: DB, memberId: string, f: { project?: string; role?:
     tasks: tasks.map((t) => ({ ...taskSummary(db, t), blocking_reason: t.blocking_reason || null, archived: !!t.archived_at })),
     dependencies: deps,
     issues,
+    truncated: matching.length > limit,
+    filter_options: {
+      archived_roles: all<{ slug: string; name: string }>(db, `
+        SELECT r.slug, r.name FROM role r WHERE r.member_id = ? AND r.archived_at IS NOT NULL
+          AND EXISTS (SELECT 1 FROM task t WHERE t.member_id = r.member_id AND t.role_id = r.id)
+        ORDER BY r.name COLLATE NOCASE, r.slug`, memberId),
+      agents: all<{ slug: string; name: string }>(db, `
+        SELECT a.slug, a.name FROM agent a WHERE a.member_id = ?
+          AND EXISTS (SELECT 1 FROM task t WHERE t.member_id = a.member_id AND t.agent_id = a.id)
+        ORDER BY a.name COLLATE NOCASE, a.slug`, memberId),
+    },
   };
 }
 
@@ -435,21 +453,24 @@ const AUDIT_FIELDS: Record<string, readonly string[]> = {
 };
 
 export function ownerAuditPage(db: DB, memberId: string, before: number, limit: number, filter: {
-  entity_type?: string; actor_kind?: 'owner' | 'agent' | 'system';
+  entity_type?: string; entity_id?: string; actor_kind?: 'owner' | 'agent' | 'system';
 } = {}) {
   const clauses = ['member_id = ?', 'id < ?'];
   const args: unknown[] = [memberId, before];
   if (filter.entity_type) (clauses.push('entity_type = ?'), args.push(filter.entity_type));
+  if (filter.entity_id) (clauses.push('entity_id = ?'), args.push(filter.entity_id));
   if (filter.actor_kind) (clauses.push('actor_kind = ?'), args.push(filter.actor_kind));
   const rows = all<Record<string, unknown>>(db, `
     SELECT id, at, actor_kind, connection_name, claimed_role, agent, entity_type, entity_id, action, summary, data
     FROM event WHERE ${clauses.join(' AND ')} ORDER BY id DESC LIMIT ?
-  `, ...args, limit).map(parseEvent);
+  `, ...args, limit + 1);
+  const hasMore = rows.length > limit;
+  const page = rows.slice(0, limit).map(parseEvent);
   const roleListActions = ['connection.roles_updated', 'connection.roles_confirmed'];
-  const roleSlugs = rows.some((r) => roleListActions.includes(r.action))
+  const roleSlugs = page.some((r) => roleListActions.includes(r.action))
     ? new Map(all<{ id: string; slug: string }>(db, 'SELECT id, slug FROM role WHERE member_id = ?', memberId).map((r) => [r.id, r.slug]))
     : new Map<string, string>();
-  const events = rows.map(({ data, connection_id: _connection, member_id: _member, ...r }) => {
+  const events = page.map(({ data, connection_id: _connection, member_id: _member, ...r }) => {
     const keys = Object.hasOwn(AUDIT_FIELDS, r.action) ? AUDIT_FIELDS[r.action] : undefined;
     const audit = (key: 'before' | 'after') => {
       const input = data[key];
@@ -489,5 +510,5 @@ export function ownerAuditPage(db: DB, memberId: string, before: number, limit: 
     };
   });
   const floor = get<{ event_pruned_through: number }>(db, 'SELECT event_pruned_through FROM member WHERE id = ?', memberId)?.event_pruned_through;
-  return { events, ...(floor ? { history_pruned_through: floor } : {}) };
+  return { events, has_more: hasMore, next_before: hasMore ? events.at(-1)!.id : null, ...(floor ? { history_pruned_through: floor } : {}) };
 }

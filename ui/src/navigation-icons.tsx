@@ -8,10 +8,10 @@ export const WORKSPACE_NAV_ICONS = {
   roles: 'M12 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8Zm-7 18v-2a7 7 0 0 1 14 0v2H5Z',
 } as const;
 
-export function NavigationIcon({ d }: { d: string }) {
+export function NavigationIcon({ d, outlined = false }: { d: string; outlined?: boolean }) {
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-      <path d={d} fill="currentColor" />
+      <path d={d} fill="currentColor" fill-rule={outlined ? 'evenodd' : undefined} />
     </svg>
   );
 }

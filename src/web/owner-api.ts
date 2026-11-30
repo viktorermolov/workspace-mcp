@@ -11,7 +11,7 @@ import { setConnectionRoles, setEnforcement, setRoleEditAny, setRoleRoutesTasks,
 import { DomainError, getVersion, LIMITS, recordEvent, type Actor, type VersionedType } from '../domain/core.ts';
 import { listRules, memberByUser, purge, saveDocument, saveProject, saveRole, setArchived, updateRules, type ArchivableType } from '../domain/entities.ts';
 import { listOwnerRoutines, requireRoutine, routineView, saveRoutine } from '../domain/routines.ts';
-import { agentOverview, agentSummaries, deleteAgent, listAgents, saveAgent } from '../domain/agents.ts';
+import { agentOverview, agentSummaries, deleteAgent, listAgents, saveAgent, setAgentArchived } from '../domain/agents.ts';
 import { claimTask, commentTask, saveTask } from '../domain/tasks.ts';
 import { compareVersions, rollback, versionedId, versionHistory } from '../domain/versions.ts';
 import { createReviewComment, getReviewComment, listReviewComments, listSetupNotesHistory, replyReviewComment, reviewCounts, setReviewCommentStatus, type ReviewStatus } from '../domain/reviews.ts';
@@ -20,6 +20,7 @@ import { log } from '../util/log.ts';
 import { changeFeed, mapView, ownerAuditPage, taskTree } from './owner-views.ts';
 import { workspaceOverview } from './overview.ts';
 import { ownerWorkspaceSearch } from './workspace-search.ts';
+import { agentActivityPage, agentPreviewCounts, agentTaskPage, projectDocumentPage, projectPreviewCounts } from './owner-previews.ts';
 import { ownerWorkload } from './workload.ts';
 import { createBackup, listBackups, backupPath, pruneBackups, SAFETY_BACKUPS_PER_KIND } from '../backup/backup.ts';
 import { buildExport, importExport, isWorkspaceEmpty } from '../backup/export.ts';
@@ -80,6 +81,11 @@ export function createOwnerApi(deps: OwnerApiDeps) {
 
   const body = async <T = Record<string, unknown>>(c: Context): Promise<T> => (await c.req.json()) as T;
   const actor = (c: Context<Env>) => c.get('actor');
+  const pageOffset = (c: Context) => {
+    const offset = Number(c.req.query('offset') ?? 0);
+    if (!Number.isSafeInteger(offset) || offset < 0) throw new DomainError('invalid', 'offset must be a non-negative integer');
+    return offset;
+  };
 
   // ---------- session ----------
   api.get('/me', (c) => {
@@ -299,13 +305,21 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.get('/overview', (c) => c.json(workspaceOverview(db, actor(c).memberId)));
   api.get('/map', (c) => c.json(mapView(db, actor(c).memberId)));
   api.get('/tasks', (c) =>
-    c.json(taskTree(db, actor(c).memberId, { project: c.req.query('project') || undefined, role: c.req.query('role') || undefined, status: c.req.queries('status') ?? undefined, include_archived: c.req.query('archived') === '1' })),
+    c.json(taskTree(db, actor(c).memberId, { project: c.req.query('project') || undefined, role: c.req.query('role') || undefined, agent: c.req.query('agent') || undefined, status: c.req.queries('status') ?? undefined, include_archived: c.req.query('archived') === '1' })),
   );
   api.get('/entity/:type/:id?', (c) => {
     const type = c.req.param('type') as EntityType;
     if (!ENTITY_TYPES.includes(type)) throw new DomainError('invalid', 'unknown type');
     const id = c.req.param('id');
     const data = getEntity(db, actor(c).memberId, type, id, { cursor: c.req.query('cursor') || undefined });
+    if (type === 'task' && 'parent_id' in data && typeof data.parent_id === 'string') {
+      const parent = get<{ id: string; title: string }>(db,
+        'SELECT id, title FROM task WHERE member_id = ? AND id = ?', actor(c).memberId, data.parent_id);
+      return c.json({ ...data, parent_task: parent ?? null });
+    }
+    if (type === 'project' && 'open_tasks' in data && typeof data.id === 'string') {
+      return c.json({ ...data, ...projectPreviewCounts(db, actor(c).memberId, data.id) });
+    }
     // The default-rules response also lists every set, so the reading index needs no new route.
     // MCP get(type: "rules") is unchanged: it uses getEntity directly.
     if (type === 'rules' && !id) {
@@ -352,12 +366,13 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     c.json(changes(db, actor(c).memberId, { cursor: Number(c.req.query('cursor') ?? 0) || 0, limit: Number(c.req.query('limit') ?? 100) || 100, entity_type: c.req.query('entity_type') || undefined, entity_id: c.req.query('entity_id') || undefined })),
   );
   api.get('/log/latest', (c) => {
-    const limit = Math.min(Number(c.req.query('limit') ?? 100) || 100, 200);
-    const before = Number(c.req.query('before') ?? 0) || Number.MAX_SAFE_INTEGER;
+    const limit = Math.min(Math.max(Math.trunc(Number(c.req.query('limit') ?? 100)) || 100, 1), 200);
+    const parsed = Number(c.req.query('before'));
+    const before = Number.isSafeInteger(parsed) && parsed > 0 ? parsed : Number.MAX_SAFE_INTEGER;
     const kind = c.req.query('actor_kind');
     if (kind && kind !== 'owner' && kind !== 'agent' && kind !== 'system') throw new DomainError('invalid', 'Unknown audit actor kind');
-    return c.json(ownerAuditPage(db, actor(c).memberId, before, Math.max(1, limit), {
-      entity_type: c.req.query('entity_type') || undefined, actor_kind: kind === 'owner' || kind === 'agent' || kind === 'system' ? kind : undefined,
+    return c.json(ownerAuditPage(db, actor(c).memberId, before, limit, {
+      entity_type: c.req.query('entity_type') || undefined, entity_id: c.req.query('entity_id') || undefined, actor_kind: kind === 'owner' || kind === 'agent' || kind === 'system' ? kind : undefined,
     }));
   });
   api.post('/log/:id/rollback', (c) => {
@@ -404,17 +419,25 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   // ---------- workspace: write (owner edits) ----------
   api.post('/rules', async (c) => c.json(updateRules(db, actor(c), await body(c))));
   api.post('/roles', async (c) => c.json(saveRole(db, actor(c), await body(c))));
+  api.get('/projects/:id/documents', (c) => c.json(projectDocumentPage(db, actor(c).memberId, c.req.param('id'), pageOffset(c))));
   api.post('/projects', async (c) => c.json(saveProject(db, actor(c), await body(c))));
   api.post('/documents', async (c) => c.json(saveDocument(db, actor(c), await body(c))));
   api.post('/tasks', async (c) => c.json(saveTask(db, actor(c), await body(c))));
   api.get('/routines', (c) => c.json(listOwnerRoutines(db, actor(c).memberId, c.req.query())));
   api.get('/routines/:id', (c) => c.json(routineView(db, requireRoutine(db, actor(c).memberId, c.req.param('id')))));
   api.post('/routines', async (c) => c.json(saveRoutine(db, actor(c), await body(c))));
-  // Agents: named bots on a platform with the roles they may take (owner only; MCP can only read them).
+  // Agents: named bots on a platform with the roles they may take (these routes use the owner session).
   api.get('/workload', (c) => c.json(ownerWorkload(db, actor(c).memberId)));
   api.get('/agents', (c) => c.json({ agents: listAgents(db, actor(c).memberId) }));
-  api.get('/agents/:id', (c) => c.json(agentOverview(db, actor(c).memberId, c.req.param('id'))));
+  api.get('/agents/:id', (c) => {
+    const memberId = actor(c).memberId;
+    const data = agentOverview(db, memberId, c.req.param('id'));
+    return c.json({ ...data, ...agentPreviewCounts(db, memberId, data.id, data.slug) });
+  });
+  api.get('/agents/:id/tasks', (c) => c.json(agentTaskPage(db, actor(c).memberId, c.req.param('id'), c.req.query('kind') === 'taken', pageOffset(c))));
+  api.get('/agents/:id/activity', (c) => c.json(agentActivityPage(db, actor(c).memberId, c.req.param('id'), pageOffset(c))));
   api.post('/agents', async (c) => c.json(saveAgent(db, actor(c), await body(c))));
+  api.post('/agents/:id/restore', (c) => c.json(setAgentArchived(db, actor(c), c.req.param('id'), false)));
   api.delete('/agents/:id', (c) => c.json(deleteAgent(db, actor(c), c.req.param('id'))));
   api.post('/tasks/:id/claim', async (c) => c.json(claimTask(db, actor(c), { id: c.req.param('id'), role: (await body<{ role?: string }>(c).catch(() => ({}) as { role?: string })).role })));
   api.post('/tasks/:id/comment', async (c) => c.json(commentTask(db, actor(c), { id: c.req.param('id'), body: String((await body<{ body?: string }>(c)).body ?? '') })));
