@@ -19,6 +19,7 @@ import { log } from '../util/log.ts';
 import { changeFeed, mapView, taskTree } from './owner-views.ts';
 import { workspaceOverview } from './overview.ts';
 import { ownerWorkspaceSearch } from './workspace-search.ts';
+import { agentActivityPage, agentPreviewCounts, agentTaskPage, projectDocumentPage, projectPreviewCounts } from './owner-previews.ts';
 import { ownerWorkload } from './workload.ts';
 import { createBackup, listBackups, backupPath, pruneBackups, SAFETY_BACKUPS_PER_KIND } from '../backup/backup.ts';
 import { buildExport, importExport, isWorkspaceEmpty } from '../backup/export.ts';
@@ -79,6 +80,11 @@ export function createOwnerApi(deps: OwnerApiDeps) {
 
   const body = async <T = Record<string, unknown>>(c: Context): Promise<T> => (await c.req.json()) as T;
   const actor = (c: Context<Env>) => c.get('actor');
+  const pageOffset = (c: Context) => {
+    const offset = Number(c.req.query('offset') ?? 0);
+    if (!Number.isSafeInteger(offset) || offset < 0) throw new DomainError('invalid', 'offset must be a non-negative integer');
+    return offset;
+  };
 
   // ---------- session ----------
   api.get('/me', (c) => {
@@ -283,6 +289,9 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     if (!ENTITY_TYPES.includes(type)) throw new DomainError('invalid', 'unknown type');
     const id = c.req.param('id');
     const data = getEntity(db, actor(c).memberId, type, id, { cursor: c.req.query('cursor') || undefined });
+    if (type === 'project' && 'open_tasks' in data && typeof data.id === 'string') {
+      return c.json({ ...data, ...projectPreviewCounts(db, actor(c).memberId, data.id) });
+    }
     // The default-rules response also lists every set, so the reading index needs no new route.
     // MCP get(type: "rules") is unchanged: it uses getEntity directly.
     if (type === 'rules' && !id) {
@@ -364,6 +373,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   // ---------- workspace: write (owner edits) ----------
   api.post('/rules', async (c) => c.json(updateRules(db, actor(c), await body(c))));
   api.post('/roles', async (c) => c.json(saveRole(db, actor(c), await body(c))));
+  api.get('/projects/:id/documents', (c) => c.json(projectDocumentPage(db, actor(c).memberId, c.req.param('id'), pageOffset(c))));
   api.post('/projects', async (c) => c.json(saveProject(db, actor(c), await body(c))));
   api.post('/documents', async (c) => c.json(saveDocument(db, actor(c), await body(c))));
   api.post('/tasks', async (c) => c.json(saveTask(db, actor(c), await body(c))));
@@ -373,7 +383,13 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   // Agents: named bots on a platform with the roles they may take (these routes use the owner session).
   api.get('/workload', (c) => c.json(ownerWorkload(db, actor(c).memberId)));
   api.get('/agents', (c) => c.json({ agents: listAgents(db, actor(c).memberId) }));
-  api.get('/agents/:id', (c) => c.json(agentOverview(db, actor(c).memberId, c.req.param('id'))));
+  api.get('/agents/:id', (c) => {
+    const memberId = actor(c).memberId;
+    const data = agentOverview(db, memberId, c.req.param('id'));
+    return c.json({ ...data, ...agentPreviewCounts(db, memberId, data.id, data.slug) });
+  });
+  api.get('/agents/:id/tasks', (c) => c.json(agentTaskPage(db, actor(c).memberId, c.req.param('id'), c.req.query('kind') === 'taken', pageOffset(c))));
+  api.get('/agents/:id/activity', (c) => c.json(agentActivityPage(db, actor(c).memberId, c.req.param('id'), pageOffset(c))));
   api.post('/agents', async (c) => c.json(saveAgent(db, actor(c), await body(c))));
   api.post('/agents/:id/restore', (c) => c.json(setAgentArchived(db, actor(c), c.req.param('id'), false)));
   api.delete('/agents/:id', (c) => c.json(deleteAgent(db, actor(c), c.req.param('id'))));

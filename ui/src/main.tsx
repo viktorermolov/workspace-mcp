@@ -4,10 +4,10 @@ import { api, ApiError, post, setUnauthorizedHandler } from './api.ts';
 import { match, navigate, onLinkClick, useLocation } from './router.ts';
 import { applyTheme, ConnectionsScreen, DataScreen, getTheme, GitHubScreen, LogScreen, MoreScreen, PasskeysScreen, WebhooksScreen } from './screens/admin.tsx';
 import { ConsentScreen, LoginScreen, SetupScreen } from './screens/auth.tsx';
-import { DocumentScreen, HistoryScreen, ProjectScreen, ProjectsScreen, RoleScreen, RolesScreen, RulesScreen } from './screens/content.tsx';
+import { DocumentScreen, HistoryScreen, ProjectDocumentsScreen, ProjectScreen, ProjectsScreen, RoleScreen, RolesScreen, RulesScreen } from './screens/content.tsx';
 import { ReadIndex, ReadItem } from './screens/read.tsx';
 import { ApprovalsScreen, LegacyReviewsRedirect } from './screens/approvals.tsx';
-import { AgentScreen } from './screens/agent.tsx';
+import { AgentActivityScreen, AgentScreen, AgentTasksScreen } from './screens/agent.tsx';
 import { RoutinesScreen } from './screens/routines.tsx';
 import { OverviewScreen } from './screens/overview.tsx';
 import { MapScreen } from './screens/map.tsx';
@@ -28,10 +28,13 @@ const ROUTES: Route[] = [
   ['/tasks', () => <TasksScreen />],
   ['/tasks/:id', (p) => <TaskScreen key={p.id} id={p.id!} />],
   ['/projects', () => <ProjectsScreen />],
+  ['/projects/:id/documents', (p) => <ProjectDocumentsScreen key={p.id} id={p.id!} />],
   ['/projects/:id', (p) => <ProjectScreen key={p.id} id={p.id!} />],
   ['/documents/:id', (p) => <DocumentScreen key={p.id} id={p.id!} />],
   ['/roles', () => <RolesScreen />],
   ['/roles/:id', (p) => <RoleScreen key={p.id} id={p.id!} />],
+  ['/agents/:id/tasks', (p) => <AgentTasksScreen key={p.id} id={p.id!} />],
+  ['/agents/:id/activity', (p) => <AgentActivityScreen key={p.id} id={p.id!} />],
   ['/agents/:id', (p) => <AgentScreen key={p.id} id={p.id!} />],
   ['/rules', () => <RulesScreen />],
   ['/read', () => <ReadIndex />],
