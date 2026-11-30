@@ -89,45 +89,72 @@ it does not list a public remote or submit the package to any directory.
 ## Release QA
 
 The release PR review and permission to merge are separate from permission to publish. The
-workflow requires a successful commit status with context `workspace-mcp/release-qa` on the
-**exact SHA that will be tagged**. The check runs before building, before tagging the image,
-and again before creating the git tag and GitHub Release. A PASS on a different PR head or a
-green CI run is not enough.
-Once the gate merges, the [interim tree-match procedure](https://github.com/viktorermolov/workspace-mcp/issues/197#issuecomment-7263531223) ends: QA records the status on the resulting `master` commit itself, and a matching-tree PR-head PASS is not carried over automatically.
+workflow requires a successful commit status with context `workspace-mcp/release-qa` before
+building, before tagging the image, and again before creating the git tag and GitHub Release.
+A green CI run is not a PASS. QA does not write that status. QA's GitHub app can read statuses
+and posts the verdict as a pull request comment. A workflow on the default branch reads that
+comment and writes the status with the workflow token.
 
-No repository settings, credentials beyond the normal GitHub workflow token, or Actions
-variables are needed for the gate. Anyone already allowed to write commit statuses in this
-repository can record the QA result. The gate does not distinguish bots using the same
-GitHub account, and an ordinary PR comment is not a release status. Only QA should record
-the result as part of the workflow handoff.
+`authorize` does not read comment text. It accepts the commit being published when either:
+
+- that commit's latest `workspace-mcp/release-qa` status is success, or
+- that commit has no status in that context, and the head of the single merged pull request
+  whose merge commit is that SHA has a success status and the same git tree.
+
+A squash merge gets a new SHA. The PASS recorded for the pull request head therefore
+authorizes the master commit only when the trees are identical. A different tree, a missing
+status, or a latest verdict that is not success (pending, failure, or error) blocks
+publication. A non-success status on the master commit itself is final: it is not replaced
+by the pull request head.
+
+No repository settings, extra credentials, or Actions variables are needed. The comment
+workflow accepts one shape only:
+
+- the comment event is `created` (a later edit does not count);
+- `comment.user.login` is `viktorermolov`;
+- `updated_at` is still equal to `created_at`;
+- the comment is on a pull request (`issue.pull_request` is present), not a plain issue;
+- the body starts with `## QA PASS @ ` or `## QA FAIL @ ` and the full 40-character lowercase SHA;
+- that SHA is the pull request's current head, or its merge commit after the pull request is merged.
+  The workflow reads the pull request with the workflow token and compares the SHA to `head.sha`
+  and `merge_commit_sha`.
+
+A comment on a plain issue, or a SHA that is an older head or any other commit, writes nothing.
+Any other author or any other text writes nothing. A later `## QA FAIL @ ` comment for the
+same head or merge commit records failure, and the latest status in the context is the one
+`authorize` uses.
 
 1. The notification workflow detects matching version changes in both manifests and a matching
    new changelog section in an opened, reopened, or ready-for-review release PR. It mentions the
    repository owner, the account shared by the QA bots on this project. Open the release PR
    with those edits in place, or open it as a draft and mark it ready after the edits.
-2. Follow the separate [merging rules](../CONTRIBUTING.md#releasing). The coordinator supplies QA
-   the full resulting `master` SHA from the completed PR's merge record or from the blocked
-   release run. After verifying that exact commit, QA records its PASS using its existing
-   GitHub credentials with commit-status write access:
-   ```sh
-   SHA='<full QA-reviewed master commit SHA>'
-   gh api --method POST "repos/viktorermolov/workspace-mcp/statuses/$SHA" \
-     -f context='workspace-mcp/release-qa' -f state=success \
-     -f description='QA PASS on this exact release commit'
+2. Follow the separate [merging rules](../CONTRIBUTING.md#releasing). QA reviews the pull
+   request and posts a new comment on that pull request. Do not edit it, and do not write the
+   commit status by hand. The body starts with one of these lines. The SHA must be that pull
+   request's current head, or its merge commit once the pull request is merged:
+
+   ```text
+   ## QA PASS @ <40-character SHA>
    ```
-   The latest verdict in the dedicated context is authoritative: a later pending or failed
-   status blocks publication.
-3. Re-run the blocked release workflow on that exact commit. Do not merge other PRs until the
-   release is published. A new commit requires its own PASS.
+
+   ```text
+   ## QA FAIL @ <40-character SHA>
+   ```
+
+   The release QA comment workflow then records `workspace-mcp/release-qa` success or failure
+   on that exact SHA.
+3. Re-run the release workflow on the master commit if it started before that status existed.
+   Do not merge other PRs until the release is published. A later commit with a different tree
+   requires its own PASS comment.
 
 ### Expedited hotfix QA
 
 Prefix the release PR title with `Hotfix:` and identify the fix and affected area in its
 description. In the QA handoff, include the exact release SHA and the steps to verify the
 fix and smoke-test the affected area. QA runs those focused checks instead of the full
-manual QA run, then records PASS using the same commit status before publication. The
-release workflow's automated checks still run normally. The title is a routing signal,
-not a way to skip the gate; a manual workflow run does not bypass it.
+manual QA run, then posts the same `## QA PASS @ <40-character SHA>` comment on that
+pull request, naming its head or merge commit, before publication. The release workflow's automated checks still run normally. The title is a
+routing signal, not a way to skip the gate; a manual workflow run does not bypass it.
 
 ### Release incidents
 
