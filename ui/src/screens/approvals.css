@@ -10,7 +10,6 @@
   background: var(--accent-soft); border-color: var(--accent); font-weight: 600;
 }
 .approvals-reviews > section { min-width: 0; }
-.approvals .btn { min-height: 44px; }
 .approvals .change, .approvals .review-card { overflow-wrap: anywhere; scroll-margin-top: 1rem; }
 .approvals .change-head { flex-wrap: wrap; }
 .approvals-skeleton { display: grid; gap: .75rem; }
