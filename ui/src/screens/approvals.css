@@ -7,7 +7,7 @@
   text-decoration: none; border: 1px solid transparent; border-radius: .4rem;
 }
 .approvals-tabs a[aria-current], .approvals-filters a[aria-current] {
-  background: var(--accent-soft); border-color: var(--accent); font-weight: 600;
+  background: var(--segment-active-bg); color: var(--segment-active-text); border-color: var(--accent); font-weight: 600;
 }
 .approvals-reviews > section { min-width: 0; }
 .approvals .change, .approvals .review-card { overflow-wrap: anywhere; scroll-margin-top: 1rem; }
@@ -15,6 +15,7 @@
 .approvals-skeleton { display: grid; gap: .75rem; }
 .approvals-skeleton span { display: block; height: 3.5rem; border-radius: .4rem; background: var(--surface-2); }
 .approvals .review-compact { padding: .65rem .75rem; gap: .3rem; background: var(--surface); }
+.review-compact a.review-target { display: flex; align-items: center; min-height: 44px; }
 .review-compact .review-target { font-weight: 650; }
 .review-compact .review-truncated {
   display: -webkit-box;

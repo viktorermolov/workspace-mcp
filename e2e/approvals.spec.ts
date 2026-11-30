@@ -52,7 +52,9 @@ test('Approvals preserves legacy review links and owner decisions across separat
     await expect(page.getByRole('heading', { name: 'Approvals' })).toBeVisible();
     const card = page.locator(`#${review.id}`);
     await expect(card.getByText('Please clarify the checklist.')).toBeVisible();
-    await expect(card.getByRole('link', { name: 'Writer' })).toHaveAttribute('href', `/read/role/${role.id}`);
+    const reviewTarget = card.getByRole('link', { name: 'Writer' });
+    await expect(reviewTarget).toHaveAttribute('href', `/read/role/${role.id}`);
+    if (phone) expect((await reviewTarget.boundingBox())?.height).toBeGreaterThanOrEqual(44);
 
     const reply = card.getByRole('textbox', { name: 'Reply' });
     await expect(reply).toHaveCount(0);

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'preact/hooks';
 import { enc, post } from '../api.ts';
-import { Alert, Badge, Button, Card, Empty, Field, label, STATUS_TONE, useAction } from '../ui.tsx';
+import { Alert, Badge, Button, Card, Empty, Field, label, TaskStatusPill, useAction } from '../ui.tsx';
 import './task-views.css';
 
 export type BoardTask = {
@@ -73,7 +73,7 @@ export function KanbanView({ tasks, statuses, onSaved }: { tasks: BoardTask[]; s
         const group = byStatus.get(status) ?? [];
         return (
           <section key={status} class="task-board-lane" aria-label={label(status)}>
-            <h2><Badge tone={STATUS_TONE[status]}>{label(status)}</Badge> <span class="muted">{group.length}</span></h2>
+            <h2><TaskStatusPill status={status} /> <span class="muted">{group.length}</span></h2>
             {group.length === 0
               ? <p class="muted small task-board-empty">No tasks</p>
               : group.map((task) => <BoardCard key={`${task.id}:${task.rev}`} task={task} statuses={statuses} onSaved={onSaved} />)}
@@ -119,7 +119,7 @@ export function DependencyGraph({ tasks, edges, selectedId, selectTask }: {
           <li key={item.id}>
             <button type="button" class="task-graph-node" onClick={() => selectTask(item.id)}>
               <strong>{item.title}</strong>
-              <Badge tone={STATUS_TONE[item.status]}>{label(item.status)}</Badge>
+              <TaskStatusPill status={item.status} />
             </button>
           </li>
         ))}</ul>}
@@ -141,7 +141,7 @@ export function DependencyGraph({ tasks, edges, selectedId, selectTask }: {
           <h2>Selected task</h2>
           <a class="task-graph-node" href={`/tasks/${enc(current.id)}`}>
             <strong>{current.title}</strong>
-            <Badge tone={STATUS_TONE[current.status]}>{label(current.status)}</Badge>
+            <TaskStatusPill status={current.status} />
           </a>
         </section>
         <span class="task-graph-arrow" aria-hidden="true">→</span>
