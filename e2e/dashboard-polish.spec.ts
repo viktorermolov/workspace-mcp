@@ -39,9 +39,13 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
       const bar = await page.locator('.tabbar').boundingBox();
       expect(toolsBox!.y + toolsBox!.height).toBeLessThan(bar!.y);
     } else {
-      const panels = await page.locator('.overview-panels').boundingBox();
-      expect(toolsBox!.y).toBeGreaterThan(panels!.y + panels!.height);
-
+      const projectTitle = await page.getByRole('heading', { name: 'Project progress' }).boundingBox();
+      const routinesTitle = await page.getByRole('heading', { name: 'Routines', exact: true }).boundingBox();
+      const toolsTitle = await page.getByRole('heading', { name: 'Tools' }).boundingBox();
+      expect(projectTitle!.x).toBeLessThan(routinesTitle!.x);
+      expect(routinesTitle!.x).toBeLessThan(toolsTitle!.x);
+      expect(Math.abs(projectTitle!.y - routinesTitle!.y)).toBeLessThan(2);
+      expect(toolsBox!.y).toBeLessThan(workBox!.y);
       const mark = page.locator('.side-mark rect');
       await expect(mark).toBeVisible();
       expect(await mark.evaluate((el) => getComputedStyle(el).fill)).toBe('rgb(193, 175, 255)');
