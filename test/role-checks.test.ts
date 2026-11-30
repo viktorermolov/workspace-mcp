@@ -67,6 +67,7 @@ describe('role checks on writes', () => {
         [18, 'audit-retention-cursor'],
         [19, 'agent-slug-history'],
         [20, 'task-notice-facts'],
+        [22, 'role-bindings'],
       ],
     );
   });
