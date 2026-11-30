@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- The desktop shell now has navigation icons, a pinned owner card, and a top bar for search and notifications. (#272)
 - Task details show parent and dependent links, claimant identity, the owner author, and archive and truncation indicators. (#282)
 - Overview now shows contrasting project progress, routine filter tiles, and a three-column desktop dashboard at 1200 px and above. (#273)
 - On screens below 900 px, Overview puts Tools near the top and uses the same destination icons as the main navigation. (#245)
