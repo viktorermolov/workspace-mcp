@@ -1,6 +1,6 @@
 import { agentRoleLabel } from '../agent-role-label.ts';
 import { api, enc, post } from '../api.ts';
-import { Alert, Badge, Button, Empty, label, Loading, Page, Time, useAction, useData } from '../ui.tsx';
+import { Alert, Button, Empty, Loading, Page, StatusPill, TaskStatusPill, Time, useAction, useData } from '../ui.tsx';
 import { entityHref } from './content.tsx';
 import { useWorkload, WorkloadCounts } from './workload.tsx';
 
@@ -33,7 +33,7 @@ function TaskList({ tasks, empty }: { tasks: AgentTask[]; empty: string }) {
           <a href={`/tasks/${enc(t.id)}`}>
             <strong>{t.title}</strong>
             <span class="muted small">
-              {label(t.status)}
+              <TaskStatusPill status={t.status} />
               {t.role ? ` · @${t.role}` : ''}
               {t.project ? ` · ${t.project}` : ''}
             </span>
@@ -56,7 +56,7 @@ export function AgentScreen({ id }: { id: string }) {
         {a && (
           <div class="agent-view">
             {a.archived && <div class="stack">
-              <div class="row"><Badge>Archived</Badge>
+              <div class="row">
                 <Button onClick={() => void restore.run(async () => {
                   await post(`/agents/${enc(a.id)}/restore`, {});
                   void agent.reload();
@@ -70,11 +70,13 @@ export function AgentScreen({ id }: { id: string }) {
               {a.platform ? (
                 <>
                   Runs on <strong>{a.platform.name}</strong>
-                  {!a.platform.active && <span class="muted"> (revoked)</span>}
+                  {' '}<StatusPill tone={a.archived ? 'neutral' : a.platform.active ? 'ok' : 'danger'} icon={a.archived ? 'archived' : a.platform.active ? 'play' : 'alert'}>
+                    {a.archived ? 'Archived' : a.platform.active ? 'Active' : 'Revoked'}
+                  </StatusPill>
                 </>
               ) : (
                 <>
-                  <strong>No platform yet.</strong> <a href="/connections">Attach it to a platform</a> so it can work.
+                  <StatusPill tone="neutral">No platform yet.</StatusPill> <a href="/connections">Attach it to a platform</a> so it can work.
                 </>
               )}{' '}
               <span class="muted">· @{a.slug}</span>

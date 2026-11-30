@@ -55,9 +55,11 @@ export function withOwnerRole(db: DB, ownerRoleId: string | null | undefined, da
 }
 
 export function roleByRef(db: DB, memberId: string, ref: string, includeArchived = true) {
-  return get<{ id: string; slug: string; name: string; archived_at: string | null; edit_any: number }>(
+  return get<{ id: string; slug: string; name: string; archived_at: string | null; edit_any: number; routes_tasks: number; bound_agent_id: string | null }>(
     db,
-    `SELECT id, slug, name, archived_at, edit_any FROM role WHERE member_id = ? AND (id = ? OR slug = ?) ${includeArchived ? '' : 'AND archived_at IS NULL'}`,
+    `SELECT r.id, r.slug, r.name, r.archived_at, r.edit_any, r.routes_tasks, b.agent_id AS bound_agent_id FROM role r
+     LEFT JOIN role_binding b ON b.role_id = r.id
+     WHERE r.member_id = ? AND (r.id = ? OR r.slug = ?) ${includeArchived ? '' : 'AND r.archived_at IS NULL'}`,
     memberId,
     ref,
     ref,
@@ -87,6 +89,14 @@ export function listConnectionRoles(db: DB, clientId: string): AllowedRole[] {
      WHERE cr.client_id = ? ORDER BY r.name`,
     clientId,
   );
+}
+
+/** The platform authenticates the caller; an agent slug alone is not a credential. */
+function assertBoundRole(db: DB, actor: Actor, role: { id: string; slug: string; bound_agent_id: string | null }, namedId?: string): void {
+  if (!role.bound_agent_id) return;
+  if (namedId === role.bound_agent_id && agentMayTake(db, namedId, role.id)) return;
+  auditRoleCheck(db, actor, 'rejected', { reason: 'role_bound_to_agent', claimed_role: role.slug });
+  throw new DomainError('forbidden', `role "${role.slug}" is exclusive to its configured agent on a confirmed single-agent platform`);
 }
 
 export function actorHasEditAny(db: DB, actor: Actor): boolean {
@@ -119,7 +129,10 @@ export function assertCanManageAgents(db: DB, actor: Actor, agentRef?: string): 
     throw new DomainError('forbidden', message);
   }
   const ref = (agentRef ?? actor.agent)?.trim();
-  if (!ref) return;
+  if (!ref) {
+    if (role.bound_agent_id) assertBoundRole(db, actor, role, soleAgent(db, actor.connectionId)?.id);
+    return;
+  }
   const a = get<{ id: string; slug: string; client_id: string | null; archived_at: string | null }>(
     db,
     'SELECT id, slug, client_id, archived_at FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)',
@@ -130,6 +143,7 @@ export function assertCanManageAgents(db: DB, actor: Actor, agentRef?: string): 
   if (!a) throw new DomainError('forbidden', `agent not found: ${ref}`);
   if (a.archived_at) throw new DomainError('forbidden', `agent "${a.slug}" is archived`);
   if (a.client_id !== actor.connectionId) throw new DomainError('forbidden', `agent "${a.slug}" does not run on this platform`);
+  assertBoundRole(db, actor, role, a.id);
   if (!agentMayTake(db, a.id, role.id)) {
     throw new DomainError(
       'forbidden',
@@ -208,6 +222,7 @@ export function resolveAgentActor(db: DB, actor: Actor, claimedRole: string | un
     auditRoleCheck(db, actor, 'warning', { reason: 'role_not_found', claimed_role: claimed });
     return { ...actor, role: claimed };
   }
+  assertBoundRole(db, actor, role, named?.id);
   if (role.archived_at) {
     const message = `role "${role.slug}" is archived and cannot be used on a write`;
     if (mode === 'enforce') {
@@ -258,8 +273,8 @@ export function resolveAgentActor(db: DB, actor: Actor, claimedRole: string | un
 
 /**
  * The one rule for what a named agent may act as, used by start, by writes and by task addressing:
- * the role is on the agent's own list, is not archived, and is on the confirmed list of the agent's
- * platform. The platform list is the ceiling; an agent's list only narrows it (#140).
+ * the role is active, granted to the agent and confirmed for its platform. Exclusive roles also
+ * require the owner-confirmed single-agent platform, not just a matching agent name.
  */
 export function agentMayTake(db: DB, agentId: string, roleId: string): boolean {
   return !!get(
@@ -269,7 +284,12 @@ export function agentMayTake(db: DB, agentId: string, roleId: string): boolean {
      JOIN role r ON r.id = ar.role_id
      JOIN connection c ON c.client_id = a.client_id
      JOIN connection_role cr ON cr.client_id = a.client_id AND cr.role_id = ar.role_id
-     WHERE ar.agent_id = ? AND ar.role_id = ? AND r.archived_at IS NULL AND a.archived_at IS NULL AND c.roles_confirmed_at IS NOT NULL`,
+     LEFT JOIN role_binding b ON b.role_id = r.id
+     WHERE ar.agent_id = ? AND ar.role_id = ? AND r.archived_at IS NULL AND a.archived_at IS NULL AND c.roles_confirmed_at IS NOT NULL
+       AND (b.agent_id IS NULL OR (
+         b.agent_id = a.id AND c.sole_agent = 1 AND c.revoked_at IS NULL AND c.merged_into_client_id IS NULL
+         AND NOT EXISTS (SELECT 1 FROM agent other WHERE other.client_id = c.client_id AND other.id <> a.id AND other.archived_at IS NULL)
+       ))`,
     agentId,
     roleId,
   );
@@ -308,10 +328,14 @@ export function assertMayChangeSoleAgent(db: DB, actor: Actor, clientId: string)
     WHERE cr.client_id = ? AND r.edit_any = 1`, clientId)) {
     throw new DomainError('forbidden', 'only the owner may change implicit identity on a platform with an edit_any role');
   }
+  if (actor.kind !== 'owner' && get(db, `SELECT 1 FROM role_binding b JOIN agent a ON a.id = b.agent_id
+    WHERE a.client_id = ? AND a.archived_at IS NULL`, clientId)) {
+    throw new DomainError('forbidden', 'only the owner may change implicit identity on a platform with an exclusively bound agent');
+  }
 }
 
 /** Update only public management settings, atomically and with one receipt. */
-export function savePlatform(db: DB, actor: Actor, clientId: string, input: { name?: string; sole_agent?: boolean }) {
+export function savePlatform(db: DB, actor: Actor, clientId: string, input: { name?: string; sole_agent?: boolean }, audit?: { reverts_event_id: number }) {
   assertCanManageAgents(db, actor);
   return tx(db, () => {
     const c = get<{ name: string; sole_agent: number; revoked_at: string | null; merged_into_client_id: string | null }>(db,
@@ -331,7 +355,12 @@ export function savePlatform(db: DB, actor: Actor, clientId: string, input: { na
     if (renamed || soleChanged) {
       run(db, 'UPDATE connection SET name = ?, sole_agent = ? WHERE client_id = ?', after.name, Number(after.sole_agent), clientId);
       const action = renamed ? (soleChanged ? 'connection.settings_updated' : 'connection.renamed') : 'connection.sole_agent_updated';
-      recordEvent(db, actor, 'connection', clientId, action, 'Platform settings updated', { before, after });
+      const implicit = soleChanged && (before.sole_agent || after.sole_agent)
+        ? all<{ id: string }>(db, 'SELECT id FROM agent WHERE member_id = ? AND client_id = ? AND archived_at IS NULL LIMIT 2', actor.memberId, clientId)
+        : [];
+      recordEvent(db, actor, 'connection', clientId, action, 'Platform settings updated', {
+        before, after, ...(implicit.length === 1 ? { sole_agent_id: implicit[0]!.id } : {}), ...audit,
+      });
     }
     return { id: clientId, ...after };
   });
@@ -374,9 +403,17 @@ export function resolveNamedAgent(db: DB, actor: Actor, agentRef: string | undef
 
 /** For start: in enforce, the requested role must be on the confirmed list. */
 export function assertStartRole(db: DB, actor: Actor, roleRef: string): void {
-  if (actor.kind !== 'agent' || !actor.connectionId) return;
+  if (actor.kind !== 'agent') return;
   const role = roleByRef(db, actor.memberId, roleRef, true);
   if (!role) return; // startView already handles unknown roles
+  if (role.bound_agent_id) {
+    const named = actor.agent && actor.connectionId
+      ? get<{ id: string }>(db, 'SELECT id FROM agent WHERE member_id = ? AND slug = ? AND client_id = ? AND archived_at IS NULL', actor.memberId, actor.agent, actor.connectionId)
+      : undefined;
+    assertBoundRole(db, actor, role, named?.id);
+    return;
+  }
+  if (!actor.connectionId) return;
   const mode = getEnforcement(db, actor.memberId);
   if (actor.agent) {
     // Same rule as on writes: a named agent is checked against its own list only.
@@ -527,37 +564,14 @@ export function unconfirmedActiveConnections(db: DB, memberId: string): { client
   );
 }
 
-function claimedRoleHistory(db: DB, clientId: string): string[] {
-  return all<{ claimed_role: string }>(
-    db,
-    `SELECT DISTINCT claimed_role FROM (
-       SELECT claimed_role FROM event WHERE connection_id = ? AND claimed_role IS NOT NULL
-       UNION
-       SELECT claimed_role FROM version WHERE connection_id = ? AND claimed_role IS NOT NULL
-       UNION
-       SELECT claimed_role FROM task_comment WHERE connection_id = ? AND claimed_role IS NOT NULL
-       UNION
-       SELECT claimed_role FROM checkpoint WHERE connection_id = ? AND claimed_role IS NOT NULL
-     )`,
-    clientId,
-    clientId,
-    clientId,
-    clientId,
-  ).map((r) => r.claimed_role);
-}
-
-/** Computed suggestions for a GET. Does not write. */
+/** Stable platform ids already normalize current OAuth aliases. Suggestions do not grant access. */
 function suggestedRolesFromHistory(db: DB, memberId: string, clientId: string): AllowedRole[] {
-  const out: AllowedRole[] = [];
-  const seen = new Set<string>();
-  for (const claimed of claimedRoleHistory(db, clientId)) {
-    const role = roleByRef(db, memberId, claimed, false);
-    if (!role || seen.has(role.id)) continue;
-    seen.add(role.id);
-    out.push({ id: role.id, slug: role.slug, name: role.name, source: 'suggested' });
-  }
-  out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  return out;
+  return all<AllowedRole>(db, `
+    SELECT r.id, r.slug, r.name, 'suggested' AS source
+    FROM connection_role_observation o
+    JOIN role r ON r.id = o.role_id AND r.member_id = ? AND r.archived_at IS NULL
+    WHERE o.client_id = ? ORDER BY r.name, r.id
+  `, memberId, clientId);
 }
 
 /**
@@ -575,9 +589,7 @@ export function prefillConnectionRoles(db: DB, clientId: string): void {
   if (!c || c.roles_confirmed_at || c.roles_suggested_at) return;
 
   let inserted = 0;
-  for (const claimed of claimedRoleHistory(db, clientId)) {
-    const role = roleByRef(db, c.member_id, claimed, false);
-    if (!role) continue;
+  for (const role of suggestedRolesFromHistory(db, c.member_id, clientId)) {
     const res = run(
       db,
       `INSERT OR IGNORE INTO connection_role (client_id, role_id, source) VALUES (?,?, 'suggested')`,
@@ -599,7 +611,7 @@ export function prefillAllConnectionRoles(db: DB, memberId: string): void {
 }
 
 /** A full replacement or a delta. Existing privileged roles and their activation stay owner-controlled. */
-export function setPlatformRoles(db: DB, actor: Actor, clientId: string, input: { roles?: string[]; add?: string[]; remove?: string[]; confirm?: boolean }) {
+export function setPlatformRoles(db: DB, actor: Actor, clientId: string, input: { roles?: string[]; add?: string[]; remove?: string[]; confirm?: boolean }, audit?: { reverts_event_id: number }) {
   assertCanManageAgents(db, actor);
   return tx(db, () => {
     const c = get<{ roles_confirmed_at: string | null; roles_suggested_at: string | null; revoked_at: string | null; merged_into_client_id: string | null }>(
@@ -633,6 +645,11 @@ export function setPlatformRoles(db: DB, actor: Actor, clientId: string, input: 
       if (privileged || drops.some((r) => r.edit_any === 1)) {
         throw new DomainError('forbidden', 'only the owner may change membership or confirmation of platform edit_any roles');
       }
+      const exclusive = all<{ role_id: string }>(db, 'SELECT b.role_id FROM role_binding b JOIN agent a ON a.id = b.agent_id WHERE a.client_id = ?', clientId);
+      if (exclusive.some(({ role_id: id }) => previousIds.has(id) !== nextIds.has(id)
+        || (previousIds.has(id) && confirmed !== beforeConfirmed))) {
+        throw new DomainError('forbidden', 'only the owner may change platform permissions for an exclusively bound role');
+      }
     }
     const listChanged = JSON.stringify(beforeIds) !== JSON.stringify(ids);
     if (listChanged || confirmed !== beforeConfirmed || drops.length || (!confirmed && !c.roles_suggested_at)) {
@@ -645,7 +662,10 @@ export function setPlatformRoles(db: DB, actor: Actor, clientId: string, input: 
       recordEvent(db, actor, 'connection', clientId, confirmed ? 'connection.roles_confirmed' : 'connection.roles_updated', 'Platform role allow-list updated', {
         role_ids: ids, confirmed, before: { role_ids: beforeIds, confirmed: beforeConfirmed },
         after: { role_ids: ids, confirmed }, agent_roles_removed: drops.length,
-        dropped: drops.map(({ agent_id, role_id }) => ({ agent_id, role_id })),
+        dropped: drops.map(({ agent_id, role_id }) => ({
+          agent_id, role_id, agent_rev: get<{ rev: number }>(db, 'SELECT rev FROM agent WHERE id = ?', agent_id)!.rev,
+        })),
+        ...audit,
       });
     }
     return { id: clientId, confirmed, role_ids: ids, agent_roles_removed: drops.length };
@@ -660,14 +680,15 @@ export function setRoleEditAny(db: DB, actor: Actor, roleRef: string, editAny: b
   if (actor.kind !== 'owner') throw new DomainError('forbidden', 'only the owner can mark a role as allowed to edit any item');
   const role = roleByRef(db, actor.memberId, roleRef, true);
   if (!role) throw new DomainError('not_found', `role not found: ${roleRef}`);
-  run(db, 'UPDATE role SET edit_any = ?, updated_at = ? WHERE id = ?', editAny ? 1 : 0, now(), role.id);
-  recordEvent(db, actor, 'role', role.id, 'role.privilege_updated', `Role "${role.name}" ${editAny ? 'may' : 'may no longer'} edit any item`, {
-    edit_any: editAny,
-    owner_role: role.slug,
+  tx(db, () => {
+    run(db, 'UPDATE role SET edit_any = ?, updated_at = ? WHERE id = ?', editAny ? 1 : 0, now(), role.id);
+    recordEvent(db, actor, 'role', role.id, 'role.privilege_updated', `Role "${role.name}" ${editAny ? 'may' : 'may no longer'} edit any item`, {
+      edit_any: editAny, owner_role: role.slug, before: { edit_any: role.edit_any === 1 }, after: { edit_any: editAny },
+    });
   });
 }
 
-export function setRoleRoutesTasks(db: DB, actor: Actor, roleRef: string, routes: boolean) {
+export function setRoleRoutesTasks(db: DB, actor: Actor, roleRef: string, routes: boolean, audit?: { reverts_event_id: number }) {
   assertCanManageAgents(db, actor);
   return tx(db, () => {
     const role = get<{ id: string; slug: string; name: string; routes_tasks: number; archived_at: string | null }>(db,
@@ -677,7 +698,7 @@ export function setRoleRoutesTasks(db: DB, actor: Actor, roleRef: string, routes
     if (previous !== routes) {
       run(db, 'UPDATE role SET routes_tasks = ?, updated_at = ? WHERE id = ?', Number(routes), now(), role.id);
       recordEvent(db, actor, 'role', role.id, 'role.privilege_updated', `Role "${role.name}" ${routes ? 'may' : 'may no longer'} address any task to an agent`, {
-        routes_tasks: routes, owner_role: role.slug, before: { routes_tasks: previous }, after: { routes_tasks: routes },
+        routes_tasks: routes, owner_role: role.slug, before: { routes_tasks: previous }, after: { routes_tasks: routes }, ...audit,
       });
     }
     return { id: role.id, routes_tasks: routes };
@@ -707,11 +728,13 @@ export function setEnforcement(
     override = pending.length > 0 && !!opts?.override;
   }
 
-  run(db, 'UPDATE member SET role_enforcement = ? WHERE id = ?', mode, actor.memberId);
-  recordEvent(db, actor, 'settings', actor.memberId, 'settings.role_enforcement', `Role enforcement set to ${mode}${override ? ' (override)' : ''}`, {
-    mode,
-    override,
-    unconfirmed: override ? unconfirmedActiveConnections(db, actor.memberId).map((c) => c.client_id) : [],
+  tx(db, () => {
+    const previous = getEnforcement(db, actor.memberId);
+    run(db, 'UPDATE member SET role_enforcement = ? WHERE id = ?', mode, actor.memberId);
+    recordEvent(db, actor, 'settings', actor.memberId, 'settings.role_enforcement', `Role enforcement set to ${mode}${override ? ' (override)' : ''}`, {
+      mode, override, before: { mode: previous }, after: { mode },
+      unconfirmed: override ? unconfirmedActiveConnections(db, actor.memberId).map((c) => c.client_id) : [],
+    });
   });
   if (override) {
     auditRoleCheck(db, actor, 'override', {

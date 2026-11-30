@@ -3,6 +3,8 @@ import { expect, test } from '@playwright/test';
 import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
 test('roles and agents show real workload in their existing owner screens', async ({ context, page }, info) => {
+  const phone = info.project.name === 'phone';
+  await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: path.resolve('dist/ui') } });
   try {
     const { browser } = await registerOwner(env);
@@ -44,6 +46,55 @@ test('roles and agents show real workload in their existing owner screens', asyn
       await expect(page.locator('.agent-view .list').getByRole('link', { name: /Check the build pipeline/ })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
       await page.screenshot({ path: info.outputPath('agent-workload.png') });
+
+      await test.step('the shell opens the combined roster, and both views preserve the owner data', async () => {
+        await page.goto(env.base);
+        if (phone) await page.locator('.tabbar').getByRole('link', { name: 'More', exact: true }).click();
+        const source = phone ? page.locator('main') : page.locator('.sidebar');
+        await source.getByRole('link', { name: /Agents & roles/ }).click();
+        await expect(page).toHaveURL(/\/agents$/);
+        const roster = page.getByRole('navigation', { name: 'Roster view' });
+        await expect(roster.getByRole('link', { name: 'Agents 2' })).toHaveAttribute('aria-current', 'page');
+        const adaRow = page.getByRole('list', { name: 'Agents', exact: true }).getByRole('link', { name: /Ada/ });
+        await expect(adaRow).toContainText('Example platform');
+        await expect(adaRow).toContainText('Development');
+        await expect(adaRow).toContainText('1 open');
+        expect((await adaRow.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+        for (const theme of ['light', 'dark', 'system']) {
+          await page.emulateMedia({ colorScheme: theme === 'light' ? 'light' : 'dark' });
+          await page.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
+          const badges = adaRow.locator('.badge-accent, .badge-ok');
+          const contrastTargets = badges.or(roster.locator('a.on, a.on .agent-roster-count'));
+          const contrasts = await contrastTargets.evaluateAll((nodes) => nodes.map((node) => {
+            const style = getComputedStyle(node);
+            const luminance = (value: string) => value.match(/\d+/g)!.slice(0, 3)
+              .map((n) => Number(n) / 255)
+              .map((n) => n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4)
+              .reduce((sum, n, k) => sum + n * [0.2126, 0.7152, 0.0722][k]!, 0);
+            const background = node.matches('.agent-roster-count')
+              ? getComputedStyle(node.parentElement!).backgroundColor
+              : style.backgroundColor;
+            const values = [luminance(style.color), luminance(background)];
+            return (Math.max(...values) + .05) / (Math.min(...values) + .05);
+          }));
+          expect(contrasts).toHaveLength(4);
+          for (const contrast of contrasts) expect(contrast).toBeGreaterThanOrEqual(4.5);
+        }
+        await expect(page.locator('.agent-roster-columns')).toHaveCSS('display', phone ? 'none' : 'grid');
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await adaRow.click();
+        await expect(page.getByRole('heading', { name: 'Ada', exact: true })).toBeVisible();
+        await page.goBack();
+        await roster.getByRole('link', { name: 'Roles 2' }).click();
+        await expect(page).toHaveURL(/\/agents\?tab=roles$/);
+        await expect(roster.getByRole('link', { name: 'Roles 2' })).toHaveAttribute('aria-current', 'page');
+        await expect(page.getByRole('link', { name: 'New role', exact: true })).toHaveAttribute('href', '/roles/new');
+        await expect(row).toContainText('2 open');
+        await row.click();
+        await expect(page.getByRole('heading', { name: 'Development', exact: true })).toBeVisible();
+        await page.goto(`${env.base}/roles`);
+        await expect(roster.getByRole('link', { name: 'Roles 2' })).toHaveAttribute('aria-current', 'page');
+      });
 
       await test.step('archive through MCP, verify four screens, and restore with the owner', async () => {
         const old = await create('roles', { name: 'Old role', slug: 'old-role' });

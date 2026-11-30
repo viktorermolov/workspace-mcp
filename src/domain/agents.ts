@@ -1,5 +1,5 @@
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
-import { addWarning, agentMayTake, assertCanManageAgents, assertMayChangeSoleAgent, isRoleAllowedForConnection, roleByRef } from './access.ts';
+import { addWarning, agentMayTake, assertCanManageAgents, assertMayChangeSoleAgent, isRoleAllowedForConnection, roleByRef, soleAgent } from './access.ts';
 import { checkLen, checkRev, DomainError, idempotent, invalid, LIMITS, newId, notFound, recordEvent, slugify, type Actor } from './core.ts';
 
 /**
@@ -171,8 +171,9 @@ function endSoleAgent(db: DB, actor: Actor, clientId: string | null) {
   const c = get<{ sole_agent: number }>(db, 'SELECT sole_agent FROM connection WHERE client_id = ? AND member_id = ?', clientId, actor.memberId);
   if (c?.sole_agent !== 1) return [];
   assertMayChangeSoleAgent(db, actor, clientId);
+  const priorAgent = soleAgent(db, clientId)?.id;
   run(db, 'UPDATE connection SET sole_agent = 0 WHERE client_id = ?', clientId);
-  return [{ platform_id: clientId, before: { sole_agent: true }, after: { sole_agent: false } }];
+  return [{ platform_id: clientId, before: { sole_agent: true, ...(priorAgent ? { agent_id: priorAgent } : {}) }, after: { sole_agent: false } }];
 }
 
 function setRoles(db: DB, agentId: string, roles: { id: string }[]): void {
@@ -185,10 +186,7 @@ function setRoles(db: DB, agentId: string, roles: { id: string }[]): void {
  * it cannot be changed, and the slug of a removed agent that has history is not given to a new one (#141).
  */
 function slugHasHistory(db: DB, memberId: string, slug: string): boolean {
-  return (
-    !!get(db, 'SELECT 1 FROM event WHERE member_id = ? AND agent = ? LIMIT 1', memberId, slug) ||
-    !!get(db, 'SELECT 1 FROM checkpoint WHERE member_id = ? AND agent = ? LIMIT 1', memberId, slug)
-  );
+  return !!get(db, 'SELECT 1 FROM agent_slug_history WHERE member_id = ? AND slug = ? LIMIT 1', memberId, slug);
 }
 
 const slugTaken = (db: DB, memberId: string, slug: string) => !!findAgent(db, memberId, slug) || slugHasHistory(db, memberId, slug);
@@ -207,7 +205,7 @@ function freeSlug(db: DB, memberId: string, name: string): string {
   throw new DomainError('conflict', `could not find a free slug for "${name}"; pass slug`);
 }
 
-export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput) {
+export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: { reverts_event_id: number }) {
   assertCanManageAgents(db, actor);
   checkLen('name', input.name, LIMITS.title);
   if (input.slug !== undefined && !/^[a-z0-9][a-z0-9-]{0,59}$/.test(input.slug)) throw invalid('slug must be lowercase letters, digits and dashes (max 60)');
@@ -258,6 +256,8 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput) {
       throw invalid(`an agent's slug cannot be changed: its history, checkpoints and claims are recorded under "${a.slug}". Change the name, or remove the agent and add a new one`);
     }
     const moved = input.platform !== undefined && input.platform !== a.client_id;
+    const exclusiveRoles = actor.kind === 'owner' ? [] : all<{ role_id: string }>(db, 'SELECT role_id FROM role_binding WHERE agent_id = ?', a.id);
+    if (moved && exclusiveRoles.length) throw new DomainError('forbidden', 'only the owner can move an exclusively bound agent');
     // Non-owner updates (including role changes and moving to another platform) are
     // refused when the agent's current platform is revoked. The owner dashboard may
     // still edit an agent there. Archive/restore stay allowed for ordinary agents on
@@ -285,6 +285,10 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput) {
       const next = resolveRoles(db, actor.memberId, input.roles);
       const heldIds = new Set(held.map((r) => r.id));
       assertPrivilegedRolesUnchanged(db, actor, heldIds, next);
+      const nextIds = new Set(next.map((r) => r.id));
+      if (exclusiveRoles.some(({ role_id: id }) => heldIds.has(id) !== nextIds.has(id))) {
+        throw new DomainError('forbidden', 'only the owner can change an exclusive role assignment');
+      }
       // A role the agent already holds may stay while its platform list is unconfirmed; only what is added is checked.
       const added = moved ? next : next.filter((r) => !heldIds.has(r.id));
       if (!platform && added.length) throw invalid(`agent "${a.slug}" has no platform yet: attach it to a platform before giving it roles`);
@@ -311,13 +315,14 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput) {
       roles: view.roles.map((r) => r.slug),
       before,
       after, ...(sideEffects.length ? { platform_side_effects: sideEffects } : {}),
+      ...audit,
     });
     return view;
   });
 }
 
 /** Soft-archive or restore an agent. Hidden from start and routing while archived; slug and history are kept. */
-export function setAgentArchived(db: DB, actor: Actor, ref: string, archived: boolean) {
+export function setAgentArchived(db: DB, actor: Actor, ref: string, archived: boolean, audit?: { reverts_event_id: number }) {
   assertCanManageAgents(db, actor);
   return tx(db, () => {
     const a = requireAgent(db, actor.memberId, ref);
@@ -330,6 +335,9 @@ export function setAgentArchived(db: DB, actor: Actor, ref: string, archived: bo
       if (roles.length) addWarning({ code: 'privileged_agent', message: `This agent holds coordinator or routing roles: ${roles.map((r) => r.slug).join(', ')}` });
     }
     if (!!a.archived_at === archived) return { ...agentView(db, a), unchanged: true };
+    if (actor.kind !== 'owner' && get(db, 'SELECT 1 FROM role_binding WHERE agent_id = ?', a.id)) {
+      throw new DomainError('forbidden', 'only the owner can archive or restore an exclusively bound agent');
+    }
     const before = agentSnapshot(db, a);
     // An active sole agent is affected only by archiving it or by restoring another.
     const sideEffects = endSoleAgent(db, actor, a.client_id);
@@ -343,16 +351,18 @@ export function setAgentArchived(db: DB, actor: Actor, ref: string, archived: bo
       roles: view.roles.map((r) => r.slug),
       before,
       after, ...(sideEffects.length ? { platform_side_effects: sideEffects } : {}),
+      ...audit,
     });
     return view;
   });
 }
 
-/** Removes the record. The log keeps what the agent did; nothing else refers to an agent yet. */
+/** Removes the record only after any exclusive role bindings have been cleared. */
 export function deleteAgent(db: DB, actor: Actor, ref: string) {
   ownerOnly(actor);
   return tx(db, () => {
     const a = requireAgent(db, actor.memberId, ref);
+    if (get(db, 'SELECT 1 FROM role_binding WHERE agent_id = ?', a.id)) throw invalid('the agent is still bound to roles; change or clear the bindings first');
     const sideEffects = endSoleAgent(db, actor, a.client_id);
     run(db, 'DELETE FROM agent WHERE id = ?', a.id);
     recordEvent(db, actor, 'agent', a.id, 'agent.deleted', `Agent "${a.name}" removed`, { slug: a.slug, ...(sideEffects.length ? { platform_side_effects: sideEffects } : {}) });
