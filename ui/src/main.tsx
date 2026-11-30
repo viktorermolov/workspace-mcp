@@ -4,10 +4,11 @@ import { api, ApiError, post, setUnauthorizedHandler } from './api.ts';
 import { match, navigate, onLinkClick, useLocation } from './router.ts';
 import { applyTheme, ConnectionsScreen, DataScreen, getTheme, GitHubScreen, LogScreen, MoreScreen, PasskeysScreen, WebhooksScreen } from './screens/admin.tsx';
 import { ConsentScreen, LoginScreen, SetupScreen } from './screens/auth.tsx';
-import { DocumentScreen, HistoryScreen, ProjectScreen, ProjectsScreen, RoleScreen, RolesScreen, RulesScreen } from './screens/content.tsx';
+import { DocumentScreen, HistoryScreen, ProjectScreen, ProjectsScreen, RoleScreen, RulesScreen } from './screens/content.tsx';
 import { ReadIndex, ReadItem } from './screens/read.tsx';
 import { ApprovalsScreen, LegacyReviewsRedirect } from './screens/approvals.tsx';
 import { AgentScreen } from './screens/agent.tsx';
+import { AgentsAndRolesScreen } from './screens/agents.tsx';
 import { RoutinesScreen } from './screens/routines.tsx';
 import { OverviewScreen } from './screens/overview.tsx';
 import { MapScreen } from './screens/map.tsx';
@@ -30,7 +31,8 @@ const ROUTES: Route[] = [
   ['/projects', () => <ProjectsScreen />],
   ['/projects/:id', (p) => <ProjectScreen key={p.id} id={p.id!} />],
   ['/documents/:id', (p) => <DocumentScreen key={p.id} id={p.id!} />],
-  ['/roles', () => <RolesScreen />],
+  ['/agents', () => <AgentsAndRolesScreen />],
+  ['/roles', () => <AgentsAndRolesScreen />],
   ['/roles/:id', (p) => <RoleScreen key={p.id} id={p.id!} />],
   ['/agents/:id', (p) => <AgentScreen key={p.id} id={p.id!} />],
   ['/rules', () => <RulesScreen />],
@@ -66,13 +68,16 @@ const MORE: Destination = { href: '/more', label: 'More', icon: 'M5 10a2 2 0 1 1
 const TABS = [OVERVIEW, TASKS, ROUTINES, CHANGES, MORE];
 const DESKTOP = [OVERVIEW, TASKS, PROJECTS, ROUTINES, CHANGES];
 const GROUPS = [
-  ['Content', [['/roles', 'Roles'], ['/rules', 'Working rules'], ['/read', 'Reading']]],
+  ['Content', [['/agents', 'Agents & roles'], ['/rules', 'Working rules'], ['/read', 'Reading']]],
   ['Settings', [['/github', 'GitHub issues'], ['/connections', 'Platforms'], ['/webhooks', 'Webhooks'],
     ['/log', 'Log'], ['/data', 'Export and backups'], ['/passkeys', 'Passkeys']]],
 ] as const;
 
 function within(path: string, href: string): boolean {
   return path === href || (href !== '/' && path.startsWith(`${href}/`));
+}
+function groupActive(path: string, href: string): boolean {
+  return within(path, href) || (href === '/agents' && within(path, '/roles'));
 }
 function isActive(path: string, t: Destination): boolean {
   return within(path, t.href) || !!t.also?.some((href) => within(path, href));
@@ -177,7 +182,7 @@ function Shell({ path }: { path: string }) {
           <div key={title}>
             <div class="side-group">{title}</div>
             {entries.map(([href, label]) => (
-              <a key={href} href={href} class={within(path, href) ? 'on' : ''} aria-current={within(path, href) ? 'page' : undefined}>{label}</a>
+              <a key={href} href={href} class={groupActive(path, href) ? 'on' : ''} aria-current={groupActive(path, href) ? 'page' : undefined}>{label}</a>
             ))}
           </div>
         ))}
