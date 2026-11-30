@@ -31,8 +31,12 @@ Task statuses: `open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled
 | `start` | read | Entry point. Call first in every session, with your agent slug. |
 | `get` | read | One item by id. |
 | `search` | read | Full-text search or a filtered list. |
+| `summary` | read | Exact workspace counts and workload by role and agent. |
 | `save_role` | write | Create or update a role. |
 | `save_agent` | write | Create or update an agent (coordinator / `edit_any` only). |
+| `set_platform_roles` | write | Replace or amend a platform role allow-list (confirmed coordinator or owner). |
+| `set_role_routing` | write | Toggle `routes_tasks` (confirmed coordinator or owner). |
+| `save_platform` | write | Rename a platform or set its sole-agent mode (confirmed coordinator or owner). |
 | `archive_agent` | write, idempotent | Archive an agent (coordinator / `edit_any` only). |
 | `restore_agent` | write, idempotent | Restore an archived agent (coordinator / `edit_any` only). |
 | `save_routine` | write | Create or update a routine (schedule, timezone, status, last run). |
@@ -77,6 +81,14 @@ Input: `type` (an entity type), `id` (not needed for the default working rules; 
 
 Roles include their links and the current instruction; projects include open tasks and documents; routines include schedule, timezone, status, external platform id and last run; tasks include up to 100 dependencies and 100 subtasks (`more_dependencies` and `more_subtasks` count the rest) and the newest 10 comments (oldest first), with `comments_total` and `comments_cursor`: pass it as `cursor` for the 10 before them; documents include the current body. `get` of a role, project, document or rules set also includes `open_review_comments` (up to 10 open or answered comments), `more_open_review_comments` and `open_review_comments_total`. `type: review_comment` returns one comment and its replies.
 
+`get` with `type: "agent"` accepts an agent id or slug. The active directory is visible to agents, as in `start`. It includes the record revision, platform name and active flag, usable roles, and up to 50 open tasks each assigned to or claimed by the agent. The owner or a confirmed coordinator can also see archived agents, unavailable platforms, the platform's stable connection id, all assigned roles with their `usable` status, the last checkpoint, and up to 20 recent event summaries (no event payloads). Ordinary callers do not see connection ids, checkpoints, or recent events in this view. The `start` response is unchanged.
+
+`get` with `type: "platform"` lists approved connections as `{ platforms: [...] }`; pass a connection `id` for one object. Each entry contains `id`, `name`, `revoked`, confirmed `roles` (id, slug, name), and `sole_agent`. Draft role suggestions are not included. An MCP caller must pass `claimed_role` for a coordinator role confirmed on its platform and `agent` if it acts as a named agent. The same check applies in all enforcement modes. No OAuth details are exposed beyond the connection id needed by `save_agent`.
+
+For `get` with `type: "task"`, `dependents` lists up to 100 tasks that depend on this task,
+with ID, title and status; `more_dependents` reports the remainder. An active task does not
+list archived dependents. For an archived task, both active and archived dependents can appear.
+
 ### `search`
 
 Input: `query` (optional full-text query), `types` (any of `role`, `project`, `document`, `task`, `issue`, `routine`, `review_comment`; default all of them), `status` (task statuses), `role`, `project`, `include_archived`, `limit`, `cursor`.
@@ -85,9 +97,27 @@ Working rules and checkpoints are not searched, and asking for them is an error:
 
 With a query, results are ranked by SQLite FTS5 relevance with a short snippet, where each matched word or phrase is marked once in square brackets (words separated only by spaces or punctuation count as one phrase). `total` counts the matches; when `total_exact` is `false`, the search stopped early (the page was full, or a very common query hit the work limit per request) and `total` is a lower bound. Without a query, it lists items by most recent update, filtered by the other fields. Archived items are left out unless `include_archived` is true.
 
+Explicitly include `"agent"` in `types` to search agent names and slugs; agent results are not included by default. Query matches are case-insensitive substrings, listed before ordinary full-text hits in a mixed query. For archived agents, pass `include_archived: true` and the same confirmed coordinator credentials as for `get`. Normal callers see only the active directory.
+
+Set `include_dependencies: true` to add a `depends_on` array of prerequisite IDs to each
+task result on the returned page, including an empty array when a task has none.
+Like task `get`, these IDs can refer to prerequisites outside the page, including archived
+prerequisites. The flag does not affect matching, visibility or pagination.
+
 Like `changes`, a page ends with `has_more` and `next_cursor`: while `has_more` is true, pass `next_cursor` to read on; otherwise `has_more` is false and `next_cursor` is `null`. If `total_exact` is also `false`, the search stopped early and there may be more matches: narrow the query or the filters to find them.
 
 `for_agent` (an agent slug) narrows the result to tasks addressed to that agent or taken by it; other types have no agent and are left out. It combines with `query`, `role`, `project` and `status`. An unknown agent is `invalid`.
+
+### `summary`
+
+`summary` needs no arguments. It returns exact workspace totals and task counts by status,
+the same capped project and recent-run previews as the dashboard, open/answered review counts,
+and `workload.roles` / `workload.agents` keyed by slug. Missing workload keys mean zero.
+Open work follows the addressee; in-progress work follows the recorded claimant, or the
+addressee when no claimant is recorded. Archived tasks and routines are excluded.
+Agent totals and workload use active registry visibility, matching `search` with `types: ["agent"]`;
+optionally pass your confirmed coordinator `claimed_role` and `agent` for coordinator visibility.
+The tool is read-only, records no events, and never returns owner attention or connection details.
 
 ### `save_role`
 
@@ -103,21 +133,29 @@ The instruction is versioned. Edits to instructions are highlighted to the owner
 
 Input: `id` and `rev` (omit `id` to create; both required to update), `name`, `slug` (optional on create; cannot be changed later), `platform` (an approved, non-revoked platform of this workspace; the connection id; required on create; an update is also refused if the agent's current platform is revoked), `roles` (optional; a full list of role slugs or ids, which replaces the agent's roles; omit on an update to leave them unchanged), `claimed_role`, `agent`, `idempotency_key` (required on create: a retry with the same key returns the same agent and does not create a duplicate).
 
-Only a role marked as allowed to edit any item (the coordinator) may call this, or the owner in the dashboard. The coordinator check applies in warning mode as well as once enforcement is on: the claimed role must be on this connection's confirmed allow-list, and a named agent must be allowed to take it; otherwise the call is refused and nothing is written. A role is accepted only if the owner has already confirmed it for that platform. Roles with `edit_any` or `routes_tasks` cannot be assigned or removed through this tool; those stay owner-only in the dashboard. There are no separate `assign_role` or `remove_role` tools.
+Only a role marked as allowed to edit any item (the coordinator) may call this, or the owner in the dashboard. The coordinator check applies in warning mode as well as once enforcement is on: the claimed role must be on this connection's confirmed allow-list, and a named agent must be allowed to take it; otherwise the call is refused and nothing is written. Roles must be confirmed for that platform. A coordinator can change `routes_tasks` assignments but cannot add or remove `edit_any` assignments or move an agent holding `edit_any` to another platform. There are no separate `assign_role` or `remove_role` tools.
 
 ### `archive_agent`
 
 Input: `id` (agent id or slug), `claimed_role`, `agent`.
 
-Archives the agent: it is hidden from `start` and from routing, and keeps its history and slug. Only a role marked as allowed to edit any item (the coordinator) may call this. The coordinator check applies in warning mode as well as once enforcement is on. An agent that holds a role with `edit_any` or `routes_tasks` cannot be archived through this tool (including another coordinator, or the acting agent itself); that stays owner-only in the dashboard. Calling it again when the agent is already archived changes nothing.
+Archives the agent: it is hidden from `start` and from routing, and keeps its history and slug. Only a role marked as allowed to edit any item (the coordinator) may call this. The coordinator check applies in warning mode as well as once enforcement is on. Archiving a holder of `edit_any` or `routes_tasks` returns a warning. The caller cannot archive itself; name the acting agent to archive another agent on the same platform. The owner interface has no archive or restore action for agents. Calling it again when the agent is already archived changes nothing.
 
 ### `restore_agent`
 
 Input: `id` (agent id or slug), `claimed_role`, `agent`.
 
-Restores an archived agent so it is visible in `start` and routing again. Only a role marked as allowed to edit any item (the coordinator) may call this. The coordinator check applies in warning mode as well as once enforcement is on. An agent that holds a role with `edit_any` or `routes_tasks` cannot be restored through this tool; that stays owner-only in the dashboard. Calling it again when the agent is not archived changes nothing.
+Restores an archived agent so it is visible in `start` and routing again. Only a role marked as allowed to edit any item (the coordinator) may call this. The coordinator check applies in warning mode as well as once enforcement is on. Restoring a holder of `edit_any` or `routes_tasks` returns a warning and does not add roles. The owner interface has no archive or restore action for agents. Calling it again when the agent is not archived changes nothing.
 
 There is no MCP tool that deletes an agent. Permanent delete stays owner-only in the dashboard.
+
+### Coordinator platform writes
+
+- `set_platform_roles`: pass a platform ID as `platform`, a replacement `roles` list or `add` / `remove` arrays of role slugs or IDs, and optionally `confirm` (otherwise preserve current confirmation). Returns `role_ids`, `confirmed`, and `agent_roles_removed`. Only the owner can change membership or activation of `edit_any` roles.
+- `set_role_routing`: pass role `id` (ID or slug) and `routes_tasks`. It never changes `edit_any`.
+- `save_platform`: pass platform `id`, and `name`, `sole_agent`, or both. Sole-agent mode needs exactly one active agent. Changes to implicit identity on a platform with any `edit_any` role are owner-only; this includes indirect changes caused by creating, moving, archiving, or restoring agents. Authentication and revocation are not exposed.
+- The three tools require a claimed role with confirmed `edit_any` and a valid acting agent when named, even in warning mode.
+
 
 ### `save_routine`
 
@@ -183,6 +221,14 @@ Input: `type` (`rules`, `role`, `project` or `document`), `id` (not needed for t
 - `get`: the full text of version `number`.
 - `compare`: a line-by-line diff from version `from` to version `to`. `from: 0` compares with an empty text.
 
+Use `versions` with `type: "role_setup_notes"` and a role ID or slug to read the setup-notes
+history, newest first. It supports `action: "list"` (the default) and an optional smaller
+`limit`, up to the owner view's 50-entry cap. `history` uses the same fields as the owner
+view: entry ID, body, actor kind, connection display name, claimed role, and timestamp.
+History starts when setup-note tracking was added; it does not include credentials or
+connection internals. Keep secrets out of setup notes themselves. Existing role-instruction
+history and rollback are unchanged.
+
 ### `rollback`
 
 Input: `type`, `id`, `to_version`, `rev` (optional conflict check), `note`, `claimed_role`.
@@ -221,4 +267,6 @@ The change log accepts exact `action`, `actor_kind` (`owner`, `agent`, or `syste
 
 ### `rollback_event`
 
-Supply `event_id` from `changes`, plus the acting role/agent when required. The initial compensating-write support is limited to task priority, due date, parent, and dependency changes; agent role-list changes; and archive/restore operations on workspace items. Mixed or unsupported changes are rejected. Existing item permissions apply, and newer values are never overwritten when they differ from the event. The original entry is unchanged; the new one points to it with `reverts_event_id`. Use the existing `rollback` tool for versioned text. Authentication changes, purge, and secrets are not reversed through the audit log.
+The owner Log is the only place to compensate coordinator settings or agent-management events. It restores a supported change only if its receipt is complete and the current platform and agent state still agree.
+
+Supply `event_id` from `changes`, plus the acting role/agent when required. The initial compensating-write support is limited to task priority, due date, parent, and dependency changes; and archive/restore operations on workspace items. Mixed or unsupported changes are rejected. Existing item permissions apply, and newer values are never overwritten when they differ from the event. The original entry is unchanged; the new one points to it with `reverts_event_id`. Use the existing `rollback` tool for versioned text. Authentication changes, purge, and secrets are not reversed through the audit log.

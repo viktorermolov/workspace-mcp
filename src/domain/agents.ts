@@ -1,5 +1,5 @@
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
-import { actorHasEditAny, agentMayTake, isRoleAllowedForConnection, roleByRef } from './access.ts';
+import { addWarning, agentMayTake, assertCanManageAgents, assertMayChangeSoleAgent, isRoleAllowedForConnection, roleByRef, soleAgent } from './access.ts';
 import { checkLen, checkRev, DomainError, idempotent, invalid, LIMITS, newId, notFound, recordEvent, slugify, type Actor } from './core.ts';
 
 /**
@@ -64,6 +64,7 @@ function agentSnapshot(db: DB, a: AgentRow) {
   return {
     name: v.name,
     platform: v.platform?.name ?? null,
+    platform_id: v.platform?.id ?? null,
     roles: v.roles.map((r) => r.slug),
     state: v.archived ? 'archived' : 'active',
   };
@@ -111,66 +112,26 @@ function ownerOnly(actor: Actor): void {
   if (actor.kind !== 'owner') throw new DomainError('forbidden', 'only the owner can create, change or remove agents');
 }
 
-/**
- * The owner, or a connection whose claimed role has edit_any (the coordinator).
- * In any enforcement mode the claimed role must be on this connection's confirmed
- * list, and a named acting agent (when one is passed) must be allowed to take it.
- * Warn mode must not let a spoofed coordinator claim through.
- */
-export function assertCanManageAgents(db: DB, actor: Actor, agentRef?: string): void {
-  if (actor.kind === 'owner') return;
-  if (!actorHasEditAny(db, actor)) {
-    throw new DomainError('forbidden', 'only the owner or a role marked as allowed to edit any item can create, change, archive or restore agents');
-  }
-  const role = roleByRef(db, actor.memberId, actor.role!, true);
-  if (!role || role.archived_at || role.edit_any !== 1) {
-    throw new DomainError('forbidden', 'only the owner or a role marked as allowed to edit any item can create, change, archive or restore agents');
-  }
-  if (!actor.connectionId || !isRoleAllowedForConnection(db, actor.connectionId, role.id)) {
-    const confirmed = actor.connectionId ? get(db, 'SELECT 1 FROM connection WHERE client_id = ? AND roles_confirmed_at IS NOT NULL', actor.connectionId) : undefined;
-    const message = confirmed
-      ? `role "${role.slug}" is not on this connection's confirmed allow-list`
-      : `role "${role.slug}" is not on a confirmed allow-list for this connection (a suggested list, if any, has no effect until the owner confirms it)`;
-    throw new DomainError('forbidden', message);
-  }
-  const ref = (agentRef ?? actor.agent)?.trim();
-  if (!ref) return;
-  const a = get<{ id: string; slug: string; client_id: string | null; archived_at: string | null }>(
-    db,
-    'SELECT id, slug, client_id, archived_at FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)',
-    actor.memberId,
-    ref,
-    ref,
-  );
-  if (!a) throw new DomainError('forbidden', `agent not found: ${ref}`);
-  if (a.archived_at) throw new DomainError('forbidden', `agent "${a.slug}" is archived`);
-  if (a.client_id !== actor.connectionId) throw new DomainError('forbidden', `agent "${a.slug}" does not run on this platform`);
-  if (!agentMayTake(db, a.id, role.id)) {
-    throw new DomainError(
-      'forbidden',
-      `agent "${a.slug}" may not take the role "${role.slug}"; the owner sets an agent's roles, within the roles confirmed for its platform, on the Platforms screen`,
-    );
-  }
-}
+export { assertCanManageAgents };
 
-function roleIsPrivileged(db: DB, roleId: string): boolean {
+function roleHasEditAny(db: DB, roleId: string): boolean {
   const r = get<{ edit_any: number; routes_tasks: number }>(db, 'SELECT edit_any, routes_tasks FROM role WHERE id = ?', roleId);
-  return !!r && (r.edit_any === 1 || r.routes_tasks === 1);
+  return r?.edit_any === 1;
 }
 
 /**
- * A coordinator may not add or remove a role that has edit_any or routes_tasks; those stay
+ * A coordinator may not add or remove a role that has edit_any; those stay
  * owner-only in the dashboard. Keeping an already-held privileged role is allowed.
  */
 function assertPrivilegedRolesUnchanged(db: DB, actor: Actor, heldIds: Set<string>, next: { id: string; slug: string }[]): void {
   if (actor.kind === 'owner') return;
   const nextIds = new Set(next.map((r) => r.id));
-  const added = next.filter((r) => !heldIds.has(r.id) && roleIsPrivileged(db, r.id)).map((r) => r.slug);
-  const removed = [...heldIds].filter((id) => !nextIds.has(id) && roleIsPrivileged(db, id));
+  const added = next.filter((r) => !heldIds.has(r.id) && roleHasEditAny(db, r.id)).map((r) => r.slug);
+  const removed = [...heldIds].filter((id) => !nextIds.has(id) && roleHasEditAny(db, id));
   const removedSlugs = removed.map((id) => get<{ slug: string }>(db, 'SELECT slug FROM role WHERE id = ?', id)?.slug ?? id);
   const bad = [...added, ...removedSlugs];
   if (bad.length) {
-    throw new DomainError('forbidden', `roles with edit_any or routes_tasks can only be assigned or removed by the owner in the dashboard: ${bad.join(', ')}`, { roles: bad });
+    throw new DomainError('forbidden', `roles with edit_any can only be assigned or removed by the owner in the dashboard: ${bad.join(', ')}`, { roles: bad });
   }
 }
 
@@ -205,12 +166,14 @@ function assertOnPlatform(db: DB, platform: { client_id: string; name: string },
  * joins, leaves or is removed. From then on a call that names nobody is nobody's again, so nothing is
  * written under the wrong agent, and the owner marks the platform again if it is still true.
  */
-function endSoleAgent(db: DB, actor: Actor, clientId: string | null): void {
-  if (!clientId) return;
-  const c = get<{ name: string; sole_agent: number }>(db, 'SELECT name, sole_agent FROM connection WHERE client_id = ?', clientId);
-  if (c?.sole_agent !== 1) return;
+function endSoleAgent(db: DB, actor: Actor, clientId: string | null) {
+  if (!clientId) return [];
+  const c = get<{ sole_agent: number }>(db, 'SELECT sole_agent FROM connection WHERE client_id = ? AND member_id = ?', clientId, actor.memberId);
+  if (c?.sole_agent !== 1) return [];
+  assertMayChangeSoleAgent(db, actor, clientId);
+  const priorAgent = soleAgent(db, clientId)?.id;
   run(db, 'UPDATE connection SET sole_agent = 0 WHERE client_id = ?', clientId);
-  recordEvent(db, actor, 'connection', clientId, 'connection.sole_agent_updated', `The agents of "${c.name}" changed: calls that name no agent no longer count as its one agent`, { sole_agent: false });
+  return [{ platform_id: clientId, before: { sole_agent: true, ...(priorAgent ? { agent_id: priorAgent } : {}) }, after: { sole_agent: false } }];
 }
 
 function setRoles(db: DB, agentId: string, roles: { id: string }[]): void {
@@ -261,9 +224,9 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
         if (findAgent(db, actor.memberId, slug)) throw new DomainError('conflict', `an agent with slug "${slug}" already exists`);
         if (slugHasHistory(db, actor.memberId, slug)) throw new DomainError('conflict', `the slug "${slug}" belonged to a removed agent and its history is recorded under it; choose another slug`);
         const roles = resolveRoles(db, actor.memberId, input.roles ?? []);
-        assertOnPlatform(db, platform, roles);
         assertPrivilegedRolesUnchanged(db, actor, new Set(), roles);
-        endSoleAgent(db, actor, platform.client_id);
+        assertOnPlatform(db, platform, roles);
+        const sideEffects = endSoleAgent(db, actor, platform.client_id);
         const id = newId('agt');
         const at = now();
         run(db, 'INSERT INTO agent (id, member_id, client_id, slug, name, rev, created_at, updated_at) VALUES (?,?,?,?,?,1,?,?)', id, actor.memberId, platform.client_id, slug, input.name.trim(), at, at);
@@ -275,7 +238,7 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
           platform: platform.name,
           roles: roles.map((r) => r.slug),
           before: { name: null, platform: null, roles: [], state: 'none' },
-          after,
+          after, ...(sideEffects.length ? { platform_side_effects: sideEffects } : {}),
         });
         return agentView(db, created);
       });
@@ -307,12 +270,15 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
         ? requirePlatform(db, actor.memberId, a.client_id, actor.kind !== 'owner' ? true : false)
         : undefined;
     const held = agentRoles(db, a.id);
+    const sideEffects: ReturnType<typeof endSoleAgent> = [];
+    if (moved && actor.kind !== 'owner' && held.some((role) => roleHasEditAny(db, role.id))) {
+      throw new DomainError('forbidden', 'only the owner can move an agent that holds edit_any to another platform');
+    }
     if (moved) {
       sets.push('client_id = ?');
       vals.push(platform!.client_id);
       changed.push('platform');
-      endSoleAgent(db, actor, platform!.client_id);
-      endSoleAgent(db, actor, a.client_id);
+      sideEffects.push(...endSoleAgent(db, actor, platform!.client_id), ...endSoleAgent(db, actor, a.client_id));
       // On a new platform every role must be confirmed there, also the ones the agent keeps.
       if (input.roles === undefined) assertOnPlatform(db, platform!, held.filter((r) => !r.archived_at));
     }
@@ -345,7 +311,7 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
       platform: view.platform?.name ?? null,
       roles: view.roles.map((r) => r.slug),
       before,
-      after,
+      after, ...(sideEffects.length ? { platform_side_effects: sideEffects } : {}),
       ...audit,
     });
     return view;
@@ -353,25 +319,22 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
 }
 
 /** Soft-archive or restore an agent. Hidden from start and routing while archived; slug and history are kept. */
-export function setAgentArchived(db: DB, actor: Actor, ref: string, archived: boolean) {
+export function setAgentArchived(db: DB, actor: Actor, ref: string, archived: boolean, audit?: { reverts_event_id: number }) {
   assertCanManageAgents(db, actor);
   return tx(db, () => {
     const a = requireAgent(db, actor.memberId, ref);
-    // Archiving or restoring an agent that holds a privileged role would remove or
-    // return that privilege; over MCP that stays owner-only, like the role freeze.
+    if (archived && actor.kind !== 'owner' && (actor.agent === a.slug || (!actor.agent && a.client_id && a.client_id === actor.connectionId))) {
+      throw new DomainError('forbidden', 'a coordinator cannot archive itself; name the acting agent to archive another agent on the same platform');
+    }
     if (actor.kind !== 'owner') {
-      const privileged = agentRoles(db, a.id).filter((r) => roleIsPrivileged(db, r.id));
-      if (privileged.length) {
-        throw new DomainError(
-          'forbidden',
-          `an agent that holds a role with edit_any or routes_tasks can only be archived or restored by the owner in the dashboard: ${privileged.map((r) => r.slug).join(', ')}`,
-          { roles: privileged.map((r) => r.slug) },
-        );
-      }
+      const roles = all<{ slug: string }>(db, `SELECT r.slug FROM role r JOIN agent_role ar ON ar.role_id = r.id
+        WHERE ar.agent_id = ? AND (r.edit_any = 1 OR r.routes_tasks = 1) ORDER BY r.slug`, a.id);
+      if (roles.length) addWarning({ code: 'privileged_agent', message: `This agent holds coordinator or routing roles: ${roles.map((r) => r.slug).join(', ')}` });
     }
     if (!!a.archived_at === archived) return { ...agentView(db, a), unchanged: true };
     const before = agentSnapshot(db, a);
-    if (archived) endSoleAgent(db, actor, a.client_id);
+    // An active sole agent is affected only by archiving it or by restoring another.
+    const sideEffects = endSoleAgent(db, actor, a.client_id);
     run(db, 'UPDATE agent SET archived_at = ?, rev = rev + 1, updated_at = ? WHERE id = ?', archived ? now() : null, now(), a.id);
     const updated = requireAgent(db, actor.memberId, a.id);
     const view = agentView(db, updated);
@@ -381,7 +344,8 @@ export function setAgentArchived(db: DB, actor: Actor, ref: string, archived: bo
       platform: view.platform?.name ?? null,
       roles: view.roles.map((r) => r.slug),
       before,
-      after,
+      after, ...(sideEffects.length ? { platform_side_effects: sideEffects } : {}),
+      ...audit,
     });
     return view;
   });
@@ -392,9 +356,9 @@ export function deleteAgent(db: DB, actor: Actor, ref: string) {
   ownerOnly(actor);
   return tx(db, () => {
     const a = requireAgent(db, actor.memberId, ref);
-    endSoleAgent(db, actor, a.client_id);
+    const sideEffects = endSoleAgent(db, actor, a.client_id);
     run(db, 'DELETE FROM agent WHERE id = ?', a.id);
-    recordEvent(db, actor, 'agent', a.id, 'agent.deleted', `Agent "${a.name}" removed`, { slug: a.slug });
+    recordEvent(db, actor, 'agent', a.id, 'agent.deleted', `Agent "${a.name}" removed`, { slug: a.slug, ...(sideEffects.length ? { platform_side_effects: sideEffects } : {}) });
     return { id: a.id, deleted: true };
   });
 }
@@ -411,7 +375,7 @@ export function agentSelf(db: DB, memberId: string, ref: string) {
  * Everything the owner wants to see about one agent on its page: the record, the open tasks addressed
  * to it or claimed by it, its last checkpoint and what it changed most recently. Read-only.
  */
-export function agentOverview(db: DB, memberId: string, ref: string) {
+export function agentOverview(db: DB, memberId: string, ref: string, includeHistory = true) {
   const a = requireAgent(db, memberId, ref);
   const task = (t: { id: string; title: string; status: string; role: string | null; project: string | null }) => t;
   const cols = `t.id, t.title, t.status, r.slug AS role, p.slug AS project FROM task t LEFT JOIN role r ON r.id = t.role_id LEFT JOIN project p ON p.id = t.project_id`;
@@ -424,19 +388,19 @@ export function agentOverview(db: DB, memberId: string, ref: string) {
     a.slug,
     a.id,
   ).map(task);
-  const checkpoint = get<{ id: string; done: string; stopped_at: string; next: string; created_at: string; role: string; project: string | null }>(
+  const checkpoint = includeHistory ? get<{ id: string; done: string; stopped_at: string; next: string; created_at: string; role: string; project: string | null }>(
     db,
     `SELECT c.id, c.done, c.stopped_at, c.next, c.created_at, r.slug AS role, p.slug AS project FROM checkpoint c
      JOIN role r ON r.id = c.role_id LEFT JOIN project p ON p.id = c.project_id
      WHERE c.member_id = ? AND c.agent = ? ORDER BY c.created_at DESC, c.rowid DESC LIMIT 1`,
     memberId,
     a.slug,
-  );
-  const recent = all<{ id: number; at: string; claimed_role: string | null; entity_type: string; entity_id: string | null; action: string; summary: string }>(
+  ) : undefined;
+  const recent = includeHistory ? all<{ id: number; at: string; claimed_role: string | null; entity_type: string; entity_id: string | null; action: string; summary: string }>(
     db,
     'SELECT id, at, claimed_role, entity_type, entity_id, action, summary FROM event WHERE member_id = ? AND agent = ? ORDER BY id DESC LIMIT 20',
     memberId,
     a.slug,
-  );
+  ) : [];
   return { ...agentView(db, a), tasks_for_agent: addressed, tasks_claimed: claimed, last_checkpoint: checkpoint ?? null, recent };
 }

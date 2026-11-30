@@ -11,6 +11,7 @@
 ## Remaining coverage
 
 - Existing connection repair/transfer maintenance and automatic role prefill rely on legacy event formats or internal reconciliation. They are not a complete per-field change history.
+- The owner can compensate recorded coordinator platform settings, routing, allow-lists, and agent changes from the log. A complete receipt and matching current values are required. Creation is compensated by archiving, not deleting. Restoring an implicit single-agent setting requires the same recorded agent; dropped assignments require the recorded agent revision. Old receipts missing those facts are retained but are not automatically reversible.
 - Selective rollback covers versioned content and supported task, role-list and archival mutations. Credential rotation, destructive mirror/webhook removal and restore are not reversible through the audit log.
 - A manual GitHub sync emits one result receipt without logging upstream errors or content. Scheduled mirror refreshes retain their existing role-assignment events, not per-issue mirror diffs.
 - Better Auth commits and filesystem replacements are external boundaries. Recording the audit receipt after success is not a distributed transaction across those changes and SQLite.
