@@ -4,9 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- MCP `versions` can list a role’s setup-notes history by role ID or slug. (#239)
+- MCP task reads include reverse dependencies, and search can opt in to prerequisite IDs for task results. (#238)
+- MCP `summary` reads exact workspace counts, routine previews, review counts, and workload per visible role or agent without paging through tasks. (#237)
+
 ### Changed
 
 - Search highlights follow the dashboard’s light and dark palettes. (#241)
+- Publishing now requires a QA PASS status on the exact release commit. Hotfixes use an expedited QA check without bypassing the gate. See [release QA](docs/releases.md#release-qa). (#197)
 
 ## [0.10.0] - 2026-11-29
 
