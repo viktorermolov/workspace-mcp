@@ -86,7 +86,7 @@ const HEADER_SUBTITLE = {
   projects: 'Projects and their documents',
   routines: 'Recurring processes and automation',
   changes: 'Reviews and changes that need your input',
-  roles: 'Who does what',
+  roles: 'Browse workspace agents and roles',
   search: 'Find items across your workspace',
 } as const;
 

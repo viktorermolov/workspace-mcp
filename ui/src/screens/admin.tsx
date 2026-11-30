@@ -1658,7 +1658,7 @@ export function MoreScreen() {
     ['/rules', 'Working rules', 'Shared by every role'],
     ['/read', 'Reading', 'Rendered rules, instructions and documents'],
     ['/map', 'Map', 'Roles and how they work together'],
-    ['/roles', 'Roles', 'Who does what'],
+    ['/agents', 'Agents & roles', 'Who does what'],
     ['/projects', 'Projects and documents', 'Descriptions, specs, notes'],
     ['/github', 'GitHub issues', 'Read-only mirror'],
     ['/connections', 'Platforms', 'AI platforms with access, and their agents'],

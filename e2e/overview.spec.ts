@@ -149,7 +149,8 @@ test('Overview progress, routine links and shared workspace page headers', async
         ['/', 'Overview', '', '/'], ['/tasks', 'Tasks', 'New task', '/tasks'],
         ['/projects', 'Projects and documents', 'New project', '/projects'],
         ['/routines', 'Routines', 'New routine', '/routines'],
-        ['/changes', 'Approvals', '', '/changes'], ['/roles', 'Roles', 'New role', '/roles'],
+        ['/changes', 'Approvals', '', '/changes'], ['/roles', 'Agents & roles', 'New role', '/agents'],
+        ['/agents', 'Agents & roles', '', '/agents'],
         ['/search', 'Search', '', '/search'],
       ]) {
         await page.goto(server.base + path);
