@@ -23,6 +23,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Search highlights follow the dashboard’s light and dark palettes. (#241)
 - Primary workspace pages share a responsive header with its navigation icon, subtitle and actions. (#271)
 - Publishing now requires a QA PASS status on the exact release commit. Hotfixes use an expedited QA check without bypassing the gate. See [release QA](docs/releases.md#release-qa). (#197)
+- Routines shows filterable status counts and a stable desktop table beside the inspector, with more informative cards on phones. (#274)
 - The UI tree check rejects additional string-to-markup and string-to-code APIs, and requires callback-only timers. (#78)
 
 ### Fixed
