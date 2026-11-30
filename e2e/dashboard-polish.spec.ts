@@ -70,13 +70,14 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
     const list = page.getByRole('region', { name: 'Routine list' });
     const entry = list.getByRole('link', { name: /Daily build check/ });
     await expect(entry).toBeVisible();
-    const active = entry.getByText('Active', { exact: true });
-    expect(await active.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(121, 215, 169)');
-    const columns = page.locator('.routine-columns');
-    if (phone) await expect(columns).toBeHidden();
+    const table = list.getByRole('table', { name: 'Routines' });
+    const entryRow = phone ? entry : table.getByRole('row', { name: /Daily build check/ });
+    await expect(entryRow.getByText('Active', { exact: true })).toHaveCSS('color', 'rgb(121, 215, 169)');
+    const columns = table.getByRole('columnheader');
+    if (phone) await expect(table).toHaveCount(0);
     else {
-      await expect(columns).toBeVisible();
-      await expect(columns.locator('span')).toHaveText(['Name', 'Role', 'Schedule', 'Status', 'Last run']);
+      await expect(table).toBeVisible();
+      await expect(columns).toHaveText(['Name', 'Role', 'Schedule', 'Status', 'Last run']);
     }
     await checkWidth();
     await entry.click();
@@ -94,6 +95,9 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
     } else {
       await expect(up).toBeHidden();
       await expect(list).toBeVisible();
+      await expect(table).toBeVisible();
+      await expect(entry).toHaveAttribute('aria-current', 'page');
+      await expect(columns).toHaveText(['Name', 'Role', 'Status', 'Last run']);
       await expect(title).toHaveCSS('margin-top', '0px');
       await checkWidth();
     }
@@ -148,14 +152,17 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
         await expect(page.getByRole('heading', { name: heading, exact: true, level: 1 })).toBeVisible();
         if (screen === 'kanban') {
           await page.getByRole('button', { name: 'Kanban', exact: true }).click();
+          if (phone) {
+            await page.getByRole('group', { name: 'Kanban statuses' }).getByRole('button', { name: /^blocked 1$/i }).click();
+          }
           await expect(page.getByRole('region', { name: 'blocked', exact: true }).locator('.status-pill')).toBeVisible();
           await assertContrast('.task-board-lane[aria-label="blocked"] .status-pill', 'body');
           if (phone) await expect(page.getByRole('combobox', { name: 'Status', exact: true })).toHaveCSS('font-size', '16px');
         }
         if (screen === 'routines') {
-          await expect(page.locator('.routine-status .status-pill svg[aria-hidden="true"]').first()).toBeVisible();
-          await assertContrast('.routine-status .badge-ok', 'body');
-          await assertContrast('.routine-status .badge-warn', 'body');
+          await expect(page.locator('.routine-status .status-pill:visible svg[aria-hidden="true"]').first()).toBeVisible();
+          await assertContrast('.routine-status .badge-ok:visible', 'body');
+          await assertContrast('.routine-status .badge-warn:visible', 'body');
           await assertContrast('.routine-layout .btn-primary', 'body');
         }
         if (screen === 'approvals') await assertContrast('.approvals-tabs a[aria-current]', 'body');
@@ -168,7 +175,7 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
         await expect(page.locator(`${nav} a.on`)).toHaveCSS('color', 'rgb(255, 255, 255)');
         if (light && screen === 'routines') {
           await expect(page.locator('.routine-layout .btn-primary').first()).toHaveCSS('background-color', 'rgb(91, 63, 214)');
-          await expect(page.locator('.routine-status .badge-ok').first()).toHaveCSS('color', 'rgb(22, 100, 59)');
+          await expect(page.locator('.routine-status .badge-ok:visible').first()).toHaveCSS('color', 'rgb(22, 100, 59)');
         }
         await checkWidth();
         if (phone) {
@@ -180,6 +187,19 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
         }
       }
     }
+    await test.step('Appearance theme choices have a 44px tap target', async () => {
+      await page.goto(server.base + '/more');
+      const theme = page.getByRole('radiogroup', { name: 'Theme' });
+      for (const name of ['System', 'Light', 'Dark']) {
+        const option = theme.getByRole('radio', { name, exact: true });
+        await expect(option).toBeVisible();
+        expect((await option.boundingBox())!.height, name).toBeGreaterThanOrEqual(44);
+        await option.click();
+        await expect(option).toHaveAttribute('aria-checked', 'true');
+        await assertContrast('.segmented [aria-checked=true]', 'body');
+        await checkWidth();
+      }
+    });
   } finally {
     await server.close();
   }
