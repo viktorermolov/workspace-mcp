@@ -1,7 +1,7 @@
 name: release
 
-# Releases happen by merging, with nobody at a computer: every push to master (and a manual run on master)
-# checks whether package.json names a version that CHANGELOG.md has a section for and that is not released
+# Releases happen by merging, with nobody at a computer: every push to master, and a workflow_dispatch
+# on master, checks whether package.json names a version that CHANGELOG.md has a section for and that is not released
 # yet. If so, this run releases that exact commit; otherwise it ends after the guard. In order:
 #   guard    the run is on master; if the package.json version is already released, the run ends here;
 #            otherwise it needs CHANGELOG notes, a matching package-lock.json, and no git tag elsewhere
@@ -18,7 +18,7 @@ name: release
 on:
   push:
     branches: [master]
-  workflow_dispatch:
+  workflow_dispatch: # ref master; GITHUB_SHA is that branch's tip and authorize checks it
 
 permissions:
   contents: read
@@ -76,6 +76,7 @@ jobs:
             || fail "package.json names ${VERSION}, which is not released, but CHANGELOG.md has no non-empty section \"## [${VERSION}]\"."
           LOCK="$(node -p 'const l=require("./package-lock.json"); l.version + " " + l.packages[""].version')"
           [ "$LOCK" = "${VERSION} ${VERSION}" ] || fail "package-lock.json has version ${LOCK}, expected ${VERSION}."
+          # On a master push or a workflow_dispatch of master, GITHUB_SHA is the master head.
           node scripts/release-qa.ts authorize "$GITHUB_SHA"
           if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
             COMMIT="$(git rev-parse "refs/tags/${TAG}^{commit}")"

@@ -5,7 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { QA_CONTEXT, QA_LOGIN, qaCommentStatus, qaShaOnPull, type QaVerdictComment } from '../scripts/release-qa.ts';
+import { QA_CONTEXT, QA_LOGIN, autoDispatchRelease, qaCommentStatus, qaShaOnPull, type QaVerdictComment } from '../scripts/release-qa.ts';
+import { Buffer } from 'node:buffer';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -57,6 +58,17 @@ test('a verdict SHA is only the pull request head or its merge commit', () => {
   assert.equal(qaShaOnPull(sha, null), false, 'plain issue');
 });
 
+test('automatic release dispatch allows 0.x and refuses 1.0.0 and later', () => {
+  assert.equal(autoDispatchRelease('0.11.0'), true, '0.x');
+  assert.equal(autoDispatchRelease('0.12.0'), true, 'later 0.x');
+  assert.equal(autoDispatchRelease('1.0.0'), false, '1.0.0');
+  assert.equal(autoDispatchRelease('2.0.0'), false, 'higher major');
+  assert.equal(autoDispatchRelease('1.0.0-rc.1'), false, 'prerelease');
+  for (const version of ['', '1', '1.0', 'v1.0.0', '01.0.0', 'not-a-version']) {
+    assert.throws(() => autoDispatchRelease(version), /not a SemVer version/, version || 'empty');
+  }
+});
+
 test('record writes the release status for a PASS and a later FAIL, and ignores every other comment', () => {
   const dir = mkdtempSync(join(tmpdir(), 'workspace-release-qa-comment-'));
   const writes = join(dir, 'writes');
@@ -67,11 +79,13 @@ printf '%s\\n' "$*" >> "$GH_WRITES"
 case "$*" in
   *"--method POST"*) cat >> "$GH_WRITES"; printf '%s\\n' '{}' ;;
   *"/pulls/"*) printf '%s\\n' "$GH_PULL" ;;
+  *"/commits/master"*) printf '%s\\n' "$GH_MASTER" ;;
   *) exit 2 ;;
 esac
 `, { mode: 0o755 });
     const openPull = JSON.stringify({ head: { sha }, merge_commit_sha: null });
     const mergedPull = JSON.stringify({ head: { sha }, merge_commit_sha: merge, merged: true });
+    const otherTip = JSON.stringify({ sha: older });
     const posts = () => (readFileSync(writes, 'utf8').match(/--method POST/g) ?? []).length;
     const run = (overrides: Partial<QaVerdictComment>, pull = openPull, issue: { number?: string; pullUrl?: string } = {}) => {
       const verdict = comment(overrides);
@@ -89,18 +103,22 @@ esac
           QA_COMMENT_UPDATED: verdict.updatedAt,
           QA_COMMENT_NUMBER: issue.number ?? '324',
           QA_COMMENT_PULL_URL: issue.pullUrl ?? 'https://api.github.com/repos/example/workspace-mcp/pulls/324',
+          GH_MASTER: otherTip,
         },
       });
     };
     const accepted = run({});
     assert.equal(accepted.status, 0, accepted.stderr);
     assert.match(accepted.stdout, new RegExp(`Recorded ${QA_CONTEXT} success for ${sha}`));
+    assert.doesNotMatch(accepted.stdout, /Dispatched/);
     const failed = run({ body: `## QA FAIL @ ${sha}\n` });
     assert.equal(failed.status, 0, failed.stderr);
     assert.match(failed.stdout, new RegExp(`Recorded ${QA_CONTEXT} failure for ${sha}`));
+    assert.doesNotMatch(failed.stdout, /Dispatched/);
     const merged = run({ body: `## QA PASS @ ${merge}\n` }, mergedPull);
     assert.equal(merged.status, 0, merged.stderr);
     assert.match(merged.stdout, new RegExp(`Recorded ${QA_CONTEXT} success for ${merge}`), 'merge commit of a merged pull request');
+    assert.doesNotMatch(merged.stdout, /Dispatched/);
     const posted = readFileSync(writes, 'utf8');
     assert.match(posted, new RegExp(`repos/example/workspace-mcp/statuses/${sha}`));
     assert.match(posted, new RegExp(`repos/example/workspace-mcp/statuses/${merge}`));
@@ -138,6 +156,90 @@ esac
   }
 });
 
+test('a PASS on the master tip dispatches release.yml; a FAIL or any other SHA does not', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'workspace-release-qa-dispatch-'));
+  const writes = join(dir, 'writes');
+  try {
+    writeFileSync(join(dir, 'gh'), `#!/bin/sh
+set -eu
+printf '%s\\n' "$*" >> "$GH_WRITES"
+case "$*" in
+  *"--method POST"*) cat >> "$GH_WRITES"; printf '%s\\n' '{}' ;;
+  *"/pulls/"*) printf '%s\\n' "$GH_PULL" ;;
+  *"/commits/master"*) printf '%s\\n' "$GH_MASTER" ;;
+  *"/contents/package.json"*) printf '%s\\n' "$GH_PACKAGE" ;;
+  *) exit 2 ;;
+esac
+`, { mode: 0o755 });
+    const packageFile = (version: string) => JSON.stringify({
+      encoding: 'base64',
+      content: Buffer.from(JSON.stringify({ version }), 'utf8').toString('base64'),
+    });
+    const run = (body: string, pull: object, tip: string, version = '0.11.0') => {
+      writeFileSync(writes, '');
+      return spawnSync(process.execPath, ['scripts/release-qa.ts', 'record'], {
+        encoding: 'utf8',
+        env: {
+          PATH: `${dir}:${process.env.PATH}`,
+          GITHUB_REPOSITORY: 'example/workspace-mcp',
+          GH_WRITES: writes,
+          GH_PULL: JSON.stringify(pull),
+          GH_MASTER: JSON.stringify({ sha: tip }),
+          GH_PACKAGE: packageFile(version),
+          QA_COMMENT_ACTION: 'created',
+          QA_COMMENT_LOGIN: QA_LOGIN,
+          QA_COMMENT_BODY: body,
+          QA_COMMENT_CREATED: when,
+          QA_COMMENT_UPDATED: when,
+          QA_COMMENT_NUMBER: '324',
+          QA_COMMENT_PULL_URL: 'https://api.github.com/repos/example/workspace-mcp/pulls/324',
+        },
+      });
+    };
+    const tipPass = run(`## QA PASS @ ${sha}\n`, { head: { sha }, merge_commit_sha: null }, sha);
+    assert.equal(tipPass.status, 0, tipPass.stderr);
+    assert.match(tipPass.stdout, new RegExp(`Dispatched release.yml on master ${sha}`));
+    const tipPosted = readFileSync(writes, 'utf8');
+    assert.match(tipPosted, /actions\/workflows\/release\.yml\/dispatches/);
+    assert.match(tipPosted, /"ref":"master"/);
+
+    const tipFail = run(`## QA FAIL @ ${sha}\n`, { head: { sha }, merge_commit_sha: null }, sha);
+    assert.equal(tipFail.status, 0, tipFail.stderr);
+    assert.match(tipFail.stdout, /Recorded .* failure/);
+    assert.doesNotMatch(tipFail.stdout, /Dispatched/);
+    assert.doesNotMatch(readFileSync(writes, 'utf8'), /dispatches/);
+
+    const other = run(`## QA PASS @ ${merge}\n`, { head: { sha }, merge_commit_sha: merge, merged: true }, sha);
+    assert.equal(other.status, 0, other.stderr);
+    assert.match(other.stdout, new RegExp(`Recorded ${QA_CONTEXT} success for ${merge}`));
+    assert.doesNotMatch(other.stdout, /Dispatched/);
+    assert.doesNotMatch(readFileSync(writes, 'utf8'), /dispatches/);
+
+    for (const version of ['1.0.0', '2.0.0', '1.0.0-rc.1']) {
+      const refused = run(`## QA PASS @ ${sha}\n`, { head: { sha }, merge_commit_sha: null }, sha, version);
+      assert.equal(refused.status, 0, refused.stderr);
+      assert.match(refused.stdout, new RegExp(`Recorded ${QA_CONTEXT} success for ${sha}`), version);
+      assert.match(refused.stdout, new RegExp(`version ${version} is 1\\.0\\.0 or newer`), version);
+      assert.match(refused.stdout, /manual release dispatch/);
+      assert.doesNotMatch(refused.stdout, /Dispatched release\.yml/);
+      const posted = readFileSync(writes, 'utf8');
+      assert.match(posted, new RegExp(`statuses/${sha}`), version);
+      assert.doesNotMatch(posted, /dispatches/, version);
+    }
+
+    const malformed = run(`## QA PASS @ ${sha}\n`, { head: { sha }, merge_commit_sha: null }, sha, 'not-a-version');
+    assert.notEqual(malformed.status, 0);
+    assert.match(malformed.stdout, new RegExp(`Recorded ${QA_CONTEXT} success for ${sha}`));
+    assert.match(malformed.stderr, /Release not dispatched/);
+    assert.match(malformed.stderr, /not a SemVer version/);
+    const malformedPosted = readFileSync(writes, 'utf8');
+    assert.match(malformedPosted, new RegExp(`statuses/${sha}`));
+    assert.doesNotMatch(malformedPosted, /dispatches/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the comment workflow records a status from the default branch and docs do not ask QA to post one', () => {
   const workflow = readFileSync(join(root, '.github', 'workflows', 'release-qa-comment.yml'), 'utf8');
   assert.match(workflow, /issue_comment:/);
@@ -151,7 +253,12 @@ test('the comment workflow records a status from the default branch and docs do 
   assert.match(workflow, /QA_COMMENT_BODY: \$\{\{ github\.event\.comment\.body \}\}/);
   assert.match(workflow, /QA_COMMENT_NUMBER: \$\{\{ github\.event\.issue\.number \}\}/);
   assert.match(workflow, /QA_COMMENT_PULL_URL: \$\{\{ github\.event\.issue\.pull_request && github\.event\.issue\.pull_request\.url/);
-  assert.match(workflow, /pull-requests: read/);
+    assert.match(workflow, /pull-requests: read/);
+    assert.match(workflow, /actions: write/);
+    const releaseWorkflow = readFileSync(join(root, '.github', 'workflows', 'release.yml'), 'utf8');
+    assert.match(releaseWorkflow, /workflow_dispatch:/);
+    assert.match(releaseWorkflow, /refs\/heads\/master/);
+    assert.match(releaseWorkflow, /authorize "\$GITHUB_SHA"/);
   assert.match(workflow, /^ {8}run: node scripts\/release-qa\.ts record$/m);
   assert.doesNotMatch(workflow, /run:.*github\.event/);
   for (const path of ['CONTRIBUTING.md', 'docs/releases.md', 'docs/decisions/0013-release-qa-status.md']) {
