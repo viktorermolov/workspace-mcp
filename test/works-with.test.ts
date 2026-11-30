@@ -15,7 +15,8 @@ describe('who a role works with', () => {
     const interactions = [
       { from: 'lead', to: 'builder', kind: 'assigned', count: 3 },
       { from: 'builder', to: 'guardian', kind: 'commented', count: 1 },
-      { from: 'owner', to: 'builder', kind: 'assigned', count: 2 },
+      { from: '@owner', to: 'builder', kind: 'assigned', count: 2 },
+      { from: 'owner', to: 'builder', kind: 'assigned', count: 1 },
     ];
     assert.deepEqual(worksWith('builder', links, interactions).map(line), [
       'is delegated to by @lead',
@@ -23,6 +24,7 @@ describe('who a role works with', () => {
       'pairs with @designer',
       'got tasks from @lead (3)',
       'commented on tasks of @guardian (1)',
+      'got tasks from @owner (1)',
     ]);
     // The reporting line appears only on the manager's side; the role itself shows it at the top of its page.
     assert.deepEqual(worksWith('lead', links, interactions).map(line), ['delegates to @builder', '@builder reports to it', 'gave tasks to @builder (3)']);

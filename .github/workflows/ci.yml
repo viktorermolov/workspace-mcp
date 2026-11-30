@@ -52,6 +52,23 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - run: npm run build:ui
+      - name: Validate the MCP Registry manifest
+        run: |
+          schema="$RUNNER_TEMP/mcp-server.schema.json"
+          curl --fail --silent --show-error --location --proto '=https' --retry 2 --max-time 20 \
+            'https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json' -o "$schema"
+          python3 -m venv "$RUNNER_TEMP/mcp-schema"
+          "$RUNNER_TEMP/mcp-schema/bin/python" -m pip install --disable-pip-version-check 'jsonschema==4.26.0'
+          "$RUNNER_TEMP/mcp-schema/bin/python" - "$schema" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+          from jsonschema import Draft7Validator, FormatChecker
+
+          schema = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          manifest = json.loads(Path("server.json").read_text(encoding="utf-8"))
+          Draft7Validator(schema, format_checker=FormatChecker()).validate(manifest)
+          PY
       - name: No secrets or personal data in the tree
         run: scripts/check-tree.sh
 
