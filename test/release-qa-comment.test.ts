@@ -5,7 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { QA_CONTEXT, QA_LOGIN, qaCommentStatus, qaShaOnPull, type QaVerdictComment } from '../scripts/release-qa.ts';
+import { QA_CONTEXT, QA_LOGIN, autoDispatchRelease, qaCommentStatus, qaShaOnPull, type QaVerdictComment } from '../scripts/release-qa.ts';
+import { Buffer } from 'node:buffer';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -55,6 +56,17 @@ test('a verdict SHA is only the pull request head or its merge commit', () => {
   assert.equal(qaShaOnPull(older, open), false, 'older head');
   assert.equal(qaShaOnPull(master, merged), false, 'other SHA');
   assert.equal(qaShaOnPull(sha, null), false, 'plain issue');
+});
+
+test('automatic release dispatch allows 0.x and refuses 1.0.0 and later', () => {
+  assert.equal(autoDispatchRelease('0.11.0'), true, '0.x');
+  assert.equal(autoDispatchRelease('0.12.0'), true, 'later 0.x');
+  assert.equal(autoDispatchRelease('1.0.0'), false, '1.0.0');
+  assert.equal(autoDispatchRelease('2.0.0'), false, 'higher major');
+  assert.equal(autoDispatchRelease('1.0.0-rc.1'), false, 'prerelease');
+  for (const version of ['', '1', '1.0', 'v1.0.0', '01.0.0', 'not-a-version']) {
+    assert.throws(() => autoDispatchRelease(version), /not a SemVer version/, version || 'empty');
+  }
 });
 
 test('record writes the release status for a PASS and a later FAIL, and ignores every other comment', () => {
@@ -155,10 +167,15 @@ case "$*" in
   *"--method POST"*) cat >> "$GH_WRITES"; printf '%s\\n' '{}' ;;
   *"/pulls/"*) printf '%s\\n' "$GH_PULL" ;;
   *"/commits/master"*) printf '%s\\n' "$GH_MASTER" ;;
+  *"/contents/package.json"*) printf '%s\\n' "$GH_PACKAGE" ;;
   *) exit 2 ;;
 esac
 `, { mode: 0o755 });
-    const run = (body: string, pull: object, tip: string) => {
+    const packageFile = (version: string) => JSON.stringify({
+      encoding: 'base64',
+      content: Buffer.from(JSON.stringify({ version }), 'utf8').toString('base64'),
+    });
+    const run = (body: string, pull: object, tip: string, version = '0.11.0') => {
       writeFileSync(writes, '');
       return spawnSync(process.execPath, ['scripts/release-qa.ts', 'record'], {
         encoding: 'utf8',
@@ -168,6 +185,7 @@ esac
           GH_WRITES: writes,
           GH_PULL: JSON.stringify(pull),
           GH_MASTER: JSON.stringify({ sha: tip }),
+          GH_PACKAGE: packageFile(version),
           QA_COMMENT_ACTION: 'created',
           QA_COMMENT_LOGIN: QA_LOGIN,
           QA_COMMENT_BODY: body,
@@ -196,6 +214,27 @@ esac
     assert.match(other.stdout, new RegExp(`Recorded ${QA_CONTEXT} success for ${merge}`));
     assert.doesNotMatch(other.stdout, /Dispatched/);
     assert.doesNotMatch(readFileSync(writes, 'utf8'), /dispatches/);
+
+    for (const version of ['1.0.0', '2.0.0', '1.0.0-rc.1']) {
+      const refused = run(`## QA PASS @ ${sha}\n`, { head: { sha }, merge_commit_sha: null }, sha, version);
+      assert.equal(refused.status, 0, refused.stderr);
+      assert.match(refused.stdout, new RegExp(`Recorded ${QA_CONTEXT} success for ${sha}`), version);
+      assert.match(refused.stdout, new RegExp(`version ${version} is 1\\.0\\.0 or newer`), version);
+      assert.match(refused.stdout, /manual release dispatch/);
+      assert.doesNotMatch(refused.stdout, /Dispatched release\.yml/);
+      const posted = readFileSync(writes, 'utf8');
+      assert.match(posted, new RegExp(`statuses/${sha}`), version);
+      assert.doesNotMatch(posted, /dispatches/, version);
+    }
+
+    const malformed = run(`## QA PASS @ ${sha}\n`, { head: { sha }, merge_commit_sha: null }, sha, 'not-a-version');
+    assert.notEqual(malformed.status, 0);
+    assert.match(malformed.stdout, new RegExp(`Recorded ${QA_CONTEXT} success for ${sha}`));
+    assert.match(malformed.stderr, /Release not dispatched/);
+    assert.match(malformed.stderr, /not a SemVer version/);
+    const malformedPosted = readFileSync(writes, 'utf8');
+    assert.match(malformedPosted, new RegExp(`statuses/${sha}`));
+    assert.doesNotMatch(malformedPosted, /dispatches/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

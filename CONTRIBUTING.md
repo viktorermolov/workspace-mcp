@@ -93,7 +93,7 @@ A stable-line patch still follows the [changelog convention](docs/releases.md#ch
 ## Releasing
 
 Releases are made only from `master`, with no tag to push by hand. After merge,
-publish requires a `workspace-mcp/release-qa` success status on the exact master commit, or on the head of the merged release pull request when that head's git tree is identical to the master commit. QA records that status by posting a new comment on the pull request that starts with `## QA PASS @ ` and that pull request's head SHA, or its merge commit SHA after it is merged. The release QA workflow writes the status; QA does not write it by hand. A PASS on a different tree does not publish.
+publish requires a `workspace-mcp/release-qa` success status on the exact master commit, or on the head of the merged release pull request when that head's git tree is identical to the master commit. QA records that status by posting a new comment on the pull request that starts with `## QA PASS @ ` and that pull request's head SHA, or its merge commit SHA after it is merged. The release QA workflow writes the status; QA does not write it by hand. A PASS on the master tip starts the release workflow only when `package.json` names a 0.x version. 1.0.0 and any later version, including a prerelease, are never auto-started; the owner publishes those with a manual release dispatch. A PASS on a different tree does not publish.
 See [release QA](docs/releases.md#release-qa) for the comment and for releases
 published outside the workflow. For an expedited hotfix check, prefix the release PR title with
 `Hotfix:` and name the affected area; the same comment and pre-publication PASS still apply.
