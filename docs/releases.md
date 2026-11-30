@@ -89,11 +89,21 @@ it does not list a public remote or submit the package to any directory.
 ## Release QA
 
 The release PR review and permission to merge are separate from permission to publish. The
-workflow requires a successful commit status with context `workspace-mcp/release-qa` on the
-**exact SHA that will be tagged**. The check runs before building, before tagging the image,
-and again before creating the git tag and GitHub Release. A PASS on a different PR head or a
-green CI run is not enough.
-Once the gate merges, the [interim tree-match procedure](https://github.com/viktorermolov/workspace-mcp/issues/197#issuecomment-7263531223) ends: QA records the status on the resulting `master` commit itself, and a matching-tree PR-head PASS is not carried over automatically.
+workflow requires a successful commit status with context `workspace-mcp/release-qa` before
+building, before tagging the image, and again before creating the git tag and GitHub Release.
+QA records that status. A green CI run is not a PASS.
+
+`authorize` accepts the commit being published when either:
+
+- that commit's latest `workspace-mcp/release-qa` status is success, or
+- that commit has no status in that context, and the head of the single merged pull request
+  whose merge commit is that SHA has a success status and the same git tree.
+
+A squash merge gets a new SHA. The PASS QA recorded on the pull request head therefore
+authorizes the master commit only when the trees are identical. A different tree, a missing
+status, or a latest verdict that is not success (pending, failure, or error) blocks
+publication. A non-success status on the master commit itself is final: it is not replaced
+by the pull request head.
 
 No repository settings, credentials beyond the normal GitHub workflow token, or Actions
 variables are needed for the gate. Anyone already allowed to write commit statuses in this
@@ -105,20 +115,19 @@ the result as part of the workflow handoff.
    new changelog section in an opened, reopened, or ready-for-review release PR. It mentions the
    repository owner, the account shared by the QA bots on this project. Open the release PR
    with those edits in place, or open it as a draft and mark it ready after the edits.
-2. Follow the separate [merging rules](../CONTRIBUTING.md#releasing). The coordinator supplies QA
-   the full resulting `master` SHA from the completed PR's merge record or from the blocked
-   release run. After verifying that exact commit, QA records its PASS using its existing
-   GitHub credentials with commit-status write access:
+2. Follow the separate [merging rules](../CONTRIBUTING.md#releasing). QA reviews the release
+   pull request and records PASS on its head with commit-status write access. Use the master
+   SHA instead when the squash commit's tree will differ from that head:
    ```sh
-   SHA='<full QA-reviewed master commit SHA>'
+   SHA='<full pull request head, or the master commit when the trees differ>'
    gh api --method POST "repos/viktorermolov/workspace-mcp/statuses/$SHA" \
      -f context='workspace-mcp/release-qa' -f state=success \
-     -f description='QA PASS on this exact release commit'
+     -f description='QA PASS on this release commit'
    ```
    The latest verdict in the dedicated context is authoritative: a later pending or failed
    status blocks publication.
-3. Re-run the blocked release workflow on that exact commit. Do not merge other PRs until the
-   release is published. A new commit requires its own PASS.
+3. Re-run the blocked release workflow on the master commit. Do not merge other PRs until the
+   release is published. A later commit with a different tree requires its own PASS.
 
 ### Expedited hotfix QA
 

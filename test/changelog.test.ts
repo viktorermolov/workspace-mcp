@@ -313,7 +313,8 @@ describe('changelog fragments', () => {
     const unreleased = changelog.split('\n').slice(start + 1, next);
     assert.equal(unreleased.some((line) => line.startsWith('- ') || line.startsWith('### ')), false);
     const files = readdirSync(join(ROOT, 'changelog.d')).filter((name) => name.endsWith('.md'));
-    if (files.length === 0) {
+    // After 0.11.0 the migrated fragments are gone. A later fragment must not have to recreate them.
+    if (![...seen].every((name) => files.includes(name))) {
       assert.match(changelog, /^## \[0\.11\.0\] - /m);
       for (const bullet of expected) assert.equal(changelog.split(bullet.line).length - 1, 1, bullet.line);
       return;

@@ -11,8 +11,10 @@ or squash. A comment would require interpreting prose and mapping a PR to the pu
 commit. GitHub commit statuses are already attached to the exact SHA and can only be
 written with GitHub commit-status permissions. The owner chose to rely on those permissions
 without a recorder allow-list: the QA and release bots in this project share one login, so an
-allow-list would add setup without separating their access. QA must attest the resulting
-commit and rerun the blocked release after a merge changes SHA.
+allow-list would add setup without separating their access. QA records the status on the release pull request head, or on the master commit when a
+squash would change the tree. The gate accepts the head's PASS for the squash commit only
+when the two trees are identical ([#323](https://github.com/viktorermolov/workspace-mcp/issues/323)).
+A different tree still needs a PASS on that master SHA.
 
 The trusted base workflow detects release metadata without executing PR-head code and
 notifies the repository owner account. The [final product decision](https://github.com/viktorermolov/workspace-mcp/issues/197#issuecomment-7262344836)
