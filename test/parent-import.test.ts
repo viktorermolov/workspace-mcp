@@ -143,6 +143,20 @@ describe('import role parent links', () => {
     throwsInvalid(() => validateParentGraph(chainLinks(tooDeep), new Set(tooDeep), roleSpec), /deeper than 16/);
   });
 
+  it('includes height from existing descendants when placing a single imported link', () => {
+    const subtree = chainIds('existing-subtree-', 11); // 10 edges below the imported link
+    const parents = chainIds('existing-parent-', 7);
+    const existing = [...chainLinks(subtree), ...chainLinks(parents)];
+    const known = new Set([...subtree, ...parents]);
+
+    assert.doesNotThrow(() => validateParentGraph(
+      [{ id: subtree[0]!, parentId: parents[5]! }], known, roleSpec, existing,
+    ));
+    throwsInvalid(() => validateParentGraph(
+      [{ id: subtree[0]!, parentId: parents[6]! }], known, roleSpec, existing,
+    ), /deeper than 16/);
+  });
+
   it('checks a large role forest with shared branches and accepts the exact depth cap', () => {
     const ids = new Set<string>();
     const links: { id: string; parentId: string }[] = [];
