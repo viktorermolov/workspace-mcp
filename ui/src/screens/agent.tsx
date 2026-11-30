@@ -1,6 +1,8 @@
 import { agentRoleLabel } from '../agent-role-label.ts';
 import { api, enc, post } from '../api.ts';
 import { Alert, Button, Empty, Loading, Page, StatusPill, TaskStatusPill, Time, useAction, useData } from '../ui.tsx';
+import { useLocation } from '../router.ts';
+import { BrowsePage } from './browse.tsx';
 import { entityHref } from './content.tsx';
 import { useWorkload, WorkloadCounts } from './workload.tsx';
 
@@ -11,6 +13,8 @@ interface AgentTask {
   role: string | null;
   project: string | null;
 }
+type AgentEvent = { id: number; at: string; claimed_role: string | null; entity_type: string; entity_id: string | null; action: string; summary: string };
+
 interface AgentOverview {
   id: string;
   archived: boolean;
@@ -19,9 +23,12 @@ interface AgentOverview {
   platform: { id: string; name: string; active: boolean } | null;
   roles: { id: string; slug: string; name: string; archived: boolean; usable: boolean }[];
   tasks_for_agent: AgentTask[];
+  tasks_for_agent_total: number;
+  tasks_claimed_total: number;
+  recent_total: number;
   tasks_claimed: AgentTask[];
   last_checkpoint: { id: string; done: string; stopped_at: string; next: string; created_at: string; role: string; project: string | null } | null;
-  recent: { id: number; at: string; claimed_role: string | null; entity_type: string; entity_id: string | null; action: string; summary: string }[];
+  recent: AgentEvent[];
 }
 
 function TaskList({ tasks, empty }: { tasks: AgentTask[]; empty: string }) {
@@ -101,15 +108,19 @@ export function AgentScreen({ id }: { id: string }) {
               </p>
             )}
             <div class="section-head">
-              <h2>Recent tasks addressed to it</h2>
+              <h2>Recent tasks addressed to it ({a.tasks_for_agent_total})</h2>
             </div>
             <TaskList tasks={a.tasks_for_agent} empty="No open task is addressed to this agent." />
+            {a.tasks_for_agent_total > a.tasks_for_agent.length && <p class="muted">{a.tasks_for_agent_total - a.tasks_for_agent.length} more addressed tasks</p>}
+            <p><a href={`/agents/${enc(id)}/tasks`}>All addressed tasks</a></p>
             {a.tasks_claimed.length > 0 && (
               <>
                 <div class="section-head">
-                  <h2>Other recent tasks it has taken</h2>
+                  <h2>Other recent tasks it has taken ({a.tasks_claimed_total})</h2>
                 </div>
                 <TaskList tasks={a.tasks_claimed} empty="" />
+                {a.tasks_claimed_total > a.tasks_claimed.length && <p class="muted">{a.tasks_claimed_total - a.tasks_claimed.length} more taken tasks</p>}
+                <p><a href={`/agents/${enc(id)}/tasks?kind=taken`}>All other taken tasks</a></p>
               </>
             )}
             <div class="section-head">
@@ -129,29 +140,38 @@ export function AgentScreen({ id }: { id: string }) {
               <Empty>No checkpoint under this agent's name yet. It is recorded when the agent passes its name in calls.</Empty>
             )}
             <div class="section-head">
-              <h2>Recent changes</h2>
+              <h2>Recent changes ({a.recent_total})</h2>
             </div>
-            {a.recent.length === 0 ? (
-              <Empty>Nothing recorded under this agent's name yet.</Empty>
-            ) : (
-              <ul class="log">
-                {a.recent.map((e) => {
-                  const href = entityHref(e.entity_type, e.entity_id);
-                  return (
-                    <li key={e.id}>
-                      <div class="log-main">{href ? <a href={href}>{e.summary}</a> : e.summary}</div>
-                      <div class="small muted">
-                        <Time at={e.at} />
-                        {e.claimed_role ? ` · as @${e.claimed_role}` : ''}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
+            <AgentActivity events={a.recent} />
+            {a.recent_total > a.recent.length && <p class="muted">{a.recent_total - a.recent.length} more changes</p>}
+            <p><a href={`/agents/${enc(id)}/activity`}>All agent activity</a></p>
           </div>
         )}
       </Loading>
     </Page>
   );
+}
+
+function AgentActivity({ events }: { events: AgentEvent[] }) {
+  if (!events.length) return <Empty>Nothing recorded under this agent's name yet.</Empty>;
+  return <ul class="log">{events.map((e) => {
+    const href = entityHref(e.entity_type, e.entity_id);
+    return <li key={e.id}>
+      <div class="log-main">{href ? <a href={href}>{e.summary}</a> : e.summary}</div>
+      <div class="small muted"><Time at={e.at} />{e.claimed_role ? ` · as @${e.claimed_role}` : ''}</div>
+    </li>;
+  })}</ul>;
+}
+
+export function AgentTasksScreen({ id }: { id: string }) {
+  const { query } = useLocation();
+  const taken = query.get('kind') === 'taken';
+  return <BrowsePage<AgentTask> title={taken ? 'Other taken tasks' : 'Addressed tasks'} back={`/agents/${enc(id)}`}
+    endpoint={`/agents/${enc(id)}/tasks${taken ? '?kind=taken' : ''}`}
+    render={(items) => <TaskList tasks={items} empty="No matching open tasks." />} />;
+}
+
+export function AgentActivityScreen({ id }: { id: string }) {
+  return <BrowsePage<AgentEvent> title="Agent activity" back={`/agents/${enc(id)}`} endpoint={`/agents/${enc(id)}/activity`}
+    render={(events) => <AgentActivity events={events} />} />;
 }
