@@ -882,13 +882,11 @@ function ManualClient({ onCreated }: { onCreated: () => void }) {
 interface LogRow {
   id: number;
   at: string;
-  by: string;
   actor_kind?: string;
   connection_name?: string | null;
   claimed_role?: string | null;
   agent?: string | null;
   owner_role?: string | null;
-  whose?: string | null;
   entity_type: string;
   entity_id: string | null;
   action: string;
@@ -901,17 +899,17 @@ export function LogScreen() {
   const eid = q.get('entity_id');
   const filtered = !!(et && eid);
   const [pages, setPages] = useState<LogRow[][]>([]);
-  const [cursor, setCursor] = useState<string | number | null>(null);
+  const [cursor, setCursor] = useState<number | null>(null);
   const [more, setMore] = useState(false);
-  const load = async (after: string | number | null) => {
+  const load = async (before: number | null) => {
+    const params = new URLSearchParams({ limit: '50' });
     if (filtered) {
-      const r = await api<{ events: LogRow[]; next_cursor: string | null; has_more: boolean }>(`/log?entity_type=${enc(et!)}&entity_id=${enc(eid!)}&limit=50${after ? `&cursor=${enc(String(after))}` : ''}`);
-      return { rows: r.events, next: r.next_cursor, more: r.has_more };
+      params.set('entity_type', et);
+      params.set('entity_id', eid);
     }
-    const r = await api<{ events: LogRow[] }>(`/log/latest?limit=50${after ? `&before=${after}` : ''}`);
-    const last = r.events[r.events.length - 1];
-    const rows = r.events.map((e) => ({ ...e, by: e.actor_kind === 'owner' ? 'you' : `${e.connection_name ?? e.actor_kind ?? 'system'}${e.agent ? `: ${e.agent}` : ''}` }));
-    return { rows, next: last ? last.id : null, more: r.events.length === 50 };
+    if (before !== null) params.set('before', String(before));
+    const r = await api<{ events: LogRow[]; next_before: number | null; has_more: boolean }>(`/log/latest?${params}`);
+    return { rows: r.events, next: r.next_before, more: r.has_more };
   };
   const first = useData(async () => {
     const r = await load(null);
@@ -946,13 +944,14 @@ export function LogScreen() {
         <ul class="log">
           {rows.map((r) => {
             const href = entityHref(r.entity_type, r.entity_id);
+            const author = r.actor_kind === 'owner' ? 'you' : (r.connection_name ?? r.actor_kind ?? 'system');
             return (
               <li key={r.id}>
                 <div class="log-main">{href ? <a href={href}>{r.summary}</a> : r.summary}</div>
                 <div class="small muted">
-                  <Time at={r.at} /> · {r.by}
+                  <Time at={r.at} /> · {author}{r.actor_kind !== 'owner' && r.agent ? `: ${r.agent}` : ''}
                   {r.claimed_role ? ` as @${r.claimed_role}` : ''}
-                  {r.whose ? ` · ${r.whose}` : r.owner_role && r.owner_role !== r.claimed_role ? ` · item of @${r.owner_role}` : ''} · <code>{r.action}</code>
+                  {r.owner_role && r.owner_role !== r.claimed_role ? ` · item of @${r.owner_role}` : ''} · <code>{r.action}</code>
                 </div>
               </li>
             );

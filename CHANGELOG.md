@@ -19,6 +19,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- Item history shows newest events first, loads older pages without losing recent changes, and lists the author’s role only once. (#286)
 - Shared buttons and button-style links use a consistent 44 px minimum tap-target height. (#244)
 
 ### Fixed

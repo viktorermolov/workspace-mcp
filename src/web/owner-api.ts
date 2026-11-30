@@ -329,9 +329,23 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     c.json(changes(db, actor(c).memberId, { cursor: Number(c.req.query('cursor') ?? 0) || 0, limit: Number(c.req.query('limit') ?? 100) || 100, entity_type: c.req.query('entity_type') || undefined, entity_id: c.req.query('entity_id') || undefined })),
   );
   api.get('/log/latest', (c) => {
-    const limit = Math.min(Number(c.req.query('limit') ?? 100) || 100, 200);
-    const before = Number(c.req.query('before') ?? 0) || Number.MAX_SAFE_INTEGER;
-    return c.json({ events: all(db, "SELECT id, at, actor_kind, connection_name, claimed_role, agent, json_extract(data, '$.owner_role') AS owner_role, entity_type, entity_id, action, summary FROM event WHERE member_id = ? AND id < ? ORDER BY id DESC LIMIT ?", actor(c).memberId, before, limit) });
+    const size = Math.trunc(Number(c.req.query('limit') ?? 100)) || 100;
+    const limit = Math.min(Math.max(size, 1), 200);
+    const before = Number(c.req.query('before'));
+    const conditions = ['member_id = ?'];
+    const values: unknown[] = [actor(c).memberId];
+    if (Number.isSafeInteger(before) && before > 0) (conditions.push('id < ?'), values.push(before));
+    for (const field of ['entity_type', 'entity_id'] as const) {
+      const value = c.req.query(field);
+      if (value) (conditions.push(`${field} = ?`), values.push(value));
+    }
+    const rows = all<{ id: number }>(db, `
+      SELECT id, at, actor_kind, connection_name, claimed_role, agent,
+             json_extract(data, '$.owner_role') AS owner_role, entity_type, entity_id, action, summary
+      FROM event WHERE ${conditions.join(' AND ')} ORDER BY id DESC LIMIT ?`, ...values, limit + 1);
+    const hasMore = rows.length > limit;
+    const events = rows.slice(0, limit);
+    return c.json({ events, has_more: hasMore, next_before: hasMore ? events.at(-1)!.id : null });
   });
   api.get('/changes', (c) => c.json(changeFeed(db, actor(c).memberId)));
   api.post('/changes/reviewed', async (c) => {
