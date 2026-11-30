@@ -17,6 +17,34 @@ import { requireTask } from '../src/domain/tasks.ts';
 import { closedCommentData, noticeTaskClosed, taskCreator } from '../src/domain/task-notices.ts';
 import { call, connectAgent, registerOwner, signIn, startService } from './helpers/harness.ts';
 
+it('retention never archives the five identity and closure fact shapes', async () => {
+  const env = await startService({ adminChannel: false });
+  try {
+    const db = env.svc.db;
+    const owner = { kind: 'owner' as const, memberId: ensureOwnerMember(db).id };
+    const protectedIds = tx(db, () => [
+      recordEvent(db, owner, 'agent', 'agt_retention_fixture', 'agent.created', 'Agent identity fact').id,
+      recordEvent(db, owner, 'connection', 'connect_retention_fixture', 'connection.renamed', 'Platform identity fact').id,
+      recordEvent(db, { ...owner, connectionId: 'fixed_synthetic_connection' }, 'audit', null, 'audit.fixture', 'Carries a connection ID').id,
+      recordEvent(db, { ...owner, agent: 'historical-synthetic-agent' }, 'audit', null, 'audit.fixture', 'Carries a historical agent slug').id,
+      recordEvent(db, owner, 'task', 'task_retention_fixture', 'task.closed', 'First closure delivery fact').id,
+    ]);
+    const ordinary = tx(db, () => Array.from({ length: 6 }, () =>
+      recordEvent(db, owner, 'audit', null, 'audit.fixture', 'Eligible synthetic event').id));
+    const file = path.join(env.dataDir, 'identity-retention.jsonl');
+    const result = archiveOldAuditEvents(db, owner, 2, file);
+    assert.ok(result.archived >= 2);
+    const [, ...archived] = fs.readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { id: number });
+    assert.ok(archived.some((row) => ordinary.includes(row.id)), 'eligible old events actually leave the live journal');
+    for (const id of protectedIds) {
+      assert.ok(get(db, 'SELECT id FROM event WHERE id = ?', id), `protected event ${id} stays live`);
+      assert.ok(!archived.some((row) => row.id === id), `protected event ${id} is not in the archive`);
+    }
+  } finally {
+    await env.close();
+  }
+});
+
 it('audits representative owner actions without persisting setup codes, key material or OAuth secrets', async () => {
   const env = await startService();
   try {
@@ -236,13 +264,15 @@ it('backfills agent slug history from pre-upgrade events and checkpoints and tra
   const source = openDatabase(':memory:');
   const target = openDatabase(':memory:');
   const legacyTarget = openDatabase(':memory:');
-  const newer = migrations.splice(migrations.findIndex((m) => m.id === 19));
+  const index = migrations.findIndex((m) => m.id === 19);
+  assert.notEqual(index, -1);
+  const [migration] = migrations.splice(index, 1);
   try {
     try {
-      assert.equal(newer[0]?.name, 'agent-slug-history');
+      assert.equal(migration?.name, 'agent-slug-history');
       runAppMigrations(source);
     } finally {
-      migrations.push(...newer);
+      migrations.splice(index, 0, migration!);
     }
     const sourceOwner = ensureOwnerMember(source);
     const owner = { kind: 'owner' as const, memberId: sourceOwner.id };
@@ -250,7 +280,7 @@ it('backfills agent slug history from pre-upgrade events and checkpoints and tra
     recordEvent(source, { ...owner, agent: 'old-event-agent' }, 'audit', null, 'audit.fixture', 'Historical event');
     run(source, `INSERT INTO checkpoint (id, member_id, role_id, done, stopped_at, next, actor_kind, created_at, agent)
       VALUES ('cpt_history', ?, ?, '', '', '', 'owner', '2026-01-01T00:00:00.000Z', 'old-checkpoint-agent')`, owner.memberId, sourceRole.id);
-    assert.equal(runAppMigrations(source), newer.length);
+    assert.equal(runAppMigrations(source), 1);
     // A later write updates the derived fact even though it is not doing agent management.
     recordEvent(source, { ...owner, agent: 'later-agent' }, 'audit', null, 'audit.fixture', 'Later event');
 
@@ -285,13 +315,15 @@ it('retains the original task creator and deduplicates closure after journal-ind
   const source = openDatabase(':memory:');
   const target = openDatabase(':memory:');
   const legacyTarget = openDatabase(':memory:');
-  const newer = migrations.splice(migrations.findIndex((m) => m.id === 20));
+  const index = migrations.findIndex((m) => m.id === 20);
+  assert.notEqual(index, -1);
+  const [migration] = migrations.splice(index, 1);
   try {
     try {
-      assert.equal(newer[0]?.name, 'task-notice-facts');
+      assert.equal(migration?.name, 'task-notice-facts');
       runAppMigrations(source);
     } finally {
-      migrations.push(...newer);
+      migrations.splice(index, 0, migration!);
     }
     const sourceOwner = ensureOwnerMember(source);
     const owner = { kind: 'owner' as const, memberId: sourceOwner.id };
@@ -303,7 +335,7 @@ it('retains the original task creator and deduplicates closure after journal-ind
     recordEvent(source, { ...maker, agent: undefined }, 'task', 't_unnamed', 'task.created', 'Task created without an agent name');
     recordEvent(source, maker, 'task', 't_unnamed', 'task.created', 'A later event must not replace an unnamed creator');
     recordEvent(source, owner, 'task', 't_known', 'task.closed', 'Creator already notified');
-    assert.equal(runAppMigrations(source), newer.length);
+    assert.equal(runAppMigrations(source), 1);
 
     const { zip } = buildExport(source, owner.memberId);
     const factsOnly = editPortableAuditFixture(zip, (tables) => {
@@ -345,13 +377,15 @@ it('preserves duplicate protection independently from retained connection events
   const source = openDatabase(':memory:');
   const portable = openDatabase(':memory:');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'connection-activity-fact-'));
-  const newer = migrations.splice(migrations.findIndex((m) => m.id === 21));
+  const index = migrations.findIndex((m) => m.id === 21);
+  assert.notEqual(index, -1);
+  const [migration] = migrations.splice(index, 1);
   try {
     try {
-      assert.equal(newer[0]?.name, 'connection-activity-facts');
+      assert.equal(migration?.name, 'connection-activity-facts');
       runAppMigrations(source);
     } finally {
-      migrations.push(...newer);
+      migrations.splice(index, 0, migration!);
     }
     const owner = { kind: 'owner' as const, memberId: ensureOwnerMember(source).id };
     const at = '2026-01-01T00:00:00.000Z';
@@ -364,7 +398,7 @@ it('preserves duplicate protection independently from retained connection events
     recordEvent(source, { ...owner, agent: 'tracked-agent' }, 'task', 'task-2', 'task.created', 'Named agent activity');
     run(source, `INSERT INTO agent (id, member_id, client_id, slug, name, rev, created_at, updated_at)
       VALUES ('test-agent-id', ?, 'agent-origin', 'tracked-agent', 'Agent', 1, ?, ?)`, owner.memberId, at, at);
-    assert.equal(runAppMigrations(source), newer.length);
+    assert.equal(runAppMigrations(source), 1);
     const has = (db: DB, clientId: string) => hasActivityBesidesApproval(db, getConnection(db, clientId)!);
     assert.equal(qualifiesAsEmptyDuplicate(source, getConnection(source, 'empty')!), true);
     assert.equal(qualifiesAsEmptyDuplicate(source, getConnection(source, 'direct')!), false);

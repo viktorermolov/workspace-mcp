@@ -18,7 +18,7 @@ const NAME = /^workspace-(\d{8}T\d{6}(?:\d{3})?Z)-([a-z-]+)\.sqlite$/;
  * Safety copies made before a migration, a restore or an import are kept apart from the rotation,
  * the newest few of each kind, so an upgrade, a restore or an import can always be undone.
  */
-const KEEP_SAFETY = 3;
+export const SAFETY_BACKUPS_PER_KIND = 3;
 const SAFETY_REASONS: readonly string[] = ['pre-migration', 'pre-restore', 'pre-import'];
 
 export interface BackupInfo {
@@ -63,7 +63,7 @@ export function pruneBackups(config: Config): string[] {
   const list = listBackups(config);
   const removed: string[] = [];
   const rotating = list.filter((b) => !SAFETY_REASONS.includes(b.reason));
-  const safety = SAFETY_REASONS.flatMap((reason) => list.filter((b) => b.reason === reason).slice(KEEP_SAFETY));
+  const safety = SAFETY_REASONS.flatMap((reason) => list.filter((b) => b.reason === reason).slice(SAFETY_BACKUPS_PER_KIND));
   for (const b of [...rotating.slice(config.backupKeep), ...safety]) {
     fs.rmSync(path.join(config.backupDir, b.name), { force: true });
     removed.push(b.name);
