@@ -12,6 +12,7 @@ import { compareVersions, rollback, versionedId, versionHistory } from '../domai
 import { listSetupNotesHistory, replyReviewComment, SETUP_NOTES_HISTORY_LIMIT } from '../domain/reviews.ts';
 import { changes, ENTITY_TYPES, getEntity, search, SEARCH_TYPES, startView } from '../domain/views.ts';
 import { setMirroredIssueRole } from '../github/sync.ts';
+import { workspaceSummary } from './summary.ts';
 
 export const SERVER_NAME = 'workspace-mcp';
 
@@ -239,6 +240,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         claimed_role: z.string().max(200).optional().describe('Your own confirmed coordinator role, for agent registry reads only.'),
         agent: agentArg,
         include_archived: z.boolean().optional(),
+        include_dependencies: z.boolean().optional().describe('Add prerequisite task IDs to task results on this page.'),
         limit: z.number().int().min(1).max(LIMITS.listMax).optional(),
         cursor: z.string().max(100).optional(),
       }),
@@ -248,6 +250,23 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
       const caller = actorOf();
       const registry = args.types?.includes('agent') ? { manage: canReadPlatform(db, caller, claimed_role, agent) } : undefined;
       return search(db, caller.memberId, args, registry);
+    }),
+  );
+
+  register(
+    'summary',
+    {
+      title: 'Workspace summary and workload',
+      description: 'Read exact workspace totals, task status counts, project previews, routine runs, review counts, and workload by role and agent slug. Omits owner attention and connection details.',
+      inputSchema: z.object({
+        claimed_role: z.string().max(200).optional().describe('Your confirmed coordinator role, for expanded agent registry visibility only.'),
+        agent: agentArg,
+      }),
+      annotations: READ,
+    },
+    wrap(({ claimed_role, agent }) => {
+      const caller = actorOf();
+      return workspaceSummary(db, caller.memberId, canReadPlatform(db, caller, claimed_role, agent));
     }),
   );
 

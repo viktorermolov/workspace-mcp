@@ -31,6 +31,7 @@ Task statuses: `open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled
 | `start` | read | Entry point. Call first in every session, with your agent slug. |
 | `get` | read | One item by id. |
 | `search` | read | Full-text search or a filtered list. |
+| `summary` | read | Exact workspace counts and workload by role and agent. |
 | `save_role` | write | Create or update a role. |
 | `save_agent` | write | Create or update an agent (coordinator / `edit_any` only). |
 | `set_platform_roles` | write | Replace or amend a platform role allow-list (confirmed coordinator or owner). |
@@ -84,6 +85,10 @@ Roles include their links and the current instruction; projects include open tas
 
 `get` with `type: "platform"` lists approved connections as `{ platforms: [...] }`; pass a connection `id` for one object. Each entry contains `id`, `name`, `revoked`, confirmed `roles` (id, slug, name), and `sole_agent`. Draft role suggestions are not included. An MCP caller must pass `claimed_role` for a coordinator role confirmed on its platform and `agent` if it acts as a named agent. The same check applies in all enforcement modes. No OAuth details are exposed beyond the connection id needed by `save_agent`.
 
+For `get` with `type: "task"`, `dependents` lists up to 100 tasks that depend on this task,
+with ID, title and status; `more_dependents` reports the remainder. An active task does not
+list archived dependents. For an archived task, both active and archived dependents can appear.
+
 ### `search`
 
 Input: `query` (optional full-text query), `types` (any of `role`, `project`, `document`, `task`, `issue`, `routine`, `review_comment`; default all of them), `status` (task statuses), `role`, `project`, `include_archived`, `limit`, `cursor`.
@@ -94,9 +99,25 @@ With a query, results are ranked by SQLite FTS5 relevance with a short snippet, 
 
 Explicitly include `"agent"` in `types` to search agent names and slugs; agent results are not included by default. Query matches are case-insensitive substrings, listed before ordinary full-text hits in a mixed query. For archived agents, pass `include_archived: true` and the same confirmed coordinator credentials as for `get`. Normal callers see only the active directory.
 
+Set `include_dependencies: true` to add a `depends_on` array of prerequisite IDs to each
+task result on the returned page, including an empty array when a task has none.
+Like task `get`, these IDs can refer to prerequisites outside the page, including archived
+prerequisites. The flag does not affect matching, visibility or pagination.
+
 Like `changes`, a page ends with `has_more` and `next_cursor`: while `has_more` is true, pass `next_cursor` to read on; otherwise `has_more` is false and `next_cursor` is `null`. If `total_exact` is also `false`, the search stopped early and there may be more matches: narrow the query or the filters to find them.
 
 `for_agent` (an agent slug) narrows the result to tasks addressed to that agent or taken by it; other types have no agent and are left out. It combines with `query`, `role`, `project` and `status`. An unknown agent is `invalid`.
+
+### `summary`
+
+`summary` needs no arguments. It returns exact workspace totals and task counts by status,
+the same capped project and recent-run previews as the dashboard, open/answered review counts,
+and `workload.roles` / `workload.agents` keyed by slug. Missing workload keys mean zero.
+Open work follows the addressee; in-progress work follows the recorded claimant, or the
+addressee when no claimant is recorded. Archived tasks and routines are excluded.
+Agent totals and workload use active registry visibility, matching `search` with `types: ["agent"]`;
+optionally pass your confirmed coordinator `claimed_role` and `agent` for coordinator visibility.
+The tool is read-only, records no events, and never returns owner attention or connection details.
 
 ### `save_role`
 

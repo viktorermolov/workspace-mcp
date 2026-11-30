@@ -104,6 +104,37 @@ export function taskView(db: DB, t: TaskRow, opts: { comments?: boolean; comment
   return out;
 }
 
+/** Reverse edges use the requested task's archive context and the same member scope. */
+export function taskDependents(db: DB, task: TaskRow) {
+  const rows = all<{ id: string; title: string; status: TaskStatus; total: number }>(db, `
+    SELECT t.id, t.title, t.status, count(*) OVER () AS total
+    FROM task_dependency d JOIN task t ON t.id = d.task_id
+    WHERE d.depends_on_id = ? AND t.member_id = ? AND (? OR t.archived_at IS NULL)
+    ORDER BY t.created_at, t.id LIMIT ?`, task.id, task.member_id, task.archived_at ? 1 : 0, LIMITS.listMax);
+  const total = rows[0]?.total ?? 0;
+  return {
+    dependents: rows.map(({ id, title, status }) => ({ id, title, status })),
+    ...(total > rows.length ? { more_dependents: total - rows.length } : {}),
+  };
+}
+
+/** One bounded batch for the search page; no edge lookup for unreturned tasks. */
+export function taskDependencyIds(db: DB, memberId: string, taskIds: string[]) {
+  const result = new Map<string, string[]>();
+  if (!taskIds.length) return result;
+  const rows = all<{ task_id: string; depends_on_id: string }>(db, `
+    SELECT d.task_id, d.depends_on_id FROM task_dependency d
+    JOIN task prerequisite ON prerequisite.id = d.depends_on_id
+    WHERE d.task_id IN (${taskIds.map(() => '?').join(',')}) AND prerequisite.member_id = ?
+    ORDER BY d.task_id, d.depends_on_id`, ...taskIds, memberId);
+  for (const { task_id, depends_on_id } of rows) {
+    const edges = result.get(task_id) ?? [];
+    edges.push(depends_on_id);
+    result.set(task_id, edges);
+  }
+  return result;
+}
+
 function decodeCommentCursor(c: string): number {
   const n = /^c(\d+)$/.exec(c);
   if (!n) throw invalid('cursor is not a comments cursor from get(task)');
