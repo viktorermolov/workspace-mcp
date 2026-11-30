@@ -13,6 +13,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- The desktop shell now has navigation icons, a pinned owner card, and a top bar for search and notifications. (#272)
 - Search highlights follow the dashboard’s light and dark palettes. (#241)
 - Publishing now requires a QA PASS status on the exact release commit. Hotfixes use an expedited QA check without bypassing the gate. See [release QA](docs/releases.md#release-qa). (#197)
 - The UI tree check rejects additional string-to-markup and string-to-code APIs, and requires callback-only timers. (#78)

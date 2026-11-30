@@ -14,6 +14,7 @@ import { MapScreen } from './screens/map.tsx';
 import { SearchIcon, SearchScreen, SearchShortcut } from './screens/search.tsx';
 import { TaskScreen, TasksScreen } from './screens/tasks.tsx';
 import { Alert, Button } from './ui.tsx';
+import { SHELL_ICON } from './shell-icons.ts';
 import './styles.css';
 
 applyTheme(getTheme());
@@ -66,9 +67,11 @@ const MORE: Destination = { href: '/more', label: 'More', icon: 'M5 10a2 2 0 1 1
 const TABS = [OVERVIEW, TASKS, ROUTINES, CHANGES, MORE];
 const DESKTOP = [OVERVIEW, TASKS, PROJECTS, ROUTINES, CHANGES];
 const GROUPS = [
-  ['Content', [['/roles', 'Roles'], ['/rules', 'Working rules'], ['/read', 'Reading']]],
-  ['Settings', [['/github', 'GitHub issues'], ['/connections', 'Platforms'], ['/webhooks', 'Webhooks'],
-    ['/log', 'Log'], ['/data', 'Export and backups'], ['/passkeys', 'Passkeys']]],
+  ['Content', [['/roles', 'Roles', SHELL_ICON.roles], ['/rules', 'Working rules', SHELL_ICON.rules],
+    ['/read', 'Reading', SHELL_ICON.reading]]],
+  ['Settings', [['/github', 'GitHub issues', SHELL_ICON.issues], ['/connections', 'Platforms', SHELL_ICON.platforms],
+    ['/webhooks', 'Webhooks', SHELL_ICON.webhooks], ['/log', 'Log', SHELL_ICON.log],
+    ['/data', 'Export and backups', SHELL_ICON.data], ['/passkeys', 'Passkeys', SHELL_ICON.passkeys]]],
 ] as const;
 
 function within(path: string, href: string): boolean {
@@ -78,16 +81,22 @@ function isActive(path: string, t: Destination): boolean {
   return within(path, t.href) || !!t.also?.some((href) => within(path, href));
 }
 
-function Icon({ d }: { d: string }) {
+function Icon({ d, outlined = false }: { d: string; outlined?: boolean }) {
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-      <path d={d} fill="currentColor" />
+      <path d={d} fill="currentColor" fill-rule={outlined ? 'evenodd' : undefined} />
     </svg>
   );
 }
 
+function OwnerAvatar({ name }: { name: string }) {
+  const initials = name.split(/\s+/).slice(0, 2).map((word) => Array.from(word)[0]).join('').toLocaleUpperCase();
+  return <span class="owner-avatar" aria-hidden="true">{initials}</span>;
+}
+
 function Shell({ path }: { path: string }) {
-  const [authed, setAuthed] = useState(false);
+  const [ownerName, setOwnerName] = useState<string | null>(null);
+  const authed = ownerName !== null;
   const [bootError, setBootError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState(0);
@@ -103,9 +112,9 @@ function Shell({ path }: { path: string }) {
 
   useEffect(() => {
     setBootError(null);
-    api('/me')
-      .then(() => {
-        setAuthed(true);
+    api<{ name: string }>('/me')
+      .then(({ name }) => {
+        setOwnerName(name?.trim() || 'Owner');
         void post('/visit').catch(() => undefined);
         void refresh();
       })
@@ -129,7 +138,7 @@ function Shell({ path }: { path: string }) {
         </Button>
       </div>
     );
-  if (!authed) return (
+  if (ownerName === null) return (
     <div class="boot boot-loading" role="status">
       <p class="muted loading">Loading…</p>
       <div class="boot-skeleton" aria-hidden="true"><span /><span /></div>
@@ -137,8 +146,8 @@ function Shell({ path }: { path: string }) {
   );
 
   const unread = pending + reviews;
-  const badge = (tab: Destination) =>
-    tab.href === CHANGES.href && unread > 0 ? <span class="count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span> : null;
+  const pendingDescription = unread ? `${unread > 99 ? '99 or more' : unread} pending ${unread === 1 ? 'item' : 'items'}` : undefined;
+  const badge = unread > 0 ? <span class="count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span> : null;
 
   let screen: preact.JSX.Element | null = null;
   for (const [pattern, view] of ROUTES) {
@@ -164,25 +173,41 @@ function Shell({ path }: { path: string }) {
             </g>
           </svg> Workspace
         </a>
-        <a href="/search" class={`workspace-search-entry${path === '/search' ? ' on' : ''}`} aria-current={path === '/search' ? 'page' : undefined} aria-keyshortcuts="Control+k Meta+k">
-          <SearchIcon /> Search <kbd class="muted" aria-hidden="true">⌘ / Ctrl K</kbd>
-        </a>
-        {DESKTOP.map((t) => (
-          <a key={t.href} href={t.href} class={isActive(path, t) ? 'on' : ''} aria-current={isActive(path, t) ? 'page' : undefined} aria-description={t.href === CHANGES.href && unread ? `${unread > 99 ? '99 or more' : unread} pending items` : undefined}>
-            <Icon d={t.icon} /> {t.label}
-            {badge(t)}
+        <div class="sidebar-links">
+          {DESKTOP.map((t) => (
+            <a key={t.href} href={t.href} class={isActive(path, t) ? 'on' : ''} aria-current={isActive(path, t) ? 'page' : undefined} aria-description={t.href === CHANGES.href ? pendingDescription : undefined}>
+              <Icon d={t.icon} /> {t.label}
+              {t.href === CHANGES.href && badge}
+            </a>
+          ))}
+          {GROUPS.map(([title, entries]) => (
+            <div key={title}>
+              <div class="side-group">{title}</div>
+              {entries.map(([href, label, icon]) => (
+                <a key={href} href={href} class={within(path, href) ? 'on' : ''} aria-current={within(path, href) ? 'page' : undefined}>
+                  <Icon d={icon} outlined /> {label}
+                </a>
+              ))}
+            </div>
+          ))}
+          <a href="/more" class={within(path, '/more') || within(path, '/map') ? 'on' : ''} aria-current={path === '/more' ? 'page' : undefined}>
+            <Icon d={MORE.icon} /> More
           </a>
-        ))}
-        {GROUPS.map(([title, entries]) => (
-          <div key={title}>
-            <div class="side-group">{title}</div>
-            {entries.map(([href, label]) => (
-              <a key={href} href={href} class={within(path, href) ? 'on' : ''} aria-current={within(path, href) ? 'page' : undefined}>{label}</a>
-            ))}
-          </div>
-        ))}
-        <a href="/more" class={within(path, '/more') || within(path, '/map') ? 'on' : ''} aria-current={path === '/more' ? 'page' : undefined}>More</a>
+        </div>
+        <a class="owner-card" href="/passkeys" aria-label={`Account security for ${ownerName}`}>
+          <OwnerAvatar name={ownerName} />
+          <span class="owner-card-details"><strong>{ownerName}</strong>{ownerName !== 'Owner' && <small>Owner</small>}</span>
+        </a>
       </nav>
+      <header class="desktop-topbar">
+        <a href="/search" class={`workspace-search-entry${path === '/search' ? ' on' : ''}`} aria-current={path === '/search' ? 'page' : undefined} aria-keyshortcuts="Control+k Meta+k">
+          <SearchIcon /> Search <kbd aria-hidden="true">⌘ / Ctrl K</kbd>
+        </a>
+        <a href="/changes" class="topbar-bell" aria-label="Notifications" aria-description={pendingDescription}>
+          <Icon d={SHELL_ICON.bell} outlined />{badge}
+        </a>
+        <a href="/passkeys" class="topbar-owner" aria-label="Account security"><OwnerAvatar name={ownerName} /></a>
+      </header>
       <main id="main" class="main">
         {path !== '/search' && <div class="workspace-search-mobile">
           <a href="/search" class="workspace-search-entry"><SearchIcon /> Search</a>
@@ -198,10 +223,10 @@ function Shell({ path }: { path: string }) {
       </main>
       <nav class="tabbar" aria-label="Main">
         {TABS.map((t) => (
-          <a key={t.href} href={t.href} class={isActive(path, t) ? 'on' : ''} aria-current={isActive(path, t) ? 'page' : undefined} aria-description={t.href === CHANGES.href && unread ? `${unread > 99 ? '99 or more' : unread} pending items` : undefined}>
+          <a key={t.href} href={t.href} class={isActive(path, t) ? 'on' : ''} aria-current={isActive(path, t) ? 'page' : undefined} aria-description={t.href === CHANGES.href ? pendingDescription : undefined}>
             <Icon d={t.icon} />
             <span>{t.label}</span>
-            {badge(t)}
+            {t.href === CHANGES.href && badge}
           </a>
         ))}
       </nav>
