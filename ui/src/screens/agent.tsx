@@ -1,5 +1,5 @@
 import { api, enc } from '../api.ts';
-import { Empty, label, Loading, Page, Time, useData } from '../ui.tsx';
+import { Empty, Loading, Page, StatusPill, TaskStatusPill, Time, useData } from '../ui.tsx';
 import { entityHref } from './content.tsx';
 import { useWorkload, WorkloadCounts } from './workload.tsx';
 
@@ -14,6 +14,7 @@ interface AgentOverview {
   id: string;
   slug: string;
   name: string;
+  archived?: boolean;
   platform: { id: string; name: string; active: boolean } | null;
   roles: { id: string; slug: string; name: string; archived: boolean }[];
   tasks_for_agent: AgentTask[];
@@ -31,7 +32,7 @@ function TaskList({ tasks, empty }: { tasks: AgentTask[]; empty: string }) {
           <a href={`/tasks/${enc(t.id)}`}>
             <strong>{t.title}</strong>
             <span class="muted small">
-              {label(t.status)}
+              <TaskStatusPill status={t.status} />
               {t.role ? ` · @${t.role}` : ''}
               {t.project ? ` · ${t.project}` : ''}
             </span>
@@ -56,11 +57,13 @@ export function AgentScreen({ id }: { id: string }) {
               {a.platform ? (
                 <>
                   Runs on <strong>{a.platform.name}</strong>
-                  {!a.platform.active && <span class="muted"> (revoked)</span>}
+                  {' '}<StatusPill tone={a.archived ? 'neutral' : a.platform.active ? 'ok' : 'danger'} icon={a.archived ? 'archived' : a.platform.active ? 'play' : 'alert'}>
+                    {a.archived ? 'Archived' : a.platform.active ? 'Active' : 'Revoked'}
+                  </StatusPill>
                 </>
               ) : (
                 <>
-                  <strong>No platform yet.</strong> <a href="/connections">Attach it to a platform</a> so it can work.
+                  <StatusPill tone="neutral">No platform yet.</StatusPill> <a href="/connections">Attach it to a platform</a> so it can work.
                 </>
               )}{' '}
               <span class="muted">· @{a.slug}</span>
