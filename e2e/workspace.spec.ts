@@ -557,6 +557,7 @@ test('passkeys, backups and export screens work', async () => {
   await expect(page.getByText('One-time code')).toBeVisible();
 
   await page.goto('/data');
+  await expect(page.getByText(/the latest 3 backups of each kind are kept: before migration, before restore, and before import/i)).toBeVisible();
   await page.getByRole('button', { name: 'Back up now' }).click();
   await expect(page.getByText(/Backup .* created\./)).toBeVisible();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Download export' }).click()]);

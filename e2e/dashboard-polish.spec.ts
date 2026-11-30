@@ -112,6 +112,15 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
     };
     for (const theme of ['dark', 'light']) {
       await page.evaluate((theme) => localStorage.setItem('theme', theme), theme);
+      if (!phone) {
+        await page.goto(server.base + '/search');
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        const activeSearch = '.sidebar .workspace-search-entry.on';
+        await assertContrast(`${activeSearch} kbd`, activeSearch);
+        if (process.env.PALETTE_CAPTURE === '1' && (!process.env.PALETTE_CAPTURE_THEME || process.env.PALETTE_CAPTURE_THEME === theme)) {
+          await page.screenshot({ path: `docs/screenshots/269/search-desktop-${theme}.png` });
+        }
+      }
       for (const [path, screen, heading] of [['/', 'overview', 'Overview'], ['/routines', 'routines', 'Routines'],
         ['/tasks', 'kanban', 'Tasks'], ['/changes', 'approvals', 'Approvals']]) {
         await page.goto(server.base + path);

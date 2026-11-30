@@ -6,6 +6,7 @@
   gap: 8px;
 }
 .workspace-search-entry kbd { margin-left: auto; font-size: 0.75rem; }
+.sidebar .workspace-search-entry.on kbd { color: var(--nav-active-text); }
 .workspace-search-mobile { display: flex; justify-content: flex-end; margin: -4px 0 8px; }
 .workspace-search-mobile .workspace-search-entry { padding: 0 10px; }
 .workspace-search-form {
