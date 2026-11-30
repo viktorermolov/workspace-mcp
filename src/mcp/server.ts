@@ -12,6 +12,7 @@ import { compareVersions, rollback, versionedId, versionHistory } from '../domai
 import { replyReviewComment } from '../domain/reviews.ts';
 import { changes, ENTITY_TYPES, getEntity, search, SEARCH_TYPES, startView } from '../domain/views.ts';
 import { setMirroredIssueRole } from '../github/sync.ts';
+import { workspaceSummary } from './summary.ts';
 
 export const SERVER_NAME = 'workspace-mcp';
 
@@ -248,6 +249,23 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
       const caller = actorOf();
       const registry = args.types?.includes('agent') ? { manage: canReadPlatform(db, caller, claimed_role, agent) } : undefined;
       return search(db, caller.memberId, args, registry);
+    }),
+  );
+
+  register(
+    'summary',
+    {
+      title: 'Workspace summary and workload',
+      description: 'Read exact workspace totals, task status counts, project previews, routine runs, review counts, and workload by role and agent slug. Omits owner attention and connection details.',
+      inputSchema: z.object({
+        claimed_role: z.string().max(200).optional().describe('Your confirmed coordinator role, for expanded agent registry visibility only.'),
+        agent: agentArg,
+      }),
+      annotations: READ,
+    },
+    wrap(({ claimed_role, agent }) => {
+      const caller = actorOf();
+      return workspaceSummary(db, caller.memberId, canReadPlatform(db, caller, claimed_role, agent));
     }),
   );
 
