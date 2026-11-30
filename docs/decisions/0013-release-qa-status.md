@@ -16,6 +16,8 @@ commit. A workflow on the default branch checks that shape, fetches the pull req
 the workflow token, and writes `workspace-mcp/release-qa` (`statuses: write`) only for
 those two commits. A plain issue or any other SHA writes nothing. A success on the commit that is the tip of `master` dispatches `release.yml` on `master`
 only for a 0.x `package.json` version. 1.0.0 and every later version are never auto-started.
+A bot may dispatch `release.yml` for those versions only after the owner's explicit yes, relayed
+by the coordinator.
 A failure or any other SHA does not dispatch. `authorize` reads that
 status, not the comment. The gate accepts
 the published commit when its latest status is success, or when that commit has no status
