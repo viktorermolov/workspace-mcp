@@ -28,14 +28,47 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The recorded PR base can be older than the synthetic merge parents.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
           cache: npm
+      - name: Do not lower the QA coverage floor
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/test-coverage.ts --check-base "$BASE_SHA"
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - run: npm run test:coverage
+      - name: Save the server coverage report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: unit-coverage
+          path: coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 14
       - run: npm run build:ui
+      - name: Validate the MCP Registry manifest
+        run: |
+          schema="$RUNNER_TEMP/mcp-server.schema.json"
+          curl --fail --silent --show-error --location --proto '=https' --retry 2 --max-time 20 \
+            'https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json' -o "$schema"
+          python3 -m venv "$RUNNER_TEMP/mcp-schema"
+          "$RUNNER_TEMP/mcp-schema/bin/python" -m pip install --disable-pip-version-check 'jsonschema==4.26.0'
+          "$RUNNER_TEMP/mcp-schema/bin/python" - "$schema" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+          from jsonschema import Draft7Validator, FormatChecker
+
+          schema = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          manifest = json.loads(Path("server.json").read_text(encoding="utf-8"))
+          Draft7Validator(schema, format_checker=FormatChecker()).validate(manifest)
+          PY
       - name: No secrets or personal data in the tree
         run: scripts/check-tree.sh
 
