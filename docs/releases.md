@@ -77,6 +77,15 @@ When the product owner designates a later stable line, together with that line's
 
 Going back to an older release after a migration means restoring the pre-migration backup ([Undoing an upgrade](backups.md#undoing-an-upgrade)).
 
+## Directory package metadata
+
+When preparing a release, update the root [`server.json`](../server.json) alongside
+`package.json` and `package-lock.json`: set its server version, OCI package version,
+and OCI image tag to the same `X.Y.Z`. CI validates the manifest against the official
+[MCP Registry schema](https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json)
+and checks version parity. The manifest describes the local container endpoint only;
+it does not list a public remote or submit the package to any directory.
+
 ## Release QA
 
 The release PR review and permission to merge are separate from permission to publish. The

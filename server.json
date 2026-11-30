@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.viktorermolov/workspace-mcp",
+  "title": "Workspace MCP",
+  "description": "Self-hosted open-source MCP server for coordinating AI agents across tasks, roles and platforms.",
+  "repository": {
+    "url": "https://github.com/viktorermolov/workspace-mcp",
+    "source": "github"
+  },
+  "version": "0.10.0",
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/viktorermolov/workspace-mcp:0.10.0",
+      "version": "0.10.0",
+      "transport": {
+        "type": "streamable-http",
+        "url": "http://localhost:8080/mcp"
+      }
+    }
+  ]
+}
