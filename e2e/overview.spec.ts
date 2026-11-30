@@ -88,12 +88,22 @@ test('Overview shows real project progress and routine links set the actual list
           });
           return r! * .2126 + g! * .7152 + b! * .0722;
         };
-        const colors = [luminance(style.getPropertyValue('--accent')), luminance(style.getPropertyValue('--surface-2'))];
+        const colors = [luminance(style.getPropertyValue('--overview-progress-fill')), luminance(style.getPropertyValue('--surface-2'))];
         return (Math.max(...colors) + .05) / (Math.min(...colors) + .05);
       });
       expect(contrast).toBeGreaterThanOrEqual(3);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(phone ? 375 : 1280);
     }
+    const metrics = page.getByRole('navigation', { name: 'Workspace totals' });
+    const agentGlyph = metrics.getByRole('link', { name: /^Agents/ }).locator('svg');
+    const routineTile = page.getByRole('link', { name: 'Active 1' });
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+    await expect(agentGlyph).toHaveCSS('background-color', 'rgb(233, 239, 255)');
+    await expect(routineTile).toHaveCSS('color', 'rgb(22, 100, 59)');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
+    await expect(agentGlyph).toHaveCSS('background-color', 'rgb(37, 54, 87)');
+    await expect(routineTile).toHaveCSS('color', 'rgb(121, 215, 169)');
     if (!phone) await expect(bar).toBeInViewport();
     await expect(page.getByRole('link', { name: /^Errors/ })).toHaveCount(0);
 
