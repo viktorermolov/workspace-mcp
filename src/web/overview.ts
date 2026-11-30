@@ -4,8 +4,8 @@ import { reviewCounts } from '../domain/reviews.ts';
 const PREVIEW_LIMIT = 8;
 type TaskStatus = 'open' | 'in_progress' | 'blocked' | 'in_review' | 'done' | 'cancelled';
 
-/** Small, owner-only summary. Counts are not derived from the paginated preview lists. */
-export function workspaceOverview(db: DB, memberId: string) {
+/** Shared exact counts. Counts are not derived from the paginated preview lists. */
+export function overviewCounts(db: DB, memberId: string) {
   const statuses: Record<TaskStatus, number> = { open: 0, in_progress: 0, blocked: 0, in_review: 0, done: 0, cancelled: 0 };
   for (const { status, total } of all<{ status: TaskStatus; total: number }>(
     db, 'SELECT status, count(*) AS total FROM task WHERE member_id = ? AND archived_at IS NULL GROUP BY status', memberId,
@@ -32,10 +32,6 @@ export function workspaceOverview(db: DB, memberId: string) {
     ORDER BY julianday(last_run_at) DESC, id LIMIT ?`, memberId, PREVIEW_LIMIT);
 
   const reviews = reviewCounts(db, memberId);
-  const changes = get<{ total: number }>(db, `
-    SELECT count(*) AS total FROM event e JOIN member m ON m.id = e.member_id
-    WHERE m.id = ? AND e.id > m.last_review_event_id AND e.actor_kind <> 'owner'`, memberId)!.total;
-
   return {
     totals: {
       projects: projectTotal, roles: roleTotal, agents: agentTotal,
@@ -45,6 +41,16 @@ export function workspaceOverview(db: DB, memberId: string) {
     statuses,
     projects,
     routines: { ...routines, recent_runs: recentRuns },
-    attention: { reviews: reviews.open + reviews.answered, changes },
+    reviews: { open: reviews.open, answered: reviews.answered },
   };
+}
+
+/** Owner attention remains separate from shared counts. */
+export function workspaceOverview(db: DB, memberId: string) {
+  const { reviews, ...overview } = overviewCounts(db, memberId);
+  const changes = get<{ total: number }>(db, `
+    SELECT count(*) AS total FROM event e JOIN member m ON m.id = e.member_id
+    WHERE m.id = ? AND e.id > m.last_review_event_id AND e.actor_kind <> 'owner'`, memberId)!.total;
+
+  return { ...overview, attention: { reviews: reviews.open + reviews.answered, changes } };
 }
