@@ -198,6 +198,21 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
         }
       }
     }
+    await test.step('Appearance theme choices have a 44px tap target', async () => {
+      if (phone) await page.locator('.tabbar').getByRole('link', { name: 'More', exact: true }).click();
+      else await page.locator('.sidebar').getByRole('link', { name: 'More', exact: true }).click();
+      await expect(page).toHaveURL(/\/more$/);
+      const theme = page.getByRole('radiogroup', { name: 'Theme' });
+      for (const name of ['System', 'Light', 'Dark']) {
+        const option = theme.getByRole('radio', { name, exact: true });
+        await expect(option).toBeVisible();
+        expect((await option.boundingBox())!.height, name).toBeGreaterThanOrEqual(44);
+        await option.click();
+        await expect(option).toHaveAttribute('aria-checked', 'true');
+        await assertContrast('.segmented [aria-checked=true]', 'body');
+        await checkWidth();
+      }
+    });
   } finally {
     await server.close();
   }
