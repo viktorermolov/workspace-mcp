@@ -36,6 +36,7 @@ const TABLES: { name: string; member: boolean; order: string }[] = [
   { name: 'role_link', member: true, order: 'created_at, id' },
   { name: 'routine', member: true, order: 'created_at, id' },
   { name: 'project', member: true, order: 'created_at, id' },
+  { name: 'role_binding', member: false, order: 'role_id' },
   { name: 'rules', member: true, order: 'created_at, id' },
   { name: 'document', member: true, order: 'created_at, id' },
   { name: 'task', member: true, order: 'created_at, id' },
@@ -82,6 +83,9 @@ function tableRows(db: DB, memberId: string, t: (typeof TABLES)[number]): Rows {
   if (t.name === 'github_repo_assigner') {
     return all(db, 'SELECT a.repo_id, a.role_id FROM github_repo_assigner a JOIN github_repo r ON r.id = a.repo_id WHERE r.member_id = ? ORDER BY a.repo_id, a.role_id', memberId);
   }
+  if (t.name === 'role_binding') {
+    return all(db, 'SELECT b.* FROM role_binding b JOIN role r ON r.id = b.role_id WHERE r.member_id = ? ORDER BY b.role_id', memberId);
+  }
   if (t.name === 'agent_role') {
     return all(db, 'SELECT ar.agent_id, ar.role_id FROM agent_role ar JOIN agent a ON a.id = ar.agent_id WHERE a.member_id = ? ORDER BY ar.agent_id, ar.role_id', memberId);
   }
@@ -111,6 +115,9 @@ export function buildExport(db: DB, memberId: string): { zip: Uint8Array; manife
   const slugOf = new Map<string, string>();
   for (const r of tables.role as unknown as RoleRow[]) slugOf.set(r.id, r.slug);
   for (const p of tables.project as unknown as ProjectRow[]) slugOf.set(p.id, p.slug);
+
+  for (const a of tables.agent as { id: string; slug: string }[]) slugOf.set(a.id, a.slug);
+  const bindings = new Map((tables.role_binding as { role_id: string; project_id: string | null; agent_id: string | null }[]).map((b) => [b.role_id, b]));
 
   const rulesSets = all<RulesRow>(db, 'SELECT * FROM rules WHERE member_id = ? ORDER BY is_default DESC, slug', memberId);
   const defaultRules = rulesSets.find((r) => r.is_default === 1) ?? rulesSets[0];
@@ -145,8 +152,9 @@ export function buildExport(db: DB, memberId: string): { zip: Uint8Array; manife
   }
   for (const r of tables.role as unknown as RoleRow[]) {
     const links = (tables.role_link as { from_role_id: string; to_role_id: string; type: string }[]).filter((l) => l.from_role_id === r.id).map((l) => `${l.type}: ${slugOf.get(l.to_role_id) ?? l.to_role_id}`);
+    const binding = bindings.get(r.id);
     files[unique(`roles/${safeName(r.slug, r.id)}.md`)] = strToU8(
-      frontMatter({ type: 'role', id: r.id, slug: r.slug, name: r.name, area: r.area, parent: r.parent_id ? slugOf.get(r.parent_id) : undefined, links: links.length ? links : undefined, edit_any: r.edit_any === 1 || undefined, archived_at: r.archived_at, updated_at: r.updated_at }) +
+      frontMatter({ type: 'role', id: r.id, slug: r.slug, name: r.name, area: r.area, project: binding?.project_id ? slugOf.get(binding.project_id) : undefined, bound_agent: binding?.agent_id ? slugOf.get(binding.agent_id) : undefined, parent: r.parent_id ? slugOf.get(r.parent_id) : undefined, links: links.length ? links : undefined, edit_any: r.edit_any === 1 || undefined, archived_at: r.archived_at, updated_at: r.updated_at }) +
         currentBody(db, r.current_version) +
         (r.setup_notes ? `\n\n## Setup notes\n\n${r.setup_notes}\n` : ''),
     );
@@ -348,6 +356,16 @@ export function importExport(db: DB, memberId: string, zip: Uint8Array): { count
         }
         if (t.name === 'agent') vals.client_id = null;
         if (parentSpec) vals = omitParentColumn(vals, parentSpec);
+        if (t.name === 'role_binding') {
+          if (typeof vals.role_id !== 'string' || !vals.role_id) throw invalid('import role_binding requires a role id');
+          importedRoleOrThrow(db, memberId, vals.role_id, 'role_binding.role_id');
+          for (const table of ['project', 'agent'] as const) {
+            const id = vals[`${table}_id`];
+            if (id != null && (typeof id !== 'string' || !get(db, `SELECT 1 FROM ${table} WHERE id = ? AND member_id = ?`, id, memberId))) {
+              throw invalid(`import role_binding refers to a ${table} that is not in the import`);
+            }
+          }
+        }
         if (t.name === 'github_repo') importedRoleOrThrow(db, memberId, vals.default_role_id, 'github_repo.default_role_id');
         if (t.name === 'github_repo_assigner') importedRoleOrThrow(db, memberId, vals.role_id, 'github_repo_assigner.role_id');
         if (t.name === 'github_issue') importedRoleOrThrow(db, memberId, vals.role_id, 'github_issue.role_id');

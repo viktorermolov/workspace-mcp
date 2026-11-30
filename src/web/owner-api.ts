@@ -20,7 +20,7 @@ import { changeFeed, mapView, ownerAuditPage, taskTree } from './owner-views.ts'
 import { workspaceOverview } from './overview.ts';
 import { ownerWorkspaceSearch } from './workspace-search.ts';
 import { ownerWorkload } from './workload.ts';
-import { createBackup, listBackups, backupPath, pruneBackups } from '../backup/backup.ts';
+import { createBackup, listBackups, backupPath, pruneBackups, SAFETY_BACKUPS_PER_KIND } from '../backup/backup.ts';
 import { buildExport, importExport, isWorkspaceEmpty } from '../backup/export.ts';
 import type { GithubSync } from '../github/sync.ts';
 import type { WebhookDispatcher } from '../webhooks/dispatcher.ts';
@@ -489,7 +489,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.get('/webhooks/:id/deliveries', (c) => c.json({ deliveries: webhooks.deliveries(actor(c).memberId, c.req.param('id'), Number(c.req.query('limit') ?? 50)) }));
 
   // ---------- backups, export, import ----------
-  api.get('/backups', (c) => c.json({ backups: listBackups(config), interval_hours: config.backupIntervalHours, keep: config.backupKeep }));
+  api.get('/backups', (c) => c.json({ backups: listBackups(config), interval_hours: config.backupIntervalHours, keep: config.backupKeep, safety_keep_per_kind: SAFETY_BACKUPS_PER_KIND }));
   api.post('/backups', async (c) => {
     const file = await createBackup(db, config, 'manual');
     recordEvent(db, actor(c), 'backup', null, 'backup.created', 'Manual backup created', { after: { reason: 'manual' } });
