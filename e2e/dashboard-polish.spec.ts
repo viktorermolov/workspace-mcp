@@ -148,6 +148,9 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
         await expect(page.getByRole('heading', { name: heading, exact: true, level: 1 })).toBeVisible();
         if (screen === 'kanban') {
           await page.getByRole('button', { name: 'Kanban', exact: true }).click();
+          if (phone) {
+            await page.getByRole('group', { name: 'Kanban statuses' }).getByRole('button', { name: /^blocked 1$/i }).click();
+          }
           await expect(page.getByRole('region', { name: 'blocked', exact: true }).locator('.status-pill')).toBeVisible();
           await assertContrast('.task-board-lane[aria-label="blocked"] .status-pill', 'body');
           if (phone) await expect(page.getByRole('combobox', { name: 'Status', exact: true })).toHaveCSS('font-size', '16px');
