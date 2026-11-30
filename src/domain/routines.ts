@@ -37,11 +37,11 @@ export function listRoutines(db: DB, memberId: string, opts: { roleId?: string; 
   return all<RoutineRow>(db, `SELECT r.* FROM routine r WHERE ${conds.join(' AND ')} ORDER BY r.name, r.id`, ...vals);
 }
 
-/** Owner dashboard listing. Filter before paging; archived rows remain reachable by direct ID. */
+/** Owner dashboard listing. Switch archive scope and apply filters before paging. */
 export const ROUTINE_PAGE_SIZE = 200;
 
-export function listOwnerRoutines(db: DB, memberId: string, options: { status?: string; role?: string; offset?: string }) {
-  const { status, role } = options;
+export function listOwnerRoutines(db: DB, memberId: string, options: { status?: string; role?: string; offset?: string; archived?: string }) {
+  const { status, role, archived } = options;
   const offset = Number(options.offset ?? 0);
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > Number.MAX_SAFE_INTEGER - ROUTINE_PAGE_SIZE) {
     throw invalid('offset must be a nonnegative integer');
@@ -49,7 +49,7 @@ export function listOwnerRoutines(db: DB, memberId: string, options: { status?: 
   if (status !== undefined && !(ROUTINE_STATUSES as readonly string[]).includes(status)) {
     throw invalid('status must be enabled or paused');
   }
-  const conditions = ['r.member_id = ?', 'r.archived_at IS NULL'];
+  const conditions = ['r.member_id = ?', archived === '1' ? 'r.archived_at IS NOT NULL' : 'r.archived_at IS NULL'];
   const values: (string | number)[] = [memberId];
   if (status !== undefined) {
     conditions.push('r.status = ?');
@@ -69,7 +69,7 @@ export function listOwnerRoutines(db: DB, memberId: string, options: { status?: 
   return {
     routines: rows.slice(0, ROUTINE_PAGE_SIZE).map((r) => ({
       id: r.id, name: r.name, role: r.role_slug, schedule: r.schedule, timezone: r.timezone,
-      status: r.status, last_run_at: r.last_run_at, last_run_result: r.last_run_result.slice(0, LIMITS.preview), archived: false,
+      status: r.status, last_run_at: r.last_run_at, last_run_result: r.last_run_result.slice(0, LIMITS.preview), archived: r.archived_at !== null,
     })),
     has_more: hasMore,
     next_offset: hasMore ? offset + ROUTINE_PAGE_SIZE : null,

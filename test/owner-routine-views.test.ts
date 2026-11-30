@@ -19,22 +19,27 @@ test('owner routine list and detail use the current saved state, filters, and ow
     await owner.json('/api/owner/archive', { json: { type: 'routine', id: archived.id } });
     const lastRun = '2026-11-29T12:00:00.000Z';
     const lastResult = 'Synthetic result.';
-    await owner.json('/api/owner/routines', { json: { id: active.id, rev: active.rev, last_run_at: lastRun, last_run_result: lastResult } });
+    await owner.json('/api/owner/routines', { json: { id: active.id, rev: active.rev, last_run_at: lastRun, last_run_result: lastResult, external_id: 'ext-123' } });
 
-    for (const url of ['/api/owner/routines', `/api/owner/routines/${active.id}`]) {
+    for (const url of ['/api/owner/routines', '/api/owner/routines?archived=1', `/api/owner/routines/${active.id}`]) {
       assert.equal((await fetch(env.base + url)).status, 401);
     }
-    const list = (q = '') => owner.json<{ routines: Array<{ id: string; last_run_at: string; last_run_result: string }>; next_offset: number | null }>(`/api/owner/routines${q}`);
+    const list = (q = '') => owner.json<{ routines: Array<{ id: string; last_run_at: string; last_run_result: string; archived: boolean }>; next_offset: number | null }>(`/api/owner/routines${q}`);
     assert.deepEqual((await list()).routines.map((r) => r.id), [active.id, paused.id]);
     assert.deepEqual((await list('?status=paused')).routines.map((r) => r.id), [paused.id]);
+    assert.deepEqual((await list('?archived=1&status=enabled&role=writer')).routines.map((r) => [r.id, r.archived]), [[archived.id, true]]);
+    assert.deepEqual((await list('?archived=1&status=paused')).routines, []);
+    assert.deepEqual((await list('?archived=1&role=editor')).routines, []);
+    assert.ok((await list('?archived=0')).routines.every((r) => !r.archived));
     assert.deepEqual((await list('?role=writer')).routines.map((r) => r.id), [active.id]);
     assert.deepEqual((await list(`?role=${writer.id}`)).routines.map((r) => r.id), [active.id]);
     assert.deepEqual((await list('?role=writer&status=paused')).routines, []);
     assert.equal((await list()).routines[0]?.last_run_at, lastRun);
     assert.equal((await list()).routines[0]?.last_run_result, lastResult);
-    const detail = await owner.json<{ last_run_result: string; timezone: string; rev: number }>(`/api/owner/routines/${active.id}`);
+    const detail = await owner.json<{ last_run_result: string; timezone: string; rev: number; external_id: string | null }>(`/api/owner/routines/${active.id}`);
     assert.equal(detail.last_run_result, lastResult);
     assert.equal(detail.timezone, 'America/Los_Angeles');
+    assert.equal(detail.external_id, 'ext-123');
     assert.equal(detail.rev, active.rev + 1);
     assert.equal((await owner.json<{ archived: boolean }>(`/api/owner/routines/${archived.id}`)).archived, true);
     assert.equal((await owner.fetch('/api/owner/routines/rtn_missing')).status, 404);

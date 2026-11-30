@@ -22,6 +22,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- Owners can find and restore archived routines and see their external IDs in the routine details. (#289)
 - Import checks task and role parent hierarchies in linear time, keeping role depth limits unchanged. (#96)
 - Shared buttons and button-style links use a consistent 44 px minimum tap-target height. (#244)
 - Map interactions from the workspace owner no longer merge with those from a role named `owner`. (#93)

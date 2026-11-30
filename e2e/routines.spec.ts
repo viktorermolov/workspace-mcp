@@ -43,11 +43,14 @@ test('owner routines: list, filters, details, create/edit, pause/resume, comment
     await expect.poll(async () => (await get()).status).toBe('enabled');
 
     const r = await get();
+    const externalId = 'ext-' + 'sample'.repeat(24);
     await owner.json('/api/owner/routines', { json: {
-      id, rev: r.rev, last_run_at: '2026-11-29T05:00:00.000Z', last_run_result: 'No queued synthetic work.',
+      id, rev: r.rev, last_run_at: '2026-11-29T05:00:00.000Z', last_run_result: 'No queued synthetic work.', external_id: externalId,
     } });
     await page.reload();
     await expect(page.getByText('No queued synthetic work.')).toBeVisible();
+    await expect(page.getByText('External ID', { exact: true })).toBeVisible();
+    await expect(page.getByText(externalId, { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Comment', exact: true }).click();
     await page.getByLabel(/Comment on/).fill('Synthetic owner comment');
     await page.getByRole('button', { name: 'Send comment' }).click();
@@ -106,6 +109,23 @@ test('owner routines: list, filters, details, create/edit, pause/resume, comment
     await expect(page).toHaveURL(/\/routines$/);
     await expect.poll(async () => (await get()).archived).toBe(true);
     await expect(page.getByRole('link', { name: /Synthetic queue check/ })).toHaveCount(0);
+    const archivedFilter = page.getByRole('group', { name: 'Status filter' }).getByRole('button', { name: 'Archived', exact: true });
+    expect((await archivedFilter.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await archivedFilter.click();
+    await expect(page).toHaveURL(/\/routines\?archived=1$/);
+    await expect(archivedFilter).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('region', { name: 'Routine list' }).locator('.routine-status').filter({ hasText: 'Archived' }).filter({ visible: true })).toHaveCount(1);
+    await page.getByRole('link', { name: /Synthetic queue check/ }).click();
+    await expect(page).toHaveURL(new RegExp('/routines/' + id + '\\?archived=1$'));
+    await expect(page.getByRole('region', { name: 'Synthetic queue check' }).getByText('Archived', { exact: true })).toBeVisible();
+    await expect(page.getByText(externalId, { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    await page.getByRole('button', { name: 'Restore', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp('/routines/' + id + '$'));
+    await expect.poll(async () => (await get()).archived).toBe(false);
+    await expect(page.getByRole('button', { name: 'Edit routine' })).toBeVisible();
+    await page.goto(server.base + '/routines?archived=1');
+    await expect(page.getByText('No archived routines.')).toBeVisible();
     await page.goto(server.base + '/routines/rtn_missing');
     await expect(page.getByText('Routine not found.')).toBeVisible();
   } finally {
