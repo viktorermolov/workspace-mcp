@@ -596,6 +596,19 @@ test('log shows owner actions and the theme can be switched', async () => {
   await page.goto('/log');
   await expect(page.locator('.log li').first()).toBeVisible();
   await expect(page.locator('.log')).toContainText('Style guide');
+  const roleConfirmation = page.locator('.log li').filter({ hasText: 'connection.roles_confirmed' }).first();
+  const disclosure = roleConfirmation.locator('summary');
+  const prev = page.viewportSize();
+  if (isPhone()) await page.setViewportSize({ width: 375, height: 812 });
+  try {
+    await expect(disclosure).toHaveText('Recorded change');
+    expect((await disclosure.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await disclosure.click();
+    await expect(roleConfirmation.getByText(/Before:/)).toBeVisible();
+    await expect(roleConfirmation.getByText(/After:/)).toBeVisible();
+  } finally {
+    if (prev) await page.setViewportSize(prev);
+  }
   await page.goto('/more');
   await page.getByRole('radio', { name: 'Dark' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
