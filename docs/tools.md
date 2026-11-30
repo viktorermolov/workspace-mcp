@@ -31,6 +31,7 @@ Task statuses: `open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled
 | `start` | read | Entry point. Call first in every session, with your agent slug. |
 | `get` | read | One item by id. |
 | `search` | read | Full-text search or a filtered list. |
+| `summary` | read | Exact workspace counts and workload by role and agent. |
 | `save_role` | write | Create or update a role. |
 | `save_agent` | write | Create or update an agent (coordinator / `edit_any` only). |
 | `set_platform_roles` | write | Replace or amend a platform role allow-list (confirmed coordinator or owner). |
@@ -106,6 +107,17 @@ prerequisites. The flag does not affect matching, visibility or pagination.
 Like `changes`, a page ends with `has_more` and `next_cursor`: while `has_more` is true, pass `next_cursor` to read on; otherwise `has_more` is false and `next_cursor` is `null`. If `total_exact` is also `false`, the search stopped early and there may be more matches: narrow the query or the filters to find them.
 
 `for_agent` (an agent slug) narrows the result to tasks addressed to that agent or taken by it; other types have no agent and are left out. It combines with `query`, `role`, `project` and `status`. An unknown agent is `invalid`.
+
+### `summary`
+
+`summary` needs no arguments. It returns exact workspace totals and task counts by status,
+the same capped project and recent-run previews as the dashboard, open/answered review counts,
+and `workload.roles` / `workload.agents` keyed by slug. Missing workload keys mean zero.
+Open work follows the addressee; in-progress work follows the recorded claimant, or the
+addressee when no claimant is recorded. Archived tasks and routines are excluded.
+Agent totals and workload use active registry visibility, matching `search` with `types: ["agent"]`;
+optionally pass your confirmed coordinator `claimed_role` and `agent` for coordinator visibility.
+The tool is read-only, records no events, and never returns owner attention or connection details.
 
 ### `save_role`
 

@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 
 - MCP task reads include reverse dependencies, and search can opt in to prerequisite IDs for task results. (#238)
+- MCP `summary` reads exact workspace counts, routine previews, review counts, and workload per visible role or agent without paging through tasks. (#237)
+
+### Changed
+
+- Publishing now requires a QA PASS status on the exact release commit. Hotfixes use an expedited QA check without bypassing the gate. See [release QA](docs/releases.md#release-qa). (#197)
 
 ## [0.10.0] - 2026-11-29
 
