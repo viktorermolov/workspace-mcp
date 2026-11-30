@@ -23,7 +23,7 @@ import { listRoutines, requireRoutine, routineSummary, routineView } from './rou
 import { agentSelf, agentSummaries, findAgent } from './agents.ts';
 import { registryAgentHits } from './agent-registry.ts';
 
-import { lastCheckpoint, requireTask, taskSummary, taskView, type TaskRow } from './tasks.ts';
+import { lastCheckpoint, requireTask, taskDependencyIds, taskDependents, taskSummary, taskView, type TaskRow } from './tasks.ts';
 import { closedTaskInbox, inboxView } from './task-notices.ts';
 
 export const ENTITY_TYPES = ['rules', 'role', 'project', 'document', 'task', 'checkpoint', 'issue', 'routine', 'review_comment'] as const;
@@ -88,8 +88,10 @@ export function getEntity(db: DB, memberId: string, type: EntityType, id?: strin
       const doc = documentView(db, requireDocument(db, memberId, need(id)));
       return { ...doc, ...openReviewComments(db, memberId, 'document', doc.id) };
     }
-    case 'task':
-      return taskView(db, requireTask(db, memberId, need(id)), { comments: true, commentsBefore: opts.cursor });
+    case 'task': {
+      const task = requireTask(db, memberId, need(id));
+      return { ...taskView(db, task, { comments: true, commentsBefore: opts.cursor }), ...taskDependents(db, task) };
+    }
     case 'checkpoint': {
       const c = get(db, 'SELECT c.*, r.slug AS role, p.slug AS project FROM checkpoint c JOIN role r ON r.id = c.role_id LEFT JOIN project p ON p.id = c.project_id WHERE c.member_id = ? AND c.id = ?', memberId, need(id));
       if (!c) throw notFound('checkpoint', need(id));
@@ -120,6 +122,7 @@ export interface SearchInput {
   /** Tasks addressed to this agent or taken by it. Other types have no agent, so they are left out. */
   for_agent?: string;
   include_archived?: boolean;
+  include_dependencies?: boolean;
   limit?: number;
   cursor?: string;
 }
@@ -223,8 +226,14 @@ export function search(
   }
   if (!input.query) hits.sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? ''));
   const page = hits.slice(offset, offset + limit);
+  const edges = input.include_dependencies
+    ? taskDependencyIds(db, memberId, page.filter(hit => hit.type === 'task').map(hit => hit.id))
+    : undefined;
+  const results = edges
+    ? page.map(hit => hit.type === 'task' ? { ...hit, depends_on: edges.get(hit.id) ?? [] } : hit)
+    : page;
   // `total` counts every match unless the scan stopped early; then it is a lower bound.
-  return { results: page, total: hits.length, total_exact: exact, has_more: offset + limit < hits.length, next_cursor: offset + limit < hits.length ? encodeCursor(offset + limit) : null };
+  return { results, total: hits.length, total_exact: exact, has_more: offset + limit < hits.length, next_cursor: offset + limit < hits.length ? encodeCursor(offset + limit) : null };
 }
 
 // Snippets are marked with private characters first, so joining marks never treats a bracket from the text as a mark.
