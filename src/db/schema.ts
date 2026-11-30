@@ -691,4 +691,20 @@ CREATE UNIQUE INDEX IF NOT EXISTS connection_pending_bind_incoming
 ALTER TABLE agent ADD COLUMN archived_at TEXT;
 `,
   },
+  // #48: optional owner-defined role bindings. Keep these separate to avoid
+  // circular import dependencies between roles, projects and agents.
+  {
+    id: 22,
+    name: 'role-bindings',
+    sql: `
+CREATE TABLE role_binding (
+  role_id TEXT PRIMARY KEY REFERENCES role(id) ON DELETE CASCADE,
+  project_id TEXT REFERENCES project(id),
+  agent_id TEXT REFERENCES agent(id),
+  CHECK (project_id IS NOT NULL OR agent_id IS NOT NULL)
+);
+CREATE INDEX role_binding_project ON role_binding (project_id);
+CREATE INDEX role_binding_agent ON role_binding (agent_id);
+`,
+  },
 ];

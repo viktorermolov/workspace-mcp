@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-type ChangedFile = { filename: string; previous_filename?: string; status: string; deletions: number; patch?: string };
+export type ChangedFile = { filename: string; previous_filename?: string; status: string; deletions: number; patch?: string };
 const isTest = (path: string) => /^(?:test|e2e)\//.test(path);
 const escapeRx = /\b(?:test|it|describe)(?:\.describe(?:\.(?:parallel|serial))?)?\s*\.\s*(?:skip|only|fixme)\s*\(|\b(?:skip\s*:\s*(?:true\b|['"`])|only\s*:\s*true\b)/;
 const metrics = [['lines', 'LH', 'LF'], ['branches', 'BRH', 'BRF'], ['functions', 'FNH', 'FNF']] as const;
@@ -15,7 +15,7 @@ function totals(report: string) {
   return counts;
 }
 
-function assess(files: ChangedFile[], base?: string, head?: string) {
+export function assess(files: ChangedFile[], base?: string, head?: string) {
   const reasons: string[] = [];
   if (files.some(f => isTest(f.previous_filename ?? f.filename) &&
     (f.deletions > 0 || f.status === 'removed' || (f.status === 'renamed' && !isTest(f.filename))))) {
@@ -27,19 +27,23 @@ function assess(files: ChangedFile[], base?: string, head?: string) {
   }
   let coverageAvailable = false;
   if (base && head) {
-    const from = totals(base), to = totals(head);
-    coverageAvailable = true;
-    for (const [name, hit, found] of metrics) {
-      const a = from.get(found) ?? 0, b = to.get(found) ?? 0;
-      if (a > 0 && b > 0 && (to.get(hit) ?? 0) * a < (from.get(hit) ?? 0) * b) {
-        reasons.push(`${name} coverage dropped`);
+    try {
+      const from = totals(base), to = totals(head);
+      coverageAvailable = true;
+      for (const [name, hit, found] of metrics) {
+        const a = from.get(found) ?? 0, b = to.get(found) ?? 0;
+        if (a > 0 && b > 0 && (to.get(hit) ?? 0) * a < (from.get(hit) ?? 0) * b) {
+          reasons.push(`${name} coverage dropped`);
+        }
       }
+    } catch {
+      // Unreadable coverage must not erase a signal from the actual test diff.
     }
   }
   return { reasons, coverageAvailable };
 }
 
-type Run = {
+export type Run = {
   id: number; head_sha: string; head_branch: string; head_repository: { owner: { login: string } };
   pull_requests: Array<{ number: number; base: { sha: string } }>;
 };
@@ -71,11 +75,13 @@ function artifact(repo: string, run: number): string | undefined {
   }
 }
 
-function github() {
-  const { workflow_run: run, repository } = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH!, 'utf8')) as {
-    workflow_run: Run; repository: { full_name: string };
-  };
-  const repo = repository.full_name;
+export interface AnnotationIO {
+  api: <T>(path: string, ...flags: string[]) => T;
+  artifact: (repo: string, run: number) => string | undefined;
+  remove: (path: string) => void;
+}
+
+export function annotate(run: Run, repo: string, io: AnnotationIO) {
   const root = `repos/${repo}`;
   const label = 'tests-changed';
   // The run's PR array may be empty for a fork. Match the live head SHA before applying a label.
@@ -83,64 +89,66 @@ function github() {
   if (!numbers.length) {
     const head = `${run.head_repository.owner.login}:${run.head_branch}`;
     const query = new URLSearchParams({ head, state: 'open', per_page: '100' });
-    numbers.push(...api<Pull[]>(`${root}/pulls?${query}`).filter(p => p.head.sha === run.head_sha).map(p => p.number));
+    numbers.push(...io.api<Pull[]>(`${root}/pulls?${query}`).filter(p => p.head.sha === run.head_sha).map(p => p.number));
   }
-  const headReport = artifact(repo, run.id);
+  const headReport = io.artifact(repo, run.id);
   for (const number of numbers) {
-    const pr = api<Pull & { state: string; changed_files: number }>(`${root}/pulls/${number}`);
+    const pr = io.api<Pull & { state: string; changed_files: number }>(`${root}/pulls/${number}`);
     if (pr.state !== 'open' || pr.head.sha !== run.head_sha) continue;
-    const pages = api<ChangedFile[][]>(`${root}/pulls/${number}/files?per_page=100`, '--paginate', '--slurp');
+    const pages = io.api<ChangedFile[][]>(`${root}/pulls/${number}/files?per_page=100`, '--paginate', '--slurp');
     const files = pages.flat();
     const baseSha = run.pull_requests.find(p => p.number === number)?.base.sha;
     let baseReport: string | undefined;
     if (headReport && baseSha) {
       try {
-        const { workflow_runs } = api<{ workflow_runs: Array<{ id: number }> }>(
+        const { workflow_runs } = io.api<{ workflow_runs: Array<{ id: number }> }>(
           `${root}/actions/workflows/ci.yml/runs?event=push&status=completed&head_sha=${baseSha}&per_page=10`,
         );
         for (const baseRun of workflow_runs) {
-          baseReport = artifact(repo, baseRun.id);
+          baseReport = io.artifact(repo, baseRun.id);
           if (baseReport) break;
         }
       } catch {
         // A missing base report must not suppress a signal from the actual test diff.
       }
     }
-    let result: ReturnType<typeof assess>;
-    try {
-      result = assess(files, baseReport, headReport);
-    } catch {
-      result = assess(files);
-    }
+    const result = assess(files, baseReport, headReport);
     // Re-read immediately before mutation so a run for a superseded head cannot normally change a label.
-    const live = api<Pull & { state: string }>(`${root}/pulls/${number}`);
+    const live = io.api<Pull & { state: string }>(`${root}/pulls/${number}`);
     if (live.state !== 'open' || live.head.sha !== run.head_sha) continue;
     const tagged = live.labels.some(l => l.name === label);
     console.log(`#${number}: ${result.reasons.join('; ') || 'no signal'} (coverage ${result.coverageAvailable ? 'compared' : 'unavailable'})`);
     if (result.reasons.length && !tagged) {
       try {
-        api(`${root}/labels/${label}`);
+        io.api(`${root}/labels/${label}`);
       } catch {
-        api(`${root}/labels`, '--method', 'POST', '-f', `name=${label}`, '-f', 'color=d4c5f9', '-f', 'description=Informational signal for test or coverage changes');
+        io.api(`${root}/labels`, '--method', 'POST', '-f', `name=${label}`, '-f', 'color=d4c5f9', '-f', 'description=Informational signal for test or coverage changes');
       }
-      api(`${root}/issues/${number}/labels`, '--method', 'POST', '-f', `labels[]=${label}`);
+      io.api(`${root}/issues/${number}/labels`, '--method', 'POST', '-f', `labels[]=${label}`);
     } else if (!result.reasons.length && tagged && result.coverageAvailable && files.length === pr.changed_files) {
       // When the comparison is incomplete, do not silently remove a possibly valid coverage label.
-      execFileSync('gh', ['api', '--method', 'DELETE', `${root}/issues/${number}/labels/${label}`], execOptions);
+      io.remove(`${root}/issues/${number}/labels/${label}`);
     }
   }
 }
 
-const [mode, files, base, head] = process.argv.slice(2);
-if (mode === 'github') {
-  github();
-} else if (mode === 'dry-run' && files) {
-  const result = assess(
-    JSON.parse(readFileSync(files, 'utf8')) as ChangedFile[],
-    base ? readFileSync(base, 'utf8') : undefined,
-    head ? readFileSync(head, 'utf8') : undefined,
-  );
-  console.log(JSON.stringify(result));
-} else {
-  throw new Error('Usage: node scripts/tests-changed.ts github | dry-run <changed-files.json> [base.lcov head.lcov]');
+if (import.meta.main) {
+  const [mode, files, base, head] = process.argv.slice(2);
+  if (mode === 'github') {
+    const { workflow_run: run, repository } = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH!, 'utf8')) as {
+      workflow_run: Run; repository: { full_name: string };
+    };
+    annotate(run, repository.full_name, { api, artifact, remove: (path) => {
+      execFileSync('gh', ['api', '--method', 'DELETE', path], execOptions);
+    } });
+  } else if (mode === 'dry-run' && files) {
+    const result = assess(
+      JSON.parse(readFileSync(files, 'utf8')) as ChangedFile[],
+      base ? readFileSync(base, 'utf8') : undefined,
+      head ? readFileSync(head, 'utf8') : undefined,
+    );
+    console.log(JSON.stringify(result));
+  } else {
+    throw new Error('Usage: node scripts/tests-changed.ts github | dry-run <changed-files.json> [base.lcov head.lcov]');
+  }
 }

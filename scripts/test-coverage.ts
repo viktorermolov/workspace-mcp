@@ -49,7 +49,7 @@ const serverTests = globSync('test/**/*.test.ts', { exclude: ['test/markdown.tes
 mkdirSync('coverage', { recursive: true });
 const run = spawnSync(process.execPath, [
   '--test', '--test-concurrency=1',
-  '--experimental-test-coverage', '--test-coverage-include=src/**/*.ts', '--test-coverage-include-all',
+  '--experimental-test-coverage', '--test-coverage-include=src/**/*.ts', '--test-coverage-include=scripts/tests-changed.ts', '--test-coverage-include-all',
   '--test-reporter=spec', '--test-reporter-destination=stdout',
   '--test-reporter=lcov', '--test-reporter-destination=coverage/lcov.info',
   ...flags, ...serverTests,
