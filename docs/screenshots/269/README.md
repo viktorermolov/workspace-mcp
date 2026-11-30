@@ -1,4 +1,4 @@
-# Dashboard palette (#269)
+# Dashboard palette (#269, #270)
 
 Synthetic owner workspace, Chromium, DPR 1. Each file shows a single viewport, not a full-page capture. The original design references are linked from issue #269, not copied here.
 

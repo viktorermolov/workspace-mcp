@@ -133,17 +133,20 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
         const nav = phone ? '.tabbar' : '.sidebar';
         await assertContrast('body', 'body');
         await assertContrast(`${nav} a.on`, nav);
-        if (theme === 'dark') {
-          await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(8, 14, 27)');
-          await expect(page.locator(`${nav} a.on`)).toHaveCSS('background-color', 'rgb(92, 63, 223)');
-          await expect(page.locator(`${nav} a.on`)).toHaveCSS('color', 'rgb(255, 255, 255)');
+        const light = theme === 'light';
+        await expect(page.locator('body')).toHaveCSS('background-color', light ? 'rgb(246, 247, 245)' : 'rgb(8, 14, 27)');
+        await expect(page.locator(`${nav} a.on`)).toHaveCSS('background-color', light ? 'rgb(91, 63, 214)' : 'rgb(92, 63, 223)');
+        await expect(page.locator(`${nav} a.on`)).toHaveCSS('color', 'rgb(255, 255, 255)');
+        if (light && screen === 'routines') {
+          await expect(page.locator('.routine-layout .btn-primary').first()).toHaveCSS('background-color', 'rgb(91, 63, 214)');
+          await expect(page.locator('.routine-status .badge-ok').first()).toHaveCSS('color', 'rgb(22, 100, 59)');
         }
         await checkWidth();
         if (phone) {
           const bar = (await page.locator('.tabbar').boundingBox())!;
           expect(Math.abs(bar.y + bar.height - 812)).toBeLessThanOrEqual(1);
         }
-        if (process.env.PALETTE_CAPTURE === '1') {
+        if (process.env.PALETTE_CAPTURE === '1' && (!process.env.PALETTE_CAPTURE_THEME || process.env.PALETTE_CAPTURE_THEME === theme)) {
           await page.screenshot({ path: `docs/screenshots/269/${screen}-${info.project.name}-${theme}.png`, fullPage: false });
         }
       }
