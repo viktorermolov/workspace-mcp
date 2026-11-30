@@ -1,3 +1,4 @@
+import { agentRoleLabel } from '../agent-role-label.ts';
 import { useState } from 'preact/hooks';
 import { api, del, enc, post, request } from '../api.ts';
 import { registerPasskey, signOut } from '../passkey.ts';
@@ -446,6 +447,7 @@ function RoleAccessSettings({
 
 interface Agent {
   id: string;
+  archived: boolean;
   slug: string;
   name: string;
   rev: number;
@@ -492,9 +494,9 @@ function UnattachedAgents({ agents, platforms, onChanged, workload }: { agents: 
               <a href={`/agents/${enc(a.slug)}`}>
                 <strong>{a.name}</strong>
               </a>{' '}
-              <span class="muted small">@{a.slug}</span>
+              <span class="muted small">@{a.slug}</span> {a.archived && <Badge>Archived</Badge>}
               <div class="row"><WorkloadCounts value={workload.data?.agents[a.id]} error={workload.error} loading={workload.loading} /></div>
-              <div class="row">{a.roles.length ? a.roles.map((r) => <Badge key={r.id}>{r.name}</Badge>) : <span class="muted small">no roles</span>}</div>
+              <div class="row">{a.roles.length ? a.roles.map((r) => <Badge key={r.id} tone={r.usable ? 'neutral' : 'warn'}>{agentRoleLabel(r)}</Badge>) : <span class="muted small">no roles</span>}</div>
             </div>
             <div class="row">
               <select aria-label={`Platform for ${a.name}`} value={target[a.id] ?? ''} onChange={(e) => setTarget({ ...target, [a.id]: (e.target as HTMLSelectElement).value })}>
@@ -523,6 +525,7 @@ function UnattachedAgents({ agents, platforms, onChanged, workload }: { agents: 
 function AgentList({ connection, agents, workspaceRoles, onChanged, workload }: { connection: Connection; agents: Agent[]; workspaceRoles: WorkspaceRole[]; onChanged: () => void; workload: ReturnType<typeof useWorkload> }) {
   const [editing, setEditing] = useState<string | null>(null);
   const act = useAction();
+  const activeAgents = agents.filter((a) => !a.archived);
   const remove = (a: Agent) => {
     if (!confirm(`Remove the agent "${a.name}"? The log keeps what it did.`)) return;
     act.run(async () => {
@@ -533,7 +536,7 @@ function AgentList({ connection, agents, workspaceRoles, onChanged, workload }: 
   return (
     <div class="connection-roles agents">
       <p class="small muted">Agents on this platform. Each may take some of the roles confirmed for the platform above.</p>
-      {agents.length === 1 && (
+      {activeAgents.length === 1 && (
         <label class="row small">
           <input
             type="checkbox"
@@ -547,7 +550,7 @@ function AgentList({ connection, agents, workspaceRoles, onChanged, workload }: 
             }
           />{' '}
           <span>
-            <strong>{agents[0]!.name}</strong> is the only agent on this platform: a call that names no agent counts as it, with its roles. Adding another
+            <strong>{activeAgents[0]!.name}</strong> is the only agent on this platform: a call that names no agent counts as it, with its roles. Adding another
             agent here switches this off.
           </span>
         </label>
@@ -574,18 +577,10 @@ function AgentList({ connection, agents, workspaceRoles, onChanged, workload }: 
                 <a href={`/agents/${enc(a.slug)}`}>
                   <strong>{a.name}</strong>
                 </a>{' '}
-                <span class="muted small">@{a.slug}</span>
+                <span class="muted small">@{a.slug}</span> {a.archived && <Badge>Archived</Badge>}
                 <div class="row"><WorkloadCounts value={workload.data?.agents[a.id]} error={workload.error} loading={workload.loading} /></div>
                 <div class="row">{a.roles.length
-                    ? a.roles.map((r) =>
-                        r.usable ? (
-                          <Badge key={r.id}>{r.name}</Badge>
-                        ) : (
-                          <Badge key={r.id} tone="warn">
-                            {r.name}: not in effect
-                          </Badge>
-                        ),
-                      )
+                    ? a.roles.map((r) => <Badge key={r.id} tone={r.usable ? 'neutral' : 'warn'}>{agentRoleLabel(r)}</Badge>)
                     : <span class="muted small">no roles yet</span>}</div>
               </div>
               <div class="row">

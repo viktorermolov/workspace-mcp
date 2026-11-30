@@ -1,5 +1,6 @@
-import { api, enc } from '../api.ts';
-import { Empty, label, Loading, Page, Time, useData } from '../ui.tsx';
+import { agentRoleLabel } from '../agent-role-label.ts';
+import { api, enc, post } from '../api.ts';
+import { Alert, Badge, Button, Empty, label, Loading, Page, Time, useAction, useData } from '../ui.tsx';
 import { entityHref } from './content.tsx';
 import { useWorkload, WorkloadCounts } from './workload.tsx';
 
@@ -12,10 +13,11 @@ interface AgentTask {
 }
 interface AgentOverview {
   id: string;
+  archived: boolean;
   slug: string;
   name: string;
   platform: { id: string; name: string; active: boolean } | null;
-  roles: { id: string; slug: string; name: string; archived: boolean }[];
+  roles: { id: string; slug: string; name: string; archived: boolean; usable: boolean }[];
   tasks_for_agent: AgentTask[];
   tasks_claimed: AgentTask[];
   last_checkpoint: { id: string; done: string; stopped_at: string; next: string; created_at: string; role: string; project: string | null } | null;
@@ -46,12 +48,24 @@ function TaskList({ tasks, empty }: { tasks: AgentTask[]; empty: string }) {
 export function AgentScreen({ id }: { id: string }) {
   const agent = useData(() => api<AgentOverview>(`/agents/${enc(id)}`), [id]);
   const workload = useWorkload();
+  const restore = useAction();
   const a = agent.data;
   return (
     <Page title={a?.name ?? 'Agent'} back="/connections" actions={a ? <a href="/connections">Edit under its platform</a> : undefined}>
       <Loading error={agent.error} loading={agent.loading}>
         {a && (
           <div class="agent-view">
+            {a.archived && <div class="stack">
+              <div class="row"><Badge>Archived</Badge>
+                <Button onClick={() => void restore.run(async () => {
+                  await post(`/agents/${enc(a.id)}/restore`, {});
+                  void agent.reload();
+                  void workload.reload();
+                })} busy={restore.busy}>Restore agent</Button>
+              </div>
+              <p class="muted small">This agent cannot take roles while archived. Restoring another agent on a platform can turn off sole-agent mode.</p>
+            </div>}
+            {restore.error && <Alert>{restore.error}</Alert>}
             <p class="small">
               {a.platform ? (
                 <>
@@ -71,7 +85,7 @@ export function AgentScreen({ id }: { id: string }) {
               <p class="small muted">Open tasks are addressed to this agent. In-progress tasks count here if this agent took them, or they are addressed to it and no agent has taken them.</p>
             </section>
             <div class="section-head">
-              <h2>Roles it may take</h2>
+              <h2>Assigned roles</h2>
             </div>
             {a.roles.length === 0 ? (
               <Empty>No roles yet.</Empty>
@@ -79,8 +93,7 @@ export function AgentScreen({ id }: { id: string }) {
               <p class="platform-roles">
                 {a.roles.map((r) => (
                   <a key={r.id} class="chip" href={`/roles/${enc(r.slug)}`}>
-                    {r.name}
-                    {r.archived ? ' (archived)' : ''}
+                    {agentRoleLabel(r)}
                   </a>
                 ))}
               </p>

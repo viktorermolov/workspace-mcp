@@ -122,9 +122,9 @@ export function mapView(db: DB, memberId: string) {
   );
 
   // Who runs where: active platforms with their agents, and for each role the agents that may take it.
-  const agentRows = all<{ id: string; slug: string; name: string; client_id: string; platform: string }>(
+  const agentRows = all<{ id: string; slug: string; name: string; client_id: string; platform: string; archived_at: string | null }>(
     db,
-    `SELECT a.id, a.slug, a.name, a.client_id, c.name AS platform FROM agent a JOIN connection c ON c.client_id = a.client_id
+    `SELECT a.id, a.slug, a.name, a.client_id, c.name AS platform, a.archived_at FROM agent a JOIN connection c ON c.client_id = a.client_id
      WHERE a.member_id = ? AND c.revoked_at IS NULL ORDER BY a.name, a.slug`,
     memberId,
   );
@@ -139,7 +139,7 @@ export function mapView(db: DB, memberId: string) {
   const agentsByRole = new Map<string, { slug: string; name: string; platform: string }[]>();
   for (const ar of agentRoleRows) {
     const a = agentById.get(ar.agent_id);
-    if (!a) continue;
+    if (!a || a.archived_at) continue;
     rolesByAgent.set(a.id, [...(rolesByAgent.get(a.id) ?? []), { slug: ar.slug, name: ar.name }]);
     agentsByRole.set(ar.role_id, [...(agentsByRole.get(ar.role_id) ?? []), { slug: a.slug, name: a.name, platform: a.platform }]);
   }
@@ -151,7 +151,7 @@ export function mapView(db: DB, memberId: string) {
     id: c.client_id,
     name: c.name,
     last_activity_at: c.last_activity_at,
-    agents: agentRows.filter((a) => a.client_id === c.client_id).map((a) => ({ slug: a.slug, name: a.name, roles: rolesByAgent.get(a.id) ?? [] })),
+    agents: agentRows.filter((a) => a.client_id === c.client_id).map((a) => ({ slug: a.slug, name: a.name, archived: !!a.archived_at, roles: rolesByAgent.get(a.id) ?? [] })),
   }));
 
   const nodes = roles.map((r) => {

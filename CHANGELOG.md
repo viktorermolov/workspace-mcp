@@ -19,6 +19,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- Archived agents are clearly marked, excluded from active role and map counts, and can be restored by the owner. (#287)
 - Shared buttons and button-style links use a consistent 44 px minimum tap-target height. (#244)
 
 ### Fixed
