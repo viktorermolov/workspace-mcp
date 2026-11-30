@@ -170,6 +170,19 @@ function recordComment(): void {
   const description = verdict.state === 'success' ? 'QA PASS on this release commit' : 'QA FAIL on this release commit';
   write('POST', `${repoPath()}/statuses/${verdict.sha}`, { context: QA_CONTEXT, state: verdict.state, description });
   console.log(`Recorded ${QA_CONTEXT} ${verdict.state} for ${verdict.sha}.`);
+  if (verdict.state !== 'success' || masterTip() !== verdict.sha) return;
+  execFileSync('gh', ['api', '--method', 'POST', `${repoPath()}/actions/workflows/release.yml/dispatches`, '--input', '-'], {
+    input: JSON.stringify({ ref: 'master' }),
+    encoding: 'utf8',
+  });
+  console.log(`Dispatched release.yml on master ${verdict.sha}.`);
+}
+
+function masterTip(): string {
+  const commit = gh<{ sha?: string }>([`${repoPath()}/commits/master`]);
+  const sha = commit.sha ?? '';
+  if (!shaPattern.test(sha)) throw new Error('master has no commit SHA.');
+  return sha;
 }
 
 function command(args: string[]): void {

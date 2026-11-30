@@ -14,7 +14,9 @@ API. The comment is from login `viktorermolov`, it is unedited, and its body sta
 on the pull request, and the SHA has to be that pull request's current head or its merge
 commit. A workflow on the default branch checks that shape, fetches the pull request with
 the workflow token, and writes `workspace-mcp/release-qa` (`statuses: write`) only for
-those two commits. A plain issue or any other SHA writes nothing. `authorize` reads that
+those two commits. A plain issue or any other SHA writes nothing. A success on the commit
+that is the tip of `master` dispatches `release.yml` on `master`; a failure or any other SHA
+does not. `authorize` reads that
 status, not the comment. The gate accepts
 the published commit when its latest status is success, or when that commit has no status
 and the head of the single merged pull request that produced it has a success status and

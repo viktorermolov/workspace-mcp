@@ -142,8 +142,10 @@ same head or merge commit records failure, and the latest status in the context 
    ```
 
    The release QA comment workflow then records `workspace-mcp/release-qa` success or failure
-   on that exact SHA.
-3. Re-run the release workflow on the master commit if it started before that status existed.
+   on that exact SHA. A success recorded for the commit that is the tip of `master` dispatches
+   the release workflow on `master`. A failure, or a success on any other SHA, does not.
+3. The dispatched release run, and any re-run, authorizes `GITHUB_SHA`, the master head.
+   Re-run it on that commit if a release started before the status existed.
    Do not merge other PRs until the release is published. A later commit with a different tree
    requires its own PASS comment.
 
