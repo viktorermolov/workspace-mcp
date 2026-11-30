@@ -1,3 +1,5 @@
+export const MAP_OWNER = '@owner';
+
 const WORK_KIND: Record<string, [string, string]> = {
   assigned: ['gave tasks to ', 'got tasks from '],
   commented: ['commented on tasks of ', 'got comments from '],
@@ -27,7 +29,7 @@ export function worksWith(
   }
   for (const i of interactions) {
     if (i.from === slug) out.push({ before: word(i.kind, true), other: i.to, after: ` (${i.count})` });
-    else if (i.to === slug && i.from !== 'owner') out.push({ before: word(i.kind, false), other: i.from, after: ` (${i.count})` });
+    else if (i.to === slug && i.from !== MAP_OWNER) out.push({ before: word(i.kind, false), other: i.from, after: ` (${i.count})` });
   }
   return out;
 }

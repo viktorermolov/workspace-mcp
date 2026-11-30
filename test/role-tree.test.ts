@@ -390,7 +390,7 @@ describe('role reporting tree', () => {
 
     const before = mapView(env.svc.db, memberId);
     assert.equal(before.interactions_truncated, false);
-    const createdAssigned = before.interactions.filter((i) => i.from === 'owner' && i.to === 'lead' && i.kind === 'assigned');
+    const createdAssigned = before.interactions.filter((i) => i.from === '@owner' && i.to === 'lead' && i.kind === 'assigned');
     assert.equal(createdAssigned.length, 1);
     assert.equal(createdAssigned[0]!.count, 1, 'creating a task must not count created and assigned twice');
     assert.ok(before.interactions.some((i) => i.from === 'intern' && i.to === 'lead' && i.kind === 'commented'));
@@ -432,9 +432,23 @@ describe('role reporting tree', () => {
     assert.equal(ev.claimed_role, 'owner');
     const map = mapView(env.svc.db, memberId);
     assert.ok(
-      !map.interactions.some((i) => i.from === 'owner' && i.to === 'lead' && i.kind === 'commented'),
+      !map.interactions.some((i) => i.from === '@owner' && i.to === 'lead' && i.kind === 'commented'),
       'an agent claiming "owner" must not be drawn as the owner',
     );
+  });
+
+  it('keeps counts for the workspace owner and a real role named owner separate', async () => {
+    const realRole = await owner.json<{ id: string }>('/api/owner/roles', { json: { name: 'Project owner', slug: 'owner' } });
+    await owner.json('/api/owner/roles', { json: { name: 'Owner activity recipient' } });
+    const task = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Both owners', role: 'owner-activity-recipient' } });
+    await owner.json(`/api/owner/tasks/${task.id}/comment`, { json: { body: 'Workspace owner comment' } });
+    await call(agent, 'comment_task', { id: task.id, body: 'Project owner comment', claimed_role: 'owner' });
+    const interaction = mapView(env.svc.db, memberId).interactions
+      .filter((i) => i.to === 'owner-activity-recipient' && i.kind === 'commented' && (i.from === 'owner' || i.from === '@owner'))
+      .map((i) => [i.from, i.count]).sort();
+    assert.deepEqual(interaction, [['@owner', 1], ['owner', 1]]);
+    await owner.json('/api/owner/archive', { json: { type: 'role', id: realRole.id } });
+    await owner.json('/api/owner/purge', { json: { type: 'role', id: realRole.id } });
   });
 
   it('start and get expose parent but not interactions', async () => {
@@ -533,7 +547,7 @@ describe('role reporting tree: scale, cap and upgrade', () => {
     assert.ok(!colsBefore.includes('parent_id'));
 
     const applied = runAppMigrations(db);
-    assert.equal(applied, 13);
+    assert.equal(applied, migrations.filter((migration) => migration.id > 4).length);
     assert.equal(get<{ name: string }>(db, "SELECT name FROM app_migration WHERE id = 5")?.name, 'role_parent');
     assert.equal(get<{ name: string }>(db, "SELECT name FROM app_migration WHERE id = 6")?.name, 'review-comments');
     assert.equal(get<{ name: string }>(db, "SELECT name FROM app_migration WHERE id = 7")?.name, 'github-issue-roles');

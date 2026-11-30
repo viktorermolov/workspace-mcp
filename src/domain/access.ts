@@ -55,9 +55,11 @@ export function withOwnerRole(db: DB, ownerRoleId: string | null | undefined, da
 }
 
 export function roleByRef(db: DB, memberId: string, ref: string, includeArchived = true) {
-  return get<{ id: string; slug: string; name: string; archived_at: string | null; edit_any: number }>(
+  return get<{ id: string; slug: string; name: string; archived_at: string | null; edit_any: number; bound_agent_id: string | null }>(
     db,
-    `SELECT id, slug, name, archived_at, edit_any FROM role WHERE member_id = ? AND (id = ? OR slug = ?) ${includeArchived ? '' : 'AND archived_at IS NULL'}`,
+    `SELECT r.id, r.slug, r.name, r.archived_at, r.edit_any, b.agent_id AS bound_agent_id FROM role r
+     LEFT JOIN role_binding b ON b.role_id = r.id
+     WHERE r.member_id = ? AND (r.id = ? OR r.slug = ?) ${includeArchived ? '' : 'AND r.archived_at IS NULL'}`,
     memberId,
     ref,
     ref,
@@ -87,6 +89,14 @@ export function listConnectionRoles(db: DB, clientId: string): AllowedRole[] {
      WHERE cr.client_id = ? ORDER BY r.name`,
     clientId,
   );
+}
+
+/** The platform authenticates the caller; an agent slug alone is not a credential. */
+function assertBoundRole(db: DB, actor: Actor, role: { id: string; slug: string; bound_agent_id: string | null }, namedId?: string): void {
+  if (!role.bound_agent_id) return;
+  if (namedId === role.bound_agent_id && agentMayTake(db, namedId, role.id)) return;
+  auditRoleCheck(db, actor, 'rejected', { reason: 'role_bound_to_agent', claimed_role: role.slug });
+  throw new DomainError('forbidden', `role "${role.slug}" is exclusive to its configured agent on a confirmed single-agent platform`);
 }
 
 export function actorHasEditAny(db: DB, actor: Actor): boolean {
@@ -119,7 +129,10 @@ export function assertCanManageAgents(db: DB, actor: Actor, agentRef?: string): 
     throw new DomainError('forbidden', message);
   }
   const ref = (agentRef ?? actor.agent)?.trim();
-  if (!ref) return;
+  if (!ref) {
+    if (role.bound_agent_id) assertBoundRole(db, actor, role, soleAgent(db, actor.connectionId)?.id);
+    return;
+  }
   const a = get<{ id: string; slug: string; client_id: string | null; archived_at: string | null }>(
     db,
     'SELECT id, slug, client_id, archived_at FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)',
@@ -130,6 +143,7 @@ export function assertCanManageAgents(db: DB, actor: Actor, agentRef?: string): 
   if (!a) throw new DomainError('forbidden', `agent not found: ${ref}`);
   if (a.archived_at) throw new DomainError('forbidden', `agent "${a.slug}" is archived`);
   if (a.client_id !== actor.connectionId) throw new DomainError('forbidden', `agent "${a.slug}" does not run on this platform`);
+  assertBoundRole(db, actor, role, a.id);
   if (!agentMayTake(db, a.id, role.id)) {
     throw new DomainError(
       'forbidden',
@@ -208,6 +222,7 @@ export function resolveAgentActor(db: DB, actor: Actor, claimedRole: string | un
     auditRoleCheck(db, actor, 'warning', { reason: 'role_not_found', claimed_role: claimed });
     return { ...actor, role: claimed };
   }
+  assertBoundRole(db, actor, role, named?.id);
   if (role.archived_at) {
     const message = `role "${role.slug}" is archived and cannot be used on a write`;
     if (mode === 'enforce') {
@@ -258,8 +273,8 @@ export function resolveAgentActor(db: DB, actor: Actor, claimedRole: string | un
 
 /**
  * The one rule for what a named agent may act as, used by start, by writes and by task addressing:
- * the role is on the agent's own list, is not archived, and is on the confirmed list of the agent's
- * platform. The platform list is the ceiling; an agent's list only narrows it (#140).
+ * the role is active, granted to the agent and confirmed for its platform. Exclusive roles also
+ * require the owner-confirmed single-agent platform, not just a matching agent name.
  */
 export function agentMayTake(db: DB, agentId: string, roleId: string): boolean {
   return !!get(
@@ -269,7 +284,12 @@ export function agentMayTake(db: DB, agentId: string, roleId: string): boolean {
      JOIN role r ON r.id = ar.role_id
      JOIN connection c ON c.client_id = a.client_id
      JOIN connection_role cr ON cr.client_id = a.client_id AND cr.role_id = ar.role_id
-     WHERE ar.agent_id = ? AND ar.role_id = ? AND r.archived_at IS NULL AND a.archived_at IS NULL AND c.roles_confirmed_at IS NOT NULL`,
+     LEFT JOIN role_binding b ON b.role_id = r.id
+     WHERE ar.agent_id = ? AND ar.role_id = ? AND r.archived_at IS NULL AND a.archived_at IS NULL AND c.roles_confirmed_at IS NOT NULL
+       AND (b.agent_id IS NULL OR (
+         b.agent_id = a.id AND c.sole_agent = 1 AND c.revoked_at IS NULL AND c.merged_into_client_id IS NULL
+         AND NOT EXISTS (SELECT 1 FROM agent other WHERE other.client_id = c.client_id AND other.id <> a.id AND other.archived_at IS NULL)
+       ))`,
     agentId,
     roleId,
   );
@@ -307,6 +327,10 @@ export function assertMayChangeSoleAgent(db: DB, actor: Actor, clientId: string)
   if (actor.kind !== 'owner' && get(db, `SELECT 1 FROM connection_role cr JOIN role r ON r.id = cr.role_id
     WHERE cr.client_id = ? AND r.edit_any = 1`, clientId)) {
     throw new DomainError('forbidden', 'only the owner may change implicit identity on a platform with an edit_any role');
+  }
+  if (actor.kind !== 'owner' && get(db, `SELECT 1 FROM role_binding b JOIN agent a ON a.id = b.agent_id
+    WHERE a.client_id = ? AND a.archived_at IS NULL`, clientId)) {
+    throw new DomainError('forbidden', 'only the owner may change implicit identity on a platform with an exclusively bound agent');
   }
 }
 
@@ -374,9 +398,17 @@ export function resolveNamedAgent(db: DB, actor: Actor, agentRef: string | undef
 
 /** For start: in enforce, the requested role must be on the confirmed list. */
 export function assertStartRole(db: DB, actor: Actor, roleRef: string): void {
-  if (actor.kind !== 'agent' || !actor.connectionId) return;
+  if (actor.kind !== 'agent') return;
   const role = roleByRef(db, actor.memberId, roleRef, true);
   if (!role) return; // startView already handles unknown roles
+  if (role.bound_agent_id) {
+    const named = actor.agent && actor.connectionId
+      ? get<{ id: string }>(db, 'SELECT id FROM agent WHERE member_id = ? AND slug = ? AND client_id = ? AND archived_at IS NULL', actor.memberId, actor.agent, actor.connectionId)
+      : undefined;
+    assertBoundRole(db, actor, role, named?.id);
+    return;
+  }
+  if (!actor.connectionId) return;
   const mode = getEnforcement(db, actor.memberId);
   if (actor.agent) {
     // Same rule as on writes: a named agent is checked against its own list only.
@@ -632,6 +664,11 @@ export function setPlatformRoles(db: DB, actor: Actor, clientId: string, input: 
         && (previousIds.has(id) !== nextIds.has(id) || confirmed !== beforeConfirmed));
       if (privileged || drops.some((r) => r.edit_any === 1)) {
         throw new DomainError('forbidden', 'only the owner may change membership or confirmation of platform edit_any roles');
+      }
+      const exclusive = all<{ role_id: string }>(db, 'SELECT b.role_id FROM role_binding b JOIN agent a ON a.id = b.agent_id WHERE a.client_id = ?', clientId);
+      if (exclusive.some(({ role_id: id }) => previousIds.has(id) !== nextIds.has(id)
+        || (previousIds.has(id) && confirmed !== beforeConfirmed))) {
+        throw new DomainError('forbidden', 'only the owner may change platform permissions for an exclusively bound role');
       }
     }
     const listChanged = JSON.stringify(beforeIds) !== JSON.stringify(ids);
