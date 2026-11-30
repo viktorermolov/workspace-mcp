@@ -41,4 +41,24 @@ test('owner workload counts exact status and actual task ownership, independentl
     roles: { [dev.id]: { open: 52, in_progress: 2 }, [ops.id]: { open: 0, in_progress: 1 } },
     agents: { [ada.id]: { open: 51, in_progress: 2 }, [bea.id]: { open: 0, in_progress: 1 } },
   });
+  const previews: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    const item = await task(`Current Bea sample ${i}`, dev.id, '*');
+    await call(client, 'claim_task', { id: item.id, agent: bea.slug, claimed_role: dev.slug });
+    const claimed = await browser.json(`/api/owner/entity/task/${item.id}`);
+    await create('tasks', { id: item.id, rev: claimed.rev, result: `Owner edit ${i}` });
+    previews.unshift(item.id);
+  }
+  const { agents } = await browser.json('/api/owner/agents');
+  const beaPulse = agents.find((a: { slug: string }) => a.slug === bea.slug);
+  assert.ok(Number.isFinite(Date.parse(beaPulse.last_activity_at)));
+  assert.equal(beaPulse.current_tasks.length, 3);
+  assert.ok(beaPulse.current_tasks.every((item: { id: string }) => previews.includes(item.id)));
+  const adaPulse = agents.find((a: { slug: string }) => a.slug === ada.slug);
+  assert.deepEqual(adaPulse.current_tasks.map((item: { id: string }) => item.id), [assignedAndClaimed.id]);
+  const { platforms } = await browser.json('/api/owner/map');
+  const mapAgent = platforms[0].agents.find((a: { slug: string }) => a.slug === bea.slug);
+  assert.equal(mapAgent.last_activity_at, beaPulse.last_activity_at);
+  assert.deepEqual(mapAgent.current_tasks, beaPulse.current_tasks);
+
 });

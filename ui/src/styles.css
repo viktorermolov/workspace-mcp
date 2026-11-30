@@ -403,7 +403,7 @@ code.big {
   gap: 8px;
   flex-wrap: wrap;
 }
-.platform-agents li {
+.platform-agents > li {
   display: flex;
   gap: 8px;
   align-items: baseline;

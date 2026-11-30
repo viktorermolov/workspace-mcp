@@ -20,6 +20,7 @@ import { changeFeed, mapView, taskTree } from './owner-views.ts';
 import { workspaceOverview } from './overview.ts';
 import { ownerWorkspaceSearch } from './workspace-search.ts';
 import { ownerWorkload } from './workload.ts';
+import { ownerAgentActivity } from './agent-activity.ts';
 import { createBackup, listBackups, backupPath, pruneBackups, SAFETY_BACKUPS_PER_KIND } from '../backup/backup.ts';
 import { buildExport, importExport, isWorkspaceEmpty } from '../backup/export.ts';
 import type { GithubSync } from '../github/sync.ts';
@@ -372,7 +373,11 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.post('/routines', async (c) => c.json(saveRoutine(db, actor(c), await body(c))));
   // Agents: named bots on a platform with the roles they may take (owner only; MCP can only read them).
   api.get('/workload', (c) => c.json(ownerWorkload(db, actor(c).memberId)));
-  api.get('/agents', (c) => c.json({ agents: listAgents(db, actor(c).memberId) }));
+  api.get('/agents', (c) => {
+    const { memberId } = actor(c);
+    const activity = ownerAgentActivity(db, memberId);
+    return c.json({ agents: listAgents(db, memberId).map((agent) => ({ ...agent, ...activity(agent.slug) })) });
+  });
   api.get('/agents/:id', (c) => c.json(agentOverview(db, actor(c).memberId, c.req.param('id'))));
   api.post('/agents', async (c) => c.json(saveAgent(db, actor(c), await body(c))));
   api.delete('/agents/:id', (c) => c.json(deleteAgent(db, actor(c), c.req.param('id'))));

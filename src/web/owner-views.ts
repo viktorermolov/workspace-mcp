@@ -4,6 +4,7 @@ import { actorLabel, parseEvent, type VersionedType } from '../domain/core.ts';
 import { listRoles, roleLinks, type RoleRow } from '../domain/entities.ts';
 import { taskSummary, type TaskRow } from '../domain/tasks.ts';
 import { lineDiff } from '../domain/versions.ts';
+import { ownerAgentActivity } from './agent-activity.ts';
 
 /**
  * Read models for the owner's web interface. Everything here is derived from recorded data;
@@ -143,6 +144,7 @@ export function mapView(db: DB, memberId: string) {
     rolesByAgent.set(a.id, [...(rolesByAgent.get(a.id) ?? []), { slug: ar.slug, name: ar.name }]);
     agentsByRole.set(ar.role_id, [...(agentsByRole.get(ar.role_id) ?? []), { slug: a.slug, name: a.name, platform: a.platform }]);
   }
+  const agentActivity = ownerAgentActivity(db, memberId);
   const platforms = all<{ client_id: string; name: string; last_activity_at: string | null }>(
     db,
     'SELECT client_id, name, last_activity_at FROM connection WHERE member_id = ? AND revoked_at IS NULL ORDER BY name',
@@ -151,7 +153,7 @@ export function mapView(db: DB, memberId: string) {
     id: c.client_id,
     name: c.name,
     last_activity_at: c.last_activity_at,
-    agents: agentRows.filter((a) => a.client_id === c.client_id).map((a) => ({ slug: a.slug, name: a.name, roles: rolesByAgent.get(a.id) ?? [] })),
+    agents: agentRows.filter((a) => a.client_id === c.client_id).map((a) => ({ slug: a.slug, name: a.name, roles: rolesByAgent.get(a.id) ?? [], ...agentActivity(a.slug) })),
   }));
 
   const nodes = roles.map((r) => {

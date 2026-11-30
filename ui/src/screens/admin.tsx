@@ -1,3 +1,4 @@
+import { AgentActivity, type AgentActivityData } from './agent-activity.tsx';
 import { useState } from 'preact/hooks';
 import { api, del, enc, post, request } from '../api.ts';
 import { registerPasskey, signOut } from '../passkey.ts';
@@ -444,7 +445,7 @@ function RoleAccessSettings({
   );
 }
 
-interface Agent {
+interface Agent extends AgentActivityData {
   id: string;
   slug: string;
   name: string;
@@ -576,6 +577,7 @@ function AgentList({ connection, agents, workspaceRoles, onChanged, workload }: 
                 </a>{' '}
                 <span class="muted small">@{a.slug}</span>
                 <div class="row"><WorkloadCounts value={workload.data?.agents[a.id]} error={workload.error} loading={workload.loading} /></div>
+                <AgentActivity {...a} />
                 <div class="row">{a.roles.length
                     ? a.roles.map((r) =>
                         r.usable ? (

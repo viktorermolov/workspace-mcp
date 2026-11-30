@@ -1,0 +1,3 @@
+.agent-activity { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; }
+.agent-activity ul { margin: .1rem 0 0; }
+.agent-activity a { display: inline-flex; align-items: center; min-height: 44px; font-size: .875rem; }

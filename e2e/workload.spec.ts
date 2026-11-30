@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
 test('roles and agents show real workload in their existing owner screens', async ({ context, page }, info) => {
+  await page.setViewportSize(info.project.name === 'phone' ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: path.resolve('dist/ui') } });
   try {
     const { browser } = await registerOwner(env);
@@ -38,12 +39,21 @@ test('roles and agents show real workload in their existing owner screens', asyn
       await page.goto(`${env.base}/connections`);
       const platformRow = page.locator('.version-row').filter({ has: page.getByRole('link', { name: 'Ada', exact: true }) });
       await expect(platformRow).toContainText('1 open');
+      await expect(platformRow.locator('.agent-activity')).toContainText('No activity yet');
+      const beaRow = page.locator('.version-row').filter({ has: page.getByRole('link', { name: 'Bea', exact: true }) });
+      await expect(beaRow.locator('.agent-activity time')).toHaveAttribute('datetime', /T/);
+      await expect(beaRow.getByRole('link', { name: 'Check the build pipeline' })).toHaveAttribute('href', '/tasks/' + taken.id);
       await page.getByRole('link', { name: 'Bea', exact: true }).click();
       await expect(detail).toContainText('0 open');
       await expect(detail).toContainText('1 in progress');
       await expect(page.locator('.agent-view .list').getByRole('link', { name: /Check the build pipeline/ })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
       await page.screenshot({ path: info.outputPath('agent-workload.png') });
+      await page.goto(`${env.base}/map`);
+      const mapAgent = page.locator('.platform-agents > li').filter({ has: page.getByRole('link', { name: 'Bea', exact: true }) });
+      await expect(mapAgent.locator('.agent-activity time')).toHaveAttribute('datetime', /T/);
+      await expect(mapAgent.getByRole('link', { name: 'Check the build pipeline' })).toHaveAttribute('href', '/tasks/' + taken.id);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     } finally {
       await client.close();
     }

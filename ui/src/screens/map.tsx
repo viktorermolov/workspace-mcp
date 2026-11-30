@@ -1,3 +1,4 @@
+import { AgentActivity, type AgentActivityData } from './agent-activity.tsx';
 import { api, enc } from '../api.ts';
 import { type ArcInput, arcsFor, indentFor, isTestRole, layoutTree } from '../map-layout.ts';
 import { Empty, Loading, Page, Time, useData } from '../ui.tsx';
@@ -24,7 +25,7 @@ interface MapPlatform {
   id: string;
   name: string;
   last_activity_at: string | null;
-  agents: { slug: string; name: string; roles: { slug: string; name: string }[] }[];
+  agents: ({ slug: string; name: string; roles: { slug: string; name: string }[] } & AgentActivityData)[];
 }
 interface MapData {
   roles: MapRole[];
@@ -168,6 +169,7 @@ export function MapScreen() {
                                 </a>
                               ))}
                             </span>
+                            <AgentActivity {...a} />
                           </li>
                         ))}
                       </ul>
