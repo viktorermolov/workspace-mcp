@@ -113,7 +113,9 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
 
     await test.step('task detail renders parent, both edge directions, ownership and bounded remainders', async () => {
       const root = await create({ title: 'Parent task example' });
-      const focus = await create({ title: 'Detailed task sample', parent_id: root.id, role: engineering.id, for_agent: '*' });
+      const project = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Dashboard', slug: 'dashboard' } });
+      const focus = await create({ title: 'Detailed task sample', description: 'Confirm the layout matches the template.',
+        parent_id: root.id, project: project.id, role: engineering.id, for_agent: '*' });
       const downstream = await create({ title: 'Dependent task example', depends_on: [focus.id] });
       const retired = await create({ title: 'Retired task example', depends_on: [focus.id] });
       await owner.json('/api/owner/archive', { json: { type: 'task', id: retired.id } });
@@ -138,6 +140,41 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
 
       await page.goto(server.base + '/tasks/' + focus.id);
       await expect(page.getByRole('heading', { name: 'Detailed task sample', exact: true })).toBeVisible();
+      const facts = page.locator('.task-detail-facts');
+      const tabs = page.getByRole('navigation', { name: 'Task view' });
+      const actions = page.locator('.task-detail-actions');
+      await expect(facts.locator('dt')).toHaveText(['Status', 'Role', 'Claimed by', 'Project', 'Priority', 'Created', 'Updated']);
+      await expect(facts.getByRole('link', { name: '@engineering' })).toHaveAttribute('href', '/roles/engineering');
+      await expect(facts.getByText('Assignee', { exact: true })).toHaveCount(0);
+      await expect(facts.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/projects/dashboard');
+      await expect(page.locator('.task-detail-summary')).toContainText(focus.id);
+      const bodyText = page.locator('.task-detail').getByText('Confirm the layout matches the template.');
+      const contrastTargets = facts.locator('dt, dd .status-pill, dd a').or(tabs.getByRole('link')).or(bodyText);
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate((mode) => document.documentElement.setAttribute('data-theme', mode), theme);
+        expect(await contrastTargets.evaluateAll((elements) => {
+          const luminance = (value: string) => value.match(/\d+/g)!.slice(0, 3).map((n) => Number(n) / 255)
+            .map((n) => n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4)
+            .reduce((sum, n, k) => sum + n * [0.2126, 0.7152, 0.0722][k]!, 0);
+          return Math.min(...elements.map((el) => {
+            let surface: Element | null = el;
+            while (surface && getComputedStyle(surface).backgroundColor === 'rgba(0, 0, 0, 0)') surface = surface.parentElement;
+            const values = [luminance(getComputedStyle(el).color), luminance(getComputedStyle(surface ?? document.body).backgroundColor)];
+            return (Math.max(...values) + .05) / (Math.min(...values) + .05);
+          }));
+        })).toBeGreaterThanOrEqual(4.5);
+      }
+      await expect(tabs.getByRole('link', { name: 'Details', exact: true })).toHaveAttribute('aria-current', 'page');
+      for (const target of await tabs.getByRole('link').or(actions.getByRole('button')).or(actions.getByRole('link')).all()) {
+        expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      }
+      await expect(page.getByRole('heading', { name: 'Description' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Comments' })).toBeVisible();
+      await tabs.getByRole('link', { name: 'History', exact: true }).click();
+      await expect(page).toHaveURL(new RegExp('/log\\?entity_type=task&entity_id=' + focus.id + '$'));
+      await expect(page.getByRole('heading', { name: 'History of one item' })).toBeVisible();
+      await page.getByRole('link', { name: 'Back', exact: true }).click();
+      await expect(page).toHaveURL(new RegExp('/tasks/' + focus.id + '$'));
       const parent = page.getByText(/^Parent:/);
       await expect(parent.getByRole('link', { name: 'Parent task example' })).toHaveAttribute('href', '/tasks/' + root.id);
       const dependents = page.getByText(/^Blocks:/);

@@ -1,3 +1,5 @@
+import type { ComponentChildren } from 'preact';
+import './task-detail.css';
 import { Markdown } from '../markdown.ts';
 import { useMemo, useState } from 'preact/hooks';
 import { api, enc, post } from '../api.ts';
@@ -318,43 +320,16 @@ export function TaskScreen({ id }: { id: string }) {
   const t = task.data;
   // A task that was just created stays in the form; otherwise the page reads first.
   const [editing, setEditing] = useState(isNew || q.has('edit'));
-  const deps = (t?.depends_on ?? []).filter((d): d is TaskRelation => typeof d !== 'string');
   return (
-    <Page title={isNew ? 'New task' : (t?.title ?? 'Task')} back={lastListUrl} actions={t && !editing ? <Button onClick={() => setEditing(true)}>Edit</Button> : undefined}>
+    <Page title={isNew ? 'New task' : (t?.title ?? 'Task')} back={lastListUrl}
+      actions={t && !editing ? <div class="task-detail-actions">
+        <Button onClick={() => setEditing(true)}>Edit</Button>
+        <a class="btn btn-default" href={`/tasks/new?parent=${enc(t.id)}${t.project ? `&project=${enc(t.project)}` : ''}`}>Add subtask</a>
+        <ArchiveControls type="task" id={t.id} archived={t.archived} onDone={task.reload} onDeleted={() => navigate(lastListUrl)} />
+      </div> : undefined}>
       <Loading error={task.error} loading={task.loading}>
-        {t && !editing && (
-          <div class="task-view">
-            <p class="row wrap">
-              <TaskStatusPill status={t.status} />
-              {t.archived && <Badge>Archived</Badge>}
-              {t.priority !== 'normal' && <Badge tone={t.priority === 'low' ? 'neutral' : 'warn'}>{t.priority}</Badge>}
-              {t.role && <a href={`/roles/${enc(t.role)}`}>@{t.role}</a>}
-              {t.for_agent && (
-                <span>
-                  for <a href={`/agents/${enc(t.for_agent)}`}>{t.for_agent}</a>
-                </span>
-              )}
-              {t.project && <a href={`/projects/${enc(t.project)}`}>{t.project}</a>}
-              {t.due_date && <span class="muted">due {t.due_date}</span>}
-            </p>
-            {t.status === 'blocked' && t.blocking_reason && <Alert kind="warn">Blocked: {t.blocking_reason}</Alert>}
-            {t.parent_task && <p class="small">Parent: <a href={`/tasks/${enc(t.parent_task.id)}`}>{t.parent_task.title}</a></p>}
-            <TaskRelations labelText="Waits for" tasks={deps} more={t.more_dependencies} />
-            <TaskRelations labelText="Blocks" tasks={t.dependents ?? []} more={t.more_dependents} />
-            <div class="section-head">
-              <h2>Description</h2>
-            </div>
-            {t.description ? <Markdown text={t.description} /> : <Empty>No description.</Empty>}
-            {t.result && (
-              <>
-                <div class="section-head">
-                  <h2>Result</h2>
-                </div>
-                <Markdown text={t.result} />
-              </>
-            )}
-          </div>
-        )}
+        {t && !editing && <TaskDetails task={t} agents={choices.data?.agents ?? []}
+          projectName={choices.data?.projects.find((p) => p.slug === t.project)?.name} />}
         {(isNew || (t && editing)) && (
           <TaskForm
             key={t?.rev ?? 'new'}
@@ -374,7 +349,7 @@ export function TaskScreen({ id }: { id: string }) {
             </Button>
           </div>
         )}
-        {t && <TaskExtras key={`${t.id}-${t.comments_total}`} task={t} agents={choices.data?.agents ?? []} onChange={task.reload} />}
+        {t && <TaskComments key={`${t.id}-${t.comments_total}`} task={t} onChange={task.reload} />}
       </Loading>
     </Page>
   );
@@ -568,59 +543,90 @@ function TaskRelations({ labelText, tasks, more }: { labelText: string; tasks: T
   );
 }
 
-function TaskExtras({ task, agents, onChange }: { task: TaskFull; agents: AgentChoice[]; onChange: () => void }) {
+const DETAIL_ICONS = {
+  status: 'M4 8l3 3 5-6',
+  role: 'M8 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Zm-5 5a5 4 0 0 1 10 0',
+  project: 'M2 4h5l2 2h5v7H2Z',
+  priority: 'M3 14V3h8l-2 3 2 3H3',
+  date: 'M3 4h10v9H3Zm0 3h10M5 2v4m6-4v4',
+} as const;
+
+function TaskFact({ label: title, icon, children }: { label: string; icon: keyof typeof DETAIL_ICONS; children: ComponentChildren }) {
+  return <div>
+    <dt><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d={DETAIL_ICONS[icon]} />
+    </svg>{title}</dt>
+    <dd>{children}</dd>
+  </div>;
+}
+
+function TaskDetails({ task: t, agents, projectName }: { task: TaskFull; agents: AgentChoice[]; projectName?: string }) {
+  const deps = t.depends_on.filter((d): d is TaskRelation => typeof d !== 'string');
+  const claimant = t.claimed_by;
+  const agentName = claimant?.agent ? agents.find((a) => a.slug === claimant.agent)?.name ?? claimant.agent : null;
+  const claimantName = [agentName, claimant?.connection].filter(Boolean).join(' · ');
+  const authorRole = t.created_by && t.created_by !== 'owner' ? t.created_by.role : null;
+  const project = t.project && <a href={`/projects/${enc(t.project)}`}>{projectName ?? t.project}</a>;
+  const priority = label(t.priority);
+  return <div class="task-view task-detail">
+    <div class="task-detail-summary">
+      <p class="small muted">{project && <>{project} · </>}<code>{t.id}</code></p>
+      <Badge tone={t.priority === 'urgent' || t.priority === 'high' ? 'warn' : 'neutral'}>{priority}</Badge>
+      {t.archived && <Badge>Archived</Badge>}
+    </div>
+    <nav class="task-detail-tabs" aria-label="Task view">
+      <a aria-current="page" href={`/tasks/${enc(t.id)}`}>Details</a>
+      <a href={`/log?entity_type=task&entity_id=${enc(t.id)}`}>History</a>
+    </nav>
+    <Card>
+      <dl class="task-detail-facts">
+        <TaskFact label="Status" icon="status"><TaskStatusPill status={t.status} /></TaskFact>
+        {t.role && <TaskFact label="Role" icon="role"><a href={`/roles/${enc(t.role)}`}>@{t.role}</a></TaskFact>}
+        {t.for_agent && <TaskFact label="Assignee" icon="role">
+          <a href={`/agents/${enc(t.for_agent)}`}>{agents.find((a) => a.slug === t.for_agent)?.name ?? t.for_agent}</a>
+        </TaskFact>}
+        {claimant && (claimantName || claimant.role) && <TaskFact label="Claimed by" icon="role">
+          {claimantName}{claimant.role ? `${claimantName ? ' as ' : ''}@${claimant.role}` : ''}
+        </TaskFact>}
+        {project && <TaskFact label="Project" icon="project">{project}</TaskFact>}
+        <TaskFact label="Priority" icon="priority">{priority}</TaskFact>
+        <TaskFact label="Created" icon="date">
+          <Time at={t.created_at} />{t.created_by === 'owner' ? ' by you' : authorRole ? ` by @${authorRole}` : ''}
+        </TaskFact>
+        <TaskFact label="Updated" icon="date"><Time at={t.updated_at} /></TaskFact>
+        {t.due_date && <TaskFact label="Due" icon="date"><time dateTime={t.due_date}>{t.due_date}</time></TaskFact>}
+      </dl>
+    </Card>
+    {t.status === 'blocked' && t.blocking_reason && <Alert kind="warn">Blocked: {t.blocking_reason}</Alert>}
+    <Card>
+      <h2>Description</h2>
+      {t.description ? <Markdown text={t.description} /> : <Empty>No description.</Empty>}
+    </Card>
+    {t.result && <Card><h2>Result</h2><Markdown text={t.result} /></Card>}
+    {(t.parent_task || deps.length || t.dependents?.length || t.subtasks.length || t.more_dependencies || t.more_dependents || t.more_subtasks) ? <Card>
+      <h2>Related tasks</h2>
+      {t.parent_task && <p class="small">Parent: <a href={`/tasks/${enc(t.parent_task.id)}`}>{t.parent_task.title}</a></p>}
+      <TaskRelations labelText="Waits for" tasks={deps} more={t.more_dependencies} />
+      <TaskRelations labelText="Blocks" tasks={t.dependents ?? []} more={t.more_dependents} />
+      {(t.subtasks.length > 0 || !!t.more_subtasks) && <>
+        <h3>Subtasks</h3>
+        <ul class="plain">
+          {t.subtasks.map((s) => <li key={s.id}><a href={`/tasks/${enc(s.id)}`}>{s.title}</a> <TaskStatusPill status={s.status} /></li>)}
+        </ul>
+        {!!t.more_subtasks && <p class="muted small">{t.more_subtasks} more subtasks</p>}
+      </>}
+    </Card> : null}
+  </div>;
+}
+
+function TaskComments({ task, onChange }: { task: TaskFull; onChange: () => void }) {
   const [comment, setComment] = useState('');
   const act = useAction();
   const older = useAction();
   const [earlier, setEarlier] = useState<TaskComment[]>([]);
   const [cursor, setCursor] = useState<string | null>(task.comments_cursor);
-  const claimant = task.claimed_by;
-  const agentName = claimant?.agent ? agents.find((a) => a.slug === claimant.agent)?.name ?? claimant.agent : null;
-  const claimantName = [agentName, claimant?.connection].filter(Boolean).join(' · ');
-  const authorRole = task.created_by && task.created_by !== 'owner' ? task.created_by.role : null;
   return (
     <>
-      <Card>
-        <dl class="facts small">
-          <dt>Created</dt>
-          <dd>
-            <Time at={task.created_at} />
-            {task.created_by === 'owner' ? ' by you' : authorRole ? ` by @${authorRole}` : ''}
-          </dd>
-          <dt>Updated</dt>
-          <dd>
-            <Time at={task.updated_at} />
-          </dd>
-          {claimant && (
-            <>
-              <dt>Claimed by</dt>
-              <dd>{claimantName}{claimant.role ? `${claimantName ? ' as ' : ''}@${claimant.role}` : !claimantName && 'Unknown'}</dd>
-            </>
-          )}
-        </dl>
-        {(task.subtasks.length > 0 || !!task.more_subtasks) && (
-          <>
-            <h3>Subtasks</h3>
-            <ul class="plain">
-              {task.subtasks.map((s) => (
-                <li key={s.id}>
-                  <a href={`/tasks/${enc(s.id)}`}>{s.title}</a> <TaskStatusPill status={s.status} />
-                </li>
-              ))}
-            </ul>
-            {!!task.more_subtasks && <p class="muted small">{task.more_subtasks} more subtasks</p>}
-          </>
-        )}
-        <div class="row">
-          <a class="btn btn-default" href={`/tasks/new?parent=${enc(task.id)}${task.project ? `&project=${enc(task.project)}` : ''}`}>
-            Add subtask
-          </a>
-          <a class="btn btn-quiet" href={`/log?entity_type=task&entity_id=${enc(task.id)}`}>
-            History
-          </a>
-          <ArchiveControls type="task" id={task.id} archived={task.archived} onDone={onChange} onDeleted={() => navigate(lastListUrl)} />
-        </div>
-      </Card>
       <h2>Comments</h2>
       {task.comments.length === 0 && <Empty>No comments yet.</Empty>}
       {cursor && (
