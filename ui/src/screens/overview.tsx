@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'preact/hooks';
+import { NavigationIcon, WORKSPACE_NAV_ICONS } from '../navigation-icons.tsx';
 import { api, enc } from '../api.ts';
 import { Alert, Button, Card, Empty, Page, Time, useData } from '../ui.tsx';
 import './overview.css';
@@ -14,7 +16,6 @@ const ICONS = {
   projects: 'M12 2 2 7l10 5 10-5-10-5ZM2 12l10 5 10-5M2 17l10 5 10-5',
   agents: 'M17 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M17 4a4 4 0 0 1 0 8m4 9v-2a4 4 0 0 0-3-4M14 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
   tasks: 'M6 5H4v16h16V5h-2M8 3h8v4H8zM8 14l3 3 5-6',
-  changes: 'M9 3H5v18h14V7l-4-4H9ZM14 3v5h5M8 12h8M8 16h8',
   routines: 'M12 7v5l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z',
 } as const;
 const WORK: { key: ActiveStatus; label: string }[] = [
@@ -24,6 +25,22 @@ const WORK: { key: ActiveStatus; label: string }[] = [
 
 export function OverviewScreen() {
   const { loading, error, data, reload } = useData(() => api<Overview>('/overview'));
+  const [compact, setCompact] = useState(() => !window.matchMedia('(min-width: 900px)').matches);
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 900px)');
+    const update = () => setCompact(!desktop.matches);
+    update();
+    desktop.addEventListener('change', update);
+    return () => desktop.removeEventListener('change', update);
+  }, []);
+  const tools = <section aria-labelledby="overview-tools">
+    <h2 id="overview-tools">Tools</h2>
+    <nav class="overview-tools" aria-label="Workspace shortcuts">
+      <Shortcut href="/tasks" label="Tasks" icon="tasks" description="Tasks &amp; dependencies" />
+      <Shortcut href="/routines" label="Routines" icon="routines" description="Recent runs" />
+      <Shortcut href="/changes?tab=changes" label="Changes" icon="changes" description="Review log" />
+    </nav>
+  </section>;
   return (
     <Page title="Overview">
       {loading ? (
@@ -44,6 +61,7 @@ export function OverviewScreen() {
             <Count href="/tasks" label="Open tasks" icon="tasks" value={data.totals.open_tasks} />
             <Count href="/routines" label="Routines" icon="routines" value={data.totals.routines} />
           </nav>
+          {compact && tools}
           {data.totals.roles === 0 && data.totals.open_tasks === 0 && data.statuses.done === 0 && data.statuses.cancelled === 0 && (
             <Card>
               <Empty>No roles or tasks yet.</Empty>
@@ -111,14 +129,7 @@ export function OverviewScreen() {
               )}
             </Card>
           </div>
-          <section aria-labelledby="overview-tools">
-            <h2 id="overview-tools">Tools</h2>
-            <nav class="overview-tools" aria-label="Workspace shortcuts">
-              <Shortcut href="/tasks" label="Tasks" icon="tasks" />
-              <Shortcut href="/routines" label="Routines" icon="routines" />
-              <Shortcut href="/changes?tab=changes" label="Changes" icon="changes" />
-            </nav>
-          </section>
+          {!compact && tools}
         </div>
       ) : null}
     </Page>
@@ -134,11 +145,15 @@ function Count({ href, label, value, icon }: { href: string; label: string; valu
   );
 }
 
-function Shortcut({ href, label, icon }: { href: string; label: string; icon: keyof typeof ICONS }) {
+function Shortcut({ href, label, icon, description }: { href: string; label: string; icon: keyof typeof WORKSPACE_NAV_ICONS; description: string }) {
+  const labelId = `overview-shortcut-${icon}`;
   return (
-    <a class="overview-count overview-tool" href={href}>
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d={ICONS[icon]} /></svg>
-      <strong>{label}</strong>
+    <a class="overview-count overview-tool" href={href} aria-labelledby={labelId} aria-describedby={`${labelId}-description`}>
+      <NavigationIcon d={WORKSPACE_NAV_ICONS[icon]} />
+      <span class="overview-tool-copy">
+        <strong id={labelId}>{label}</strong>
+        <span id={`${labelId}-description`}>{description}</span>
+      </span>
     </a>
   );
 }
