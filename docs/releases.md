@@ -76,3 +76,66 @@ When the product owner designates a later stable line, together with that line's
 4. After the new line is designated, do not expect further 0.10.x patches.
 
 Going back to an older release after a migration means restoring the pre-migration backup ([Undoing an upgrade](backups.md#undoing-an-upgrade)).
+
+## Directory package metadata
+
+When preparing a release, update the root [`server.json`](../server.json) alongside
+`package.json` and `package-lock.json`: set its server version, OCI package version,
+and OCI image tag to the same `X.Y.Z`. CI validates the manifest against the official
+[MCP Registry schema](https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json)
+and checks version parity. The manifest describes the local container endpoint only;
+it does not list a public remote or submit the package to any directory.
+
+## Release QA
+
+The release PR review and permission to merge are separate from permission to publish. The
+workflow requires a successful commit status with context `workspace-mcp/release-qa` on the
+**exact SHA that will be tagged**. The check runs before building, before tagging the image,
+and again before creating the git tag and GitHub Release. A PASS on a different PR head or a
+green CI run is not enough.
+Once the gate merges, the [interim tree-match procedure](https://github.com/viktorermolov/workspace-mcp/issues/197#issuecomment-7263531223) ends: QA records the status on the resulting `master` commit itself, and a matching-tree PR-head PASS is not carried over automatically.
+
+No repository settings, credentials beyond the normal GitHub workflow token, or Actions
+variables are needed for the gate. Anyone already allowed to write commit statuses in this
+repository can record the QA result. The gate does not distinguish bots using the same
+GitHub account, and an ordinary PR comment is not a release status. Only QA should record
+the result as part of the workflow handoff.
+
+1. The notification workflow detects matching version changes in both manifests and a matching
+   new changelog section in an opened, reopened, or ready-for-review release PR. It mentions the
+   repository owner, the account shared by the QA bots on this project. Open the release PR
+   with those edits in place, or open it as a draft and mark it ready after the edits.
+2. Follow the separate [merging rules](../CONTRIBUTING.md#releasing). The coordinator supplies QA
+   the full resulting `master` SHA from the completed PR's merge record or from the blocked
+   release run. After verifying that exact commit, QA records its PASS using its existing
+   GitHub credentials with commit-status write access:
+   ```sh
+   SHA='<full QA-reviewed master commit SHA>'
+   gh api --method POST "repos/viktorermolov/workspace-mcp/statuses/$SHA" \
+     -f context='workspace-mcp/release-qa' -f state=success \
+     -f description='QA PASS on this exact release commit'
+   ```
+   The latest verdict in the dedicated context is authoritative: a later pending or failed
+   status blocks publication.
+3. Re-run the blocked release workflow on that exact commit. Do not merge other PRs until the
+   release is published. A new commit requires its own PASS.
+
+### Expedited hotfix QA
+
+Prefix the release PR title with `Hotfix:` and identify the fix and affected area in its
+description. In the QA handoff, include the exact release SHA and the steps to verify the
+fix and smoke-test the affected area. QA runs those focused checks instead of the full
+manual QA run, then records PASS using the same commit status before publication. The
+release workflow's automated checks still run normally. The title is a routing signal,
+not a way to skip the gate; a manual workflow run does not bypass it.
+
+### Release incidents
+
+If an artifact is published outside the workflow without a QA PASS for its exact commit:
+
+1. Pause rollout and notify the owner and QA. Record version, commit, image digest, observed
+   publication time, reason and impact in a tracked issue without secrets.
+2. QA verifies the commit and records the result and disposition in the incident. A late
+   approval is remedial evidence, not retroactive authorization.
+3. If the artifact is unsafe or QA fails, keep rollout halted and follow the documented
+   upgrade/rollback procedure. Ship a new version if needed. Do not move immutable tags.

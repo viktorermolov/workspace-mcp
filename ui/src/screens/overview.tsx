@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'preact/hooks';
 import { NavigationIcon, WORKSPACE_NAV_ICONS } from '../navigation-icons.tsx';
 import { api, enc } from '../api.ts';
 import { Alert, Button, Card, Empty, Page, Time, useData } from '../ui.tsx';
@@ -24,6 +25,22 @@ const WORK: { key: ActiveStatus; label: string }[] = [
 
 export function OverviewScreen() {
   const { loading, error, data, reload } = useData(() => api<Overview>('/overview'));
+  const [compact, setCompact] = useState(() => !window.matchMedia('(min-width: 900px)').matches);
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 900px)');
+    const update = () => setCompact(!desktop.matches);
+    update();
+    desktop.addEventListener('change', update);
+    return () => desktop.removeEventListener('change', update);
+  }, []);
+  const tools = <section aria-labelledby="overview-tools">
+    <h2 id="overview-tools">Tools</h2>
+    <nav class="overview-tools" aria-label="Workspace shortcuts">
+      <Shortcut href="/tasks" label="Tasks" icon="tasks" description="Tasks &amp; dependencies" />
+      <Shortcut href="/routines" label="Routines" icon="routines" description="Recent runs" />
+      <Shortcut href="/changes?tab=changes" label="Changes" icon="changes" description="Review log" />
+    </nav>
+  </section>;
   return (
     <Page title="Overview">
       {loading ? (
@@ -44,14 +61,7 @@ export function OverviewScreen() {
             <Count href="/tasks" label="Open tasks" icon="tasks" value={data.totals.open_tasks} />
             <Count href="/routines" label="Routines" icon="routines" value={data.totals.routines} />
           </nav>
-          <section aria-labelledby="overview-tools">
-            <h2 id="overview-tools">Tools</h2>
-            <nav class="overview-tools" aria-label="Workspace shortcuts">
-              <Shortcut href="/tasks" label="Tasks" icon="tasks" description="Tasks &amp; links" />
-              <Shortcut href="/routines" label="Routines" icon="routines" description="Recent runs" />
-              <Shortcut href="/changes?tab=changes" label="Changes" icon="changes" description="Review log" />
-            </nav>
-          </section>
+          {compact && tools}
           {data.totals.roles === 0 && data.totals.open_tasks === 0 && data.statuses.done === 0 && data.statuses.cancelled === 0 && (
             <Card>
               <Empty>No roles or tasks yet.</Empty>
@@ -119,6 +129,7 @@ export function OverviewScreen() {
               )}
             </Card>
           </div>
+          {!compact && tools}
         </div>
       ) : null}
     </Page>

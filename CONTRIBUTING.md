@@ -27,11 +27,18 @@ Run these before you open a pull request. CI runs them too, with the end-to-end 
 ```sh
 npm run typecheck
 npm test
+npm run test:coverage
 npm run build:ui
-scripts/check-tree.sh                 # no secrets, databases or .env in tracked files
+scripts/check-tree.sh                 # no secrets, databases or .env in tracked files; UI string-execution guard
 npx playwright install chromium && npm run test:e2e   # interface flows with a virtual passkey
 docker build -t workspace-mcp:local . && scripts/container-smoke.sh workspace-mcp:local
 ```
+
+CI measures the server's `src/**/*.ts` with Node's unit/integration tests, including source files no test loads. The UI-only Markdown test suite still runs uninstrumented in the required regular test pass, so instrumentation cannot affect its wall-clock checks. That suite and Playwright browser tests are not counted in server coverage. The test job prints line, branch and function coverage, and saves an LCOV artifact for comparison with pull requests.
+
+The minimum lives in [`.github/coverage.json`](.github/coverage.json): QA Engineer sets the three percentages, and CI fails below any configured minimum. Increases require QA Engineer's explicit acceptance recorded on the pull request. CI rejects a decrease against the pull request's base commit and rejects a missing or disabled minimum.
+
+Keep markup and code as data in the owner UI. The tree check flags common string-to-markup and dynamic-code APIs, and requires native timers to use the typed callback wrapper in `ui/src/timers.ts`. It is a review guard, not a substitute for the CSP or code review.
 
 For dashboard UI changes, attach fresh screenshots from a synthetic workspace for every affected screen. Capture the viewport at **375 × 812** and **1280 × 800** (CSS pixels, one device pixel per CSS pixel), not the full page. In Playwright use `page.setViewportSize({ width, height })` and `page.screenshot({ fullPage: false })`. If an affected control starts below the fold, take an additional viewport capture after scrolling to it. The mobile tab bar should stay at the viewport bottom in every capture.
 
@@ -56,16 +63,20 @@ For dashboard UI changes, attach fresh screenshots from a synthetic workspace fo
 
 ## Releasing
 
-Releases are made by merging, only from `master`, with no tag to push by hand.
+Releases are made only from `master`, with no tag to push by hand. After merge,
+publish requires a recorded QA PASS on the exact resulting commit (not just the PR head).
+See [release QA](docs/releases.md#release-qa) for recording the PASS and handling releases
+published outside the workflow. For an expedited hotfix check, prefix the release PR title with
+`Hotfix:` and name the affected area; the same pre-publication PASS still applies.
 
 A release pull request is one that changes the version in `package.json` or `package-lock.json`, or that adds a `## [X.Y.Z]` section to `CHANGELOG.md`. It is merged only after Viktor's explicit yes, relayed by Арина, plus Dev Guardian's PASS and green CI. Every other pull request is merged after Dev Guardian's PASS and green CI.
 
-1. In a release pull request, set `version` in `package.json` (and `package-lock.json`) to `X.Y.Z` and rename the `## [Unreleased]` section of `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD`, with a new empty `## [Unreleased]` above it. For the first release, also update the pre-release wording in `README.md` (status), `SECURITY.md`, `docs/deployment.md` (published images) and `docs/runbook-raspberry-pi.md`. Merge it only under the rule above. That merge does not itself publish the release: the release is cut from the first `master` push that the release workflow processes while `package.json` names that unreleased version and `CHANGELOG.md` has a section for it.
+1. In a release pull request, set `version` in `package.json` (and `package-lock.json`) to `X.Y.Z`, [update the matching registry metadata](docs/releases.md#directory-package-metadata), and rename the `## [Unreleased]` section of `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD`, with a new empty `## [Unreleased]` above it. For the first release, also update the pre-release wording in `README.md` (status), `SECURITY.md`, `docs/deployment.md` (published images) and `docs/runbook-raspberry-pi.md`. Merge it only under the rule above. That merge does not itself publish the release: the release is cut from the first `master` push that the release workflow processes while `package.json` names that unreleased version and `CHANGELOG.md` has a section for it.
 2. After the first release only: GitHub creates the container package as private. Make it public in the package settings (Package settings → Change visibility), so `docker pull` works without signing in.
 
 While `master` holds an unreleased version (the version in `package.json` has a `## [X.Y.Z]` changelog section and no published GitHub Release yet), do not merge any other pull request into `master`, documentation included, until that Release is published. Otherwise the release is cut from a later, unrelated commit.
 
-On every push to `master`, the release workflow checks whether the version in `package.json` is released yet; if it is, it does nothing. If not, that commit is the release: it requires a non-empty `CHANGELOG.md` section for that version (a missing one fails the run rather than skipping the release), `package-lock.json` to match and the version to be absent from the registry and from git tags elsewhere, runs the full CI on that commit, builds and tests the images, signs them, then tags them, and creates the git tag `vX.Y.Z` on that commit and the GitHub Release from the changelog section. If a release fails before its images are tagged, fix the cause and merge again, or run the workflow manually on `master` (Actions → release → Run workflow); if it fails after that, re-run its failed jobs, which finishes the same signed image. `latest` moves only when the new version is the highest. A released version is never rebuilt or republished: to fix one, release a new version.
+On every push to `master`, the release workflow checks whether the version in `package.json` is released yet; if it is, it does nothing. If not, that commit is the release: it requires a non-empty `CHANGELOG.md` section for that version (a missing one fails the run rather than skipping the release), `package-lock.json` to match and the version to be absent from the registry and from git tags elsewhere, checks the exact-commit QA authorization, runs the full CI on that commit, builds and tests the images, signs them, then tags them, and creates the git tag `vX.Y.Z` on that commit and the GitHub Release from the changelog section. If a release fails before its images are tagged, fix the cause and merge again, or run the workflow manually on `master` (Actions → release → Run workflow); if it fails after that, re-run its failed jobs, which finishes the same signed image. `latest` moves only when the new version is the highest. A released version is never rebuilt or republished: to fix one, release a new version.
 
 Tags matching `v*` are protected by a [repository ruleset](https://github.com/viktorermolov/workspace-mcp/rules/28173546): they can be created, but they cannot be moved or deleted.
 

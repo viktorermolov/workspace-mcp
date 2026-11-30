@@ -23,6 +23,7 @@ LABEL org.opencontainers.image.title="workspace-mcp" \
       org.opencontainers.image.description="Self-hosted portable workspace for AI agents, served as a remote MCP server." \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.source="https://github.com/viktorermolov/workspace-mcp"
+LABEL io.modelcontextprotocol.server.name="io.github.viktorermolov/workspace-mcp"
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=8080 \

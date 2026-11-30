@@ -23,6 +23,7 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
     await expect(page.getByRole('heading', { name: 'Last run', exact: true })).toBeVisible();
     await expect(lastRun.locator('time')).toHaveAttribute('datetime', run);
     const shortcuts = page.getByRole('navigation', { name: 'Workspace shortcuts' });
+    await expect(shortcuts.getByRole('link', { name: 'Tasks' })).toHaveAccessibleDescription('Tasks & dependencies');
     await expect(shortcuts.getByRole('link', { name: 'Tasks' })).toHaveAttribute('href', '/tasks');
     const shortcutChanges = shortcuts.getByRole('link', { name: 'Changes', exact: true });
     await expect(shortcutChanges).toHaveAttribute('href', '/changes?tab=changes');
@@ -33,12 +34,14 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
     expect(await shortcutChanges.locator('path').getAttribute('d')).toBe(navIcon);
     const toolsBox = await shortcuts.boundingBox();
     const workBox = await page.getByRole('heading', { name: 'Work status' }).boundingBox();
-    expect(toolsBox!.y + toolsBox!.height).toBeLessThan(workBox!.y);
     if (phone) {
+      expect(toolsBox!.y + toolsBox!.height).toBeLessThan(workBox!.y);
       const bar = await page.locator('.tabbar').boundingBox();
       expect(toolsBox!.y + toolsBox!.height).toBeLessThan(bar!.y);
-    }
-    if (!phone) {
+    } else {
+      const panels = await page.locator('.overview-panels').boundingBox();
+      expect(toolsBox!.y).toBeGreaterThan(panels!.y + panels!.height);
+
       const mark = page.locator('.side-mark rect');
       await expect(mark).toBeVisible();
       expect(await mark.evaluate((el) => getComputedStyle(el).fill)).toBe('rgb(193, 175, 255)');
@@ -48,6 +51,15 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
     };
     await checkWidth();
     await shortcuts.getByRole('link', { name: 'Routines' }).click();
+    const newRoutine = page.getByRole('link', { name: 'New routine' });
+    await expect(newRoutine).toBeVisible();
+    expect((await newRoutine.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await newRoutine.click();
+    const createRoutine = page.getByRole('button', { name: 'Create routine' });
+    await expect(createRoutine).toBeVisible();
+    expect((await createRoutine.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await checkWidth();
+    await page.goBack();
     const list = page.getByRole('region', { name: 'Routine list' });
     const entry = list.getByRole('link', { name: /Daily build check/ });
     await expect(entry).toBeVisible();
