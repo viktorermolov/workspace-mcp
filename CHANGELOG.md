@@ -22,17 +22,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - Import checks task and role parent hierarchies in linear time, keeping role depth limits unchanged. (#96)
 - Shared buttons and button-style links use a consistent 44 px minimum tap-target height. (#244)
-
-### Fixed
-
 - Map interactions from the workspace owner no longer merge with those from a role named `owner`. (#93)
-
-### Fixed
-
 - Rules summaries in Changes and Log now open the recorded rules set instead of the default rules. (#69)
-
-### Fixed
-
 - The Backups page describes the separate retention of pre-migration, pre-restore and pre-import copies. (#34)
 
 ## [0.10.0] - 2026-11-29
