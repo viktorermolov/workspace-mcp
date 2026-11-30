@@ -60,19 +60,24 @@ test('roles and agents show real workload in their existing owner screens', asyn
         await expect(adaRow).toContainText('Development');
         await expect(adaRow).toContainText('1 open');
         expect((await adaRow.boundingBox())?.height).toBeGreaterThanOrEqual(44);
-        for (const theme of ['light', 'dark']) {
+        for (const theme of ['light', 'dark', 'system']) {
+          await page.emulateMedia({ colorScheme: theme === 'light' ? 'light' : 'dark' });
           await page.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
           const badges = adaRow.locator('.badge-accent, .badge-ok');
-          const contrasts = await badges.evaluateAll((nodes) => nodes.map((node) => {
+          const contrastTargets = badges.or(roster.locator('a.on, a.on .agent-roster-count'));
+          const contrasts = await contrastTargets.evaluateAll((nodes) => nodes.map((node) => {
             const style = getComputedStyle(node);
             const luminance = (value: string) => value.match(/\d+/g)!.slice(0, 3)
               .map((n) => Number(n) / 255)
               .map((n) => n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4)
               .reduce((sum, n, k) => sum + n * [0.2126, 0.7152, 0.0722][k]!, 0);
-            const values = [luminance(style.color), luminance(style.backgroundColor)];
+            const background = node.matches('.agent-roster-count')
+              ? getComputedStyle(node.parentElement!).backgroundColor
+              : style.backgroundColor;
+            const values = [luminance(style.color), luminance(background)];
             return (Math.max(...values) + .05) / (Math.min(...values) + .05);
           }));
-          expect(contrasts).toHaveLength(2);
+          expect(contrasts).toHaveLength(4);
           for (const contrast of contrasts) expect(contrast).toBeGreaterThanOrEqual(4.5);
         }
         await expect(page.locator('.agent-roster-columns')).toHaveCSS('display', phone ? 'none' : 'grid');

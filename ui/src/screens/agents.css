@@ -14,7 +14,7 @@
   border-radius: 8px;
   color: var(--text);
 }
-.agent-roster-tabs a.on { color: var(--tab-active-text); background: var(--accent-soft); font-weight: 600; }
+.agent-roster-tabs a.on { color: var(--accent-ink); background: var(--accent-soft); font-weight: 600; }
 .agent-roster-count { font-variant-numeric: tabular-nums; font-size: .85em; }
 .agent-roster-columns { display: none; }
 .agent-roster-list { margin: 0; }
@@ -74,10 +74,5 @@
   .agent-roster-row:focus-visible { outline-offset: -2px; }
 }
 .agent-roster-tabs a:focus-visible { outline-offset: -2px; }
-.agent-roster { --agent-roster-ok-ink: #16643b; }
-:root[data-theme='dark'] .agent-roster { --agent-roster-ok-ink: var(--success); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .agent-roster { --agent-roster-ok-ink: var(--success); }
-}
-.agent-roster-platform .badge-ok { color: var(--agent-roster-ok-ink); }
-.agent-roster-roles .badge-accent { color: var(--tab-active-text); }
+.agent-roster-platform .badge-ok { color: var(--success-ink); }
+.agent-roster-roles .badge-accent { color: var(--accent-ink); }
