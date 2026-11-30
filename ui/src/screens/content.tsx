@@ -78,7 +78,7 @@ export function RolesScreen() {
   const list = useData(() => searchAll<{ id: string; title: string; snippet: string; updated_at: string; archived?: boolean }>(`/search?type=role${archived ? '&archived=1' : ''}`), [archived]);
   return (
     <Page
-      title="Roles"
+      title="Roles" header="roles"
       actions={
         <Button kind="primary" onClick={() => navigate('/roles/new')}>
           New role
@@ -512,7 +512,7 @@ export function ProjectsScreen() {
   const choices = useData(() => api<{ roles: { slug: string; name: string }[] }>('/choices'));
   return (
     <Page
-      title="Projects and documents"
+      title="Projects and documents" header="projects"
       actions={
         <Button kind="primary" onClick={() => navigate('/projects/new')}>
           New project

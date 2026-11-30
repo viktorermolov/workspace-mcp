@@ -182,7 +182,7 @@ export function RoutinesScreen({ id }: { id?: string }) {
   const roles = useData(() => api<{ roles: RoleChoice[] }>('/choices'));
 
   return (
-    <Page title="Routines" actions={<a class="btn btn-primary" href={routineHref('new') + statusSearch}>New routine</a>}>
+    <Page title="Routines" header="routines" actions={<a class="btn btn-primary" href={routineHref('new') + statusSearch}>New routine</a>}>
       <div class={`routine-layout${id ? ' routine-selected' : ''}`}>
         <section class="routine-list" aria-label="Routine list">
           <div class="routine-filters">

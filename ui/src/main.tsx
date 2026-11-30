@@ -1,3 +1,4 @@
+import { NavIcon as Icon, NAV_ICON, SearchIcon } from './navigation-icons.tsx';
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { api, ApiError, post, setUnauthorizedHandler } from './api.ts';
@@ -11,7 +12,7 @@ import { AgentScreen } from './screens/agent.tsx';
 import { RoutinesScreen } from './screens/routines.tsx';
 import { OverviewScreen } from './screens/overview.tsx';
 import { MapScreen } from './screens/map.tsx';
-import { SearchIcon, SearchScreen, SearchShortcut } from './screens/search.tsx';
+import { SearchScreen, SearchShortcut } from './screens/search.tsx';
 import { TaskScreen, TasksScreen } from './screens/tasks.tsx';
 import { Alert, Button } from './ui.tsx';
 import './styles.css';
@@ -56,12 +57,12 @@ const ROUTES: Route[] = [
 ];
 
 type Destination = { href: string; label: string; icon: string; also?: string[] };
-const OVERVIEW: Destination = { href: '/', label: 'Overview', icon: 'M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z' };
-const TASKS: Destination = { href: '/tasks', label: 'Tasks', icon: 'M4 5h3v3H4v-3Zm5 .5h11v2H9v-2ZM4 10.5h3v3H4v-3Zm5 .5h11v2H9v-2Zm-5 5h3v3H4v-3Zm5 .5h11v2H9v-2Z' };
-const ROUTINES: Destination = { href: '/routines', label: 'Routines', icon: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16Zm-1 2h2v5.4l3.7 2.2-1 1.7-4.7-2.8V6Z' };
-const CHANGES: Destination = { href: '/changes', label: 'Changes', icon: 'M12 3a9 9 0 1 1-9 9h2a7 7 0 1 0 2.05-4.95L9 9H3V3l2.64 2.64A8.97 8.97 0 0 1 12 3Zm-1 4h2v5l3.5 2.1-1 1.7L11 13V7Z', also: ['/reviews'] };
-const PROJECTS: Destination = { href: '/projects', label: 'Projects', icon: 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Zm2 2v10h14V8H5Z', also: ['/documents', '/history'] };
-const MORE: Destination = { href: '/more', label: 'More', icon: 'M5 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4Zm7 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4Zm7 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z',
+const OVERVIEW: Destination = { href: '/', label: 'Overview', icon: NAV_ICON.overview };
+const TASKS: Destination = { href: '/tasks', label: 'Tasks', icon: NAV_ICON.tasks };
+const ROUTINES: Destination = { href: '/routines', label: 'Routines', icon: NAV_ICON.routines };
+const CHANGES: Destination = { href: '/changes', label: 'Changes', icon: NAV_ICON.changes, also: ['/reviews'] };
+const PROJECTS: Destination = { href: '/projects', label: 'Projects', icon: NAV_ICON.projects, also: ['/documents', '/history'] };
+const MORE: Destination = { href: '/more', label: 'More', icon: NAV_ICON.more,
   also: ['/map', '/projects', '/documents', '/history', '/roles', '/agents', '/rules', '/read', '/github', '/log', '/connections', '/webhooks', '/data', '/passkeys'] };
 const TABS = [OVERVIEW, TASKS, ROUTINES, CHANGES, MORE];
 const DESKTOP = [OVERVIEW, TASKS, PROJECTS, ROUTINES, CHANGES];
@@ -76,14 +77,6 @@ function within(path: string, href: string): boolean {
 }
 function isActive(path: string, t: Destination): boolean {
   return within(path, t.href) || !!t.also?.some((href) => within(path, href));
-}
-
-function Icon({ d }: { d: string }) {
-  return (
-    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-      <path d={d} fill="currentColor" />
-    </svg>
-  );
 }
 
 function Shell({ path }: { path: string }) {
@@ -177,7 +170,7 @@ function Shell({ path }: { path: string }) {
           <div key={title}>
             <div class="side-group">{title}</div>
             {entries.map(([href, label]) => (
-              <a key={href} href={href} class={within(path, href) ? 'on' : ''} aria-current={within(path, href) ? 'page' : undefined}>{label}</a>
+              <a key={href} href={href} class={within(path, href) ? 'on' : ''} aria-current={within(path, href) ? 'page' : undefined}>{href === '/roles' && <Icon d={NAV_ICON.roles} />}{label}</a>
             ))}
           </div>
         ))}

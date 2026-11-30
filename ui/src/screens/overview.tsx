@@ -25,7 +25,7 @@ const WORK: { key: ActiveStatus; label: string }[] = [
 export function OverviewScreen() {
   const { loading, error, data, reload } = useData(() => api<Overview>('/overview'));
   return (
-    <Page title="Overview">
+    <Page title="Overview" header="overview">
       {loading ? (
         <div class="overview overview-loading" aria-busy="true" aria-label="Loading overview">
           <div class="overview-counts" aria-hidden="true">
