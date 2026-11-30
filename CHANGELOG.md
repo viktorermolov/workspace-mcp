@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- MCP `versions` can list a role’s setup-notes history by role ID or slug. (#239)
 - MCP task reads include reverse dependencies, and search can opt in to prerequisite IDs for task results. (#238)
 - MCP `summary` reads exact workspace counts, routine previews, review counts, and workload per visible role or agent without paging through tasks. (#237)
 
