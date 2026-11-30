@@ -833,4 +833,55 @@ END;
 `).join('')}
 `,
   },
+  {
+    id: 24,
+    name: 'closed-task-inbox-notices',
+    sql: `
+CREATE TABLE closed_task_inbox_notice (
+  member_id TEXT NOT NULL REFERENCES member(id),
+  id INTEGER NOT NULL,
+  entity_id TEXT NOT NULL,
+  action TEXT NOT NULL CHECK (action IN ('task.closed','task.commented')),
+  at TEXT NOT NULL,
+  actor_kind TEXT NOT NULL,
+  connection_id TEXT,
+  connection_name TEXT,
+  claimed_role TEXT,
+  agent TEXT,
+  data TEXT NOT NULL,
+  PRIMARY KEY (member_id, id)
+) WITHOUT ROWID;
+
+-- Equivalent to the existing 500-notice scan at start. No task or comment body is copied.
+WITH ranked AS (
+  SELECT *, row_number() OVER (PARTITION BY member_id ORDER BY id DESC) AS recent
+  FROM event
+  WHERE entity_type = 'task' AND entity_id IS NOT NULL AND json_valid(data)
+    AND (action = 'task.closed' OR (action = 'task.commented' AND json_extract(data, '$.on_closed_task') = 1))
+)
+INSERT INTO closed_task_inbox_notice
+  (member_id, id, entity_id, action, at, actor_kind, connection_id, connection_name, claimed_role, agent, data)
+SELECT member_id, id, entity_id, action, at, actor_kind, connection_id, connection_name, claimed_role, agent,
+  json_object('status', json_extract(data, '$.status'), 'comment_id', json_extract(data, '$.comment_id'),
+              'creator', json_extract(data, '$.creator'), 'assignee', json_extract(data, '$.assignee'))
+FROM ranked WHERE recent <= 500;
+
+-- Portable legacy event import also rebuilds the projection with its rebased event IDs.
+CREATE TRIGGER closed_task_inbox_from_event AFTER INSERT ON event
+WHEN NEW.entity_type = 'task' AND NEW.entity_id IS NOT NULL AND json_valid(NEW.data)
+  AND (NEW.action = 'task.closed' OR (NEW.action = 'task.commented' AND json_extract(NEW.data, '$.on_closed_task') = 1))
+BEGIN
+  INSERT INTO closed_task_inbox_notice
+    (member_id, id, entity_id, action, at, actor_kind, connection_id, connection_name, claimed_role, agent, data)
+  VALUES (NEW.member_id, NEW.id, NEW.entity_id, NEW.action, NEW.at, NEW.actor_kind, NEW.connection_id, NEW.connection_name, NEW.claimed_role, NEW.agent,
+    json_object('status', json_extract(NEW.data, '$.status'), 'comment_id', json_extract(NEW.data, '$.comment_id'),
+                'creator', json_extract(NEW.data, '$.creator'), 'assignee', json_extract(NEW.data, '$.assignee')));
+
+  DELETE FROM closed_task_inbox_notice
+  WHERE member_id = NEW.member_id AND id < (
+    SELECT id FROM closed_task_inbox_notice WHERE member_id = NEW.member_id ORDER BY id DESC LIMIT 1 OFFSET 499
+  );
+END;
+`,
+  },
 ];

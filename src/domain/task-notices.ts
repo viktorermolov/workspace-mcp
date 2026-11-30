@@ -116,7 +116,7 @@ export interface ClosedTaskInbox {
 
 /**
  * The closed-task part of the session inbox for a `start` call: closes of tasks the caller created and
- * comments on closed tasks it created or handled, from events after `after` up to `upTo` (the same
+ * comments on closed tasks it created or handled, from projected notices after `after` up to `upTo` (the same
  * window as `changes_since_previous_start`), newest first.
  */
 export function closedTaskInbox(db: DB, actor: Actor, roleIds: string[], after: number, upTo: number): ClosedTaskInbox {
@@ -124,8 +124,7 @@ export function closedTaskInbox(db: DB, actor: Actor, roleIds: string[], after: 
   if (actor.kind !== 'agent' || upTo <= after) return out;
   const events = all(
     db,
-    `SELECT * FROM event WHERE member_id = ? AND entity_type = 'task' AND id > ? AND id <= ?
-       AND (action = 'task.closed' OR (action = 'task.commented' AND json_extract(data, '$.on_closed_task') = 1))
+    `SELECT * FROM closed_task_inbox_notice WHERE member_id = ? AND id > ? AND id <= ?
      ORDER BY id DESC LIMIT ?`,
     actor.memberId,
     after,
