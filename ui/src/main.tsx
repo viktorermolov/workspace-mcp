@@ -1,4 +1,4 @@
-import { NavIcon as Icon, NAV_ICON, SearchIcon } from './navigation-icons.tsx';
+import { NavigationIcon as Icon, WORKSPACE_NAV_ICONS, SearchIcon } from './navigation-icons.tsx';
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { api, ApiError, post, setUnauthorizedHandler } from './api.ts';
@@ -57,12 +57,12 @@ const ROUTES: Route[] = [
 ];
 
 type Destination = { href: string; label: string; icon: string; also?: string[] };
-const OVERVIEW: Destination = { href: '/', label: 'Overview', icon: NAV_ICON.overview };
-const TASKS: Destination = { href: '/tasks', label: 'Tasks', icon: NAV_ICON.tasks };
-const ROUTINES: Destination = { href: '/routines', label: 'Routines', icon: NAV_ICON.routines };
-const CHANGES: Destination = { href: '/changes', label: 'Changes', icon: NAV_ICON.changes, also: ['/reviews'] };
-const PROJECTS: Destination = { href: '/projects', label: 'Projects', icon: NAV_ICON.projects, also: ['/documents', '/history'] };
-const MORE: Destination = { href: '/more', label: 'More', icon: NAV_ICON.more,
+const OVERVIEW: Destination = { href: '/', label: 'Overview', icon: WORKSPACE_NAV_ICONS.overview };
+const TASKS: Destination = { href: '/tasks', label: 'Tasks', icon: WORKSPACE_NAV_ICONS.tasks };
+const ROUTINES: Destination = { href: '/routines', label: 'Routines', icon: WORKSPACE_NAV_ICONS.routines };
+const CHANGES: Destination = { href: '/changes', label: 'Changes', icon: WORKSPACE_NAV_ICONS.changes, also: ['/reviews'] };
+const PROJECTS: Destination = { href: '/projects', label: 'Projects', icon: WORKSPACE_NAV_ICONS.projects, also: ['/documents', '/history'] };
+const MORE: Destination = { href: '/more', label: 'More', icon: WORKSPACE_NAV_ICONS.more,
   also: ['/map', '/projects', '/documents', '/history', '/roles', '/agents', '/rules', '/read', '/github', '/log', '/connections', '/webhooks', '/data', '/passkeys'] };
 const TABS = [OVERVIEW, TASKS, ROUTINES, CHANGES, MORE];
 const DESKTOP = [OVERVIEW, TASKS, PROJECTS, ROUTINES, CHANGES];
@@ -170,7 +170,7 @@ function Shell({ path }: { path: string }) {
           <div key={title}>
             <div class="side-group">{title}</div>
             {entries.map(([href, label]) => (
-              <a key={href} href={href} class={within(path, href) ? 'on' : ''} aria-current={within(path, href) ? 'page' : undefined}>{href === '/roles' && <Icon d={NAV_ICON.roles} />}{label}</a>
+              <a key={href} href={href} class={within(path, href) ? 'on' : ''} aria-current={within(path, href) ? 'page' : undefined}>{href === '/roles' && <Icon d={WORKSPACE_NAV_ICONS.roles} />}{label}</a>
             ))}
           </div>
         ))}
