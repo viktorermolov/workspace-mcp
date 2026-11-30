@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- The dashboard uses navy dark surfaces, contrast-safe violet controls, and filled, labelled status chips. (#269)
 - Search highlights follow the dashboard’s light and dark palettes. (#241)
 - Publishing now requires a QA PASS status on the exact release commit. Hotfixes use an expedited QA check without bypassing the gate. See [release QA](docs/releases.md#release-qa). (#197)
 

@@ -5,19 +5,27 @@
   --bg: #f6f7f5;
   --surface: #ffffff;
   --surface-2: #eef1ec;
+  --sidebar: var(--surface);
   --text: #1b1f1c;
   --muted: #5d665f;
   --graph-dim-count: var(--text);
   --border: #d9ded7;
   --accent: #1f7a4d;
+  --accent-ink: #16643b;
   --accent-text: #ffffff;
   --accent-soft: #dcefe3;
   --tab-active-text: #16643b;
+  --nav-active-bg: var(--accent-soft);
+  --nav-active-text: var(--accent-ink);
+  --segment-active-bg: var(--accent-soft);
+  --segment-active-text: var(--accent-ink);
+  --count-bg: var(--danger);
   --danger: #b3261e;
   --danger-soft: #f9dedc;
   --warn: #8a5a00;
   --warn-soft: #fbecc9;
   --success: #1f7a4d;
+  --success-ink: var(--accent-ink);
   --success-soft: #dcefe3;
   --add: #e3f4e8;
   --del: #fbe4e2;
@@ -30,50 +38,66 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --bg: #12111b;
-    --surface: #1d1a2a;
-    --surface-2: #28243a;
-    --text: #f5f3fa;
-    --muted: #bbb5cc;
+    --bg: #080e1b;
+    --surface: #161f2c;
+    --surface-2: #202c40;
+    --text: #f1f4fb;
+    --muted: #b5c0d4;
     --graph-dim-count: initial;
-    --border: #383248;
-    --accent: #c1afff;
-    --accent-text: #1a1030;
-    --accent-soft: #352854;
-    --tab-active-text: var(--accent);
+    --border: #334259;
+    --accent: #5c3fdf;
+    --accent-text: #ffffff;
+    --accent-soft: #2e2458;
+    --accent-ink: #b09bf4;
+    --sidebar: #101625;
+    --tab-active-text: var(--accent-text);
+    --nav-active-bg: var(--accent);
+    --nav-active-text: var(--accent-text);
+    --segment-active-bg: var(--accent);
+    --segment-active-text: var(--accent-text);
+    --count-bg: #a53743;
     --danger: #ff8a80;
     --danger-soft: #3a1e1c;
     --warn: #f0c060;
     --warn-soft: #3a2f16;
     --success: #79d7a9;
+    --success-ink: var(--success);
     --success-soft: #183324;
     --add: #183324;
     --del: #3a1f1d;
-    --focus: #c8baff;
+    --focus: #b09bf4;
     --shadow: none;
   }
 }
 :root[data-theme='dark'] {
-  --bg: #12111b;
-  --surface: #1d1a2a;
-  --surface-2: #28243a;
-  --text: #f5f3fa;
-  --muted: #bbb5cc;
+  --bg: #080e1b;
+  --surface: #161f2c;
+  --surface-2: #202c40;
+  --text: #f1f4fb;
+  --muted: #b5c0d4;
   --graph-dim-count: initial;
-  --border: #383248;
-  --accent: #c1afff;
-  --accent-text: #1a1030;
-  --accent-soft: #352854;
-  --tab-active-text: var(--accent);
+  --border: #334259;
+  --accent: #5c3fdf;
+  --accent-text: #ffffff;
+  --accent-soft: #2e2458;
+  --accent-ink: #b09bf4;
+  --sidebar: #101625;
+  --tab-active-text: var(--accent-text);
+  --nav-active-bg: var(--accent);
+  --nav-active-text: var(--accent-text);
+  --segment-active-bg: var(--accent);
+  --segment-active-text: var(--accent-text);
+  --count-bg: #a53743;
   --danger: #ff8a80;
   --danger-soft: #3a1e1c;
   --warn: #f0c060;
   --warn-soft: #3a2f16;
   --success: #79d7a9;
+  --success-ink: var(--success);
   --success-soft: #183324;
   --add: #183324;
   --del: #3a1f1d;
-  --focus: #c8baff;
+  --focus: #b09bf4;
   --shadow: none;
 }
 :root[data-theme='light'] {
@@ -108,7 +132,7 @@ body {
   font: 16px/1.5 var(--font);
 }
 a {
-  color: var(--accent);
+  color: var(--accent-ink);
   text-decoration: none;
 }
 a:hover {
@@ -203,7 +227,7 @@ code.big {
 }
 .tabbar a.on {
   color: var(--tab-active-text);
-  background: var(--accent-soft);
+  background: var(--nav-active-bg);
 }
 .tabbar .count {
   position: absolute;
@@ -211,7 +235,7 @@ code.big {
   left: calc(50% + 6px);
 }
 .count {
-  background: var(--danger);
+  background: var(--count-bg);
   color: #fff;
   border-radius: 999px;
   font-size: 0.68rem;
@@ -259,7 +283,7 @@ code.big {
     left: 0;
     width: 232px;
     padding: 16px 12px;
-    background: var(--surface);
+    background: var(--sidebar);
     border-right: 1px solid var(--border);
     overflow-y: auto;
   }
@@ -274,8 +298,8 @@ code.big {
     text-decoration: none;
   }
   .sidebar a.on {
-    background: var(--accent-soft);
-    color: var(--accent);
+    background: var(--nav-active-bg);
+    color: var(--nav-active-text);
     font-weight: 600;
   }
   .sidebar a:hover:not(.on) {
@@ -356,7 +380,7 @@ code.big {
   margin: 12px 0;
 }
 .card.notice {
-  border-color: var(--accent);
+  border-color: var(--accent-ink);
   background: var(--accent-soft);
 }
 .platforms {
@@ -493,7 +517,7 @@ code.big {
 }
 .btn-primary:hover {
   background: var(--accent);
-  filter: brightness(1.08);
+  text-decoration: underline;
 }
 .btn-danger {
   color: var(--danger);
@@ -506,7 +530,7 @@ code.big {
 .btn-quiet {
   border-color: transparent;
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .alert {
@@ -522,7 +546,7 @@ code.big {
 }
 .alert-ok {
   background: var(--success-soft);
-  color: var(--success);
+  color: var(--success-ink);
 }
 .alert-info {
   background: var(--surface-2);
@@ -545,7 +569,7 @@ code.big {
 }
 .badge-accent {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .badge-warn {
   background: var(--warn-soft);
@@ -557,8 +581,12 @@ code.big {
 }
 .badge-ok {
   background: var(--success-soft);
-  color: var(--success);
+  color: var(--success-ink);
 }
+
+/* A status is readable without color or the decorative icon. */
+.status-pill { display: inline-flex; align-items: center; gap: 4px; }
+.status-pill svg { width: .8rem; height: .8rem; flex: none; }
 
 /* ---------- forms ---------- */
 .field {
@@ -1047,10 +1075,10 @@ table.diag tr.bad td {
 }
 .graph-card:hover,
 .graph-card:focus-visible {
-  border-color: var(--accent);
+  border-color: var(--accent-ink);
 }
 .graph-card.busy {
-  border-color: var(--accent);
+  border-color: var(--accent-ink);
   border-left-width: 4px;
   padding-left: 9px;
 }
@@ -1085,14 +1113,14 @@ table.diag tr.bad td {
 }
 .graph-card.busy .graph-count {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 /* Keep the count readable after the whole card is composited at 70% opacity. */
 .graph-card:is(.archived, .test) .graph-count {
   color: var(--graph-dim-count, var(--muted));
 }
 .graph-card.busy:is(.archived, .test) .graph-count {
-  color: var(--graph-dim-count, var(--accent));
+  color: var(--graph-dim-count, var(--accent-ink));
 }
 .legend {
   text-align: center;
