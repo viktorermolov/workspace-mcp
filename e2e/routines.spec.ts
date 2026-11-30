@@ -60,6 +60,20 @@ test('owner routines: list, filters, details, create/edit, pause/resume, comment
     await page.goto(server.base + '/routines');
     const counts = page.getByRole('navigation', { name: 'Routine totals' });
     await expect(counts.getByRole('link', { name: 'Active 1' })).toBeVisible();
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
+      const ratios = await counts.getByRole('link').evaluateAll((tiles) => tiles.map((tile) => {
+        const style = getComputedStyle(tile);
+        const luminance = (color: string) => color.match(/\d+/g)!.slice(0, 3)
+          .map((x) => Number(x) / 255)
+          .map((x) => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4)
+          .reduce((total, x, i) => total + x * [.2126, .7152, .0722][i]!, 0);
+        const a = luminance(style.color), b = luminance(style.backgroundColor);
+        return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+      }));
+      expect(ratios).toHaveLength(2);
+      for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
+    }
     await counts.getByRole('link', { name: 'Paused 1' }).click();
     await expect(page).toHaveURL(/\/routines\?status=paused$/);
     await expect(counts.getByRole('link', { name: 'Active 1' })).toBeVisible();

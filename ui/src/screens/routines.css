@@ -20,7 +20,7 @@
 }
 .routine-kpi strong { display: block; font-size: 1.2rem; }
 .routine-kpi svg { flex: none; }
-.routine-kpi-enabled { color: var(--success); background: var(--success-soft); }
+.routine-kpi-enabled { color: var(--success-ink, var(--routine-success-ink)); background: var(--success-soft); }
 .routine-kpi-paused { color: var(--warn); background: var(--warn-soft); }
 .routine-kpi:hover, .routine-kpi[aria-current] { border-color: currentColor; text-decoration: none; }
 .routine-row {
@@ -93,4 +93,9 @@
   .routine-mobile-head { display: flex; align-items: center; gap: .5rem; margin: 0 0 1rem; }
   .routine-mobile-head h1 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   .routine-mobile-head .back { display: grid; place-items: center; min-width: 44px; min-height: 44px; flex: none; }
+}
+.routine-kpis { --routine-success-ink: #16643b; }
+:root[data-theme='dark'] .routine-kpis { --routine-success-ink: var(--success); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .routine-kpis { --routine-success-ink: var(--success); }
 }
