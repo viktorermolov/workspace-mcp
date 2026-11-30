@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- Routines, Approvals, and Tasks use one accessible one-row segment style and existing status totals. (#275)
 - Approvals review cards show their target and a short preview, and open the reply editor only when requested. (#278)
 - Search highlights follow the dashboard’s light and dark palettes. (#241)
 - Publishing now requires a QA PASS status on the exact release commit. Hotfixes use an expedited QA check without bypassing the gate. See [release QA](docs/releases.md#release-qa). (#197)

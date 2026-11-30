@@ -1,4 +1,4 @@
-.task-view-switch { display: flex; flex-wrap: wrap; gap: .45rem; margin: 0 0 1rem; }
+.task-view-switch { margin: 0 0 1rem; }
 .task-board { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; align-items: start; }
 @media (min-width: 768px) {
   .task-board { grid-auto-flow: column; grid-auto-columns: minmax(13rem, 1fr); grid-template-columns: none; max-width: 100%; overflow-x: auto; padding-bottom: .75rem; }

@@ -41,6 +41,9 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
     }
     const card = lanes.locator('.task-board-card').filter({ has: page.getByRole('link', { name: 'Build dashboard cards', exact: true }) });
     const mover = card.getByRole('combobox');
+    const statusPicker = page.getByRole('combobox', { name: 'Status', exact: true });
+    await expect(statusPicker.locator('option[value="blocked"]')).toHaveText('blocked (0)');
+    await expect(page.getByRole('group', { name: 'Task view' }).getByRole('button', { name: 'Kanban', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(lanes.getByRole('region', { name: /^done$/i })).toContainText('Sketch dashboard cards');
     await expect(card.getByRole('button', { name: 'Move' })).toBeDisabled();
     await mover.selectOption('blocked');
@@ -48,6 +51,7 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
     await card.getByLabel('Why it is blocked').fill('Awaiting synthetic acceptance notes.');
     await card.getByRole('button', { name: 'Move' }).click();
     await expect(lanes.getByRole('region', { name: /^blocked$/i })).toContainText('Awaiting synthetic acceptance notes.');
+    await expect(statusPicker.locator('option[value="blocked"]')).toHaveText('blocked (1)');
     const audit = all<{ summary: string }>(server.svc.db, "SELECT summary FROM event WHERE entity_id = ? AND action = 'task.updated'", selected.id);
     expect(audit).toHaveLength(1);
     expect(audit[0]!.summary).toContain('status');

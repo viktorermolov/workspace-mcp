@@ -52,6 +52,11 @@ test('Approvals preserves legacy review links and owner decisions across separat
     await expect(page.getByRole('heading', { name: 'Approvals' })).toBeVisible();
     const card = page.locator(`#${review.id}`);
     await expect(card.getByText('Please clarify the checklist.')).toBeVisible();
+    const segments = page.getByRole('navigation', { name: 'Review status' });
+    await expect(segments.getByRole('link', { name: 'Waiting', exact: true })).toHaveAccessibleDescription('1 item');
+    expect(await segments.locator('.segment').evaluateAll((nodes) =>
+      new Set(nodes.map((node) => node.getBoundingClientRect().y)).size)).toBe(1);
+    if (phone) expect(await segments.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
     await expect(card.getByRole('link', { name: 'Writer' })).toHaveAttribute('href', `/read/role/${role.id}`);
 
     const reply = card.getByRole('textbox', { name: 'Reply' });
@@ -84,6 +89,7 @@ test('Approvals preserves legacy review links and owner decisions across separat
     await expect(card.getByText('Checklist updated.')).toBeVisible();
     await card.getByRole('button', { name: 'Resolve' }).click();
     await expect(card).toHaveCount(0);
+    await expect(segments.getByRole('link', { name: 'Waiting', exact: true })).toHaveAccessibleDescription('0 items');
 
     await expect(page.getByText('Nothing needs a decision.')).toBeVisible();
     await expect(changeSummary).toHaveCount(0);

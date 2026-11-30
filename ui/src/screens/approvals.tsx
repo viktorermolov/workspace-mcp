@@ -1,3 +1,4 @@
+import { Segments } from '../segments.tsx';
 import { useEffect } from 'preact/hooks';
 import { api, enc } from '../api.ts';
 import { navigate, useLocation } from '../router.ts';
@@ -23,23 +24,29 @@ export function LegacyReviewsRedirect() {
   return <p class="muted loading" role="status">Opening approvals…</p>;
 }
 
+type ReviewCounts = Record<'open' | 'answered' | 'resolved', number>;
+
 export function ApprovalsScreen({ onReviewed }: { onReviewed?: () => void }) {
   const { query } = useLocation();
   const fragment = location.hash.slice(1);
   const tab = query.get('tab');
   const changesTab = tab === 'changes' || tab === 'feed' || fragment.startsWith('change-');
+  const counts = useData(() => api<ReviewCounts>('/reviews/counts'));
   const reviewsQuery = new URLSearchParams(query);
   reviewsQuery.delete('tab');
 
   return (
     <Page title="Approvals">
       <div class="approvals">
-        <nav class="approvals-tabs" aria-label="Approvals views">
-          <a href={reviewsQuery.size ? `/changes?${reviewsQuery}` : '/changes'} aria-current={!changesTab ? 'page' : undefined}>Reviews</a>
-          <a href="/changes?tab=changes" aria-current={changesTab ? 'page' : undefined}>Changes</a>
-        </nav>
+        <Segments className="approvals-tabs" label="Approvals views" items={[
+          { label: 'Reviews', href: reviewsQuery.size ? `/changes?${reviewsQuery}` : '/changes', selected: !changesTab },
+          { label: 'Changes', href: '/changes?tab=changes', selected: changesTab },
+        ]} />
         {changesTab ? <Changes fragment={fragment} onReviewed={onReviewed} /> : (
-          <Reviews filter={reviewFilter(query.get('status'))} fragment={fragment} onReviewed={onReviewed} />
+          <Reviews filter={reviewFilter(query.get('status'))} fragment={fragment} counts={counts.data} onReviewed={() => {
+            void counts.reload();
+            onReviewed?.();
+          }} />
         )}
       </div>
     </Page>
@@ -64,9 +71,10 @@ function ScrollToItem({ id, ready }: { id: string; ready: boolean }) {
   return null;
 }
 
-function Reviews({ filter, fragment, onReviewed }: {
+function Reviews({ filter, fragment, counts, onReviewed }: {
   filter: ReviewFilter;
   fragment: string;
+  counts?: ReviewCounts | null;
   onReviewed?: () => void;
 }) {
   const status = filter === 'waiting' ? 'open,answered' : filter;
@@ -92,13 +100,17 @@ function Reviews({ filter, fragment, onReviewed }: {
   return (
     <div class="stack approvals-reviews">
       <section aria-label="Reviews" aria-busy={list.loading}>
-        <nav class="approvals-filters" aria-label="Review status">
-          {filters.map((f) => (
-            <a key={f} href={f === 'waiting' ? '/changes' : `/changes?status=${f}`} aria-current={filter === f ? 'page' : undefined}>
-              {f === 'waiting' ? 'Waiting' : f[0].toUpperCase() + f.slice(1)}
-            </a>
-          ))}
-        </nav>
+        <Segments className="approvals-filters" label="Review status" items={filters.map((filterValue) => {
+          const waiting = counts === null || counts === undefined ? undefined : counts.open + counts.answered;
+          const count = filterValue === 'waiting' ? waiting : filterValue === 'all'
+            ? (counts && waiting !== undefined ? waiting + counts.resolved : undefined)
+            : counts?.[filterValue];
+          return {
+            href: filterValue === 'waiting' ? '/changes' : `/changes?status=${filterValue}`,
+            selected: filter === filterValue, count,
+            label: filterValue === 'waiting' ? 'Waiting' : filterValue[0]!.toUpperCase() + filterValue.slice(1),
+          };
+        })} />
         {list.error && (
           <div class="stack"><Alert kind="error">{list.error}</Alert><div><Button busy={list.loading} onClick={list.reload}>Try again</Button></div></div>
         )}

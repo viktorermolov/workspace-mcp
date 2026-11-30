@@ -1,3 +1,4 @@
+import { Segments } from '../segments.tsx';
 import { useState } from 'preact/hooks';
 import { api, ApiError, enc, post } from '../api.ts';
 import { navigate, useLocation } from '../router.ts';
@@ -180,19 +181,22 @@ export function RoutinesScreen({ id }: { id?: string }) {
   const query = args.toString();
   const list = useData(() => api<RoutineList>(`/routines${query ? `?${query}` : ''}`), [query]);
   const roles = useData(() => api<{ roles: RoleChoice[] }>('/choices'));
+  const totals = useData(() => api<{ routines: Record<RoutineStatus, number> }>('/overview'));
 
   return (
     <Page title="Routines" actions={<a class="btn btn-primary" href={routineHref('new') + statusSearch}>New routine</a>}>
       <div class={`routine-layout${id ? ' routine-selected' : ''}`}>
         <section class="routine-list" aria-label="Routine list">
           <div class="routine-filters">
-            <div class="row" role="group" aria-label="Status filter">
-              {(['', 'enabled', 'paused'] as const).map((value) => (
-                <Button key={value} kind={status === value ? 'primary' : 'quiet'} aria-pressed={status === value} onClick={() => { setPage({ status: value, offset: 0 }); navigate(path + (value ? `?status=${value}` : '')); }}>
-                  {value ? statusLabel(value) : 'All'}
-                </Button>
-              ))}
-            </div>
+            <Segments label="Status filter" items={(['', 'enabled', 'paused'] as const).map((value) => {
+              const counts = totals.data?.routines;
+              return {
+                label: value ? statusLabel(value) : 'All',
+                count: counts ? value ? counts[value] : counts.enabled + counts.paused : undefined,
+                selected: status === value,
+                onSelect: () => { setPage({ status: value, offset: 0 }); navigate(path + (value ? `?status=${value}` : '')); },
+              };
+            })} />
             {roles.error ? <Retry error={roles.error} onRetry={roles.reload} /> :
               <label>Role <select value={role} onChange={(e) => { setRole(e.currentTarget.value); setOffset(0); }}>
                 <option value="">All roles</option>
@@ -219,7 +223,7 @@ export function RoutinesScreen({ id }: { id?: string }) {
             {list.data?.next_offset != null && <Button onClick={() => setOffset(list.data!.next_offset!)}>Next page</Button>}
           </div>}
         </section>
-        {id && <Card><RoutineInspector key={id} id={id} statusSearch={statusSearch} roles={roles.data?.roles} rolesError={roles.error} retryRoles={roles.reload} onMutation={list.reload} /></Card>}
+        {id && <Card><RoutineInspector key={id} id={id} statusSearch={statusSearch} roles={roles.data?.roles} rolesError={roles.error} retryRoles={roles.reload} onMutation={() => { void list.reload(); void totals.reload(); }} /></Card>}
       </div>
     </Page>
   );

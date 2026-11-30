@@ -37,6 +37,7 @@ test('owner routines: list, filters, details, create/edit, pause/resume, comment
     await expect(page.getByRole('heading', { name: 'Synthetic queue check' })).toBeVisible();
     await page.getByRole('button', { name: 'Pause', exact: true }).click();
     await expect.poll(async () => (await get()).status).toBe('paused');
+    if (info.project.name === 'desktop') await expect(page.getByRole('button', { name: 'Paused', exact: true })).toHaveAccessibleDescription('1 item');
     await page.getByRole('button', { name: 'Resume', exact: true }).click();
     await expect.poll(async () => (await get()).status).toBe('enabled');
 
@@ -56,6 +57,7 @@ test('owner routines: list, filters, details, create/edit, pause/resume, comment
 
     await owner.json('/api/owner/routines', { json: { name: 'Pause synthetic sync', role: 'writer', schedule: 'Weekends', status: 'paused' } });
     await page.goto(server.base + '/routines');
+    await expect(page.getByRole('button', { name: 'Paused', exact: true })).toHaveAccessibleDescription('1 item');
     await page.getByRole('button', { name: 'Paused', exact: true }).click();
     await expect(page.getByRole('link', { name: /Pause synthetic sync/ })).toBeVisible();
     await expect(page.getByRole('link', { name: /Synthetic queue check/ })).toHaveCount(0);
