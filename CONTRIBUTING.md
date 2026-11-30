@@ -27,11 +27,16 @@ Run these before you open a pull request. CI runs them too, with the end-to-end 
 ```sh
 npm run typecheck
 npm test
+npm run test:coverage
 npm run build:ui
 scripts/check-tree.sh                 # no secrets, databases or .env in tracked files
 npx playwright install chromium && npm run test:e2e   # interface flows with a virtual passkey
 docker build -t workspace-mcp:local . && scripts/container-smoke.sh workspace-mcp:local
 ```
+
+CI measures the server's `src/**/*.ts` with Node's unit/integration tests, including source files no test loads. The UI-only Markdown test suite still runs uninstrumented in the required regular test pass, so instrumentation cannot affect its wall-clock checks. That suite and Playwright browser tests are not counted in server coverage. The test job prints line, branch and function coverage, and saves an LCOV artifact for comparison with pull requests.
+
+The minimum lives in [`.github/coverage.json`](.github/coverage.json): QA Engineer sets the three percentages, and CI fails below any configured minimum. Increases require QA Engineer's explicit acceptance recorded on the pull request. CI rejects a decrease against the pull request's base commit and rejects a missing or disabled minimum.
 
 For dashboard UI changes, attach fresh screenshots from a synthetic workspace for every affected screen. Capture the viewport at **375 × 812** and **1280 × 800** (CSS pixels, one device pixel per CSS pixel), not the full page. In Playwright use `page.setViewportSize({ width, height })` and `page.screenshot({ fullPage: false })`. If an affected control starts below the fold, take an additional viewport capture after scrolling to it. The mobile tab bar should stay at the viewport bottom in every capture.
 

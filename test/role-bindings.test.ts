@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { before, after, describe, it } from 'node:test';
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { buildExport, importExport } from '../src/backup/export.ts';
 import { get } from '../src/db/db.ts';
 import { roleCandidateAgents } from '../src/domain/access.ts';
+import { DomainError } from '../src/domain/core.ts';
 import { setAgentArchived } from '../src/domain/agents.ts';
 import { call, connectAgent, registerOwner, startService, type Browser, type TestEnv } from './helpers/harness.ts';
 
@@ -93,6 +95,58 @@ describe('owner-defined role bindings', () => {
     assert.equal((await owner.fetch(`/api/owner/agents/${additional.slug}`, { method: 'DELETE' })).status, 200);
     await sole(true);
     assert.deepEqual(roleCandidateAgents(env.svc.db, role.id).map((a) => a.slug), ['ada']);
+  });
+
+  it('reserves platform moves, role grants and archival of the bound agent for the owner', async () => {
+    const manager = { claimed_role: 'manager', agent: 'ben' };
+    const forbidden = (message: string) => (e: unknown) => e instanceof Error &&
+      JSON.parse(e.message).error === 'forbidden' && JSON.parse(e.message).message === message;
+    const readAda = () => owner.json<{ id: string; rev: number }>('/api/owner/agents/ada');
+    // Both platforms confirm Editor. Turn off implicit identity so the separate
+    // sole-platform protection cannot be what rejects these operations.
+    await sole(false);
+    const ada = await readAda();
+    await assert.rejects(call(secondary, 'save_agent', { ...manager, id: ada.id, rev: ada.rev, platform: team }),
+      forbidden('only the owner can move an exclusively bound agent'));
+    const grantMessage = 'only the owner can change an exclusive role assignment';
+    await assert.rejects(call(secondary, 'save_agent', { ...manager, id: ada.id, rev: ada.rev, roles: [] }), forbidden(grantMessage));
+    const withoutGrant = await owner.json<{ id: string; rev: number }>('/api/owner/agents', { json: { id: ada.id, rev: ada.rev, roles: [] } });
+    await assert.rejects(call(secondary, 'save_agent', { ...manager, id: ada.id, rev: withoutGrant.rev, roles: ['editor'] }), forbidden(grantMessage));
+    await owner.json('/api/owner/agents', { json: { id: ada.id, rev: withoutGrant.rev, roles: ['editor'] } });
+
+    const message = 'only the owner can archive or restore an exclusively bound agent';
+    await assert.rejects(call(secondary, 'archive_agent', { ...manager, id: ada.id }), forbidden(message));
+    const memberId = get<{ id: string }>(env.svc.db, 'SELECT id FROM member WHERE is_owner = 1')!.id;
+    const ownerActor = { kind: 'owner' as const, memberId };
+    setAgentArchived(env.svc.db, ownerActor, 'ada', true);
+    await assert.rejects(call(secondary, 'restore_agent', { ...manager, id: ada.id }), forbidden(message));
+    setAgentArchived(env.svc.db, ownerActor, 'ada', false);
+    await sole(true);
+  });
+
+  it('rejects portable binding references absent from the import', async () => {
+    const memberId = get<{ id: string }>(env.svc.db, 'SELECT id FROM member WHERE is_owner = 1')!.id;
+    const zipped = buildExport(env.svc.db, memberId).zip;
+    const fresh = await startService();
+    try {
+      await registerOwner(fresh);
+      const dest = get<{ id: string }>(fresh.svc.db, 'SELECT id FROM member WHERE is_owner = 1')!.id;
+      for (const table of ['project', 'agent'] as const) {
+        const files = unzipSync(zipped);
+        const data = JSON.parse(strFromU8(files['workspace.json']!));
+        data.tables.role_binding[0][`${table}_id`] = 'missing-fixture-reference';
+        const next = strToU8(JSON.stringify(data));
+        const manifest = JSON.parse(strFromU8(files['manifest.json']!));
+        manifest.files['workspace.json'] = createHash('sha256').update(next).digest('hex');
+        files['workspace.json'] = next;
+        files['manifest.json'] = strToU8(JSON.stringify(manifest));
+        assert.throws(() => importExport(fresh.svc.db, dest, zipSync(files)),
+          (e) => e instanceof DomainError && e.code === 'invalid' && e.message === `import role_binding refers to a ${table} that is not in the import`);
+      }
+      assert.equal(get(fresh.svc.db, 'SELECT 1 FROM role_binding'), undefined);
+    } finally {
+      await fresh.close();
+    }
   });
 
   it('exports and restores both references without platform credentials', async () => {

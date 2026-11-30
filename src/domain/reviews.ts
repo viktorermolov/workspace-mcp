@@ -874,7 +874,9 @@ export function recordSetupNotesChange(db: DB, actor: Actor, roleId: string, pre
   return id;
 }
 
-export function listSetupNotesHistory(db: DB, memberId: string, roleId: string, limit = 50) {
+export const SETUP_NOTES_HISTORY_LIMIT = 50;
+
+export function listSetupNotesHistory(db: DB, memberId: string, roleId: string, limit = SETUP_NOTES_HISTORY_LIMIT) {
   requireTarget(db, memberId, 'role', roleId);
   return all<{ id: number; body: string; actor_kind: string; connection_name: string | null; claimed_role: string | null; created_at: string }>(
     db,
