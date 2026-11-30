@@ -65,6 +65,7 @@ describe('role checks on writes', () => {
         [16, 'pending-client-bind'],
         [17, 'agent-archived-at'],
         [18, 'audit-retention-cursor'],
+        [22, 'role-bindings'],
       ],
     );
   });

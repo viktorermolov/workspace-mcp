@@ -10,6 +10,34 @@ import { DomainError, recordEvent } from '../src/domain/core.ts';
 import { all, tx, get, openDatabase, run, runAppMigrations } from '../src/db/db.ts';
 import { call, connectAgent, registerOwner, signIn, startService } from './helpers/harness.ts';
 
+it('retention never archives the five identity and closure fact shapes', async () => {
+  const env = await startService({ adminChannel: false });
+  try {
+    const db = env.svc.db;
+    const owner = { kind: 'owner' as const, memberId: ensureOwnerMember(db).id };
+    const protectedIds = tx(db, () => [
+      recordEvent(db, owner, 'agent', 'agt_retention_fixture', 'agent.created', 'Agent identity fact').id,
+      recordEvent(db, owner, 'connection', 'connect_retention_fixture', 'connection.renamed', 'Platform identity fact').id,
+      recordEvent(db, { ...owner, connectionId: 'fixed_synthetic_connection' }, 'audit', null, 'audit.fixture', 'Carries a connection ID').id,
+      recordEvent(db, { ...owner, agent: 'historical-synthetic-agent' }, 'audit', null, 'audit.fixture', 'Carries a historical agent slug').id,
+      recordEvent(db, owner, 'task', 'task_retention_fixture', 'task.closed', 'First closure delivery fact').id,
+    ]);
+    const ordinary = tx(db, () => Array.from({ length: 6 }, () =>
+      recordEvent(db, owner, 'audit', null, 'audit.fixture', 'Eligible synthetic event').id));
+    const file = path.join(env.dataDir, 'identity-retention.jsonl');
+    const result = archiveOldAuditEvents(db, owner, 2, file);
+    assert.ok(result.archived >= 2);
+    const [, ...archived] = fs.readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { id: number });
+    assert.ok(archived.some((row) => ordinary.includes(row.id)), 'eligible old events actually leave the live journal');
+    for (const id of protectedIds) {
+      assert.ok(get(db, 'SELECT id FROM event WHERE id = ?', id), `protected event ${id} stays live`);
+      assert.ok(!archived.some((row) => row.id === id), `protected event ${id} is not in the archive`);
+    }
+  } finally {
+    await env.close();
+  }
+});
+
 it('audits representative owner actions without persisting setup codes, key material or OAuth secrets', async () => {
   const env = await startService();
   try {
