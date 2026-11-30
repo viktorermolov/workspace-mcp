@@ -462,7 +462,7 @@ code.big {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 14px;
   border-radius: 8px;
   border: 1px solid var(--border);
@@ -965,6 +965,14 @@ fieldset .row select {
   padding: 10px 0;
 }
 .log-main {
+  overflow-wrap: anywhere;
+}
+.log details > summary {
+  min-height: 44px;
+  padding-block: 12px;
+  cursor: pointer;
+}
+.log details code {
   overflow-wrap: anywhere;
 }
 .table-wrap {

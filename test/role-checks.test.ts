@@ -68,6 +68,7 @@ describe('role checks on writes', () => {
         [19, 'agent-slug-history'],
         [20, 'task-notice-facts'],
         [21, 'connection-activity-facts'],
+        [22, 'role-bindings'],
         [23, 'connection-role-observation-facts'],
         [24, 'closed-task-inbox-notices'],
       ],

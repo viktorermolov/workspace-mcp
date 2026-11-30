@@ -542,6 +542,34 @@ test('an agent is added under its platform and has a page of its own, reachable 
   await expect(page.getByRole('link', { name: 'Ada' })).toBeVisible();
 });
 
+test('the owner sets, sees and clears role bindings', async () => {
+  // Reuse the signed-in owner, Website, Writer and Ada created above. The
+  // browser suite must not add a fresh passkey registration for these fields.
+  await page.goto('/roles/writer?edit=1');
+  const project = page.getByLabel('Associated project');
+  const agent = page.getByLabel('Exclusive agent');
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  await project.selectOption('website');
+  await agent.selectOption('ada');
+  await save.click();
+  await expect(save).toBeEnabled();
+  await page.getByRole('button', { name: 'Done editing' }).click();
+  await expect(page.getByRole('link', { name: 'Website', exact: true })).toHaveAttribute('href', '/projects/website');
+  await expect(page.getByText(/Exclusive agent:/)).toContainText('Ada');
+
+  await page.goto('/roles/writer?edit=1');
+  await expect(project).toHaveValue('website');
+  await expect(agent).toHaveValue('ada');
+  await project.selectOption('');
+  await agent.selectOption('');
+  await save.click();
+  await expect(save).toBeEnabled();
+  await page.reload();
+  await expect(agent).toHaveValue('');
+  await expect(project).toHaveValue('');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+});
+
 test('connections can be revoked', async () => {
   await page.goto('/connections');
   const row = page.locator('.list li').filter({ hasText: 'Second agent' });
@@ -557,6 +585,7 @@ test('passkeys, backups and export screens work', async () => {
   await expect(page.getByText('One-time code')).toBeVisible();
 
   await page.goto('/data');
+  await expect(page.getByText(/the latest 3 backups of each kind are kept: before migration, before restore, and before import/i)).toBeVisible();
   await page.getByRole('button', { name: 'Back up now' }).click();
   await expect(page.getByText(/Backup .* created\./)).toBeVisible();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Download export' }).click()]);
@@ -567,6 +596,35 @@ test('log shows owner actions and the theme can be switched', async () => {
   await page.goto('/log');
   await expect(page.locator('.log li').first()).toBeVisible();
   await expect(page.locator('.log')).toContainText('Style guide');
+  // Generate a fresh event instead of depending on an earlier suite action being
+  // present on the first page of the log.
+  const renamed = await page.evaluate(async () => {
+    const response = await fetch('/api/owner/connections');
+    if (!response.ok) throw new Error(`Unable to load audit fixture: ${response.status}`);
+    const data = await response.json() as { connections: { client_id: string; name: string }[] };
+    const platform = data.connections.find((p) => p.name === 'Typed right away');
+    if (!platform) throw new Error('Audit fixture platform was not found');
+    const rename = await fetch(`/api/owner/connections/${encodeURIComponent(platform.client_id)}/rename`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Audit disclosure browser fixture' }),
+    });
+    return { ok: rename.ok, error: rename.ok ? '' : await rename.text() };
+  });
+  expect(renamed.ok, renamed.error).toBe(true);
+  await page.reload();
+  const auditRow = page.locator('.log li').filter({ hasText: 'connection.renamed' }).first();
+  const disclosure = auditRow.locator('summary');
+  const prev = page.viewportSize();
+  if (isPhone()) await page.setViewportSize({ width: 375, height: 812 });
+  try {
+    await expect(disclosure).toHaveText('Recorded change');
+    expect((await disclosure.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await disclosure.click();
+    await expect(auditRow.getByText(/Before:.*Typed right away/)).toBeVisible();
+    await expect(auditRow.getByText(/After:.*Audit disclosure browser fixture/)).toBeVisible();
+  } finally {
+    if (prev) await page.setViewportSize(prev);
+  }
   await page.goto('/more');
   await page.getByRole('radio', { name: 'Dark' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -859,6 +917,18 @@ test('the owner can compensate an audit entry from the log', async () => {
     return task.id;
   });
   await page.reload();
+  if (isPhone()) {
+    const prev = page.viewportSize()!;
+    await page.setViewportSize({ width: 375, height: 812 });
+    try {
+      const creation = page.locator('.log li').filter({ hasText: 'Task "Audit rollback browser fixture" created' });
+      await creation.getByText('Recorded change', { exact: true }).click();
+      await expect(creation).toContainText('{"exists":true,"status":"open","priority":"normal"}');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+    } finally {
+      await page.setViewportSize(prev);
+    }
+  }
   const row = page.locator('.log li').filter({ hasText: 'Audit rollback browser fixture" updated: priority' });
   await expect(row).toBeVisible();
   await row.getByText('Recorded change').click();
