@@ -1,0 +1,192 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { before, after, describe, it } from 'node:test';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { buildExport, importExport } from '../src/backup/export.ts';
+import { get } from '../src/db/db.ts';
+import { roleCandidateAgents } from '../src/domain/access.ts';
+import { DomainError } from '../src/domain/core.ts';
+import { setAgentArchived } from '../src/domain/agents.ts';
+import { call, connectAgent, registerOwner, startService, type Browser, type TestEnv } from './helpers/harness.ts';
+
+type Role = {
+  id: string;
+  rev: number;
+  project: { slug: string; archived: boolean } | null;
+  bound_agent: { slug: string; archived: boolean } | null;
+  unchanged?: boolean;
+};
+
+describe('owner-defined role bindings', () => {
+  let env: TestEnv;
+  let owner: Browser;
+  let primary: Awaited<ReturnType<typeof connectAgent>>['client'];
+  let secondary: typeof primary;
+  let desk: string;
+  let team: string;
+  let role: Role;
+  const rolePath = '/api/owner/roles';
+  const sole = (on: boolean) => owner.json(`/api/owner/connections/${encodeURIComponent(desk)}/sole-agent`, { json: { sole_agent: on } });
+  const denied = (error: unknown) => error instanceof Error && JSON.parse(error.message).error === 'forbidden';
+
+  before(async () => {
+    env = await startService();
+    owner = (await registerOwner(env)).browser;
+    primary = (await connectAgent(env, owner, 'Dedicated')).client;
+    secondary = (await connectAgent(env, owner, 'Shared')).client;
+    const { connections } = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
+    desk = connections.find((c) => c.name === 'Dedicated')!.client_id;
+    team = connections.find((c) => c.name === 'Shared')!.client_id;
+    await owner.json('/api/owner/projects', { json: { name: 'Atlas' } });
+    role = await owner.json<Role>(rolePath, { json: { name: 'Editor', instruction: 'Edit Atlas.', project: 'atlas' } });
+    await owner.json(rolePath, { json: { name: 'Manager', edit_any: true } });
+    for (const [id, roles] of [[desk, ['editor']], [team, ['editor', 'manager']]] as const) {
+      await owner.json(`/api/owner/connections/${encodeURIComponent(id)}/roles`, { json: { roles, confirm: true } });
+    }
+    await owner.json('/api/owner/agents', { json: { name: 'Ada', platform: desk, roles: ['editor'] } });
+    await owner.json('/api/owner/agents', { json: { name: 'Ben', platform: team, roles: ['manager', 'editor'] } });
+  });
+
+  after(async () => {
+    await primary?.close();
+    await secondary?.close();
+    await env?.close();
+  });
+
+  it('keeps project association separate from access and requires the owner to edit bindings', async () => {
+    assert.equal(role.project?.slug, 'atlas');
+    assert.equal(role.bound_agent, null);
+    const before = await call(secondary, 'start', { role: 'editor', agent: 'ben' });
+    assert.equal(before.data.role.project.slug, 'atlas');
+    assert.equal(before.instructions.role, 'editor');
+    await assert.rejects(call(secondary, 'save_role', { id: role.id, rev: role.rev, claimed_role: 'manager', agent: 'ben', bound_agent: 'ben' }), denied);
+    const missing = await owner.fetch(rolePath, { json: { id: role.id, rev: role.rev, bound_agent: 'missing' } });
+    assert.equal(missing.status, 404);
+    role = await owner.json<Role>(rolePath, { json: { id: role.id, rev: role.rev, bound_agent: 'ada' } });
+    assert.equal(role.project?.slug, 'atlas');
+    assert.equal(role.bound_agent?.slug, 'ada');
+    const same = await owner.json<Role>(rolePath, { json: { id: role.id, rev: role.rev, bound_agent: 'ada' } });
+    assert.equal(same.unchanged, true);
+    assert.equal(same.rev, role.rev);
+  });
+
+  it('enforces the exclusive grant on MCP start, writes and task routing, including warning mode', async () => {
+    await assert.rejects(call(primary, 'start', { role: 'editor', agent: 'ada' }), denied);
+    assert.deepEqual(roleCandidateAgents(env.svc.db, role.id), []);
+    await sole(true);
+    assert.deepEqual(roleCandidateAgents(env.svc.db, role.id).map((a) => a.slug), ['ada']);
+    for (const mode of ['warn', 'enforce']) {
+      await owner.json('/api/owner/settings/role-enforcement', { json: { mode } });
+      const start = await call(primary, 'start', { role: 'editor' });
+      assert.equal(start.instructions.agent.slug, 'ada');
+      assert.equal(start.data.role.bound_agent.slug, 'ada');
+      await call(primary, 'save_task', { title: `Exclusive task (${mode})`, claimed_role: 'editor' });
+      await assert.rejects(call(secondary, 'start', { role: 'editor', agent: 'ben' }), denied);
+      await assert.rejects(call(secondary, 'save_task', { title: 'Not permitted', claimed_role: 'editor' }), denied);
+      const assigned = await owner.fetch('/api/owner/tasks', { json: { title: 'Wrong recipient', role: 'editor', for_agent: 'ben' } });
+      assert.equal(assigned.status, 400);
+    }
+    const ada = await owner.json<{ id: string; rev: number }>('/api/owner/agents/ada');
+    await assert.rejects(call(secondary, 'save_agent', { id: ada.id, rev: ada.rev, platform: team, claimed_role: 'manager', agent: 'ben' }), denied);
+    await assert.rejects(call(secondary, 'save_platform', { id: desk, sole_agent: false, claimed_role: 'manager', agent: 'ben' }), denied);
+    await assert.rejects(call(secondary, 'set_platform_roles', { platform: desk, remove: ['editor'], claimed_role: 'manager', agent: 'ben' }), denied);
+    const additional = await owner.json<{ slug: string }>('/api/owner/agents', { json: { name: 'Rae', platform: desk, roles: ['editor'] } });
+    assert.deepEqual(roleCandidateAgents(env.svc.db, role.id), []);
+    assert.equal((await owner.fetch(`/api/owner/agents/${additional.slug}`, { method: 'DELETE' })).status, 200);
+    await sole(true);
+    assert.deepEqual(roleCandidateAgents(env.svc.db, role.id).map((a) => a.slug), ['ada']);
+  });
+
+  it('reserves platform moves, role grants and archival of the bound agent for the owner', async () => {
+    const manager = { claimed_role: 'manager', agent: 'ben' };
+    const forbidden = (message: string) => (e: unknown) => e instanceof Error &&
+      JSON.parse(e.message).error === 'forbidden' && JSON.parse(e.message).message === message;
+    const readAda = () => owner.json<{ id: string; rev: number }>('/api/owner/agents/ada');
+    // Both platforms confirm Editor. Turn off implicit identity so the separate
+    // sole-platform protection cannot be what rejects these operations.
+    await sole(false);
+    const ada = await readAda();
+    await assert.rejects(call(secondary, 'save_agent', { ...manager, id: ada.id, rev: ada.rev, platform: team }),
+      forbidden('only the owner can move an exclusively bound agent'));
+    const grantMessage = 'only the owner can change an exclusive role assignment';
+    await assert.rejects(call(secondary, 'save_agent', { ...manager, id: ada.id, rev: ada.rev, roles: [] }), forbidden(grantMessage));
+    const withoutGrant = await owner.json<{ id: string; rev: number }>('/api/owner/agents', { json: { id: ada.id, rev: ada.rev, roles: [] } });
+    await assert.rejects(call(secondary, 'save_agent', { ...manager, id: ada.id, rev: withoutGrant.rev, roles: ['editor'] }), forbidden(grantMessage));
+    await owner.json('/api/owner/agents', { json: { id: ada.id, rev: withoutGrant.rev, roles: ['editor'] } });
+
+    const message = 'only the owner can archive or restore an exclusively bound agent';
+    await assert.rejects(call(secondary, 'archive_agent', { ...manager, id: ada.id }), forbidden(message));
+    const memberId = get<{ id: string }>(env.svc.db, 'SELECT id FROM member WHERE is_owner = 1')!.id;
+    const ownerActor = { kind: 'owner' as const, memberId };
+    setAgentArchived(env.svc.db, ownerActor, 'ada', true);
+    await assert.rejects(call(secondary, 'restore_agent', { ...manager, id: ada.id }), forbidden(message));
+    setAgentArchived(env.svc.db, ownerActor, 'ada', false);
+    await sole(true);
+  });
+
+  it('rejects portable binding references absent from the import', async () => {
+    const memberId = get<{ id: string }>(env.svc.db, 'SELECT id FROM member WHERE is_owner = 1')!.id;
+    const zipped = buildExport(env.svc.db, memberId).zip;
+    const fresh = await startService();
+    try {
+      await registerOwner(fresh);
+      const dest = get<{ id: string }>(fresh.svc.db, 'SELECT id FROM member WHERE is_owner = 1')!.id;
+      for (const table of ['project', 'agent'] as const) {
+        const files = unzipSync(zipped);
+        const data = JSON.parse(strFromU8(files['workspace.json']!));
+        data.tables.role_binding[0][`${table}_id`] = 'missing-fixture-reference';
+        const next = strToU8(JSON.stringify(data));
+        const manifest = JSON.parse(strFromU8(files['manifest.json']!));
+        manifest.files['workspace.json'] = createHash('sha256').update(next).digest('hex');
+        files['workspace.json'] = next;
+        files['manifest.json'] = strToU8(JSON.stringify(manifest));
+        assert.throws(() => importExport(fresh.svc.db, dest, zipSync(files)),
+          (e) => e instanceof DomainError && e.code === 'invalid' && e.message === `import role_binding refers to a ${table} that is not in the import`);
+      }
+      assert.equal(get(fresh.svc.db, 'SELECT 1 FROM role_binding'), undefined);
+    } finally {
+      await fresh.close();
+    }
+  });
+
+  it('exports and restores both references without platform credentials', async () => {
+    const memberId = get<{ id: string }>(env.svc.db, 'SELECT id FROM member WHERE is_owner = 1')!.id;
+    const { zip } = buildExport(env.svc.db, memberId);
+    const files = unzipSync(zip);
+    assert.match(strFromU8(files['roles/editor.md']!), /project: "atlas"\nbound_agent: "ada"/);
+    const json = JSON.parse(strFromU8(files['workspace.json']!));
+    assert.equal(json.tables.role_binding.length, 1);
+    assert.ok(json.tables.agent.every((a: { client_id: unknown }) => a.client_id === null));
+    const fresh = await startService();
+    try {
+      const freshOwner = (await registerOwner(fresh)).browser;
+      const freshId = get<{ id: string }>(fresh.svc.db, 'SELECT id FROM member WHERE is_owner = 1')!.id;
+      importExport(fresh.svc.db, freshId, zip);
+      const restored = await freshOwner.json<Role>('/api/owner/entity/role/editor');
+      assert.equal(restored.project?.slug, 'atlas');
+      assert.equal(restored.bound_agent?.slug, 'ada');
+      assert.deepEqual(roleCandidateAgents(fresh.svc.db, restored.id), []);
+    } finally {
+      await fresh.close();
+    }
+  });
+
+  it('keeps the reservation when the owner archives an agent and lifts it only when cleared', async () => {
+    const memberId = get<{ id: string }>(env.svc.db, 'SELECT id FROM member WHERE is_owner = 1')!.id;
+    setAgentArchived(env.svc.db, { kind: 'owner', memberId }, 'ada', true);
+    await assert.rejects(call(primary, 'start', { role: 'editor' }), denied);
+    const archived = await owner.json<Role>('/api/owner/entity/role/editor');
+    assert.equal(archived.bound_agent?.archived, true);
+    const deletion = await owner.fetch('/api/owner/agents/ada', { method: 'DELETE' });
+    assert.equal(deletion.status, 400);
+    const cleared = await owner.json<Role>(rolePath, { json: { id: role.id, rev: role.rev, bound_agent: null } });
+    assert.equal(cleared.bound_agent, null);
+    assert.equal(cleared.project?.slug, 'atlas');
+    await owner.json('/api/owner/archive', { json: { type: 'project', id: 'atlas' } });
+    const archivedProject = await owner.json<Role>('/api/owner/entity/role/editor');
+    assert.equal(archivedProject.project?.archived, true);
+    const purgeProject = await owner.fetch('/api/owner/purge', { json: { type: 'project', id: 'atlas' } });
+    assert.equal(purgeProject.status, 400);
+    assert.equal((await call(secondary, 'start', { role: 'editor', agent: 'ben' })).instructions.role, 'editor');
+  });
+});

@@ -542,6 +542,34 @@ test('an agent is added under its platform and has a page of its own, reachable 
   await expect(page.getByRole('link', { name: 'Ada' })).toBeVisible();
 });
 
+test('the owner sets, sees and clears role bindings', async () => {
+  // Reuse the signed-in owner, Website, Writer and Ada created above. The
+  // browser suite must not add a fresh passkey registration for these fields.
+  await page.goto('/roles/writer?edit=1');
+  const project = page.getByLabel('Associated project');
+  const agent = page.getByLabel('Exclusive agent');
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  await project.selectOption('website');
+  await agent.selectOption('ada');
+  await save.click();
+  await expect(save).toBeEnabled();
+  await page.getByRole('button', { name: 'Done editing' }).click();
+  await expect(page.getByRole('link', { name: 'Website', exact: true })).toHaveAttribute('href', '/projects/website');
+  await expect(page.getByText(/Exclusive agent:/)).toContainText('Ada');
+
+  await page.goto('/roles/writer?edit=1');
+  await expect(project).toHaveValue('website');
+  await expect(agent).toHaveValue('ada');
+  await project.selectOption('');
+  await agent.selectOption('');
+  await save.click();
+  await expect(save).toBeEnabled();
+  await page.reload();
+  await expect(agent).toHaveValue('');
+  await expect(project).toHaveValue('');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+});
+
 test('connections can be revoked', async () => {
   await page.goto('/connections');
   const row = page.locator('.list li').filter({ hasText: 'Second agent' });
