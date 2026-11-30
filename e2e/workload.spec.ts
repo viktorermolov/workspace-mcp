@@ -95,6 +95,44 @@ test('roles and agents show real workload in their existing owner screens', asyn
         await page.goto(`${env.base}/roles`);
         await expect(roster.getByRole('link', { name: 'Roles 2' })).toHaveAttribute('aria-current', 'page');
       });
+
+      await test.step('archive through MCP, verify four screens, and restore with the owner', async () => {
+        const old = await create('roles', { name: 'Old role', slug: 'old-role' });
+        await create(`connections/${encodeURIComponent(platform)}/roles`, { roles: [role.id, old.id], confirm: true });
+        const target = await create('agents', { name: 'Zed', platform, roles: [role.id, old.id] });
+        await create(`roles/${encodeURIComponent(role.id)}/edit-any`, { edit_any: true });
+        await create('archive', { type: 'role', id: old.id });
+        await call(client, 'archive_agent', { id: target.id, agent: ada.slug, claimed_role: role.slug });
+
+        await page.goto(`${env.base}/connections`);
+        const zed = page.locator('.version-row').filter({ has: page.getByRole('link', { name: 'Zed', exact: true }) });
+        await expect(zed.getByText('Archived', { exact: true })).toBeVisible();
+        await expect(zed).toContainText('Development: not in effect');
+        await expect(zed).toContainText('Old role (archived)');
+        await zed.getByRole('link', { name: 'Zed', exact: true }).click();
+        await expect(page.getByRole('heading', { name: 'Zed', exact: true })).toBeVisible();
+        await expect(page.getByText('Archived', { exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Development: not in effect' })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Old role (archived)' })).toBeVisible();
+
+        await page.goto(`${env.base}/roles/development`);
+        await expect(page.getByText(/Taken by/)).toContainText('Ada');
+        await expect(page.getByText(/Taken by/)).not.toContainText('Zed');
+        await page.goto(`${env.base}/map`);
+        const platforms = page.getByRole('region', { name: 'Platforms and their agents' });
+        await expect(platforms).toContainText('2 agents');
+        await expect(platforms.locator('li').filter({ has: page.getByRole('link', { name: 'Zed', exact: true }) })).toContainText('Archived');
+
+        const path = `/api/owner/agents/${target.id}/restore`;
+        expect((await fetch(env.base + path, { method: 'POST', headers: { origin: env.base } })).status).toBe(401);
+        await platforms.getByRole('link', { name: 'Zed', exact: true }).click();
+        await page.getByRole('button', { name: 'Restore agent' }).click();
+        await expect(page.getByRole('button', { name: 'Restore agent' })).toHaveCount(0);
+        await expect(page.getByRole('link', { name: 'Development', exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Old role (archived)' })).toBeVisible();
+        await page.goto(`${env.base}/map`);
+        await expect(platforms).toContainText('3 agents');
+      });
     } finally {
       await client.close();
     }
