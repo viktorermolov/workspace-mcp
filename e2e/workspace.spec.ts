@@ -598,15 +598,19 @@ test('log shows owner actions and the theme can be switched', async () => {
   await expect(page.locator('.log')).toContainText('Style guide');
   // Generate a fresh event instead of depending on an earlier suite action being
   // present on the first page of the log.
-  const connections = await page.request.get('/api/owner/connections');
-  expect(connections.ok()).toBe(true);
-  const { connections: platforms } = await connections.json() as { connections: { client_id: string; name: string }[] };
-  const platform = platforms.find((p) => p.name === 'Typed right away');
-  expect(platform).toBeDefined();
-  const renamed = await page.request.post(`/api/owner/connections/${encodeURIComponent(platform!.client_id)}/rename`, {
-    data: { name: 'Audit disclosure browser fixture' },
+  const renamed = await page.evaluate(async () => {
+    const response = await fetch('/api/owner/connections');
+    if (!response.ok) throw new Error(`Unable to load audit fixture: ${response.status}`);
+    const data = await response.json() as { connections: { client_id: string; name: string }[] };
+    const platform = data.connections.find((p) => p.name === 'Typed right away');
+    if (!platform) throw new Error('Audit fixture platform was not found');
+    const rename = await fetch(`/api/owner/connections/${encodeURIComponent(platform.client_id)}/rename`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Audit disclosure browser fixture' }),
+    });
+    return { ok: rename.ok, error: rename.ok ? '' : await rename.text() };
   });
-  expect(renamed.ok()).toBe(true);
+  expect(renamed.ok, renamed.error).toBe(true);
   await page.reload();
   const auditRow = page.locator('.log li').filter({ hasText: 'connection.renamed' }).first();
   const disclosure = auditRow.locator('summary');
