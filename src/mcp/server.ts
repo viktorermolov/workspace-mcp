@@ -240,6 +240,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         claimed_role: z.string().max(200).optional().describe('Your own confirmed coordinator role, for agent registry reads only.'),
         agent: agentArg,
         include_archived: z.boolean().optional(),
+        include_dependencies: z.boolean().optional().describe('Add prerequisite task IDs to task results on this page.'),
         limit: z.number().int().min(1).max(LIMITS.listMax).optional(),
         cursor: z.string().max(100).optional(),
       }),
