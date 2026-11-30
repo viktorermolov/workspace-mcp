@@ -25,6 +25,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - Map interactions from the workspace owner no longer merge with those from a role named `owner`. (#93)
 
+### Fixed
+
+- Rules summaries in Changes and Log now open the recorded rules set instead of the default rules. (#69)
+
 ## [0.10.0] - 2026-11-29
 
 ### Added
