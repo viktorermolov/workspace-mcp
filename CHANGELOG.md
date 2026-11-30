@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- The desktop shell now has navigation icons, a pinned owner card, and a top bar for search and notifications. (#272)
 - Task details show parent and dependent links, claimant identity, the owner author, and archive and truncation indicators. (#282)
 - Project and agent previews show exact totals, identify hidden rows, and link to complete document, work, and activity lists. (#288)
 - Overview now shows contrasting project progress, routine filter tiles, and a three-column desktop dashboard at 1200 px and above. (#273)
