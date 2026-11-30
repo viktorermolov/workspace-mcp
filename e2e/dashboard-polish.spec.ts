@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
+import { createReviewComment } from '../src/domain/reviews.ts';
+import { recordEvent } from '../src/domain/core.ts';
+import { tx } from '../src/db/db.ts';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
 test('dashboard polish: last runs, shortcuts, responsive routine details and single Approvals heading', async ({ page, context }, info) => {
@@ -8,7 +11,7 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
   const server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
   try {
     const owner = (await registerOwner(server)).browser;
-    await owner.json('/api/owner/roles', { json: { name: 'Operator', slug: 'operator' } });
+    await owner.json('/api/owner/roles', { json: { name: 'Operator', slug: 'operator', instruction: 'Check the release checklist.' } });
     const routine = await owner.json<{ id: string }>('/api/owner/routines', { json: { name: 'Daily build check', role: 'operator', schedule: 'Weekdays at 09:00', status: 'enabled' } });
     await owner.json('/api/owner/routines', { json: { name: 'Weekly documentation review', role: 'operator', schedule: 'Saturday at 12:00', status: 'paused' } });
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
@@ -23,12 +26,32 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
     await expect(page.getByRole('heading', { name: 'Last run', exact: true })).toBeVisible();
     await expect(lastRun.locator('time')).toHaveAttribute('datetime', run);
     const shortcuts = page.getByRole('navigation', { name: 'Workspace shortcuts' });
+    await expect(shortcuts.getByRole('link', { name: 'Tasks' })).toHaveAccessibleDescription('Tasks & dependencies');
     await expect(shortcuts.getByRole('link', { name: 'Tasks' })).toHaveAttribute('href', '/tasks');
-    await expect(shortcuts.getByRole('link', { name: 'Changes' })).toHaveAttribute('href', '/changes?tab=changes');
-    if (!phone) {
+    const shortcutChanges = shortcuts.getByRole('link', { name: 'Changes', exact: true });
+    await expect(shortcutChanges).toHaveAttribute('href', '/changes?tab=changes');
+    await expect(shortcutChanges).toHaveAccessibleDescription('Review log');
+    const navChanges = page.locator(phone ? '.tabbar' : '.sidebar').getByRole('link', { name: 'Changes', exact: true });
+    const navIcon = await navChanges.locator('path').getAttribute('d');
+    expect(navIcon).toBeTruthy();
+    expect(await shortcutChanges.locator('path').getAttribute('d')).toBe(navIcon);
+    const toolsBox = await shortcuts.boundingBox();
+    const workBox = await page.getByRole('heading', { name: 'Work status' }).boundingBox();
+    if (phone) {
+      expect(toolsBox!.y + toolsBox!.height).toBeLessThan(workBox!.y);
+      const bar = await page.locator('.tabbar').boundingBox();
+      expect(toolsBox!.y + toolsBox!.height).toBeLessThan(bar!.y);
+    } else {
+      const projectTitle = await page.getByRole('heading', { name: 'Project progress' }).boundingBox();
+      const routinesTitle = await page.getByRole('heading', { name: 'Routines', exact: true }).boundingBox();
+      const toolsTitle = await page.getByRole('heading', { name: 'Tools' }).boundingBox();
+      expect(projectTitle!.x).toBeLessThan(routinesTitle!.x);
+      expect(routinesTitle!.x).toBeLessThan(toolsTitle!.x);
+      expect(Math.abs(projectTitle!.y - routinesTitle!.y)).toBeLessThan(2);
+      expect(toolsBox!.y).toBeLessThan(workBox!.y);
       const mark = page.locator('.side-mark rect');
       await expect(mark).toBeVisible();
-      expect(await mark.evaluate((el) => getComputedStyle(el).fill)).toBe('rgb(193, 175, 255)');
+      expect(await mark.evaluate((el) => getComputedStyle(el).fill)).toBe('rgb(92, 63, 223)');
     }
     const checkWidth = async () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
@@ -47,13 +70,14 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
     const list = page.getByRole('region', { name: 'Routine list' });
     const entry = list.getByRole('link', { name: /Daily build check/ });
     await expect(entry).toBeVisible();
-    const active = entry.getByText('Active', { exact: true });
-    expect(await active.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(121, 215, 169)');
-    const columns = page.locator('.routine-columns');
-    if (phone) await expect(columns).toBeHidden();
+    const table = list.getByRole('table', { name: 'Routines' });
+    const entryRow = phone ? entry : table.getByRole('row', { name: /Daily build check/ });
+    await expect(entryRow.getByText('Active', { exact: true })).toHaveCSS('color', 'rgb(121, 215, 169)');
+    const columns = table.getByRole('columnheader');
+    if (phone) await expect(table).toHaveCount(0);
     else {
-      await expect(columns).toBeVisible();
-      await expect(columns.locator('span')).toHaveText(['Name', 'Role', 'Schedule', 'Status', 'Last run']);
+      await expect(table).toBeVisible();
+      await expect(columns).toHaveText(['Name', 'Role', 'Schedule', 'Status', 'Last run']);
     }
     await checkWidth();
     await entry.click();
@@ -71,6 +95,9 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
     } else {
       await expect(up).toBeHidden();
       await expect(list).toBeVisible();
+      await expect(table).toBeVisible();
+      await expect(entry).toHaveAttribute('aria-current', 'page');
+      await expect(columns).toHaveText(['Name', 'Role', 'Status', 'Last run']);
       await expect(title).toHaveCSS('margin-top', '0px');
       await checkWidth();
     }
@@ -79,6 +106,100 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
     await expect(page.getByRole('heading', { name: 'Reviews', exact: true })).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'Reviews' })).toBeVisible();
     await checkWidth();
+
+    const { member_id: memberId } = await owner.json<{ member_id: string }>('/api/owner/me');
+    const { id: roleId } = await owner.json<{ id: string }>('/api/owner/entity/role/operator');
+    await owner.json('/api/owner/projects', { json: { name: 'Atlas', focus: 'Prepare the next workspace release' } });
+    for (const [name, status] of [['Draft the release note', 'open'], ['Compare device layouts', 'in_progress'],
+      ['Check the sample export', 'blocked'], ['Review dashboard copy', 'in_review'], ['Publish build notes', 'done'],
+      ['Remove duplicate draft', 'cancelled']] as const) {
+      await owner.json('/api/owner/tasks', { json: { title: name, project: 'atlas', role: 'operator', status,
+        ...(status === 'blocked' ? { blocking_reason: 'Waiting for the test export' } : {}) } });
+    }
+    const actor = { kind: 'owner' as const, memberId };
+    createReviewComment(server.svc.db, actor, { target_type: 'role', target_id: roleId, field: 'instruction', body: 'Confirm the release checklist.' });
+    tx(server.svc.db, () => recordEvent(server.svc.db, { kind: 'agent', memberId, role: 'operator' }, 'role', roleId, 'role.updated', 'Updated the release checklist.'));
+
+    const assertContrast = async (selector: string, under: string) => {
+      const sample = page.locator(selector).first();
+      await expect(sample).toBeVisible();
+      const contrast = await sample.evaluate((el, fallback) => {
+        const rgb = (s: string) => s.match(/\d+(?:\.\d+)?/g)!.slice(0, 3).map(Number);
+        const lum = (s: string) => rgb(s).map((v) => v / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+          .reduce((n, v, i) => n + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+        const css = getComputedStyle(el);
+        const bg = css.backgroundColor === 'rgba(0, 0, 0, 0)' ? getComputedStyle(document.querySelector(fallback)!).backgroundColor : css.backgroundColor;
+        const a = lum(css.color), b = lum(bg);
+        return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+      }, under);
+      expect(contrast, selector).toBeGreaterThanOrEqual(4.5);
+    };
+    for (const theme of ['dark', 'light']) {
+      await page.evaluate((theme) => localStorage.setItem('theme', theme), theme);
+      if (!phone) {
+        await page.goto(server.base + '/search');
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        const activeSearch = '.sidebar .workspace-search-entry.on';
+        await assertContrast(`${activeSearch} kbd`, activeSearch);
+        if (process.env.PALETTE_CAPTURE === '1' && (!process.env.PALETTE_CAPTURE_THEME || process.env.PALETTE_CAPTURE_THEME === theme)) {
+          await page.screenshot({ path: `docs/screenshots/269/search-desktop-${theme}.png` });
+        }
+      }
+      for (const [path, screen, heading] of [['/', 'overview', 'Overview'], ['/routines', 'routines', 'Routines'],
+        ['/tasks', 'kanban', 'Tasks'], ['/changes', 'approvals', 'Approvals']]) {
+        await page.goto(server.base + path);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        await expect(page.getByRole('heading', { name: heading, exact: true, level: 1 })).toBeVisible();
+        if (screen === 'kanban') {
+          await page.getByRole('button', { name: 'Kanban', exact: true }).click();
+          if (phone) {
+            await page.getByRole('group', { name: 'Kanban statuses' }).getByRole('button', { name: /^blocked 1$/i }).click();
+          }
+          await expect(page.getByRole('region', { name: 'blocked', exact: true }).locator('.status-pill')).toBeVisible();
+          await assertContrast('.task-board-lane[aria-label="blocked"] .status-pill', 'body');
+          if (phone) await expect(page.getByRole('combobox', { name: 'Status', exact: true })).toHaveCSS('font-size', '16px');
+        }
+        if (screen === 'routines') {
+          await expect(page.locator('.routine-status .status-pill:visible svg[aria-hidden="true"]').first()).toBeVisible();
+          await assertContrast('.routine-status .badge-ok:visible', 'body');
+          await assertContrast('.routine-status .badge-warn:visible', 'body');
+          await assertContrast('.routine-layout .btn-primary', 'body');
+        }
+        if (screen === 'approvals') await assertContrast('.approvals-tabs a[aria-current]', 'body');
+        const nav = phone ? '.tabbar' : '.sidebar';
+        await assertContrast('body', 'body');
+        await assertContrast(`${nav} a.on`, nav);
+        const light = theme === 'light';
+        await expect(page.locator('body')).toHaveCSS('background-color', light ? 'rgb(246, 247, 245)' : 'rgb(8, 14, 27)');
+        await expect(page.locator(`${nav} a.on`)).toHaveCSS('background-color', light ? 'rgb(91, 63, 214)' : 'rgb(92, 63, 223)');
+        await expect(page.locator(`${nav} a.on`)).toHaveCSS('color', 'rgb(255, 255, 255)');
+        if (light && screen === 'routines') {
+          await expect(page.locator('.routine-layout .btn-primary').first()).toHaveCSS('background-color', 'rgb(91, 63, 214)');
+          await expect(page.locator('.routine-status .badge-ok:visible').first()).toHaveCSS('color', 'rgb(22, 100, 59)');
+        }
+        await checkWidth();
+        if (phone) {
+          const bar = (await page.locator('.tabbar').boundingBox())!;
+          expect(Math.abs(bar.y + bar.height - 812)).toBeLessThanOrEqual(1);
+        }
+        if (process.env.PALETTE_CAPTURE === '1' && (!process.env.PALETTE_CAPTURE_THEME || process.env.PALETTE_CAPTURE_THEME === theme)) {
+          await page.screenshot({ path: `docs/screenshots/269/${screen}-${info.project.name}-${theme}.png`, fullPage: false });
+        }
+      }
+    }
+    await test.step('Appearance theme choices have a 44px tap target', async () => {
+      await page.goto(server.base + '/more');
+      const theme = page.getByRole('radiogroup', { name: 'Theme' });
+      for (const name of ['System', 'Light', 'Dark']) {
+        const option = theme.getByRole('radio', { name, exact: true });
+        await expect(option).toBeVisible();
+        expect((await option.boundingBox())!.height, name).toBeGreaterThanOrEqual(44);
+        await option.click();
+        await expect(option).toHaveAttribute('aria-checked', 'true');
+        await assertContrast('.segmented [aria-checked=true]', 'body');
+        await checkWidth();
+      }
+    });
   } finally {
     await server.close();
   }

@@ -32,7 +32,7 @@ export function ApprovalsScreen({ onReviewed }: { onReviewed?: () => void }) {
   reviewsQuery.delete('tab');
 
   return (
-    <Page title="Approvals">
+    <Page title="Approvals" header="changes">
       <div class="approvals">
         <nav class="approvals-tabs" aria-label="Approvals views">
           <a href={reviewsQuery.size ? `/changes?${reviewsQuery}` : '/changes'} aria-current={!changesTab ? 'page' : undefined}>Reviews</a>

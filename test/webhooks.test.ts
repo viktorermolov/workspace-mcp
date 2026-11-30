@@ -87,6 +87,12 @@ describe('webhook deliveries', () => {
     assert.ok(!r.body.includes('Secret plan'), 'no workspace content in the request');
     const log = await owner.json(`/api/owner/webhooks/${hook.id}/deliveries`);
     assert.equal(log.deliveries[0].status, 'delivered');
+    const event = get<{ data: string }>(env.svc.db, 'SELECT data FROM event WHERE entity_id = ? AND action = ?', log.deliveries[0].id, 'webhook.delivery_attempt');
+    assert.ok(event);
+    assert.deepEqual(JSON.parse(event.data), {
+      webhook_id: hook.id, before: { status: 'pending', attempts: 0 }, after: { status: 'delivered', attempts: 1, http_status: 200 },
+    });
+    for (const excluded of ['test-receiver-key', signing_secret, 'Secret plan', '/wake']) assert.ok(!event.data.includes(excluded));
     await a.close();
   });
 
