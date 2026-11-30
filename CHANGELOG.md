@@ -13,6 +13,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- Task rows show project/status and a separate priority pill; on phones New task floats above the tab bar. (#276)
 - Task details show parent and dependent links, claimant identity, the owner author, and archive and truncation indicators. (#282)
 - Tasks shows agent assignments and priority in List and Kanban, filters by agent or archived role, and warns when matching tasks exceed the view limit. (#283)
 - Search highlights follow the dashboard’s light and dark palettes. (#241)

@@ -183,6 +183,46 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
       await expect(capWarning).toHaveCount(0);
       await expect(page.getByText('No tasks match these filters.')).toBeVisible();
     });
+
+    await test.step('mobile list action clears the last row and priority is readable in both themes', async () => {
+      const project = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Mobile list project', slug: 'mobile-list' } });
+      for (let i = 0; i < 14; i++) await create({
+        title: `List layout sample ${i} with a descriptive title that wraps clearly on a phone screen`,
+        project: project.id, priority: (['urgent', 'high', 'low', 'normal'] as const)[i % 4],
+      });
+      await page.goto(server.base + '/tasks?project=mobile-list');
+      const rows = page.locator('.task-list-entry');
+      await expect(rows).toHaveCount(14);
+      await expect(rows.first().locator('.task-list-line')).toContainText(/Mobile list project\s*·\s*open/);
+      const fab = page.getByRole('button', { name: 'New task', exact: true });
+      if (!desktop) {
+        await expect(rows.first().locator('.task-title')).toHaveCSS('-webkit-line-clamp', '2');
+        expect((await fab.boundingBox())?.width).toBe(56);
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        const last = (await rows.last().boundingBox())!;
+        const floating = (await fab.boundingBox())!;
+        expect(last.y + last.height).toBeLessThan(floating.y);
+      } else {
+        await expect(page.locator('.task-list-fab')).toBeHidden();
+        await expect(fab).toBeVisible();
+      }
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
+        const ratios = await rows.locator('.task-priority').evaluateAll((badges) => badges.map((badge) => {
+          const style = getComputedStyle(badge);
+          const luminance = (color: string) => color.match(/\d+/g)!.slice(0, 3).map((part) => Number(part) / 255)
+            .map((n) => n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4)
+            .reduce((sum, n, i) => sum + n * [.2126, .7152, .0722][i]!, 0);
+          const a = luminance(style.color), b = luminance(style.backgroundColor);
+          return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        }));
+        expect(ratios).toHaveLength(11);
+        for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      }
+      await fab.click();
+      await expect(page).toHaveURL(/\/tasks\/new\?project=mobile-list$/);
+    });
   } finally {
     await server.close();
   }
