@@ -57,6 +57,8 @@ export function RulesScreen() {
 
 // ---------------------------------------------------------------- roles
 
+type BindingChoice = { slug: string; name: string };
+
 interface RoleFull {
   id: string;
   slug: string;
@@ -66,6 +68,8 @@ interface RoleFull {
   instruction: string;
   instruction_version: number;
   parent: { id: string; slug: string; name: string } | null;
+  project: (BindingChoice & { archived: boolean }) | null;
+  bound_agent: (BindingChoice & { archived: boolean }) | null;
   links: { id: string; from: string; to: string; type: string }[];
   rev: number;
   archived: boolean;
@@ -201,7 +205,7 @@ export function RoutineItem({ routine, link = true }: { routine: Omit<NonNullabl
 export function RoleScreen({ id }: { id: string }) {
   const isNew = id === 'new';
   const role = useData(() => (isNew ? Promise.resolve(null) : api<RoleFull>(`/entity/role/${enc(id)}`)), [id]);
-  const choices = useData(() => api<{ roles: { slug: string; name: string }[] }>('/choices'));
+  const choices = useData(() => api<{ roles: BindingChoice[]; projects: BindingChoice[]; agents: BindingChoice[] }>('/choices'));
   // Tasks, routines, agents and the last checkpoint of the role come from the same view the Map uses.
   const map = useData(
     () =>
@@ -262,6 +266,13 @@ export function RoleScreen({ id }: { id: string }) {
               )}
             </p>
 
+            {(r.project || r.bound_agent) && (
+              <p class="small muted">
+                {r.project && <>Project: <a href={`/projects/${enc(r.project.slug)}`}>{r.project.name}</a>{r.project.archived ? ' (archived)' : ''}</>}
+                {r.project && r.bound_agent && ' · '}
+                {r.bound_agent && <>Exclusive agent: <a href={`/agents/${enc(r.bound_agent.slug)}`}>{r.bound_agent.name}</a>{r.bound_agent.archived ? ' (archived)' : ''}</>}
+              </p>
+            )}
             <section class="workload-detail">
               <h2>Workload</h2>
               <WorkloadCounts value={workload.data?.roles[r.id]} error={workload.error} loading={workload.loading} />
@@ -354,6 +365,8 @@ export function RoleScreen({ id }: { id: string }) {
             key={r?.rev ?? 'new'}
             role={r ?? undefined}
             others={(choices.data?.roles ?? []).filter((x) => x.slug !== r?.slug)}
+            projects={choices.data?.projects ?? []}
+            agents={choices.data?.agents ?? []}
             onSaved={(saved) => (isNew ? navigate(`/roles/${enc(saved.id)}?edit=1`, true) : role.reload())}
           />
         )}
@@ -380,7 +393,7 @@ export function RoleScreen({ id }: { id: string }) {
 const NEW_LINK_TYPES = ['delegates_to', 'reviews', 'works_with'];
 const linkTypesFor = (current: string) => (current === 'reports_to' ? [...NEW_LINK_TYPES, 'reports_to'] : NEW_LINK_TYPES);
 
-function RoleForm({ role, others, onSaved }: { role?: RoleFull; others: { slug: string; name: string }[]; onSaved: (r: { id: string }) => void }) {
+function RoleForm({ role, others, projects, agents, onSaved }: { role?: RoleFull; others: BindingChoice[]; projects: BindingChoice[]; agents: BindingChoice[]; onSaved: (r: { id: string }) => void }) {
   const [f, setF] = useState({
     name: role?.name ?? '',
     slug: role?.slug ?? '',
@@ -388,6 +401,8 @@ function RoleForm({ role, others, onSaved }: { role?: RoleFull; others: { slug: 
     instruction: role?.instruction ?? '',
     setup_notes: role?.setup_notes ?? '',
     parent: role?.parent?.slug ?? '',
+    project: role?.project?.slug ?? '',
+    bound_agent: role?.bound_agent?.slug ?? '',
     links: (role?.links ?? []).filter((l) => l.from === role?.slug).map((l) => ({ to: l.to, type: l.type })),
   });
   const act = useAction();
@@ -403,6 +418,8 @@ function RoleForm({ role, others, onSaved }: { role?: RoleFull; others: { slug: 
       const body: Record<string, unknown> = role
         ? { id: role.id, rev: role.rev, name: f.name, area: f.area, instruction: f.instruction, setup_notes: f.setup_notes, parent: f.parent || null, links: f.links.filter((l) => l.to) }
         : { name: f.name, slug: f.slug || undefined, area: f.area, instruction: f.instruction, setup_notes: f.setup_notes, parent: f.parent || null, links: f.links.filter((l) => l.to) };
+      if (f.project !== (role?.project?.slug ?? '')) body.project = f.project || null;
+      if (f.bound_agent !== (role?.bound_agent?.slug ?? '')) body.bound_agent = f.bound_agent || null;
       onSaved(await post<{ id: string }>('/roles', body));
     });
   };
@@ -427,6 +444,22 @@ function RoleForm({ role, others, onSaved }: { role?: RoleFull; others: { slug: 
       <Field label="Setup notes" hint="What to recreate on a new platform (for example a scheduled routine). Data, not an instruction.">
         <textarea value={f.setup_notes} onInput={set('setup_notes')} rows={3} />
       </Field>
+      <div class="grid2">
+        <Field label="Associated project" hint="Optional. This does not restrict workspace access.">
+          <select value={f.project} onChange={(e) => setF({ ...f, project: e.currentTarget.value })}>
+            <option value="">No project</option>
+            {role?.project && !projects.some((p) => p.slug === role.project!.slug) && <option value={role.project.slug}>{role.project.name}{role.project.archived ? ' (archived)' : ''}</option>}
+            {projects.map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
+          </select>
+        </Field>
+        <Field label="Exclusive agent" hint="The agent must have this role on a confirmed platform set to run one agent.">
+          <select value={f.bound_agent} onChange={(e) => setF({ ...f, bound_agent: e.currentTarget.value })}>
+            <option value="">No exclusive agent</option>
+            {role?.bound_agent && !agents.some((a) => a.slug === role.bound_agent!.slug) && <option value={role.bound_agent.slug}>{role.bound_agent.name}{role.bound_agent.archived ? ' (archived)' : ''}</option>}
+            {agents.map((a) => <option key={a.slug} value={a.slug}>{a.name}</option>)}
+          </select>
+        </Field>
+      </div>
       <Field label="Reports to" hint="The reporting line. Optional; a role may have no manager. Existing reports-to links are separate and stay visible on the map.">
         <select aria-label="Reports to" value={f.parent} onChange={(e) => setF({ ...f, parent: (e.target as HTMLSelectElement).value })}>
           <option value="">No one</option>

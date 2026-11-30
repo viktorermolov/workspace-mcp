@@ -549,7 +549,7 @@ export function startView(db: DB, actor: Actor, roleRef?: string, opts: { budget
   const cpView = (c: unknown, long: number) =>
     c ? { ...(c as Record<string, unknown>), done: cpPart((c as Record<string, unknown>).done, long), stopped_at: cpPart((c as Record<string, unknown>).stopped_at, long), next: cpPart((c as Record<string, unknown>).next, long) } : null;
   const roleData = (b: RoleBlock, pv: number, long: number, comments: 'full' | 'ids') => ({
-    role: { id: b.view.id, slug: b.view.slug, name: b.view.name, area: b.view.area, parent: b.view.parent, links: b.view.links.slice(0, 100), ...(b.view.links.length > 100 ? { more_links: b.view.links.length - 100 } : {}), setup_notes: preview(b.view.setup_notes, long), rev: b.view.rev },
+    role: { id: b.view.id, slug: b.view.slug, name: b.view.name, area: b.view.area, parent: b.view.parent, project: b.view.project, bound_agent: b.view.bound_agent, links: b.view.links.slice(0, 100), ...(b.view.links.length > 100 ? { more_links: b.view.links.length - 100 } : {}), setup_notes: preview(b.view.setup_notes, long), rev: b.view.rev },
     open_tasks: b.tasks,
     ...(b.ownerComments.length ? { owner_comments_waiting_on_tasks: b.ownerComments } : {}),
     last_checkpoint: cpView(b.checkpoint, long),
@@ -612,7 +612,7 @@ export function startView(db: DB, actor: Actor, roleRef?: string, opts: { budget
       ...(allRoutines.length > START_LIST_MAX ? { more_routines: allRoutines.length - START_LIST_MAX } : {}),
       ...(role
         ? {
-            role: { id: role.id, slug: role.slug, name: role.name, area: role.area, parent: role.parent, links: role.links.slice(0, 100), ...(role.links.length > 100 ? { more_links: role.links.length - 100 } : {}), setup_notes: preview(role.setup_notes, long), rev: role.rev },
+            role: { id: role.id, slug: role.slug, name: role.name, area: role.area, parent: role.parent, project: role.project, bound_agent: role.bound_agent, links: role.links.slice(0, 100), ...(role.links.length > 100 ? { more_links: role.links.length - 100 } : {}), setup_notes: preview(role.setup_notes, long), rev: role.rev },
             open_tasks: roleTasks,
             ...(ownerTaskComments.length ? { owner_comments_waiting_on_tasks: ownerTaskComments } : {}),
             last_checkpoint: checkpoint

@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Owners can associate a role with a project and reserve it for one named agent on a confirmed single-agent platform. Bindings survive workspace export and import. (#48)
+
 ### Changed
 
 - Publishing now requires a QA PASS status on the exact release commit. Hotfixes use an expedited QA check without bypassing the gate. See [release QA](docs/releases.md#release-qa). (#197)
