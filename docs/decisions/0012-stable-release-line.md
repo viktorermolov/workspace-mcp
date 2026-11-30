@@ -2,8 +2,8 @@
 
 - Issue: [#199](https://github.com/viktorermolov/workspace-mcp/issues/199)
 - Date: 2026-11-28
-- Status: Accepted (PM Workspace, 28 November 2026). The line itself starts when `v0.8.0` is released.
-- Target: documentation of the 0.8.x line; no version bump in this change
+- Status: Accepted (PM Workspace, 28 November 2026; amended 29 November 2026, with the 0.9.0 release: the stable line is 0.9.x; amended 29 November 2026, with the 0.10.0 release: the stable line is 0.10.x).
+- Target: documentation of the stable line (originally 0.8.x; then 0.9.x; now 0.10.x, starting at `v0.10.0`)
 
 ## Context
 
@@ -48,3 +48,24 @@ The setup-code fix (#198) is already on `master` (CHANGELOG `[Unreleased]`, PR #
 - Patches are described as shipping from `master` only, with a `release/0.8` branch called out as needing a future `release.yml` change, not as something that works today.
 - No version bump, no new git tag or GitHub Release, no change to `release.yml`, and no backport of #198 to 0.7.x.
 - The 0.8.0 release pull request (separate) marks the GitHub Release and changelog section as the start of the 0.8.x line.
+
+
+## Amendment (29 November 2026)
+
+Together with the 0.9.0 release, the product owner designates **0.9.x** as the stable line, starting when `v0.9.0` is released. The operator-facing policy is updated in [docs/releases.md](../releases.md). The original decision above is unchanged as a record of how 0.8.x was designated.
+
+- The 0.9.x line receives only security and bug-fix patches. New functionality and breaking changes go to a later minor (or to 1.0.0 only by the owner's decision) and are not backported to 0.9.x.
+- One line is supported at a time. There is no grace period: once 0.9.0 is released, 0.8.x and earlier are unsupported and receive no further patches. 0.7.x was already unsupported from 0.8.0.
+- 0.9.x patches ship from `master` while `master` has no work for a later minor. Releases are still cut only from `master` (`release.yml` and CONTRIBUTING.md). A `release/0.9` (or `release/0.8`) maintenance branch would still need a future change to `release.yml`; this amendment does not add that workflow and does not claim it works today.
+- The 0.9.0 changelog section and GitHub Release state that 0.9.x is the stable line from that release, that 0.8.x receives no further patches, and the upgrade path (pin 0.9.0, pull, restart).
+- Image tags are unchanged: operators pin `X.Y.Z` or `vX.Y.Z`. There is no moving `stable` or `0.9` alias. `latest` is not the stable line.
+
+## Amendment (29 November 2026, 0.10.0)
+
+Together with the 0.10.0 release, the product owner designates **0.10.x** as the stable line, starting when `v0.10.0` is released. The operator-facing policy is updated in [docs/releases.md](../releases.md). The original decision and the 0.9.0 amendment above are unchanged as a record of how 0.8.x and 0.9.x were designated.
+
+- The 0.10.x line receives only security and bug-fix patches. New functionality and breaking changes go to a later minor (or to 1.0.0 only by the owner's decision) and are not backported to 0.10.x.
+- One line is supported at a time. There is no grace period: once 0.10.0 is released, 0.9.x and earlier are unsupported and receive no further patches. 0.8.x was already unsupported from 0.9.0.
+- 0.10.x patches ship from `master` while `master` has no work for a later minor. Releases are still cut only from `master` (`release.yml` and CONTRIBUTING.md). A `release/0.10` (or `release/0.9`) maintenance branch would still need a future change to `release.yml`; this amendment does not add that workflow and does not claim it works today.
+- The 0.10.0 changelog section and GitHub Release state that 0.10.x is the stable line from that release, that 0.9.x receives no further patches, and the upgrade path (pin 0.10.0, pull, restart).
+- Image tags are unchanged: operators pin `X.Y.Z` or `vX.Y.Z`. There is no moving `stable` or `0.10` alias. `latest` is not the stable line.

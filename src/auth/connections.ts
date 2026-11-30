@@ -1,6 +1,6 @@
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
 import { recordEvent, DomainError, type Actor } from '../domain/core.ts';
-import { connectionAccessView } from '../domain/access.ts';
+import { connectionAccessView, savePlatform } from '../domain/access.ts';
 import { redirectUriKey, normalizeRedirectUri } from '../db/repair-reauth-duplicates.ts';
 import { log } from '../util/log.ts';
 
@@ -507,18 +507,7 @@ function bindIncomingClient(
 }
 
 export function renameConnection(db: DB, actor: Actor, clientId: string, name: string): void {
-  tx(db, () => {
-    const connection = getConnection(db, clientId);
-    if (!connection || connection.member_id !== actor.memberId) throw new DomainError('not_found', 'connection not found');
-    const next = name.trim().slice(0, 100) || 'Unnamed connection';
-    if (next === connection.name) return;
-    run(db, 'UPDATE connection SET name = ? WHERE client_id = ?', next, clientId);
-    recordEvent(db, actor, 'connection', clientId, 'connection.renamed', 'Connection renamed', {
-      // Display names are owner-only metadata. Never copy OAuth client details.
-      before: { name: connection.name },
-      after: { name: next },
-    });
-  });
+  savePlatform(db, actor, clientId, { name });
 }
 
 /** Revokes a connection: blocks its access tokens immediately and deletes its refresh tokens and consent. */
