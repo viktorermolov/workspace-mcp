@@ -1,5 +1,4 @@
 .task-view-switch { display: flex; flex-wrap: wrap; gap: .45rem; margin: 0 0 1rem; }
-.task-view-switch button { min-height: 44px; }
 .task-board { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; align-items: start; }
 @media (min-width: 768px) {
   .task-board { grid-auto-flow: column; grid-auto-columns: minmax(13rem, 1fr); grid-template-columns: none; max-width: 100%; overflow-x: auto; padding-bottom: .75rem; }
@@ -14,7 +13,7 @@
 .task-view-meta { gap: .35rem; margin-bottom: .6rem; }
 .task-board-controls { display: flex; flex-wrap: wrap; gap: .45rem; }
 .task-board-controls select { flex: 1 1 7rem; min-width: 0; max-width: 100%; }
-.task-board-controls button, .task-board-controls select, .task-graph select { min-height: 44px; }
+.task-board-controls select, .task-graph select { min-height: 44px; }
 .task-board-card .field { margin-top: .65rem; }
 .task-graph > .field { max-width: 30rem; }
 .task-graph select { width: 100%; }

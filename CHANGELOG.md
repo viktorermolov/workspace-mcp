@@ -4,9 +4,26 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Added MCP directory package metadata and an OCI ownership label for the container image. (#247)
+- MCP `versions` can list a role’s setup-notes history by role ID or slug. (#239)
+- MCP task reads include reverse dependencies, and search can opt in to prerequisite IDs for task results. (#238)
+- MCP `summary` reads exact workspace counts, routine previews, review counts, and workload per visible role or agent without paging through tasks. (#237)
+
 ### Changed
 
+- Search highlights follow the dashboard’s light and dark palettes. (#241)
 - Publishing now requires a QA PASS status on the exact release commit. Hotfixes use an expedited QA check without bypassing the gate. See [release QA](docs/releases.md#release-qa). (#197)
+- The UI tree check rejects additional string-to-markup and string-to-code APIs, and requires callback-only timers. (#78)
+
+### Fixed
+
+- Shared buttons and button-style links use a consistent 44 px minimum tap-target height. (#244)
+
+### Fixed
+
+- Map interactions from the workspace owner no longer merge with those from a role named `owner`. (#93)
 
 ### Fixed
 

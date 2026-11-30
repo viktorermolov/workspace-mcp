@@ -2,9 +2,9 @@ import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { saveRole, setArchived } from '../src/domain/entities.ts';
 import { saveTask } from '../src/domain/tasks.ts';
-import { registerOwner, startService } from '../test/helpers/harness.ts';
+import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
-test('open-task count on dimmed Map cards meets AA in dark mode', async ({ context, page }) => {
+test('Map keeps owner arrows separate and dimmed counts readable', async ({ context, page }) => {
   const env = await startService({ adminChannel: false, env: { UI_DIR: path.resolve('dist/ui') } });
   try {
     const { browser } = await registerOwner(env);
@@ -16,7 +16,29 @@ test('open-task count on dimmed Map cards meets AA in dark mode', async ({ conte
     const busy = saveRole(env.svc.db, actor, { slug: 'contrast-busy', name: '[TEST] Busy role' });
     saveTask(env.svc.db, actor, { title: 'Example', role: busy.id });
     setArchived(env.svc.db, actor, 'role', archived.id, true);
+    await browser.json('/api/owner/roles', { json: { name: 'Review', slug: 'review' } });
+    await browser.json('/api/owner/roles', { json: { name: 'Project owner', slug: 'owner' } });
+    const task = await browser.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Review task', role: 'review' } });
+    await browser.json(`/api/owner/tasks/${task.id}/comment`, { json: { body: 'Account owner comment' } });
+    const { client } = await connectAgent(env, browser, 'Project workspace');
+    try {
+      await call(client, 'comment_task', { id: task.id, body: 'Project owner comment', claimed_role: 'owner' });
+    } finally {
+      await client.close();
+    }
     await context.addCookies([...browser.cookies].map(([name, value]) => ({ name, value, url: env.base })));
+
+    await page.goto(`${env.base}/map`);
+    const owner = page.locator('.graph-card[data-slug="@owner"]');
+    const role = page.locator('.graph-card[data-slug="owner"]');
+    await expect(owner).toHaveText('Workspace owner');
+    await expect(role).toHaveAttribute('href', '/roles/owner');
+    const fromOwner = page.locator('path.recorded[data-to="review"][data-from="@owner"]');
+    const fromRole = page.locator('path.recorded[data-to="review"][data-from="owner"]');
+    await expect(fromOwner).toHaveCount(1);
+    await expect(fromRole).toHaveCount(1);
+    expect(await fromOwner.getAttribute('d')).not.toEqual(await fromRole.getAttribute('d'));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 
     for (const [theme, colorScheme] of [['dark', 'light'], ['auto', 'dark']] as const) {
       await page.emulateMedia({ colorScheme });
