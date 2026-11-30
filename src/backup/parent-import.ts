@@ -77,36 +77,24 @@ function resultingParentMap(
   return parentOf;
 }
 
-function ancestorIds(parentOf: Map<string, string>, startId: string): string[] {
-  const ids: string[] = [];
-  const seen = new Set<string>();
-  let cur: string | undefined = startId;
-  while (cur) {
-    if (seen.has(cur)) return ids;
-    seen.add(cur);
-    ids.push(cur);
-    cur = parentOf.get(cur);
+/**
+ * Memoizes node depths while checking for cycles. Entries are inserted
+ * parent-first, so reverse insertion order can propagate subtree heights.
+ */
+function depthsOf(parentOf: Map<string, string>, label: string): Map<string, number> {
+  const depths = new Map<string, number>();
+  for (const id of parentOf.keys()) {
+    const path = new Set<string>();
+    let cur: string | undefined = id;
+    while (cur !== undefined && !depths.has(cur)) {
+      if (path.has(cur)) throw invalid(`import would create a cycle in the ${label} hierarchy`);
+      path.add(cur);
+      cur = parentOf.get(cur);
+    }
+    let depth = cur === undefined ? 0 : depths.get(cur)!;
+    for (const item of [...path].reverse()) depths.set(item, ++depth);
   }
-  return ids;
-}
-
-/** Longest downward path in edges from `rootId` (0 for a leaf). */
-function subtreeHeight(parentOf: Map<string, string>, rootId: string): number {
-  const byParent = new Map<string, string[]>();
-  for (const [id, parentId] of parentOf) {
-    const list = byParent.get(parentId) ?? [];
-    list.push(id);
-    byParent.set(parentId, list);
-  }
-  let max = 0;
-  const walk = (id: string, depth: number, seen: Set<string>) => {
-    if (seen.has(id)) return;
-    seen.add(id);
-    if (depth > max) max = depth;
-    for (const child of byParent.get(id) ?? []) walk(child, depth + 1, seen);
-  };
-  walk(rootId, 0, new Set());
-  return max;
+  return depths;
 }
 
 /**
@@ -128,19 +116,18 @@ export function validateParentGraph(
     if (!knownIds.has(parentId)) throw invalid(`import refers to a ${label} parent that is not in the import: ${parentId}`);
   }
   const parentOf = resultingParentMap(links, existing);
-  for (const id of parentOf.keys()) {
-    const seen = new Set<string>();
-    let cur: string | undefined = id;
-    while (cur && parentOf.has(cur)) {
-      if (seen.has(cur)) throw invalid(`import would create a cycle in the ${label} hierarchy`);
-      seen.add(cur);
-      cur = parentOf.get(cur);
-    }
-  }
+  const depths = depthsOf(parentOf, label);
   if (spec.maxDepth === undefined) return;
+  const heights = new Map<string, number>();
+  for (const id of [...depths.keys()].reverse()) {
+    const parent = parentOf.get(id);
+    if (parent === undefined) continue;
+    const childHeight = (heights.get(id) ?? 0) + 1;
+    if (childHeight > (heights.get(parent) ?? 0)) heights.set(parent, childHeight);
+  }
   for (const { id, parentId } of links) {
-    const depth = ancestorIds(parentOf, parentId).length;
-    const height = subtreeHeight(parentOf, id);
+    const depth = depths.get(parentId) ?? 1;
+    const height = heights.get(id) ?? 0;
     if (depth + height > spec.maxDepth) {
       throw invalid(`a ${label} parent chain cannot be deeper than ${spec.maxDepth} levels`);
     }

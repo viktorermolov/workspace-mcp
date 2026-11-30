@@ -21,7 +21,7 @@
 @media (max-width: 600px) { .overview-panels { grid-template-columns: minmax(0, 1fr); } }
 @media (min-width: 900px) { .overview-counts { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .overview-count { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .65rem; }
-.overview-count svg { width: 2.25rem; height: 2.25rem; padding: .4rem; border-radius: .6rem; background: var(--accent-soft); color: var(--accent); }
+.overview-count svg { width: 2.25rem; height: 2.25rem; padding: .4rem; border-radius: .6rem; background: var(--accent-soft); color: var(--accent-ink); }
 .overview-count-copy { display: grid; overflow-wrap: anywhere; }
 .overview-count-copy strong { color: var(--text); }
 .overview-status { display: inline-flex; align-items: center; gap: .5rem; }
