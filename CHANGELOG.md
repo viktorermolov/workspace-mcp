@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Agents & roles brings agent status, platform, role and workload together in a dashboard list. (#279)
 - Owners can associate a role with a project and reserve it for one named agent on a confirmed single-agent platform. Bindings survive workspace export and import. (#48)
 - Added MCP directory package metadata and an OCI ownership label for the container image. (#247)
 - MCP `versions` can list a role’s setup-notes history by role ID or slug. (#239)
