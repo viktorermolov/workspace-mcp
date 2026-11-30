@@ -21,6 +21,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - Shared buttons and button-style links use a consistent 44 px minimum tap-target height. (#244)
 
+### Fixed
+
+- Map interactions from the workspace owner no longer merge with those from a role named `owner`. (#93)
+
 ## [0.10.0] - 2026-11-29
 
 ### Added

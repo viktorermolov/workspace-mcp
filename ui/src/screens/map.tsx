@@ -1,6 +1,7 @@
 import { api, enc } from '../api.ts';
 import { type ArcInput, arcsFor, indentFor, isTestRole, layoutTree } from '../map-layout.ts';
 import { Empty, Loading, Page, Time, useData } from '../ui.tsx';
+import { MAP_OWNER } from '../works-with.ts';
 
 interface MapRole {
   id: string;
@@ -43,6 +44,8 @@ const GUTTER = 40;
 function Graph({ data }: { data: MapData }) {
   if (data.roles.length < 1) return null;
   const { rows, maxDepth } = layoutTree(data.roles);
+  const showOwner = data.interactions.some((i) => i.from === MAP_OWNER);
+  const offset = Number(showOwner);
   const indent = indentFor(maxDepth);
   const pairs = new Map<string, ArcInput>();
   for (const l of data.links) pairs.set(`${l.from}>${l.to}`, { from: l.from, to: l.to, declared: true });
@@ -50,16 +53,20 @@ function Graph({ data }: { data: MapData }) {
     const k = `${i.from}>${i.to}`;
     if (!pairs.has(k)) pairs.set(k, { from: i.from, to: i.to, declared: false });
   }
-  const arcs = arcsFor(rows, [...pairs.values()]);
+  const positions = rows.map((r) => ({ ...r, row: r.row + offset }));
+  const arcPositions = showOwner
+    ? [{ role: { slug: MAP_OWNER, name: 'Workspace owner' }, depth: 0, row: 0, parent: null, test: false }, ...positions]
+    : positions;
+  const arcs = arcsFor(arcPositions, [...pairs.values()]);
   const gutter = arcs.length ? GUTTER : 0;
-  const height = rows.length * PITCH - (PITCH - CARD_H);
-  const bySlug = new Map(rows.map((r) => [r.role.slug, r]));
+  const height = arcPositions.length * PITCH - (PITCH - CARD_H);
+  const bySlug = new Map(positions.map((r) => [r.role.slug, r]));
   const mid = (row: number) => row * PITCH + CARD_H / 2;
   return (
     <div class="graph-wrap">
       <div class="graph" data-layout="tree" role="group" aria-label="Reporting tree of roles" style={{ height: `${height}px` }}>
         <svg class="graph-lines" width={(maxDepth + 1) * indent} height={height} aria-hidden="true">
-          {rows.map((r) => {
+          {positions.map((r) => {
             const p = r.parent ? bySlug.get(r.parent) : undefined;
             if (!p) return null;
             const x = p.depth * indent + indent / 2;
@@ -82,6 +89,8 @@ function Graph({ data }: { data: MapData }) {
               return (
                 <path
                   key={`${a.from}>${a.to}`}
+                  data-from={a.from}
+                  data-to={a.to}
                   class={a.declared ? 'graph-link' : 'graph-link recorded'}
                   d={`M2,${y1} C${c},${y1} ${c},${y2} 3,${y2}`}
                   marker-end="url(#arrow)"
@@ -90,7 +99,12 @@ function Graph({ data }: { data: MapData }) {
             })}
           </svg>
         )}
-        {rows.map(({ role, depth, row, test }) => (
+        {showOwner && (
+          <div class="graph-card" data-slug={MAP_OWNER} style={{ top: '0px', left: '0px', right: `${gutter}px`, height: `${CARD_H}px` }}>
+            <span class="graph-name">Workspace owner</span>
+          </div>
+        )}
+        {positions.map(({ role, depth, row, test }) => (
           <a
             key={role.slug}
             href={`/roles/${enc(role.slug)}`}
@@ -165,6 +179,7 @@ export function MapScreen() {
             <Graph data={data} />
             <p class="muted small legend">
               At the top: each platform, its agents and the roles they may take. Each card in the tree is a role with its open tasks; tap it to open the role's page with its instruction, tasks, routines and last checkpoint. Lines on the left are the reporting line, top to bottom. Arrows on the right: solid are declared links, dashed are recorded interactions (assigned, commented, claimed). Times are record times, not live status.
+              {data.interactions.some((i) => i.from === MAP_OWNER) && ' “Workspace owner” represents the account owner, not a role.'}
               {data.roles.some((r) => isTestRole(r.name)) && ' Test roles (named [TEST] …) are dashed and listed after the team.'}
             </p>
             {data.interactions_truncated && <p class="muted small">The dashed lines only cover the most recent 2,000 recorded interactions in the last 30 days.</p>}
