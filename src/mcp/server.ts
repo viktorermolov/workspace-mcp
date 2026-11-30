@@ -9,9 +9,10 @@ import { saveDocument, saveProject, saveRole, setArchived, updateRules } from '.
 import { ROUTINE_STATUSES, saveRoutine } from '../domain/routines.ts';
 import { claimTask, commentTask, PRIORITIES, saveTask, TASK_STATUSES, writeCheckpoint } from '../domain/tasks.ts';
 import { compareVersions, rollback, versionedId, versionHistory } from '../domain/versions.ts';
-import { replyReviewComment } from '../domain/reviews.ts';
+import { listSetupNotesHistory, replyReviewComment, SETUP_NOTES_HISTORY_LIMIT } from '../domain/reviews.ts';
 import { changes, ENTITY_TYPES, getEntity, search, SEARCH_TYPES, startView } from '../domain/views.ts';
 import { setMirroredIssueRole } from '../github/sync.ts';
+import { workspaceSummary } from './summary.ts';
 
 export const SERVER_NAME = 'workspace-mcp';
 
@@ -239,6 +240,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         claimed_role: z.string().max(200).optional().describe('Your own confirmed coordinator role, for agent registry reads only.'),
         agent: agentArg,
         include_archived: z.boolean().optional(),
+        include_dependencies: z.boolean().optional().describe('Add prerequisite task IDs to task results on this page.'),
         limit: z.number().int().min(1).max(LIMITS.listMax).optional(),
         cursor: z.string().max(100).optional(),
       }),
@@ -248,6 +250,23 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
       const caller = actorOf();
       const registry = args.types?.includes('agent') ? { manage: canReadPlatform(db, caller, claimed_role, agent) } : undefined;
       return search(db, caller.memberId, args, registry);
+    }),
+  );
+
+  register(
+    'summary',
+    {
+      title: 'Workspace summary and workload',
+      description: 'Read exact workspace totals, task status counts, project previews, routine runs, review counts, and workload by role and agent slug. Omits owner attention and connection details.',
+      inputSchema: z.object({
+        claimed_role: z.string().max(200).optional().describe('Your confirmed coordinator role, for expanded agent registry visibility only.'),
+        agent: agentArg,
+      }),
+      annotations: READ,
+    },
+    wrap(({ claimed_role, agent }) => {
+      const caller = actorOf();
+      return workspaceSummary(db, caller.memberId, canReadPlatform(db, caller, claimed_role, agent));
     }),
   );
 
@@ -569,9 +588,9 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Version history',
       description:
-        'Versions of working rules, a role instruction, a project description or a document. action "list" (default) lists versions, "get" returns one version\'s text, "compare" shows a line-by-line diff between two versions (from=0 means empty).',
+        'Versions of working rules, a role instruction, a project description or a document. action "list" (default) lists versions, "get" returns one version\'s text, "compare" shows a line-by-line diff between two versions (from=0 means empty). type role_setup_notes lists a role’s setup-notes history (by role id or slug; list only, latest 50 at most).',
       inputSchema: z.object({
-        type: z.enum(VERSIONED),
+        type: z.enum([...VERSIONED, 'role_setup_notes']),
         id: id.optional().describe('Not needed for the default working rules; pass id or slug for another rules set.'),
         action: z.enum(['list', 'get', 'compare']).optional(),
         number: z.number().int().positive().optional().describe('For get.'),
@@ -584,6 +603,17 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     },
     wrap(({ type, id: ref, action, number, from, to, limit, before }) => {
       const memberId = actorOf().memberId;
+      if (type === 'role_setup_notes') {
+        if ((action !== undefined && action !== 'list') || number !== undefined || from !== undefined || to !== undefined || before !== undefined) {
+          throw new DomainError('invalid', 'role_setup_notes supports only action "list" with an id or slug and optional limit.');
+        }
+        const roleId = versionedId(db, memberId, 'role', ref);
+        return {
+          type,
+          history: listSetupNotesHistory(db, memberId, roleId, Math.min(limit ?? SETUP_NOTES_HISTORY_LIMIT, SETUP_NOTES_HISTORY_LIMIT)),
+          starts_at_upgrade: true,
+        };
+      }
       if (action === 'get') {
         if (!number) throw new DomainError('invalid', 'number is required for action "get"');
         const v = getVersion(db, type, versionedId(db, memberId, type, ref), number);
