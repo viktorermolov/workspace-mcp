@@ -1,6 +1,6 @@
 import { api, enc } from '../api.ts';
 import { type ArcInput, arcsFor, indentFor, isTestRole, layoutTree } from '../map-layout.ts';
-import { Empty, Loading, Page, Time, useData } from '../ui.tsx';
+import { Badge, Empty, Loading, Page, Time, useData } from '../ui.tsx';
 import { MAP_OWNER } from '../works-with.ts';
 
 interface MapRole {
@@ -24,7 +24,7 @@ interface MapPlatform {
   id: string;
   name: string;
   last_activity_at: string | null;
-  agents: { slug: string; name: string; roles: { slug: string; name: string }[] }[];
+  agents: { slug: string; name: string; archived: boolean; roles: { slug: string; name: string }[] }[];
 }
 interface MapData {
   roles: MapRole[];
@@ -141,39 +141,42 @@ export function MapScreen() {
           <>
             {(data.platforms ?? []).length > 0 && (
               <section class="platforms" aria-label="Platforms and their agents">
-                {data.platforms!.map((p) => (
-                  <div class="platform" key={p.id}>
-                    <div class="platform-head">
-                      <strong>{p.name}</strong>
-                      <span class="small muted">
-                        {p.agents.length === 1 ? '1 agent' : `${p.agents.length} agents`} · last used <Time at={p.last_activity_at} />
-                      </span>
+                {data.platforms!.map((p) => {
+                  const active = p.agents.filter((a) => !a.archived).length;
+                  return (
+                    <div class="platform" key={p.id}>
+                      <div class="platform-head">
+                        <strong>{p.name}</strong>
+                        <span class="small muted">
+                          {active === 1 ? '1 agent' : `${active} agents`} · last used <Time at={p.last_activity_at} />
+                        </span>
+                      </div>
+                      {p.agents.length === 0 ? (
+                        <p class="small muted">
+                          No agents recorded. <a href="/connections">Add one</a>
+                        </p>
+                      ) : (
+                        <ul class="plain platform-agents">
+                          {p.agents.map((a) => (
+                            <li key={a.slug}>
+                              <a class="platform-agent" href={`/agents/${enc(a.slug)}`}>
+                                {a.name}
+                              </a>
+                              {a.archived ? <Badge>Archived</Badge> : <span class="platform-roles">
+                                {a.roles.length === 0 && <span class="small muted">no roles yet</span>}
+                                {a.roles.map((r) => (
+                                  <a key={r.slug} class="chip" href={`/roles/${enc(r.slug)}`}>
+                                    {r.name}
+                                  </a>
+                                ))}
+                              </span>}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
-                    {p.agents.length === 0 ? (
-                      <p class="small muted">
-                        No agents recorded. <a href="/connections">Add one</a>
-                      </p>
-                    ) : (
-                      <ul class="plain platform-agents">
-                        {p.agents.map((a) => (
-                          <li key={a.slug}>
-                            <a class="platform-agent" href={`/agents/${enc(a.slug)}`}>
-                              {a.name}
-                            </a>
-                            <span class="platform-roles">
-                              {a.roles.length === 0 && <span class="small muted">no roles yet</span>}
-                              {a.roles.map((r) => (
-                                <a key={r.slug} class="chip" href={`/roles/${enc(r.slug)}`}>
-                                  {r.name}
-                                </a>
-                              ))}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </section>
             )}
             <Graph data={data} />

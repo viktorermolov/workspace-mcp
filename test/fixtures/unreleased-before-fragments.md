@@ -13,6 +13,9 @@
 
 ### Changed
 
+- The desktop shell now has navigation icons, a pinned owner card, and a top bar for search and notifications. (#272)
+- Task details show parent and dependent links, claimant identity, the owner author, and archive and truncation indicators. (#282)
+- Tasks shows agent assignments and priority in List and Kanban, filters by agent or archived role, and warns when matching tasks exceed the view limit. (#283)
 - Overview now shows contrasting project progress, routine filter tiles, and a three-column desktop dashboard at 1200 px and above. (#273)
 - On screens below 900 px, Overview puts Tools near the top and uses the same destination icons as the main navigation. (#245)
 - The dashboard uses navy dark surfaces, one contrast-safe violet accent across both themes, and filled, labelled status chips. (#269, #270)
@@ -24,6 +27,8 @@
 
 ### Fixed
 
+- Item history shows newest events first, loads older pages without losing recent changes, and lists the author’s role only once. (#286)
+- Archived agents are clearly marked, excluded from active role and map counts, and can be restored by the owner. (#287)
 - On phones, Kanban switches directly to a status lane and keeps all status counts in reach. (#285)
 - Import checks task and role parent hierarchies in linear time, keeping role depth limits unchanged. (#96)
 - Shared buttons and button-style links use a consistent 44 px minimum tap-target height. (#244)

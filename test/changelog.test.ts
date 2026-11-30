@@ -300,7 +300,7 @@ describe('changelog fragments', () => {
 
   it('preserves the migrated Unreleased entries once each', () => {
     const expected = fixtureBullets(FIXTURE);
-    assert.equal(expected.length, 23);
+    assert.equal(expected.length, 28);
     const seen = new Set<string>();
     for (const bullet of expected) {
       const name = `${bullet.id}.${bullet.type}.md`;

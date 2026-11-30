@@ -10,6 +10,7 @@ export type BoardTask = {
   role: string | null;
   project: string | null;
   priority: string;
+  for_agent: string | null;
   due_date: string | null;
   rev: number;
   archived: boolean;
@@ -17,7 +18,7 @@ export type BoardTask = {
 };
 export type DependencyEdge = { task_id: string; depends_on_id: string; depends_on_title: string; depends_on_status: string };
 
-function BoardCard({ task, statuses, onSaved }: { task: BoardTask; statuses: string[]; onSaved: () => void }) {
+function BoardCard({ task, statuses, agentName, onSaved }: { task: BoardTask; statuses: string[]; agentName?: string; onSaved: () => void }) {
   const [status, setStatus] = useState(task.status);
   const [why, setWhy] = useState(task.blocking_reason ?? '');
   const action = useAction();
@@ -34,6 +35,8 @@ function BoardCard({ task, statuses, onSaved }: { task: BoardTask; statuses: str
       <a href={`/tasks/${enc(task.id)}`} class="task-view-title">{task.title}</a>
       <div class="row task-view-meta">
         {task.role && <Badge>@{task.role}</Badge>}
+        {task.priority !== 'normal' && <Badge tone={task.priority === 'low' ? 'neutral' : 'warn'}>{task.priority}</Badge>}
+        <span class="muted small">{task.for_agent ? `for ${agentName ?? task.for_agent}` : 'No agent assigned'}</span>
         {task.project && <Badge>{task.project}</Badge>}
         {task.due_date && <span class="muted small">Due {task.due_date}</span>}
         {task.archived && <Badge>Archived</Badge>}
@@ -57,7 +60,7 @@ function BoardCard({ task, statuses, onSaved }: { task: BoardTask; statuses: str
   );
 }
 
-export function KanbanView({ tasks, statuses, onSaved }: { tasks: BoardTask[]; statuses: string[]; onSaved: () => void }) {
+export function KanbanView({ tasks, statuses, agentNames, onSaved }: { tasks: BoardTask[]; statuses: string[]; agentNames: Map<string, string>; onSaved: () => void }) {
   const [lane, setLane] = useState(statuses[0]);
   const boardTop = useRef<HTMLDivElement>(null);
   const openLane = (status: string) => {
@@ -99,7 +102,7 @@ export function KanbanView({ tasks, statuses, onSaved }: { tasks: BoardTask[]; s
               <h2><TaskStatusPill status={status} /> <span class="muted">{group.length}</span></h2>
               {group.length === 0
                 ? <p class="muted small task-board-empty">No tasks</p>
-                : group.map((task) => <BoardCard key={`${task.id}:${task.rev}`} task={task} statuses={statuses} onSaved={onSaved} />)}
+                : group.map((task) => <BoardCard key={`${task.id}:${task.rev}`} task={task} statuses={statuses} agentName={task.for_agent ? agentNames.get(task.for_agent) : undefined} onSaved={onSaved} />)}
             </section>
           );
         })}

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
-import { all } from '../src/db/db.ts';
-import { registerOwner, startService } from '../test/helpers/harness.ts';
+import { all, run, tx } from '../src/db/db.ts';
+import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
 test('owner tasks: switch views, move with validation and audit, and follow dependency edges', async ({ page, context }, info) => {
   const desktop = info.project.name === 'desktop';
@@ -10,7 +10,7 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
   try {
     const owner = (await registerOwner(server)).browser;
     await owner.json('/api/owner/roles', { json: { name: 'Design', slug: 'design' } });
-    await owner.json('/api/owner/roles', { json: { name: 'Engineering', slug: 'engineering' } });
+    const engineering = await owner.json<{ id: string; slug: string }>('/api/owner/roles', { json: { name: 'Engineering', slug: 'engineering' } });
     const create = (json: Record<string, unknown>) => owner.json<{ id: string; rev: number }>('/api/owner/tasks', { json });
     const prerequisite = await create({ title: 'Sketch dashboard cards', status: 'done', role: 'design' });
     const selected = await create({ title: 'Build dashboard cards', role: 'engineering', priority: 'high', depends_on: [prerequisite.id] });
@@ -110,6 +110,111 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
     await graph.getByRole('link', { name: /Sketch dashboard cards/ }).click();
     await page.getByRole('link', { name: 'Back', exact: true }).click();
     await expect(page).toHaveURL(/view=dependencies/);
+
+    await test.step('task detail renders parent, both edge directions, ownership and bounded remainders', async () => {
+      const root = await create({ title: 'Parent task example' });
+      const focus = await create({ title: 'Detailed task sample', parent_id: root.id, role: engineering.id, for_agent: '*' });
+      const downstream = await create({ title: 'Dependent task example', depends_on: [focus.id] });
+      const retired = await create({ title: 'Retired task example', depends_on: [focus.id] });
+      await owner.json('/api/owner/archive', { json: { type: 'task', id: retired.id } });
+      const { client } = await connectAgent(server, owner, 'Sample platform');
+      try {
+        const { connections } = await owner.json<{ connections: { client_id: string }[] }>('/api/owner/connections');
+        const platform = connections[0]!.client_id;
+        await owner.json(`/api/owner/connections/${encodeURIComponent(platform)}/roles`, { json: { roles: [engineering.id], confirm: true } });
+        const agent = await owner.json<{ slug: string }>('/api/owner/agents', { json: { name: 'Bea', platform, roles: [engineering.id] } });
+        await call(client, 'claim_task', { id: focus.id, agent: agent.slug, claimed_role: engineering.slug });
+      } finally {
+        await client.close();
+      }
+      // Simulate an imported workspace with more edges than the bounded preview.
+      const examples: string[] = [];
+      for (let i = 0; i < 102; i++) examples.push((await create({ title: `Synthetic prerequisite ${i}`, parent_id: focus.id })).id);
+      tx(server.svc.db, () => {
+        for (const item of examples) {
+          run(server.svc.db, 'INSERT INTO task_dependency (task_id, depends_on_id) VALUES (?, ?)', focus.id, item);
+        }
+      });
+
+      await page.goto(server.base + '/tasks/' + focus.id);
+      await expect(page.getByRole('heading', { name: 'Detailed task sample', exact: true })).toBeVisible();
+      const parent = page.getByText(/^Parent:/);
+      await expect(parent.getByRole('link', { name: 'Parent task example' })).toHaveAttribute('href', '/tasks/' + root.id);
+      const dependents = page.getByText(/^Blocks:/);
+      await expect(dependents.getByRole('link', { name: 'Dependent task example' })).toHaveAttribute('href', '/tasks/' + downstream.id);
+      await expect(dependents).toContainText('(open)');
+      await expect(dependents.getByRole('link', { name: 'Retired task example' })).toHaveCount(0);
+      await expect(page.getByText('Bea · Sample platform as @engineering')).toBeVisible();
+      await expect(page.locator('dd').filter({ hasText: /by you/ })).toBeVisible();
+      await expect(page.getByText(/^Waits for:/)).toContainText('2 more');
+      await expect(page.getByText('2 more subtasks')).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+      await owner.json('/api/owner/archive', { json: { type: 'task', id: focus.id } });
+      await page.reload();
+      await expect(page.getByText('Archived', { exact: true })).toBeVisible();
+      await expect(dependents.getByRole('link', { name: 'Retired task example' })).toBeVisible();
+    });
+
+    await test.step('agent and archived role filters apply before the cap and persist in every task view', async () => {
+      const { client } = await connectAgent(server, owner, 'Synthetic platform');
+      await client.close();
+      const { connections } = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
+      const platform = connections.find((item) => item.name === 'Synthetic platform')!.client_id;
+      await owner.json(`/api/owner/connections/${encodeURIComponent(platform)}/roles`, { json: { roles: [engineering.id], confirm: true } });
+      for (const [name, priority] of [['Ava', 'urgent'], ['Ben', 'low']]) {
+        const { slug } = await owner.json<{ slug: string }>('/api/owner/agents', { json: { name, platform, roles: [engineering.id] } });
+        await create({ title: `Fixture for ${name}`, role: engineering.id, for_agent: slug, priority });
+      }
+      const old = await owner.json<{ id: string }>('/api/owner/roles', { json: { name: 'Old role', slug: 'old-role' } });
+      await create({ title: 'Task of archived role', role: old.id });
+      await owner.json('/api/owner/archive', { json: { type: 'role', id: old.id } });
+      await page.goto(server.base + '/tasks');
+      const ava = page.getByRole('link', { name: /Fixture for Ava/ });
+      const ben = page.getByRole('link', { name: /Fixture for Ben/ });
+      await expect(ava).toContainText('for Ava');
+      await expect(ben).toContainText('low');
+      const agents = page.getByRole('combobox', { name: 'Agent', exact: true });
+      await agents.selectOption({ label: 'Ava' });
+      await expect(page).toHaveURL(/agent=ava/);
+      await expect(ava).toBeVisible();
+      await expect(ben).toHaveCount(0);
+      await page.getByRole('button', { name: 'Kanban', exact: true }).click();
+      const avaCard = page.locator('.task-board-card').filter({ has: page.getByRole('link', { name: 'Fixture for Ava' }) });
+      await expect(avaCard).toContainText('urgent');
+      await expect(avaCard).toContainText('for Ava');
+      await expect(ben).toHaveCount(0);
+      await page.getByRole('button', { name: 'Dependencies', exact: true }).click();
+      await page.reload();
+      await expect(agents).toHaveValue('ava');
+      await expect(page.getByLabel('Focus task').locator('option', { hasText: 'Fixture for Ava' })).toHaveCount(1);
+      await expect(page.getByLabel('Focus task').locator('option', { hasText: 'Fixture for Ben' })).toHaveCount(0);
+
+      await page.getByRole('button', { name: 'List', exact: true }).click();
+      await agents.selectOption('-');
+      const roleFilter = page.getByRole('combobox', { name: 'Role', exact: true });
+      await roleFilter.selectOption('old-role');
+      await expect(roleFilter.locator('optgroup[label="Archived"] option')).toHaveText('Old role (archived)');
+      await expect(page.getByRole('link', { name: /Task of archived role/ })).toContainText('No agent assigned');
+      await expect(ava).toHaveCount(0);
+
+      const { member_id: member } = await owner.json<{ member_id: string }>('/api/owner/me');
+      const insert = (i: number) => run(server.svc.db,
+        `INSERT INTO task (id, member_id, role_id, title, status, created_by_kind, created_at, updated_at) VALUES (?,?,?,?, 'open', 'owner',?,?)`,
+        `task_cap_${i.toString().padStart(4, '0')}`, member, old.id, `Capped fixture ${i}`, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+      tx(server.svc.db, () => { for (let i = 0; i < 1999; i++) insert(i); });
+      const limit = await owner.json<{ tasks: unknown[]; truncated: boolean }>('/api/owner/tasks?role=old-role&agent=-');
+      expect(limit.tasks).toHaveLength(2000);
+      expect(limit.truncated).toBe(false);
+      insert(1999);
+      await page.reload();
+      const capWarning = page.getByRole('status').filter({ hasText: 'Showing the first 2,000 matching tasks.' });
+      await expect(capWarning).toBeVisible();
+      await expect(page.getByRole('link', { name: /Task of archived role/ })).toHaveCount(0);
+      await agents.selectOption({ label: 'Ben' });
+      await expect(capWarning).toHaveCount(0);
+      await expect(page.getByText('No tasks match these filters.')).toBeVisible();
+    });
   } finally {
     await server.close();
   }
