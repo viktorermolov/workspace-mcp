@@ -1475,7 +1475,7 @@ function HookDetails({ hook, onChanged }: { hook: Hook; onChanged: () => void })
 // ---------------------------------------------------------------- backups, export, import
 
 export function DataScreen() {
-  const b = useData(() => api<{ backups: { name: string; reason: string; created_at: string; size: number }[]; interval_hours: number; keep: number }>('/backups'));
+  const b = useData(() => api<{ backups: { name: string; reason: string; created_at: string; size: number }[]; interval_hours: number; keep: number; safety_keep_per_kind: number }>('/backups'));
   const imp = useData(() => api<{ empty: boolean }>('/import'));
   const act = useAction();
   const [done, setDone] = useState<string | null>(null);
@@ -1510,8 +1510,11 @@ export function DataScreen() {
       )}
       <h2>Backups</h2>
       <p class="muted">
-        Full copies of the database (every {b.data?.interval_hours ?? '…'} hours, the last {b.data?.keep ?? '…'} kept, plus one before every migration). Keep a copy
-        off the server too. Restore with <code>cli restore</code> while the service is stopped; see the docs.
+        Scheduled backups run every {b.data?.interval_hours ?? '…'} hours. The latest {b.data?.keep ?? '…'} scheduled and manual backups are kept together.
+        Separately, the latest {b.data?.safety_keep_per_kind ?? '…'} backups of each kind are kept: before migration, before restore, and before import.
+      </p>
+      <p class="muted">
+        Keep a copy off the server too. Restore with <code>cli restore</code> while the service is stopped; see the docs.
       </p>
       <Button
         onClick={() =>
