@@ -11,7 +11,7 @@ import { setConnectionRoles, setEnforcement, setRoleEditAny, setRoleRoutesTasks,
 import { DomainError, getVersion, LIMITS, recordEvent, type Actor, type VersionedType } from '../domain/core.ts';
 import { listRules, memberByUser, purge, saveDocument, saveProject, saveRole, setArchived, updateRules, type ArchivableType } from '../domain/entities.ts';
 import { listOwnerRoutines, requireRoutine, routineView, saveRoutine } from '../domain/routines.ts';
-import { agentOverview, agentSummaries, deleteAgent, listAgents, saveAgent } from '../domain/agents.ts';
+import { agentOverview, agentSummaries, deleteAgent, listAgents, saveAgent, setAgentArchived } from '../domain/agents.ts';
 import { claimTask, commentTask, saveTask } from '../domain/tasks.ts';
 import { compareVersions, rollback, versionedId, versionHistory } from '../domain/versions.ts';
 import { createReviewComment, getReviewComment, listReviewComments, listSetupNotesHistory, replyReviewComment, reviewCounts, setReviewCommentStatus, type ReviewStatus } from '../domain/reviews.ts';
@@ -306,6 +306,11 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     if (!ENTITY_TYPES.includes(type)) throw new DomainError('invalid', 'unknown type');
     const id = c.req.param('id');
     const data = getEntity(db, actor(c).memberId, type, id, { cursor: c.req.query('cursor') || undefined });
+    if (type === 'task' && 'parent_id' in data && typeof data.parent_id === 'string') {
+      const parent = get<{ id: string; title: string }>(db,
+        'SELECT id, title FROM task WHERE member_id = ? AND id = ?', actor(c).memberId, data.parent_id);
+      return c.json({ ...data, parent_task: parent ?? null });
+    }
     // The default-rules response also lists every set, so the reading index needs no new route.
     // MCP get(type: "rules") is unchanged: it uses getEntity directly.
     if (type === 'rules' && !id) {
@@ -410,11 +415,12 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.get('/routines', (c) => c.json(listOwnerRoutines(db, actor(c).memberId, c.req.query())));
   api.get('/routines/:id', (c) => c.json(routineView(db, requireRoutine(db, actor(c).memberId, c.req.param('id')))));
   api.post('/routines', async (c) => c.json(saveRoutine(db, actor(c), await body(c))));
-  // Agents: named bots on a platform with the roles they may take (owner only; MCP can only read them).
+  // Agents: named bots on a platform with the roles they may take (these routes use the owner session).
   api.get('/workload', (c) => c.json(ownerWorkload(db, actor(c).memberId)));
   api.get('/agents', (c) => c.json({ agents: listAgents(db, actor(c).memberId) }));
   api.get('/agents/:id', (c) => c.json(agentOverview(db, actor(c).memberId, c.req.param('id'))));
   api.post('/agents', async (c) => c.json(saveAgent(db, actor(c), await body(c))));
+  api.post('/agents/:id/restore', (c) => c.json(setAgentArchived(db, actor(c), c.req.param('id'), false)));
   api.delete('/agents/:id', (c) => c.json(deleteAgent(db, actor(c), c.req.param('id'))));
   api.post('/tasks/:id/claim', async (c) => c.json(claimTask(db, actor(c), { id: c.req.param('id'), role: (await body<{ role?: string }>(c).catch(() => ({}) as { role?: string })).role })));
   api.post('/tasks/:id/comment', async (c) => c.json(commentTask(db, actor(c), { id: c.req.param('id'), body: String((await body<{ body?: string }>(c)).body ?? '') })));
