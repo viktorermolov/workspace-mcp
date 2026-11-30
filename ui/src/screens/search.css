@@ -56,10 +56,9 @@
   text-decoration: none; color: var(--text); overflow-wrap: anywhere;
 }
 .workspace-search-list a:hover { color: var(--accent); }
-/* The opaque foreground/background pair stays readable in either theme. */
 .workspace-search-list mark {
-  color: #3a2200;
-  background: #ffe090;
+  color: var(--text);
+  background: var(--accent-soft);
   border-radius: 2px;
 }
 .workspace-search-list span { font-size: 0.875rem; }
