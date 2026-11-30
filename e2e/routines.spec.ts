@@ -1,0 +1,86 @@
+import { expect, test } from '@playwright/test';
+import { resolve } from 'node:path';
+import { registerOwner, startService } from '../test/helpers/harness.ts';
+
+test('owner routines: list, filters, details, create/edit, pause/resume, comments and archive', async ({ page, context }, info) => {
+  const server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
+  try {
+    const owner = (await registerOwner(server)).browser;
+    await owner.json('/api/owner/roles', { json: { name: 'Operator', slug: 'operator' } });
+    await owner.json('/api/owner/roles', { json: { name: 'Writer', slug: 'writer' } });
+    await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
+    await page.goto(server.base + '/routines');
+    await expect(page.getByText('No routines yet.')).toBeVisible();
+
+    const failList = (route: import('@playwright/test').Route) => route.fulfill({ status: 503, json: { message: 'Temporary fixture error' } });
+    await page.route('**/api/owner/routines', failList);
+    await page.reload();
+    await expect(page.getByRole('alert')).toContainText('Temporary fixture error');
+    await page.unroute('**/api/owner/routines', failList);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByText('No routines yet.')).toBeVisible();
+
+    await page.getByRole('link', { name: 'New routine' }).click();
+    await page.getByLabel('Name', { exact: true }).fill('Check synthetic queue');
+    await page.getByRole('region', { name: 'New routine' }).getByRole('combobox', { name: 'Role', exact: true }).selectOption('operator');
+    await page.getByLabel('Schedule', { exact: true }).fill('Weekdays at 8 am');
+    await page.getByLabel('Timezone', { exact: true }).fill('America/Los_Angeles');
+    await page.getByRole('button', { name: 'Create routine' }).click();
+    await expect(page.getByRole('heading', { name: 'Check synthetic queue' })).toBeVisible();
+    await expect(page).toHaveURL(/\/routines\/rtn_/);
+
+    const id = new URL(page.url()).pathname.split('/').at(-1)!;
+    const get = () => owner.json<{ id: string; name: string; rev: number; status: string; archived: boolean }>(`/api/owner/routines/${id}`);
+    await page.getByRole('button', { name: 'Edit routine' }).click();
+    await page.getByLabel('Name', { exact: true }).fill('Synthetic queue check');
+    await page.getByRole('button', { name: 'Save routine' }).click();
+    await expect(page.getByRole('heading', { name: 'Synthetic queue check' })).toBeVisible();
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect.poll(async () => (await get()).status).toBe('paused');
+    await page.getByRole('button', { name: 'Resume', exact: true }).click();
+    await expect.poll(async () => (await get()).status).toBe('enabled');
+
+    const r = await get();
+    await owner.json('/api/owner/routines', { json: {
+      id, rev: r.rev, last_run_at: '2026-11-29T05:00:00.000Z', last_run_result: 'No queued synthetic work.',
+    } });
+    await page.reload();
+    await expect(page.getByText('No queued synthetic work.')).toBeVisible();
+    await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    await page.getByLabel(/Comment on/).fill('Synthetic owner comment');
+    await page.getByRole('button', { name: 'Send comment' }).click();
+    await expect(page.getByText('Synthetic owner comment')).toBeVisible();
+    await page.goto(server.base + '/roles/operator');
+    await expect(page.getByRole('link', { name: 'Synthetic queue check' })).toHaveAttribute('href', `/routines/${id}`);
+    await expect(page.getByText('Synthetic owner comment')).toBeVisible();
+
+    await owner.json('/api/owner/routines', { json: { name: 'Pause synthetic sync', role: 'writer', schedule: 'Weekends', status: 'paused' } });
+    await page.goto(server.base + '/routines');
+    await page.getByRole('button', { name: 'Paused', exact: true }).click();
+    await expect(page.getByRole('link', { name: /Pause synthetic sync/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Synthetic queue check/ })).toHaveCount(0);
+    await page.getByRole('combobox', { name: 'Role', exact: true }).selectOption('operator');
+    await expect(page.getByText('No routines match these filters.')).toBeVisible();
+    await page.getByRole('button', { name: 'All', exact: true }).click();
+    await expect(page.getByRole('link', { name: /Synthetic queue check/ })).toBeVisible();
+
+    if (process.env.WORKSPACE_ROUTINE_SCREENSHOTS === '1') {
+      await page.screenshot({ path: info.outputPath('routines-list.png'), fullPage: true });
+    }
+    await page.getByRole('link', { name: /Synthetic queue check/ }).click();
+    await expect(page.getByRole('heading', { name: 'Synthetic queue check' })).toBeVisible();
+    if (process.env.WORKSPACE_ROUTINE_SCREENSHOTS === '1') {
+      await page.screenshot({ path: info.outputPath('routine-detail.png'), fullPage: true });
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    page.once('dialog', (d) => d.accept());
+    await page.getByRole('button', { name: 'Archive', exact: true }).click();
+    await expect(page).toHaveURL(/\/routines$/);
+    await expect.poll(async () => (await get()).archived).toBe(true);
+    await expect(page.getByRole('link', { name: /Synthetic queue check/ })).toHaveCount(0);
+    await page.goto(server.base + '/routines/rtn_missing');
+    await expect(page.getByText('Routine not found.')).toBeVisible();
+  } finally {
+    await server.close();
+  }
+});
