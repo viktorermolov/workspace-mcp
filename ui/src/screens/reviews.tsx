@@ -65,8 +65,7 @@ function who(a: ReviewAuthor) {
 }
 
 export function readHref(type: ReviewComment['target_type'], id: string, version?: number | null): string {
-  // A routine has no page of its own yet; it is shown on its role's card on the map.
-  if (type === 'routine') return '/';
+  if (type === 'routine') return `/routines/${enc(id)}`;
   const base = type === 'rules' ? (id ? `/read/rules/${enc(id)}` : '/read/rules') : `/read/${type}/${enc(id)}`;
   return version ? `${base}?v=${version}` : base;
 }

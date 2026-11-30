@@ -2,6 +2,7 @@ import { Markdown } from '../markdown.ts';
 import { useMemo, useState } from 'preact/hooks';
 import { api, enc, post } from '../api.ts';
 import { navigate } from '../router.ts';
+import { DependencyGraph, KanbanView } from './task-views.tsx';
 import { Alert, ArchiveControls, Badge, Button, Card, Empty, Field, label, Loading, Page, STATUS_TONE, Time, useAction, useData } from '../ui.tsx';
 
 export const STATUSES = ['open', 'in_progress', 'blocked', 'in_review', 'done', 'cancelled'];
@@ -125,18 +126,22 @@ export function TasksScreen() {
   lastListUrl = listUrl();
   const [project, setProject] = useState(q.get('project') ?? '');
   const [role, setRole] = useState(q.get('role') ?? '');
-  const [status, setStatus] = useState(q.get('status') ?? 'active');
+  const requested = q.get('view');
+  const [mode, setMode] = useState(requested === 'kanban' || requested === 'dependencies' ? requested : 'list');
+  const [focus, setFocus] = useState(q.get('focus') ?? '');
+  const [status, setStatus] = useState(q.get('status') ?? '');
+  const selectedStatus = status || (mode === 'list' ? 'active' : 'all');
   const [archived, setArchived] = useState(q.get('archived') === '1');
   const choices = useChoices();
   const tree = useData(() => {
     const p = new URLSearchParams();
     if (project) p.set('project', project);
     if (role && role !== '-') p.set('role', role);
-    const st = status === 'active' ? OPEN : status === 'all' ? [] : [status];
+    const st = selectedStatus === 'active' ? OPEN : selectedStatus === 'all' ? [] : [selectedStatus];
     for (const s of st) p.append('status', s);
     if (archived) p.set('archived', '1');
     return api<Tree>(`/tasks?${p}`);
-  }, [project, role, status, archived]);
+  }, [project, role, selectedStatus, archived]);
 
   const setFilter = (k: string, v: string, set: (v: string) => void) => {
     set(v);
@@ -169,7 +174,7 @@ export function TasksScreen() {
     };
     const seen = new Set<string>();
     for (const r of roots) walk(r, 0, seen);
-    return { rows, deps, issues: role === '-' ? d.issues.filter((i) => !i.role) : d.issues };
+    return { rows, tasks, edges: d.dependencies, deps, issues: role === '-' ? d.issues.filter((i) => !i.role) : d.issues };
   }, [tree.data, role]);
 
   return (
@@ -181,8 +186,14 @@ export function TasksScreen() {
         </Button>
       }
     >
+      <div class="task-view-switch" role="group" aria-label="Task view">
+        {([['list', 'List'], ['kanban', 'Kanban'], ['dependencies', 'Dependencies']] as const).map(([key, title]) => (
+          <Button key={key} kind={mode === key ? 'primary' : undefined} aria-pressed={mode === key}
+            onClick={() => setFilter('view', key === 'list' ? '' : key, () => setMode(key))}>{title}</Button>
+        ))}
+      </div>
       <div class="filters">
-        <select aria-label="Status" value={status} onChange={(e) => setFilter('status', (e.target as HTMLSelectElement).value, setStatus)}>
+        <select aria-label="Status" value={selectedStatus} onChange={(e) => setFilter('status', (e.target as HTMLSelectElement).value, setStatus)}>
           <option value="active">Open and in progress</option>
           <option value="all">All statuses</option>
           {STATUSES.map((s) => (
@@ -220,7 +231,9 @@ export function TasksScreen() {
       <Loading error={tree.error} loading={tree.loading && !tree.data}>
         {view && (
           <>
-            {view.rows.length ? (
+            {mode === 'kanban' && <KanbanView tasks={view.tasks} statuses={STATUSES} onSaved={tree.reload} />}
+            {mode === 'dependencies' && <DependencyGraph tasks={view.tasks} edges={view.edges} selectedId={focus} selectTask={(value) => setFilter('focus', value, setFocus)} />}
+            {mode === 'list' && (view.rows.length ? (
               <ul class="tasks">
                 {view.rows.map(({ t, depth }) => (
                   <TaskRow key={t.id} t={t} depth={depth} deps={view.deps} />
@@ -228,8 +241,8 @@ export function TasksScreen() {
               </ul>
             ) : (
               <Empty>No tasks match these filters.</Empty>
-            )}
-            {view.issues.length > 0 && (
+            ))}
+            {mode === 'list' && view.issues.length > 0 && (
               <>
                 <h2>GitHub issues</h2>
                 <p class="muted small">Read-only mirror. The role is the only thing you set here.</p>

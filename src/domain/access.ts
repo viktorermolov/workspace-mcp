@@ -95,6 +95,49 @@ export function actorHasEditAny(db: DB, actor: Actor): boolean {
   return !!r && !r.archived_at && r.edit_any === 1;
 }
 
+/**
+ * The owner, or a connection whose claimed role has edit_any (the coordinator).
+ * In any enforcement mode the claimed role must be on this connection's confirmed
+ * list, and a named acting agent (when one is passed) must be allowed to take it.
+ * Warn mode must not let a spoofed coordinator claim through.
+ */
+export function assertCanManageAgents(db: DB, actor: Actor, agentRef?: string): void {
+  if (actor.kind === 'owner') return;
+  if (!actorHasEditAny(db, actor)) {
+    throw new DomainError('forbidden', 'only the owner or a role marked as allowed to edit any item can create, change, archive or restore agents');
+  }
+  const role = roleByRef(db, actor.memberId, actor.role!, true);
+  if (!role || role.archived_at || role.edit_any !== 1) {
+    throw new DomainError('forbidden', 'only the owner or a role marked as allowed to edit any item can create, change, archive or restore agents');
+  }
+  const active = actor.connectionId && get(db, 'SELECT 1 FROM connection WHERE client_id = ? AND member_id = ? AND revoked_at IS NULL AND merged_into_client_id IS NULL', actor.connectionId, actor.memberId);
+  if (!actor.connectionId || !active || !isRoleAllowedForConnection(db, actor.connectionId, role.id)) {
+    const confirmed = actor.connectionId ? get(db, 'SELECT 1 FROM connection WHERE client_id = ? AND roles_confirmed_at IS NOT NULL', actor.connectionId) : undefined;
+    const message = confirmed
+      ? `role "${role.slug}" is not on this connection's confirmed allow-list`
+      : `role "${role.slug}" is not on a confirmed allow-list for this connection (a suggested list, if any, has no effect until the owner confirms it)`;
+    throw new DomainError('forbidden', message);
+  }
+  const ref = (agentRef ?? actor.agent)?.trim();
+  if (!ref) return;
+  const a = get<{ id: string; slug: string; client_id: string | null; archived_at: string | null }>(
+    db,
+    'SELECT id, slug, client_id, archived_at FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)',
+    actor.memberId,
+    ref,
+    ref,
+  );
+  if (!a) throw new DomainError('forbidden', `agent not found: ${ref}`);
+  if (a.archived_at) throw new DomainError('forbidden', `agent "${a.slug}" is archived`);
+  if (a.client_id !== actor.connectionId) throw new DomainError('forbidden', `agent "${a.slug}" does not run on this platform`);
+  if (!agentMayTake(db, a.id, role.id)) {
+    throw new DomainError(
+      'forbidden',
+      `agent "${a.slug}" may not take the role "${role.slug}"; the owner sets an agent's roles, within the roles confirmed for its platform, on the Platforms screen`,
+    );
+  }
+}
+
 /** A role the owner marked as a coordinator: it may address any task to an agent (for_agent), and nothing more. */
 export function actorRoutesTasks(db: DB, actor: Actor): boolean {
   if (actor.kind !== 'agent' || !actor.role) return false;
@@ -259,19 +302,43 @@ export function soleAgent(db: DB, clientId: string): { id: string; slug: string 
   return agents.length === 1 ? agents[0] : undefined;
 }
 
-/** Owner only: say that a platform runs exactly one agent, so its calls need not name it. */
-export function setSoleAgent(db: DB, actor: Actor, clientId: string, on: boolean): void {
-  if (actor.kind !== 'owner') throw new DomainError('forbidden', 'only the owner can change this');
-  tx(db, () => {
-    const c = get<{ name: string; revoked_at: string | null }>(db, 'SELECT name, revoked_at FROM connection WHERE member_id = ? AND client_id = ?', actor.memberId, clientId);
-    if (!c) throw new DomainError('not_found', `connection not found: ${clientId}`);
-    const agents = all<{ slug: string }>(db, 'SELECT slug FROM agent WHERE client_id = ? AND archived_at IS NULL LIMIT 2', clientId);
-    if (on && agents.length !== 1) {
-      throw new DomainError('invalid', `"${c.name}" has ${agents.length === 0 ? 'no agents' : 'more than one agent'}: this works only for a platform with exactly one agent`);
+/** Changing implicit identity on a privileged platform could widen unnamed access or lock out its coordinator. */
+export function assertMayChangeSoleAgent(db: DB, actor: Actor, clientId: string): void {
+  if (actor.kind !== 'owner' && get(db, `SELECT 1 FROM connection_role cr JOIN role r ON r.id = cr.role_id
+    WHERE cr.client_id = ? AND r.edit_any = 1`, clientId)) {
+    throw new DomainError('forbidden', 'only the owner may change implicit identity on a platform with an edit_any role');
+  }
+}
+
+/** Update only public management settings, atomically and with one receipt. */
+export function savePlatform(db: DB, actor: Actor, clientId: string, input: { name?: string; sole_agent?: boolean }) {
+  assertCanManageAgents(db, actor);
+  return tx(db, () => {
+    const c = get<{ name: string; sole_agent: number; revoked_at: string | null; merged_into_client_id: string | null }>(db,
+      'SELECT name, sole_agent, revoked_at, merged_into_client_id FROM connection WHERE member_id = ? AND client_id = ?', actor.memberId, clientId);
+    if (!c || (actor.kind !== 'owner' && (c.revoked_at || c.merged_into_client_id))) throw new DomainError('not_found', `connection not found: ${clientId}`);
+    if (input.name !== undefined && !input.name.trim()) throw invalid('name is required');
+    if (input.name === undefined && input.sole_agent === undefined) throw invalid('provide name or sole_agent');
+    const before = { name: c.name, sole_agent: c.sole_agent === 1 };
+    const after = { name: input.name?.trim().slice(0, 100) ?? c.name, sole_agent: input.sole_agent ?? before.sole_agent };
+    const renamed = before.name !== after.name;
+    const soleChanged = before.sole_agent !== after.sole_agent;
+    if (soleChanged) assertMayChangeSoleAgent(db, actor, clientId);
+    if (input.sole_agent === true) {
+      const agents = all<{ id: string }>(db, 'SELECT id FROM agent WHERE member_id = ? AND client_id = ? AND archived_at IS NULL LIMIT 2', actor.memberId, clientId);
+      if (agents.length !== 1) throw invalid(`"${c.name}" has ${agents.length === 0 ? 'no agents' : 'more than one agent'}: this works only for a platform with exactly one agent`);
     }
-    run(db, 'UPDATE connection SET sole_agent = ? WHERE client_id = ?', on ? 1 : 0, clientId);
-    recordEvent(db, actor, 'connection', clientId, 'connection.sole_agent_updated', on ? `Calls from "${c.name}" that name no agent count as its agent "${agents[0]!.slug}"` : `Calls from "${c.name}" that name no agent no longer count as its agent`, { sole_agent: on, ...(on ? { agent: agents[0]!.slug } : {}) });
+    if (renamed || soleChanged) {
+      run(db, 'UPDATE connection SET name = ?, sole_agent = ? WHERE client_id = ?', after.name, Number(after.sole_agent), clientId);
+      const action = renamed ? (soleChanged ? 'connection.settings_updated' : 'connection.renamed') : 'connection.sole_agent_updated';
+      recordEvent(db, actor, 'connection', clientId, action, 'Platform settings updated', { before, after });
+    }
+    return { id: clientId, ...after };
   });
+}
+
+export function setSoleAgent(db: DB, actor: Actor, clientId: string, on: boolean): void {
+  savePlatform(db, actor, clientId, { sole_agent: on });
 }
 
 export function resolveNamedAgent(db: DB, actor: Actor, agentRef: string | undefined): { id: string; slug: string } | undefined {
@@ -531,56 +598,62 @@ export function prefillAllConnectionRoles(db: DB, memberId: string): void {
   for (const r of rows) prefillConnectionRoles(db, r.client_id);
 }
 
-export function setConnectionRoles(db: DB, actor: Actor, clientId: string, roleRefs: string[], confirm: boolean): void {
-  if (actor.kind !== 'owner') throw new DomainError('forbidden', 'only the owner can set a connection\'s allow-list');
-  const c = get<{ member_id: string; roles_confirmed_at: string | null; roles_suggested_at: string | null }>(
-    db,
-    'SELECT member_id, roles_confirmed_at, roles_suggested_at FROM connection WHERE client_id = ?',
-    clientId,
-  );
-  if (!c) throw new DomainError('not_found', `connection not found: ${clientId}`);
-  tx(db, () => {
-    const beforeIds = listConnectionRoles(db, clientId).map((r) => r.id).sort();
-    const beforeConfirmed = !!c.roles_confirmed_at;
-    const ids: string[] = [];
-    for (const ref of roleRefs) {
-      const role = roleByRef(db, c.member_id, String(ref), false);
-      if (!role) throw invalid(`role not found or archived: ${ref}`);
-      ids.push(role.id);
-    }
-    const listChanged = JSON.stringify(beforeIds) !== JSON.stringify([...ids].sort());
-    run(db, 'DELETE FROM connection_role WHERE client_id = ?', clientId);
-    for (const id of ids) {
-      run(db, `INSERT INTO connection_role (client_id, role_id, source) VALUES (?,?, 'owner')`, clientId, id);
-    }
-    // A role taken off the platform is taken off its agents too, so an agent's list never shows more than it can use.
-    const dropped = Number(
-      run(
-        db,
-        `DELETE FROM agent_role WHERE agent_id IN (SELECT id FROM agent WHERE client_id = ?)
-         AND role_id NOT IN (SELECT role_id FROM connection_role WHERE client_id = ?)`,
-        clientId,
-        clientId,
-      ).changes,
+/** A full replacement or a delta. Existing privileged roles and their activation stay owner-controlled. */
+export function setPlatformRoles(db: DB, actor: Actor, clientId: string, input: { roles?: string[]; add?: string[]; remove?: string[]; confirm?: boolean }) {
+  assertCanManageAgents(db, actor);
+  return tx(db, () => {
+    const c = get<{ roles_confirmed_at: string | null; roles_suggested_at: string | null; revoked_at: string | null; merged_into_client_id: string | null }>(
+      db, 'SELECT roles_confirmed_at, roles_suggested_at, revoked_at, merged_into_client_id FROM connection WHERE member_id = ? AND client_id = ?', actor.memberId, clientId,
     );
-    if (confirm) {
-      run(db, 'UPDATE connection SET roles_confirmed_at = ? WHERE client_id = ?', now(), clientId);
-      recordEvent(db, actor, 'connection', clientId, 'connection.roles_confirmed', `Allow-list confirmed for a connection`, { role_ids: ids, ...(dropped ? { agent_roles_removed: dropped } : {}) });
-    } else {
-      run(db, 'UPDATE connection SET roles_confirmed_at = NULL WHERE client_id = ?', clientId);
-      // Lock the draft so a later prefill cannot add back roles the owner removed.
-      if (!c.roles_suggested_at) {
-        run(db, 'UPDATE connection SET roles_suggested_at = ? WHERE client_id = ?', now(), clientId);
-      }
-      // Log when the list changed, when it was un-confirmed, or when this save first locks an empty draft.
-      if (listChanged || beforeConfirmed || !c.roles_suggested_at) {
-        recordEvent(db, actor, 'connection', clientId, 'connection.roles_updated', `Allow-list updated for a connection`, {
-          role_ids: ids,
-          confirmed: false,
-        });
+    if (!c || (actor.kind !== 'owner' && (c.revoked_at || c.merged_into_client_id))) throw new DomainError('not_found', `connection not found: ${clientId}`);
+    if (input.roles && (input.add || input.remove)) throw invalid('use roles or add/remove, not both');
+    if (!input.roles && !input.add && !input.remove && input.confirm === undefined) throw invalid('provide roles, add/remove, or confirm');
+    const beforeIds = listConnectionRoles(db, clientId).map((r) => r.id).sort();
+    const resolve = (refs: string[], includeArchived = false) => refs.map((ref) => {
+      const role = roleByRef(db, actor.memberId, ref, includeArchived);
+      if (!role) throw invalid(`role not found or archived: ${ref}`);
+      return role.id;
+    });
+    const adds = resolve(input.add ?? []);
+    const removes = new Set(resolve(input.remove ?? [], true));
+    if (adds.some((id) => removes.has(id))) throw invalid('a role cannot be added and removed together');
+    const ids = [...new Set(input.roles ? resolve(input.roles) : [...beforeIds.filter((id) => !removes.has(id)), ...adds])].sort();
+    const nextIds = new Set(ids);
+    const previousIds = new Set(beforeIds);
+    const beforeConfirmed = !!c.roles_confirmed_at;
+    const confirmed = input.confirm ?? beforeConfirmed;
+    const drops = all<{ agent_id: string; role_id: string; edit_any: number }>(db, `
+      SELECT ar.agent_id, ar.role_id, r.edit_any FROM agent_role ar JOIN agent a ON a.id = ar.agent_id
+      JOIN role r ON r.id = ar.role_id WHERE a.member_id = ? AND a.client_id = ? ORDER BY ar.agent_id, ar.role_id
+    `, actor.memberId, clientId).filter((r) => !nextIds.has(r.role_id));
+    if (actor.kind !== 'owner') {
+      const editAnyIds = new Set(all<{ id: string }>(db, 'SELECT id FROM role WHERE member_id = ? AND edit_any = 1', actor.memberId).map((r) => r.id));
+      const privileged = [...new Set([...ids, ...beforeIds])].some((id) => editAnyIds.has(id)
+        && (previousIds.has(id) !== nextIds.has(id) || confirmed !== beforeConfirmed));
+      if (privileged || drops.some((r) => r.edit_any === 1)) {
+        throw new DomainError('forbidden', 'only the owner may change membership or confirmation of platform edit_any roles');
       }
     }
+    const listChanged = JSON.stringify(beforeIds) !== JSON.stringify(ids);
+    if (listChanged || confirmed !== beforeConfirmed || drops.length || (!confirmed && !c.roles_suggested_at)) {
+      run(db, 'DELETE FROM connection_role WHERE client_id = ?', clientId);
+      for (const id of ids) run(db, "INSERT INTO connection_role (client_id, role_id, source) VALUES (?,?, 'owner')", clientId, id);
+      for (const { agent_id, role_id } of drops) run(db, 'DELETE FROM agent_role WHERE agent_id = ? AND role_id = ?', agent_id, role_id);
+      for (const id of new Set(drops.map((drop) => drop.agent_id))) run(db, 'UPDATE agent SET rev = rev + 1, updated_at = ? WHERE id = ?', now(), id);
+      if (confirmed !== beforeConfirmed) run(db, 'UPDATE connection SET roles_confirmed_at = ? WHERE client_id = ?', confirmed ? now() : null, clientId);
+      if (!confirmed && !c.roles_suggested_at) run(db, 'UPDATE connection SET roles_suggested_at = ? WHERE client_id = ?', now(), clientId);
+      recordEvent(db, actor, 'connection', clientId, confirmed ? 'connection.roles_confirmed' : 'connection.roles_updated', 'Platform role allow-list updated', {
+        role_ids: ids, confirmed, before: { role_ids: beforeIds, confirmed: beforeConfirmed },
+        after: { role_ids: ids, confirmed }, agent_roles_removed: drops.length,
+        dropped: drops.map(({ agent_id, role_id }) => ({ agent_id, role_id })),
+      });
+    }
+    return { id: clientId, confirmed, role_ids: ids, agent_roles_removed: drops.length };
   });
+}
+
+export function setConnectionRoles(db: DB, actor: Actor, clientId: string, roles: string[], confirm: boolean): void {
+  setPlatformRoles(db, actor, clientId, { roles, confirm });
 }
 
 export function setRoleEditAny(db: DB, actor: Actor, roleRef: string, editAny: boolean): void {
@@ -594,14 +667,20 @@ export function setRoleEditAny(db: DB, actor: Actor, roleRef: string, editAny: b
   });
 }
 
-export function setRoleRoutesTasks(db: DB, actor: Actor, roleRef: string, routes: boolean): void {
-  if (actor.kind !== 'owner') throw new DomainError('forbidden', 'only the owner can mark a role as allowed to address tasks to agents');
-  const role = roleByRef(db, actor.memberId, roleRef, true);
-  if (!role) throw new DomainError('not_found', `role not found: ${roleRef}`);
-  run(db, 'UPDATE role SET routes_tasks = ?, updated_at = ? WHERE id = ?', routes ? 1 : 0, now(), role.id);
-  recordEvent(db, actor, 'role', role.id, 'role.privilege_updated', `Role "${role.name}" ${routes ? 'may' : 'may no longer'} address any task to an agent`, {
-    routes_tasks: routes,
-    owner_role: role.slug,
+export function setRoleRoutesTasks(db: DB, actor: Actor, roleRef: string, routes: boolean) {
+  assertCanManageAgents(db, actor);
+  return tx(db, () => {
+    const role = get<{ id: string; slug: string; name: string; routes_tasks: number; archived_at: string | null }>(db,
+      'SELECT id, slug, name, routes_tasks, archived_at FROM role WHERE member_id = ? AND (id = ? OR slug = ?)', actor.memberId, roleRef, roleRef);
+    if (!role || (actor.kind !== 'owner' && role.archived_at)) throw new DomainError('not_found', `role not found: ${roleRef}`);
+    const previous = role.routes_tasks === 1;
+    if (previous !== routes) {
+      run(db, 'UPDATE role SET routes_tasks = ?, updated_at = ? WHERE id = ?', Number(routes), now(), role.id);
+      recordEvent(db, actor, 'role', role.id, 'role.privilege_updated', `Role "${role.name}" ${routes ? 'may' : 'may no longer'} address any task to an agent`, {
+        routes_tasks: routes, owner_role: role.slug, before: { routes_tasks: previous }, after: { routes_tasks: routes },
+      });
+    }
+    return { id: role.id, routes_tasks: routes };
   });
 }
 

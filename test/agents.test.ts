@@ -401,7 +401,7 @@ describe('a platform with one agent', () => {
   });
 
   it('only the owner can set it', async () => {
-    assert.ok(!JSON.stringify((await pi.listTools()).tools).includes('sole_agent'));
+    await assert.rejects(call(pi, 'save_platform', { id: piId, sole_agent: true, claimed_role: 'developer' }), (e) => e instanceof Error && JSON.parse(e.message).error === 'forbidden');
   });
 });
 
@@ -713,9 +713,8 @@ describe('tasks addressed to an agent', () => {
       const t = await call<Task>(grok, 'save_task', { title: 'Routed', role: 'developer', for_agent: '*', claimed_role: 'developer', agent: 'ada' });
       // Marketer does not own the task, so it cannot address it.
       await assert.rejects(call(grok, 'save_task', { id: t.id, rev: t.rev, for_agent: 'ada', claimed_role: 'marketer', agent: 'mia' }), (e) => err(e).error === 'forbidden');
-      // MCP cannot grant the mark; the owner sets it.
-      const tools = (await grok.listTools()).tools;
-      assert.ok(!JSON.stringify(tools).includes('routes_tasks'));
+      // A non-coordinator cannot grant the mark over MCP; the owner still can.
+      await assert.rejects(call(grok, 'set_role_routing', { id: 'marketer', routes_tasks: true, claimed_role: 'marketer', agent: 'mia' }), (e) => err(e).error === 'forbidden');
       const set = await owner.json<{ roles: { slug: string; routes_tasks: boolean }[] }>('/api/owner/roles/marketer/routes-tasks', { json: { routes_tasks: true } });
       assert.equal(set.roles.find((r) => r.slug === 'marketer')!.routes_tasks, true);
       const routed = await call<Task>(grok, 'save_task', { id: t.id, rev: t.rev, for_agent: 'ada', claimed_role: 'marketer', agent: 'mia' });

@@ -1,0 +1,28 @@
+.task-view-switch { display: flex; flex-wrap: wrap; gap: .45rem; margin: 0 0 1rem; }
+.task-board { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; align-items: start; }
+@media (min-width: 768px) {
+  .task-board { grid-auto-flow: column; grid-auto-columns: minmax(13rem, 1fr); grid-template-columns: none; max-width: 100%; overflow-x: auto; padding-bottom: .75rem; }
+}
+.task-board-lane, .task-graph-side, .task-graph-focus { min-width: 0; padding: .75rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.task-board-lane h2, .task-graph-layout h2 { font-size: .95rem; margin: 0 0 .75rem; }
+.task-board-lane h2 .muted { margin-left: .35rem; }
+.task-board-card + .task-board-card { margin-top: .6rem; }
+.task-board-empty { margin: .4rem 0; }
+.task-view-title { display: flex; align-items: center; min-height: 44px; line-height: 1.3; font-weight: 650; }
+.task-view-title, .task-graph-node strong, .task-board-card p { overflow-wrap: anywhere; }
+.task-view-meta { gap: .35rem; margin-bottom: .6rem; }
+.task-board-controls { display: flex; flex-wrap: wrap; gap: .45rem; }
+.task-board-controls select { flex: 1 1 7rem; min-width: 0; max-width: 100%; }
+.task-board-controls select, .task-graph select { min-height: 44px; }
+.task-board-card .field { margin-top: .65rem; }
+.task-graph > .field { max-width: 30rem; }
+.task-graph select { width: 100%; }
+.task-graph-layout { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr); gap: .5rem; align-items: center; margin-top: .8rem; }
+.task-graph-layout ul { display: grid; gap: .5rem; list-style: none; padding: 0; margin: 0; }
+.task-graph-node { display: grid; width: 100%; min-width: 0; min-height: 44px; gap: .35rem; align-content: center; justify-items: start; text-align: left; padding: .55rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+.task-graph-focus { border-color: var(--accent); }
+.task-graph-arrow { color: var(--accent); font-size: 1.2rem; line-height: 1; }
+@media (max-width: 620px) {
+  .task-graph-layout { grid-template-columns: minmax(0, 1fr); }
+  .task-graph-arrow { justify-self: center; transform: rotate(90deg); }
+}

@@ -271,6 +271,55 @@ describe('review comments', () => {
     }
   });
 
+  for (const { name, quote, before, after, removeAfter } of [
+    { name: 'blank Markdown separators', quote: 'DUP PARA', before: '', after: '', removeAfter: 1 },
+    { name: 'a lone closing brace', quote: '  return x;', before: '  const x = here();', after: '}', removeAfter: 0 },
+  ]) {
+    it(`does not re-anchor to a distant duplicate on the strength of ${name}`, () => {
+      const { db, owner, close } = memoryDb();
+      try {
+        const lines = Array.from({ length: 160 }, (_, i) => `paragraph ${i + 1}`);
+        for (const offset of [20, 120]) {
+          lines[offset - 1] = offset === 20 ? before : before.replace('here', 'there');
+          lines[offset] = quote;
+          lines[offset + 1] = after;
+        }
+        const doc = saveDocument(db, owner, { title: name, body: lines.join('\n') });
+        const c = createReviewComment(db, owner, { target_type: 'document', target_id: doc.id, field: 'body', body: 'comment on the first copy', line_start: 21, line_end: 21 });
+        const next = [...lines];
+        next.splice(20, 1 + removeAfter);
+        saveDocument(db, owner, { id: doc.id, rev: doc.rev, body: next.join('\n') });
+        const result = getReviewComment(db, owner.memberId, c.id);
+        assert.notEqual(result.anchor_line_start, 121 - (1 + removeAfter), result.anchor_state);
+        assert.notEqual(result.anchor_state, 'exact');
+      } finally {
+        close();
+      }
+    });
+  }
+
+  it('keeps a distant paragraph exact with matching context beyond its blank separators', () => {
+    const { db, owner, close } = memoryDb();
+    try {
+      const lines = Array.from({ length: 180 }, (_, i) => `paragraph ${i + 1}`);
+      lines.splice(18, 5, 'Original heading', '', 'A genuinely moved paragraph', '', 'Original next paragraph');
+      // Keep its evidence two lines away, but prevent a line map from mapping the moved block.
+      const next = [...lines];
+      const block = next.splice(18, 5);
+      next.splice(146, 0, ...block);
+      const map = computeLineMap(lines.join('\r\n'), next.join('\r\n'), { timeoutMs: 200, maxEditLength: DIFF_MAX_EDIT_LENGTH });
+      assert.equal(map.map.has(21), false, 'the move must exercise distant search, not the mapped window');
+      const doc = saveDocument(db, owner, { title: 'Moved Markdown block', body: lines.join('\r\n') });
+      const c = createReviewComment(db, owner, { target_type: 'document', target_id: doc.id, field: 'body', body: 'keep with the block', line_start: 21, line_end: 21 });
+      saveDocument(db, owner, { id: doc.id, rev: doc.rev, body: next.join('\r\n') });
+      const result = getReviewComment(db, owner.memberId, c.id);
+      assert.equal(result.anchor_state, 'exact');
+      assert.equal(result.anchor_line_start, 149);
+    } finally {
+      close();
+    }
+  });
+
   it('still finds a unique paragraph longer than 500 characters when the diff hits maxEditLength', () => {
     const { db, owner, close } = memoryDb();
     try {

@@ -12,8 +12,19 @@ patterns='-----BEGIN [A-Z ]*PRIVATE KEY-----|ghp_[A-Za-z0-9]{36}|github_pat_[A-Z
 if git grep -nE -e "$patterns" -- . ':!scripts/check-tree.sh' ':!package-lock.json'; then
   echo "secret-looking value in the tree (above)"; fail=1
 fi
-# The owner interface must never insert markup from strings.
-if git grep -nE -e 'innerHTML|outerHTML|insertAdjacentHTML|dangerouslySetInnerHTML|document\.write' -- ui/; then
-  echo "forbidden HTML insertion in ui/ (above)"; fail=1
+# Keep raw markup insertion and dynamic code out of the owner interface.
+markup='(^|[^[:alnum:]_$])(innerHTML|outerHTML|insertAdjacentHTML|dangerouslySetInnerHTML|srcdoc|createContextualFragment|DOMParser|parseFromString|document[[:space:]]*\.[[:space:]]*write(ln)?)([^[:alnum:]_$]|$)'
+if git grep -nE -e "$markup" -- ui/; then
+  echo "forbidden HTML insertion or parsing in ui/ (above)"; fail=1
+fi
+dynamic='(^|[^[:alnum:]_$])(eval|Function)([^[:alnum:]_$]|$)'
+if git grep -nE -e "$dynamic" -- ui/; then
+  echo "forbidden dynamic code in ui/ (above)"; fail=1
+fi
+# The small typed wrapper is the only place that calls a native timer.
+# Everywhere else, schedule a callable rather than passing a string.
+timers='(^|[^[:alnum:]_$])(setTimeout|setInterval)([^[:alnum:]_$]|$)'
+if git grep -nE -e "$timers" -- ui/ ':!ui/src/timers.ts'; then
+  echo "native timers in ui/ must go through the callback-only wrapper (above)"; fail=1
 fi
 exit $fail

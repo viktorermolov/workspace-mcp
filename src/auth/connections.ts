@@ -1,6 +1,6 @@
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
 import { recordEvent, DomainError, type Actor } from '../domain/core.ts';
-import { connectionAccessView } from '../domain/access.ts';
+import { connectionAccessView, savePlatform } from '../domain/access.ts';
 import { redirectUriKey, normalizeRedirectUri } from '../db/repair-reauth-duplicates.ts';
 import { log } from '../util/log.ts';
 
@@ -509,8 +509,8 @@ function bindIncomingClient(
   return getConnection(db, platform.client_id)!;
 }
 
-export function renameConnection(db: DB, clientId: string, name: string): void {
-  run(db, 'UPDATE connection SET name = ? WHERE client_id = ?', name.trim().slice(0, 100) || 'Unnamed connection', clientId);
+export function renameConnection(db: DB, actor: Actor, clientId: string, name: string): void {
+  savePlatform(db, actor, clientId, { name });
 }
 
 /** Revokes a connection: blocks its access tokens immediately and deletes its refresh tokens and consent. */

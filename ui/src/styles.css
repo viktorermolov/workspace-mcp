@@ -1,4 +1,4 @@
-/* Workspace interface. System fonts only; no external assets. Light and dark follow the system unless chosen under More. */
+/* Workspace interface. System fonts only; no external assets. Dark by default; other themes are available under More. */
 
 :root {
   color-scheme: light dark;
@@ -7,16 +7,18 @@
   --surface-2: #eef1ec;
   --text: #1b1f1c;
   --muted: #5d665f;
+  --graph-dim-count: var(--text);
   --border: #d9ded7;
   --accent: #1f7a4d;
   --accent-text: #ffffff;
   --accent-soft: #dcefe3;
+  --tab-active-text: #16643b;
   --danger: #b3261e;
   --danger-soft: #f9dedc;
   --warn: #8a5a00;
   --warn-soft: #fbecc9;
-  --ok: #1f7a4d;
-  --ok-soft: #dcefe3;
+  --success: #1f7a4d;
+  --success-soft: #dcefe3;
   --add: #e3f4e8;
   --del: #fbe4e2;
   --focus: #2f6fdf;
@@ -28,46 +30,50 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --bg: #111412;
-    --surface: #1a1e1b;
-    --surface-2: #232825;
-    --text: #e6eae6;
-    --muted: #9aa39c;
-    --border: #2f3631;
-    --accent: #4fbf86;
-    --accent-text: #08130d;
-    --accent-soft: #1c3527;
+    --bg: #12111b;
+    --surface: #1d1a2a;
+    --surface-2: #28243a;
+    --text: #f5f3fa;
+    --muted: #bbb5cc;
+    --graph-dim-count: initial;
+    --border: #383248;
+    --accent: #c1afff;
+    --accent-text: #1a1030;
+    --accent-soft: #352854;
+    --tab-active-text: var(--accent);
     --danger: #ff8a80;
     --danger-soft: #3a1e1c;
     --warn: #f0c060;
     --warn-soft: #3a2f16;
-    --ok: #4fbf86;
-    --ok-soft: #1c3527;
+    --success: #79d7a9;
+    --success-soft: #183324;
     --add: #183324;
     --del: #3a1f1d;
-    --focus: #7aa7ff;
+    --focus: #c8baff;
     --shadow: none;
   }
 }
 :root[data-theme='dark'] {
-  --bg: #111412;
-  --surface: #1a1e1b;
-  --surface-2: #232825;
-  --text: #e6eae6;
-  --muted: #9aa39c;
-  --border: #2f3631;
-  --accent: #4fbf86;
-  --accent-text: #08130d;
-  --accent-soft: #1c3527;
+  --bg: #12111b;
+  --surface: #1d1a2a;
+  --surface-2: #28243a;
+  --text: #f5f3fa;
+  --muted: #bbb5cc;
+  --graph-dim-count: initial;
+  --border: #383248;
+  --accent: #c1afff;
+  --accent-text: #1a1030;
+  --accent-soft: #352854;
+  --tab-active-text: var(--accent);
   --danger: #ff8a80;
   --danger-soft: #3a1e1c;
   --warn: #f0c060;
   --warn-soft: #3a2f16;
-  --ok: #4fbf86;
-  --ok-soft: #1c3527;
+  --success: #79d7a9;
+  --success-soft: #183324;
   --add: #183324;
   --del: #3a1f1d;
-  --focus: #7aa7ff;
+  --focus: #c8baff;
   --shadow: none;
 }
 :root[data-theme='light'] {
@@ -75,6 +81,16 @@
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
+}
+
+/* The card's 70% opacity makes the normal muted/accent count too faint in dark mode. */
+:root[data-theme='dark'] .graph-card:is(.archived, .test) .graph-count {
+  color: var(--text);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .graph-card:is(.archived, .test) .graph-count {
+    color: var(--text);
+  }
 }
 
 *,
@@ -149,7 +165,7 @@ code.big {
 
 /* ---------- shell ---------- */
 .shell {
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 .main {
   padding: 16px 16px calc(84px + env(safe-area-inset-bottom));
@@ -167,13 +183,15 @@ code.big {
   display: flex;
   background: var(--surface);
   border-top: 1px solid var(--border);
-  padding-bottom: env(safe-area-inset-bottom);
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   z-index: 5;
 }
 .tabbar a {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 44px;
   display: flex;
   flex-direction: column;
+  justify-content: center;
   align-items: center;
   gap: 2px;
   padding: 8px 2px 6px;
@@ -184,7 +202,8 @@ code.big {
   min-height: 56px;
 }
 .tabbar a.on {
-  color: var(--accent);
+  color: var(--tab-active-text);
+  background: var(--accent-soft);
 }
 .tabbar .count {
   position: absolute;
@@ -202,7 +221,23 @@ code.big {
 }
 .boot {
   text-align: center;
-  padding: 30vh 16px 0;
+  padding: 30dvh 16px 0;
+}
+.boot-skeleton {
+  max-width: 18rem;
+  margin: 1rem auto 0;
+  display: grid;
+  gap: 0.6rem;
+}
+.boot-skeleton span {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.boot-skeleton span:last-child { width: 65%; margin: 0 auto; }
+@media (max-width: 899px) {
+  .shell input:not([type='checkbox']):not([type='radio']), .shell select, .shell textarea { font-size: 16px; }
 }
 .boot .alert {
   max-width: 32rem;
@@ -233,6 +268,7 @@ code.big {
     align-items: center;
     gap: 10px;
     padding: 8px 10px;
+    min-height: 44px;
     border-radius: 8px;
     color: var(--text);
     text-decoration: none;
@@ -426,7 +462,7 @@ code.big {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 14px;
   border-radius: 8px;
   border: 1px solid var(--border);
@@ -485,8 +521,8 @@ code.big {
   border-color: var(--danger);
 }
 .alert-ok {
-  background: var(--ok-soft);
-  color: var(--ok);
+  background: var(--success-soft);
+  color: var(--success);
 }
 .alert-info {
   background: var(--surface-2);
@@ -520,8 +556,8 @@ code.big {
   color: var(--danger);
 }
 .badge-ok {
-  background: var(--ok-soft);
-  color: var(--ok);
+  background: var(--success-soft);
+  color: var(--success);
 }
 
 /* ---------- forms ---------- */
@@ -1051,13 +1087,20 @@ table.diag tr.bad td {
   background: var(--accent-soft);
   color: var(--accent);
 }
+/* Keep the count readable after the whole card is composited at 70% opacity. */
+.graph-card:is(.archived, .test) .graph-count {
+  color: var(--graph-dim-count, var(--muted));
+}
+.graph-card.busy:is(.archived, .test) .graph-count {
+  color: var(--graph-dim-count, var(--accent));
+}
 .legend {
   text-align: center;
 }
 
 /* ---------- sign-in, setup, consent ---------- */
 .standalone {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: flex-start;
   justify-content: center;

@@ -1,6 +1,7 @@
 import { api, enc } from '../api.ts';
 import { Empty, label, Loading, Page, Time, useData } from '../ui.tsx';
 import { entityHref } from './content.tsx';
+import { useWorkload, WorkloadCounts } from './workload.tsx';
 
 interface AgentTask {
   id: string;
@@ -44,9 +45,10 @@ function TaskList({ tasks, empty }: { tasks: AgentTask[]; empty: string }) {
 /** One agent: where it runs, the roles it may take, its tasks, its last checkpoint and what it did last. */
 export function AgentScreen({ id }: { id: string }) {
   const agent = useData(() => api<AgentOverview>(`/agents/${enc(id)}`), [id]);
+  const workload = useWorkload();
   const a = agent.data;
   return (
-    <Page title={a?.name ?? 'Agent'} back="/" actions={a ? <a href="/connections">Edit under its platform</a> : undefined}>
+    <Page title={a?.name ?? 'Agent'} back="/connections" actions={a ? <a href="/connections">Edit under its platform</a> : undefined}>
       <Loading error={agent.error} loading={agent.loading}>
         {a && (
           <div class="agent-view">
@@ -63,6 +65,11 @@ export function AgentScreen({ id }: { id: string }) {
               )}{' '}
               <span class="muted">· @{a.slug}</span>
             </p>
+            <section class="workload-detail">
+              <h2>Workload</h2>
+              <WorkloadCounts value={workload.data?.agents[a.id]} error={workload.error} loading={workload.loading} />
+              <p class="small muted">Open tasks are addressed to this agent. In-progress tasks count here if this agent took them, or they are addressed to it and no agent has taken them.</p>
+            </section>
             <div class="section-head">
               <h2>Roles it may take</h2>
             </div>
@@ -79,13 +86,13 @@ export function AgentScreen({ id }: { id: string }) {
               </p>
             )}
             <div class="section-head">
-              <h2>Tasks addressed to it · {a.tasks_for_agent.length}</h2>
+              <h2>Recent tasks addressed to it</h2>
             </div>
             <TaskList tasks={a.tasks_for_agent} empty="No open task is addressed to this agent." />
             {a.tasks_claimed.length > 0 && (
               <>
                 <div class="section-head">
-                  <h2>Other tasks it has taken · {a.tasks_claimed.length}</h2>
+                  <h2>Other recent tasks it has taken</h2>
                 </div>
                 <TaskList tasks={a.tasks_claimed} empty="" />
               </>
