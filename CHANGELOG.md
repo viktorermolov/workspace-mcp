@@ -30,6 +30,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- Item history shows newest events first, loads older pages without losing recent changes, and lists the author’s role only once. (#286)
 - Archived agents are clearly marked, excluded from active role and map counts, and can be restored by the owner. (#287)
 - On phones, Kanban switches directly to a status lane and keeps all status counts in reach. (#285)
 - Import checks task and role parent hierarchies in linear time, keeping role depth limits unchanged. (#96)

@@ -877,13 +877,11 @@ function ManualClient({ onCreated }: { onCreated: () => void }) {
 interface LogRow {
   id: number;
   at: string;
-  by: string;
   actor_kind?: string;
   connection_name?: string | null;
   claimed_role?: string | null;
   agent?: string | null;
   owner_role?: string | null;
-  whose?: string | null;
   entity_type: string;
   entity_id: string | null;
   action: string;
@@ -901,22 +899,21 @@ export function LogScreen() {
   const [eventType, setEventType] = useState('');
   const [actorKind, setActorKind] = useState('');
   const [pages, setPages] = useState<LogRow[][]>([]);
-  const [cursor, setCursor] = useState<string | number | null>(null);
+  const [cursor, setCursor] = useState<number | null>(null);
   const [more, setMore] = useState(false);
   const [archivedThrough, setArchivedThrough] = useState<number>();
-  const load = async (after: string | number | null) => {
-    if (filtered) {
-      const r = await api<{ events: LogRow[]; next_cursor: string | null; has_more: boolean; history_pruned_through?: number }>(`/log?entity_type=${enc(et!)}&entity_id=${enc(eid!)}&limit=50${after ? `&cursor=${enc(String(after))}` : ''}`);
-      return { rows: r.events, next: r.next_cursor, more: r.has_more, archivedThrough: r.history_pruned_through };
-    }
+  const load = async (before: number | null) => {
     const p = new URLSearchParams({ limit: '50' });
-    if (after) p.set('before', String(after));
-    if (eventType) p.set('entity_type', eventType);
-    if (actorKind) p.set('actor_kind', actorKind);
-    const r = await api<{ events: LogRow[]; history_pruned_through?: number }>(`/log/latest?${p}`);
-    const last = r.events[r.events.length - 1];
-    const rows = r.events.map((e) => ({ ...e, by: e.actor_kind === 'owner' ? 'you' : `${e.connection_name ?? e.actor_kind ?? 'system'}${e.agent ? `: ${e.agent}` : ''}` }));
-    return { rows, next: last ? last.id : null, more: r.events.length === 50, archivedThrough: r.history_pruned_through };
+    if (before !== null) p.set('before', String(before));
+    if (filtered) {
+      p.set('entity_type', et);
+      p.set('entity_id', eid);
+    } else {
+      if (eventType) p.set('entity_type', eventType);
+      if (actorKind) p.set('actor_kind', actorKind);
+    }
+    const r = await api<{ events: LogRow[]; next_before: number | null; has_more: boolean; history_pruned_through?: number }>(`/log/latest?${p}`);
+    return { rows: r.events, next: r.next_before, more: r.has_more, archivedThrough: r.history_pruned_through };
   };
   const first = useData(() => load(null), [et, eid, eventType, actorKind]);
   useEffect(() => {
@@ -968,13 +965,14 @@ export function LogScreen() {
         <ul class="log">
           {rows.map((r) => {
             const href = entityHref(r.entity_type, r.entity_id);
+            const author = r.actor_kind === 'owner' ? 'you' : (r.connection_name ?? r.actor_kind ?? 'system');
             return (
               <li key={r.id}>
                 <div class="log-main">{href ? <a href={href}>{r.summary}</a> : r.summary}</div>
                 <div class="small muted">
-                  <Time at={r.at} /> · {r.by}
+                  <Time at={r.at} /> · {author}{r.actor_kind !== 'owner' && r.agent ? `: ${r.agent}` : ''}
                   {r.claimed_role ? ` as @${r.claimed_role}` : ''}
-                  {r.whose ? ` · ${r.whose}` : r.owner_role && r.owner_role !== r.claimed_role ? ` · item of @${r.owner_role}` : ''} · <code>{r.action}</code>
+                  {r.owner_role && r.owner_role !== r.claimed_role ? ` · item of @${r.owner_role}` : ''} · <code>{r.action}</code>
                 </div>
                 {r.audit && <details class="small">
                   <summary>Recorded change</summary>

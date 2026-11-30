@@ -435,21 +435,24 @@ const AUDIT_FIELDS: Record<string, readonly string[]> = {
 };
 
 export function ownerAuditPage(db: DB, memberId: string, before: number, limit: number, filter: {
-  entity_type?: string; actor_kind?: 'owner' | 'agent' | 'system';
+  entity_type?: string; entity_id?: string; actor_kind?: 'owner' | 'agent' | 'system';
 } = {}) {
   const clauses = ['member_id = ?', 'id < ?'];
   const args: unknown[] = [memberId, before];
   if (filter.entity_type) (clauses.push('entity_type = ?'), args.push(filter.entity_type));
+  if (filter.entity_id) (clauses.push('entity_id = ?'), args.push(filter.entity_id));
   if (filter.actor_kind) (clauses.push('actor_kind = ?'), args.push(filter.actor_kind));
   const rows = all<Record<string, unknown>>(db, `
     SELECT id, at, actor_kind, connection_name, claimed_role, agent, entity_type, entity_id, action, summary, data
     FROM event WHERE ${clauses.join(' AND ')} ORDER BY id DESC LIMIT ?
-  `, ...args, limit).map(parseEvent);
+  `, ...args, limit + 1);
+  const hasMore = rows.length > limit;
+  const page = rows.slice(0, limit).map(parseEvent);
   const roleListActions = ['connection.roles_updated', 'connection.roles_confirmed'];
-  const roleSlugs = rows.some((r) => roleListActions.includes(r.action))
+  const roleSlugs = page.some((r) => roleListActions.includes(r.action))
     ? new Map(all<{ id: string; slug: string }>(db, 'SELECT id, slug FROM role WHERE member_id = ?', memberId).map((r) => [r.id, r.slug]))
     : new Map<string, string>();
-  const events = rows.map(({ data, connection_id: _connection, member_id: _member, ...r }) => {
+  const events = page.map(({ data, connection_id: _connection, member_id: _member, ...r }) => {
     const keys = Object.hasOwn(AUDIT_FIELDS, r.action) ? AUDIT_FIELDS[r.action] : undefined;
     const audit = (key: 'before' | 'after') => {
       const input = data[key];
@@ -489,5 +492,5 @@ export function ownerAuditPage(db: DB, memberId: string, before: number, limit: 
     };
   });
   const floor = get<{ event_pruned_through: number }>(db, 'SELECT event_pruned_through FROM member WHERE id = ?', memberId)?.event_pruned_through;
-  return { events, ...(floor ? { history_pruned_through: floor } : {}) };
+  return { events, has_more: hasMore, next_before: hasMore ? events.at(-1)!.id : null, ...(floor ? { history_pruned_through: floor } : {}) };
 }

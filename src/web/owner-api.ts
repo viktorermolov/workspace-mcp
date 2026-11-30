@@ -357,12 +357,13 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     c.json(changes(db, actor(c).memberId, { cursor: Number(c.req.query('cursor') ?? 0) || 0, limit: Number(c.req.query('limit') ?? 100) || 100, entity_type: c.req.query('entity_type') || undefined, entity_id: c.req.query('entity_id') || undefined })),
   );
   api.get('/log/latest', (c) => {
-    const limit = Math.min(Number(c.req.query('limit') ?? 100) || 100, 200);
-    const before = Number(c.req.query('before') ?? 0) || Number.MAX_SAFE_INTEGER;
+    const limit = Math.min(Math.max(Math.trunc(Number(c.req.query('limit') ?? 100)) || 100, 1), 200);
+    const parsed = Number(c.req.query('before'));
+    const before = Number.isSafeInteger(parsed) && parsed > 0 ? parsed : Number.MAX_SAFE_INTEGER;
     const kind = c.req.query('actor_kind');
     if (kind && kind !== 'owner' && kind !== 'agent' && kind !== 'system') throw new DomainError('invalid', 'Unknown audit actor kind');
-    return c.json(ownerAuditPage(db, actor(c).memberId, before, Math.max(1, limit), {
-      entity_type: c.req.query('entity_type') || undefined, actor_kind: kind === 'owner' || kind === 'agent' || kind === 'system' ? kind : undefined,
+    return c.json(ownerAuditPage(db, actor(c).memberId, before, limit, {
+      entity_type: c.req.query('entity_type') || undefined, entity_id: c.req.query('entity_id') || undefined, actor_kind: kind === 'owner' || kind === 'agent' || kind === 'system' ? kind : undefined,
     }));
   });
   api.post('/log/:id/rollback', (c) => {
