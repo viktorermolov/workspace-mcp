@@ -799,4 +799,38 @@ BEGIN
 END;
 `,
   },
+  {
+    // 22 is used by the role-binding migration in #255.
+    id: 23,
+    name: 'connection-role-observation-facts',
+    sql: `
+CREATE TABLE connection_role_observation (
+  client_id TEXT NOT NULL REFERENCES connection(client_id) ON DELETE CASCADE,
+  role_id TEXT NOT NULL REFERENCES role(id) ON DELETE CASCADE,
+  PRIMARY KEY (client_id, role_id)
+) WITHOUT ROWID;
+CREATE INDEX connection_role_observation_by_role ON connection_role_observation (role_id);
+
+WITH observed AS (
+  ${['event', 'version', 'task_comment', 'checkpoint'].map((table) =>
+    `SELECT member_id, connection_id, claimed_role FROM ${table} WHERE connection_id IS NOT NULL AND claimed_role IS NOT NULL`
+  ).join(' UNION ALL ')}
+)
+INSERT OR IGNORE INTO connection_role_observation (client_id, role_id)
+SELECT c.client_id, r.id FROM observed o
+JOIN connection c ON c.client_id = o.connection_id AND c.member_id = o.member_id
+JOIN role r ON r.member_id = o.member_id AND (r.id = o.claimed_role OR r.slug = o.claimed_role);
+
+${['event', 'version', 'task_comment', 'checkpoint'].map((table) => `
+CREATE TRIGGER connection_role_observation_from_${table} AFTER INSERT ON ${table}
+WHEN NEW.claimed_role IS NOT NULL AND NEW.connection_id IS NOT NULL
+BEGIN
+  INSERT OR IGNORE INTO connection_role_observation (client_id, role_id)
+  SELECT c.client_id, r.id FROM connection c
+  JOIN role r ON r.member_id = NEW.member_id AND (r.id = NEW.claimed_role OR r.slug = NEW.claimed_role)
+  WHERE c.client_id = NEW.connection_id AND c.member_id = NEW.member_id;
+END;
+`).join('')}
+`,
+  },
 ];

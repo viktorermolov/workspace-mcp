@@ -532,37 +532,14 @@ export function unconfirmedActiveConnections(db: DB, memberId: string): { client
   );
 }
 
-function claimedRoleHistory(db: DB, clientId: string): string[] {
-  return all<{ claimed_role: string }>(
-    db,
-    `SELECT DISTINCT claimed_role FROM (
-       SELECT claimed_role FROM event WHERE connection_id = ? AND claimed_role IS NOT NULL
-       UNION
-       SELECT claimed_role FROM version WHERE connection_id = ? AND claimed_role IS NOT NULL
-       UNION
-       SELECT claimed_role FROM task_comment WHERE connection_id = ? AND claimed_role IS NOT NULL
-       UNION
-       SELECT claimed_role FROM checkpoint WHERE connection_id = ? AND claimed_role IS NOT NULL
-     )`,
-    clientId,
-    clientId,
-    clientId,
-    clientId,
-  ).map((r) => r.claimed_role);
-}
-
-/** Computed suggestions for a GET. Does not write. */
+/** Stable platform ids already normalize current OAuth aliases. Suggestions do not grant access. */
 function suggestedRolesFromHistory(db: DB, memberId: string, clientId: string): AllowedRole[] {
-  const out: AllowedRole[] = [];
-  const seen = new Set<string>();
-  for (const claimed of claimedRoleHistory(db, clientId)) {
-    const role = roleByRef(db, memberId, claimed, false);
-    if (!role || seen.has(role.id)) continue;
-    seen.add(role.id);
-    out.push({ id: role.id, slug: role.slug, name: role.name, source: 'suggested' });
-  }
-  out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  return out;
+  return all<AllowedRole>(db, `
+    SELECT r.id, r.slug, r.name, 'suggested' AS source
+    FROM connection_role_observation o
+    JOIN role r ON r.id = o.role_id AND r.member_id = ? AND r.archived_at IS NULL
+    WHERE o.client_id = ? ORDER BY r.name, r.id
+  `, memberId, clientId);
 }
 
 /**
@@ -580,9 +557,7 @@ export function prefillConnectionRoles(db: DB, clientId: string): void {
   if (!c || c.roles_confirmed_at || c.roles_suggested_at) return;
 
   let inserted = 0;
-  for (const claimed of claimedRoleHistory(db, clientId)) {
-    const role = roleByRef(db, c.member_id, claimed, false);
-    if (!role) continue;
+  for (const role of suggestedRolesFromHistory(db, c.member_id, clientId)) {
     const res = run(
       db,
       `INSERT OR IGNORE INTO connection_role (client_id, role_id, source) VALUES (?,?, 'suggested')`,
