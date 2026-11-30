@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { api, del, enc, post, request } from '../api.ts';
 import { registerPasskey, signOut } from '../passkey.ts';
 import { navigate } from '../router.ts';
+import { afterDelay } from '../timers.ts';
 import { Alert, Badge, Button, Card, Empty, Field, Loading, Page, Time, useAction, useData } from '../ui.tsx';
 import { entityHref } from './content.tsx';
 import { useWorkload, WorkloadCounts } from './workload.tsx';
@@ -15,7 +16,7 @@ function Copy({ text, label = 'Copy' }: { text: string; label?: string }) {
         navigator.clipboard?.writeText(text).then(
           () => {
             setDone(true);
-            setTimeout(() => setDone(false), 1500);
+            afterDelay(() => setDone(false), 1500);
           },
           () => undefined,
         )
