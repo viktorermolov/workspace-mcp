@@ -692,6 +692,7 @@ fieldset .row select {
   overflow: hidden;
 }
 .segmented button {
+  min-height: 44px;
   font: inherit;
   border: 0;
   background: var(--surface);
@@ -700,8 +701,8 @@ fieldset .row select {
   cursor: pointer;
 }
 .segmented button.on {
-  background: var(--accent);
-  color: var(--accent-text);
+  background: var(--segment-active-bg);
+  color: var(--segment-active-text);
 }
 
 /* ---------- lists ---------- */
