@@ -47,13 +47,14 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
     const list = page.getByRole('region', { name: 'Routine list' });
     const entry = list.getByRole('link', { name: /Daily build check/ });
     await expect(entry).toBeVisible();
-    const active = entry.getByText('Active', { exact: true });
-    expect(await active.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(121, 215, 169)');
-    const columns = page.locator('.routine-columns');
-    if (phone) await expect(columns).toBeHidden();
+    const table = list.getByRole('table', { name: 'Routines' });
+    const entryRow = phone ? entry : table.getByRole('row', { name: /Daily build check/ });
+    await expect(entryRow.getByText('Active', { exact: true })).toHaveCSS('color', 'rgb(121, 215, 169)');
+    const columns = table.getByRole('columnheader');
+    if (phone) await expect(table).toHaveCount(0);
     else {
-      await expect(columns).toBeVisible();
-      await expect(columns.locator('span')).toHaveText(['Name', 'Role', 'Schedule', 'Status', 'Last run']);
+      await expect(table).toBeVisible();
+      await expect(columns).toHaveText(['Name', 'Role', 'Schedule', 'Status', 'Last run']);
     }
     await checkWidth();
     await entry.click();
@@ -71,6 +72,9 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
     } else {
       await expect(up).toBeHidden();
       await expect(list).toBeVisible();
+      await expect(table).toBeVisible();
+      await expect(entry).toHaveAttribute('aria-current', 'page');
+      await expect(columns).toHaveText(['Name', 'Role', 'Status', 'Last run']);
       await expect(title).toHaveCSS('margin-top', '0px');
       await checkWidth();
     }
