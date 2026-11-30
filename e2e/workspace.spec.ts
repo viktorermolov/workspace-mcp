@@ -596,16 +596,32 @@ test('log shows owner actions and the theme can be switched', async () => {
   await page.goto('/log');
   await expect(page.locator('.log li').first()).toBeVisible();
   await expect(page.locator('.log')).toContainText('Style guide');
-  const roleConfirmation = page.locator('.log li').filter({ hasText: 'connection.roles_confirmed' }).first();
-  const disclosure = roleConfirmation.locator('summary');
+  // Generate a fresh event instead of depending on an earlier suite action being
+  // present on the first page of the log.
+  const renamed = await page.evaluate(async () => {
+    const response = await fetch('/api/owner/connections');
+    if (!response.ok) throw new Error(`Unable to load audit fixture: ${response.status}`);
+    const data = await response.json() as { connections: { client_id: string; name: string }[] };
+    const platform = data.connections.find((p) => p.name === 'Typed right away');
+    if (!platform) throw new Error('Audit fixture platform was not found');
+    const rename = await fetch(`/api/owner/connections/${encodeURIComponent(platform.client_id)}/rename`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Audit disclosure browser fixture' }),
+    });
+    return { ok: rename.ok, error: rename.ok ? '' : await rename.text() };
+  });
+  expect(renamed.ok, renamed.error).toBe(true);
+  await page.reload();
+  const auditRow = page.locator('.log li').filter({ hasText: 'connection.renamed' }).first();
+  const disclosure = auditRow.locator('summary');
   const prev = page.viewportSize();
   if (isPhone()) await page.setViewportSize({ width: 375, height: 812 });
   try {
     await expect(disclosure).toHaveText('Recorded change');
     expect((await disclosure.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     await disclosure.click();
-    await expect(roleConfirmation.getByText(/Before:/)).toBeVisible();
-    await expect(roleConfirmation.getByText(/After:/)).toBeVisible();
+    await expect(auditRow.getByText(/Before:.*Typed right away/)).toBeVisible();
+    await expect(auditRow.getByText(/After:.*Audit disclosure browser fixture/)).toBeVisible();
   } finally {
     if (prev) await page.setViewportSize(prev);
   }
