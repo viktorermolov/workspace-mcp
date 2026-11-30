@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 
 - Agents & roles brings agent status, platform, role and workload together in a dashboard list. (#279)
+- The owner can compensate supported Log entries. MCP adds `rollback_event` and action, actor, and time filters for `changes`. (#264, #209)
+- Owner audit Log records redacted auth, connection, backup, import/export and webhook receipts. The offline audit archive preserves rows before pruning and discloses retained-history gaps; portable exports omit auth receipts. (#265, #209)
 - Owners can associate a role with a project and reserve it for one named agent on a confirmed single-agent platform. Bindings survive workspace export and import. (#48)
 - Added MCP directory package metadata and an OCI ownership label for the container image. (#247)
 - MCP `versions` can list a role’s setup-notes history by role ID or slug. (#239)

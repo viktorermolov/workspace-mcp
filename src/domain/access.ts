@@ -55,9 +55,9 @@ export function withOwnerRole(db: DB, ownerRoleId: string | null | undefined, da
 }
 
 export function roleByRef(db: DB, memberId: string, ref: string, includeArchived = true) {
-  return get<{ id: string; slug: string; name: string; archived_at: string | null; edit_any: number; bound_agent_id: string | null }>(
+  return get<{ id: string; slug: string; name: string; archived_at: string | null; edit_any: number; routes_tasks: number; bound_agent_id: string | null }>(
     db,
-    `SELECT r.id, r.slug, r.name, r.archived_at, r.edit_any, b.agent_id AS bound_agent_id FROM role r
+    `SELECT r.id, r.slug, r.name, r.archived_at, r.edit_any, r.routes_tasks, b.agent_id AS bound_agent_id FROM role r
      LEFT JOIN role_binding b ON b.role_id = r.id
      WHERE r.member_id = ? AND (r.id = ? OR r.slug = ?) ${includeArchived ? '' : 'AND r.archived_at IS NULL'}`,
     memberId,
@@ -335,7 +335,7 @@ export function assertMayChangeSoleAgent(db: DB, actor: Actor, clientId: string)
 }
 
 /** Update only public management settings, atomically and with one receipt. */
-export function savePlatform(db: DB, actor: Actor, clientId: string, input: { name?: string; sole_agent?: boolean }) {
+export function savePlatform(db: DB, actor: Actor, clientId: string, input: { name?: string; sole_agent?: boolean }, audit?: { reverts_event_id: number }) {
   assertCanManageAgents(db, actor);
   return tx(db, () => {
     const c = get<{ name: string; sole_agent: number; revoked_at: string | null; merged_into_client_id: string | null }>(db,
@@ -355,7 +355,12 @@ export function savePlatform(db: DB, actor: Actor, clientId: string, input: { na
     if (renamed || soleChanged) {
       run(db, 'UPDATE connection SET name = ?, sole_agent = ? WHERE client_id = ?', after.name, Number(after.sole_agent), clientId);
       const action = renamed ? (soleChanged ? 'connection.settings_updated' : 'connection.renamed') : 'connection.sole_agent_updated';
-      recordEvent(db, actor, 'connection', clientId, action, 'Platform settings updated', { before, after });
+      const implicit = soleChanged && (before.sole_agent || after.sole_agent)
+        ? all<{ id: string }>(db, 'SELECT id FROM agent WHERE member_id = ? AND client_id = ? AND archived_at IS NULL LIMIT 2', actor.memberId, clientId)
+        : [];
+      recordEvent(db, actor, 'connection', clientId, action, 'Platform settings updated', {
+        before, after, ...(implicit.length === 1 ? { sole_agent_id: implicit[0]!.id } : {}), ...audit,
+      });
     }
     return { id: clientId, ...after };
   });
@@ -559,37 +564,14 @@ export function unconfirmedActiveConnections(db: DB, memberId: string): { client
   );
 }
 
-function claimedRoleHistory(db: DB, clientId: string): string[] {
-  return all<{ claimed_role: string }>(
-    db,
-    `SELECT DISTINCT claimed_role FROM (
-       SELECT claimed_role FROM event WHERE connection_id = ? AND claimed_role IS NOT NULL
-       UNION
-       SELECT claimed_role FROM version WHERE connection_id = ? AND claimed_role IS NOT NULL
-       UNION
-       SELECT claimed_role FROM task_comment WHERE connection_id = ? AND claimed_role IS NOT NULL
-       UNION
-       SELECT claimed_role FROM checkpoint WHERE connection_id = ? AND claimed_role IS NOT NULL
-     )`,
-    clientId,
-    clientId,
-    clientId,
-    clientId,
-  ).map((r) => r.claimed_role);
-}
-
-/** Computed suggestions for a GET. Does not write. */
+/** Stable platform ids already normalize current OAuth aliases. Suggestions do not grant access. */
 function suggestedRolesFromHistory(db: DB, memberId: string, clientId: string): AllowedRole[] {
-  const out: AllowedRole[] = [];
-  const seen = new Set<string>();
-  for (const claimed of claimedRoleHistory(db, clientId)) {
-    const role = roleByRef(db, memberId, claimed, false);
-    if (!role || seen.has(role.id)) continue;
-    seen.add(role.id);
-    out.push({ id: role.id, slug: role.slug, name: role.name, source: 'suggested' });
-  }
-  out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  return out;
+  return all<AllowedRole>(db, `
+    SELECT r.id, r.slug, r.name, 'suggested' AS source
+    FROM connection_role_observation o
+    JOIN role r ON r.id = o.role_id AND r.member_id = ? AND r.archived_at IS NULL
+    WHERE o.client_id = ? ORDER BY r.name, r.id
+  `, memberId, clientId);
 }
 
 /**
@@ -607,9 +589,7 @@ export function prefillConnectionRoles(db: DB, clientId: string): void {
   if (!c || c.roles_confirmed_at || c.roles_suggested_at) return;
 
   let inserted = 0;
-  for (const claimed of claimedRoleHistory(db, clientId)) {
-    const role = roleByRef(db, c.member_id, claimed, false);
-    if (!role) continue;
+  for (const role of suggestedRolesFromHistory(db, c.member_id, clientId)) {
     const res = run(
       db,
       `INSERT OR IGNORE INTO connection_role (client_id, role_id, source) VALUES (?,?, 'suggested')`,
@@ -631,7 +611,7 @@ export function prefillAllConnectionRoles(db: DB, memberId: string): void {
 }
 
 /** A full replacement or a delta. Existing privileged roles and their activation stay owner-controlled. */
-export function setPlatformRoles(db: DB, actor: Actor, clientId: string, input: { roles?: string[]; add?: string[]; remove?: string[]; confirm?: boolean }) {
+export function setPlatformRoles(db: DB, actor: Actor, clientId: string, input: { roles?: string[]; add?: string[]; remove?: string[]; confirm?: boolean }, audit?: { reverts_event_id: number }) {
   assertCanManageAgents(db, actor);
   return tx(db, () => {
     const c = get<{ roles_confirmed_at: string | null; roles_suggested_at: string | null; revoked_at: string | null; merged_into_client_id: string | null }>(
@@ -682,7 +662,10 @@ export function setPlatformRoles(db: DB, actor: Actor, clientId: string, input: 
       recordEvent(db, actor, 'connection', clientId, confirmed ? 'connection.roles_confirmed' : 'connection.roles_updated', 'Platform role allow-list updated', {
         role_ids: ids, confirmed, before: { role_ids: beforeIds, confirmed: beforeConfirmed },
         after: { role_ids: ids, confirmed }, agent_roles_removed: drops.length,
-        dropped: drops.map(({ agent_id, role_id }) => ({ agent_id, role_id })),
+        dropped: drops.map(({ agent_id, role_id }) => ({
+          agent_id, role_id, agent_rev: get<{ rev: number }>(db, 'SELECT rev FROM agent WHERE id = ?', agent_id)!.rev,
+        })),
+        ...audit,
       });
     }
     return { id: clientId, confirmed, role_ids: ids, agent_roles_removed: drops.length };
@@ -697,14 +680,15 @@ export function setRoleEditAny(db: DB, actor: Actor, roleRef: string, editAny: b
   if (actor.kind !== 'owner') throw new DomainError('forbidden', 'only the owner can mark a role as allowed to edit any item');
   const role = roleByRef(db, actor.memberId, roleRef, true);
   if (!role) throw new DomainError('not_found', `role not found: ${roleRef}`);
-  run(db, 'UPDATE role SET edit_any = ?, updated_at = ? WHERE id = ?', editAny ? 1 : 0, now(), role.id);
-  recordEvent(db, actor, 'role', role.id, 'role.privilege_updated', `Role "${role.name}" ${editAny ? 'may' : 'may no longer'} edit any item`, {
-    edit_any: editAny,
-    owner_role: role.slug,
+  tx(db, () => {
+    run(db, 'UPDATE role SET edit_any = ?, updated_at = ? WHERE id = ?', editAny ? 1 : 0, now(), role.id);
+    recordEvent(db, actor, 'role', role.id, 'role.privilege_updated', `Role "${role.name}" ${editAny ? 'may' : 'may no longer'} edit any item`, {
+      edit_any: editAny, owner_role: role.slug, before: { edit_any: role.edit_any === 1 }, after: { edit_any: editAny },
+    });
   });
 }
 
-export function setRoleRoutesTasks(db: DB, actor: Actor, roleRef: string, routes: boolean) {
+export function setRoleRoutesTasks(db: DB, actor: Actor, roleRef: string, routes: boolean, audit?: { reverts_event_id: number }) {
   assertCanManageAgents(db, actor);
   return tx(db, () => {
     const role = get<{ id: string; slug: string; name: string; routes_tasks: number; archived_at: string | null }>(db,
@@ -714,7 +698,7 @@ export function setRoleRoutesTasks(db: DB, actor: Actor, roleRef: string, routes
     if (previous !== routes) {
       run(db, 'UPDATE role SET routes_tasks = ?, updated_at = ? WHERE id = ?', Number(routes), now(), role.id);
       recordEvent(db, actor, 'role', role.id, 'role.privilege_updated', `Role "${role.name}" ${routes ? 'may' : 'may no longer'} address any task to an agent`, {
-        routes_tasks: routes, owner_role: role.slug, before: { routes_tasks: previous }, after: { routes_tasks: routes },
+        routes_tasks: routes, owner_role: role.slug, before: { routes_tasks: previous }, after: { routes_tasks: routes }, ...audit,
       });
     }
     return { id: role.id, routes_tasks: routes };
@@ -744,11 +728,13 @@ export function setEnforcement(
     override = pending.length > 0 && !!opts?.override;
   }
 
-  run(db, 'UPDATE member SET role_enforcement = ? WHERE id = ?', mode, actor.memberId);
-  recordEvent(db, actor, 'settings', actor.memberId, 'settings.role_enforcement', `Role enforcement set to ${mode}${override ? ' (override)' : ''}`, {
-    mode,
-    override,
-    unconfirmed: override ? unconfirmedActiveConnections(db, actor.memberId).map((c) => c.client_id) : [],
+  tx(db, () => {
+    const previous = getEnforcement(db, actor.memberId);
+    run(db, 'UPDATE member SET role_enforcement = ? WHERE id = ?', mode, actor.memberId);
+    recordEvent(db, actor, 'settings', actor.memberId, 'settings.role_enforcement', `Role enforcement set to ${mode}${override ? ' (override)' : ''}`, {
+      mode, override, before: { mode: previous }, after: { mode },
+      unconfirmed: override ? unconfirmedActiveConnections(db, actor.memberId).map((c) => c.client_id) : [],
+    });
   });
   if (override) {
     auditRoleCheck(db, actor, 'override', {

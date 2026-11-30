@@ -1049,6 +1049,7 @@ interface ChangeItem {
   diff: { from: number; to: number; added: number; removed: number; lines: DiffLine[]; truncated: boolean } | null;
 }
 interface Feed {
+  history_pruned_through?: number;
   last_review_event_id: number;
   latest_event_id: number;
   review_up_to: number;
@@ -1164,6 +1165,7 @@ export function ChangesFeedPanel({
       )}
       {!feed.error && feed.loading && !f && <p class="muted" role="status">Loading changes…</p>}
       {!feed.error && <>
+        {f?.history_pruned_through && <Alert kind="info">Some earlier log entries were archived by the server operator. This page lists the retained changes.</Alert>}
         {f && !f.items.length && <Empty>Nothing new since your last review.</Empty>}
         {critical.length > 0 && (
           <>

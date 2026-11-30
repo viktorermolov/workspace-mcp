@@ -924,7 +924,7 @@ export function resolveEntityId(db: DB, memberId: string, type: ArchivableType, 
   return row.id;
 }
 
-export function setArchived(db: DB, actor: Actor, type: ArchivableType, ref: string, archived: boolean) {
+export function setArchived(db: DB, actor: Actor, type: ArchivableType, ref: string, archived: boolean, audit?: { reverts_event_id: number }) {
   return tx(db, () => {
     const id = resolveEntityId(db, actor.memberId, type, ref);
     if (type === 'role' && actor.kind !== 'owner' && get<{ edit_any: number }>(db, 'SELECT edit_any FROM role WHERE id = ?', id)?.edit_any === 1) {
@@ -935,7 +935,9 @@ export function setArchived(db: DB, actor: Actor, type: ArchivableType, ref: str
     if (!!row.archived_at === archived) return { type, id, archived, unchanged: true };
     run(db, `UPDATE ${archTable[type]} SET archived_at = ?, rev = rev + 1, updated_at = ? WHERE id = ?`, archived ? now() : null, now(), id);
     const owner = type === 'role' ? id : type === 'project' ? (get<{ owner_role_id: string | null }>(db, 'SELECT owner_role_id FROM project WHERE id = ?', id)?.owner_role_id ?? null) : type === 'document' ? documentOwnerRoleId(db, get<{ scope_type: string; scope_id: string | null }>(db, 'SELECT scope_type, scope_id FROM document WHERE id = ?', id)!) : type === 'task' || type === 'routine' ? (get<{ role_id: string | null }>(db, `SELECT role_id FROM ${type} WHERE id = ?`, id)?.role_id ?? null) : null;
-    recordEvent(db, actor, type, id, archived ? `${type}.archived` : `${type}.restored`, `${logLabel(db, type, id)} ${archived ? 'archived' : 'restored'}`, withOwnerRole(db, owner));
+    recordEvent(db, actor, type, id, archived ? `${type}.archived` : `${type}.restored`, `${logLabel(db, type, id)} ${archived ? 'archived' : 'restored'}`, withOwnerRole(db, owner, {
+      before: { archived: !!row.archived_at }, after: { archived }, ...audit,
+    }));
     return { type, id, archived, unchanged: false };
   });
 }
@@ -1011,7 +1013,7 @@ export function purge(db: DB, actor: Actor, type: ArchivableType, ref: string) {
       run(db, 'DELETE FROM purge_guard');
     }
     unindexEntity(db, type, id);
-    recordEvent(db, actor, type, id, `${type}.deleted`, `${label} deleted permanently`);
+    recordEvent(db, actor, type, id, `${type}.deleted`, `${label} deleted permanently`, { before: { exists: true }, after: { exists: false }, irreversible: true });
     return { type, id, deleted: true };
   });
 }

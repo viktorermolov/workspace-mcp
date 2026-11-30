@@ -266,3 +266,11 @@ Returns log events after the cursor, oldest first, each with who (owner, or conn
 2. `claim_task` the task you take, `get` what you need, `search` for the rest.
 3. Save your work with the write tools, passing the `rev` you read, your `agent` and, as `claimed_role`, the role you act in.
 4. Before you finish, update your tasks (status, result, blocking reason) and write a `checkpoint`.
+
+The change log accepts exact `action`, `actor_kind` (`owner`, `agent`, or `system`), and an ISO date-time `since`, in addition to the entity and cursor filters. The MCP result deliberately excludes raw audit data.
+
+### `rollback_event`
+
+The owner Log is the only place to compensate coordinator settings or agent-management events. It restores a supported change only if its receipt is complete and the current platform and agent state still agree.
+
+Supply `event_id` from `changes`, plus the acting role/agent when required. The initial compensating-write support is limited to task priority, due date, parent, and dependency changes; and archive/restore operations on workspace items. Mixed or unsupported changes are rejected. Existing item permissions apply, and newer values are never overwritten when they differ from the event. The original entry is unchanged; the new one points to it with `reverts_event_id`. Use the existing `rollback` tool for versioned text. Authentication changes, purge, and secrets are not reversed through the audit log.

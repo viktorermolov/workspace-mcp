@@ -360,12 +360,21 @@ function listType(db: DB, memberId: string, type: string, input: SearchInput, ro
 
 // ---------- changes (log by cursor) ----------
 
-export function changes(db: DB, memberId: string, input: { cursor?: number; limit?: number; entity_type?: string; entity_id?: string }) {
+export function changes(db: DB, memberId: string, input: {
+  cursor?: number; limit?: number; entity_type?: string; entity_id?: string; actor_kind?: Actor['kind']; action?: string; since?: string;
+}) {
   const limit = Math.min(Math.max(input.limit ?? 50, 1), 200);
   const conds = ['member_id = ?', 'id > ?'];
-  const vals: unknown[] = [memberId, input.cursor ?? 0];
+  const prunedThrough = get<{ event_pruned_through: number }>(db, 'SELECT event_pruned_through FROM member WHERE id = ?', memberId)?.event_pruned_through ?? 0;
+  const requestedCursor = input.cursor ?? 0;
+  // A restored export can retain local events before the imported gap. Do not hide those
+  // when reporting the boundary; SQLite already skips missing ids while scanning.
+  const vals: unknown[] = [memberId, requestedCursor];
   if (input.entity_type) (conds.push('entity_type = ?'), vals.push(input.entity_type));
   if (input.entity_id) (conds.push('entity_id = ?'), vals.push(input.entity_id));
+  if (input.actor_kind) (conds.push('actor_kind = ?'), vals.push(input.actor_kind));
+  if (input.action) (conds.push('action = ?'), vals.push(input.action));
+  if (input.since) (conds.push('at >= ?'), vals.push(new Date(input.since).toISOString()));
   const rows = all(db, `SELECT * FROM event WHERE ${conds.join(' AND ')} ORDER BY id LIMIT ?`, ...vals, limit + 1).map(parseEvent);
   const more = rows.length > limit;
   const page = rows.slice(0, limit);
@@ -384,10 +393,12 @@ export function changes(db: DB, memberId: string, input: { cursor?: number; limi
         entity_id: e.entity_id,
         action: e.action,
         summary: e.summary,
+        ...(Number.isSafeInteger(e.data?.reverts_event_id) ? { reverts_event_id: e.data.reverts_event_id } : {}),
       };
     }),
-    next_cursor: page.length ? page[page.length - 1].id : (input.cursor ?? 0),
+    next_cursor: page.length ? page[page.length - 1]?.id ?? requestedCursor : Math.max(requestedCursor, prunedThrough),
     has_more: more,
+    ...(requestedCursor < prunedThrough ? { history_pruned_through: prunedThrough } : {}),
   };
 }
 
@@ -521,7 +532,11 @@ export function startView(db: DB, actor: Actor, roleRef?: string, opts: { budget
     const ch = changes(db, memberId, { cursor: prev.last_event_id, limit: 30 });
     // Fields that are empty for an event are left out, so the list costs an agent less to read.
     const events = ch.events.map((e) => Object.fromEntries(Object.entries(e).filter(([, v]) => v !== null && v !== undefined)));
-    since = { since_event: prev.last_event_id, events, has_more: ch.has_more, ...(ch.has_more ? { next_cursor: ch.next_cursor } : {}) };
+    since = {
+      since_event: prev.last_event_id, events, has_more: ch.has_more,
+      ...(ch.has_more ? { next_cursor: ch.next_cursor } : {}),
+      ...(ch.history_pruned_through ? { history_pruned_through: ch.history_pruned_through } : {}),
+    };
     if (ch.has_more) seenUpTo = ch.next_cursor;
   }
   // The session inbox for closed tasks (#183) has its own marker, so a long list of changes does not hold
