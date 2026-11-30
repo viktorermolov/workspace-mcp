@@ -2,7 +2,7 @@ import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { tx } from '../src/db/db.ts';
 import { recordEvent } from '../src/domain/core.ts';
-import { saveRole } from '../src/domain/entities.ts';
+import { saveProject, saveRole, updateRules } from '../src/domain/entities.ts';
 import { createReviewComment } from '../src/domain/reviews.ts';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
@@ -99,6 +99,20 @@ test('Approvals preserves legacy review links and owner decisions across separat
       nodes.map((el) => el.getBoundingClientRect().height));
     expect(targets.every((height) => height >= 44)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    // Keep this in the same owner session: link testing does not register another passkey.
+    saveProject(env.svc.db, actor, { name: 'Atlas' });
+    const named = updateRules(env.svc.db, actor, { title: 'Atlas checklist', slug: 'atlas-checklist', project: 'atlas', text: 'Before the launch.' });
+    const writer = { kind: 'agent' as const, memberId, role: 'writer' };
+    updateRules(env.svc.db, writer, { id: named.id, rev: named.rev, text: 'Verify the launch checklist.' });
+    const summary = 'Atlas checklist updated to version 2';
+    for (const path of ['/changes?tab=changes', '/log']) {
+      await page.goto(env.base + path);
+      const link = page.getByRole('link', { name: summary, exact: true });
+      await expect(link).toHaveAttribute('href', `/read/rules/${named.id}`);
+      await link.click();
+      await expect(page.getByRole('heading', { name: 'Atlas checklist', exact: true })).toBeVisible();
+      await expect(page.locator('.md').getByText('Verify the launch checklist.', { exact: true })).toBeVisible();
+    }
   } finally {
     await env.close();
   }
