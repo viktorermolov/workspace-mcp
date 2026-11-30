@@ -596,6 +596,19 @@ test('log shows owner actions and the theme can be switched', async () => {
   await page.goto('/log');
   await expect(page.locator('.log li').first()).toBeVisible();
   await expect(page.locator('.log')).toContainText('Style guide');
+  const roleConfirmation = page.locator('.log li').filter({ hasText: 'connection.roles_confirmed' }).first();
+  const disclosure = roleConfirmation.locator('summary');
+  const prev = page.viewportSize();
+  if (isPhone()) await page.setViewportSize({ width: 375, height: 812 });
+  try {
+    await expect(disclosure).toHaveText('Recorded change');
+    expect((await disclosure.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await disclosure.click();
+    await expect(roleConfirmation.getByText(/Before:/)).toBeVisible();
+    await expect(roleConfirmation.getByText(/After:/)).toBeVisible();
+  } finally {
+    if (prev) await page.setViewportSize(prev);
+  }
   await page.goto('/more');
   await page.getByRole('radio', { name: 'Dark' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -888,6 +901,18 @@ test('the owner can compensate an audit entry from the log', async () => {
     return task.id;
   });
   await page.reload();
+  if (isPhone()) {
+    const prev = page.viewportSize()!;
+    await page.setViewportSize({ width: 375, height: 812 });
+    try {
+      const creation = page.locator('.log li').filter({ hasText: 'Task "Audit rollback browser fixture" created' });
+      await creation.getByText('Recorded change', { exact: true }).click();
+      await expect(creation).toContainText('{"exists":true,"status":"open","priority":"normal"}');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+    } finally {
+      await page.setViewportSize(prev);
+    }
+  }
   const row = page.locator('.log li').filter({ hasText: 'Audit rollback browser fixture" updated: priority' });
   await expect(row).toBeVisible();
   await row.getByText('Recorded change').click();

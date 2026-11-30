@@ -967,6 +967,14 @@ fieldset .row select {
 .log-main {
   overflow-wrap: anywhere;
 }
+.log details > summary {
+  min-height: 44px;
+  padding-block: 12px;
+  cursor: pointer;
+}
+.log details code {
+  overflow-wrap: anywhere;
+}
 .table-wrap {
   overflow-x: auto;
   border: 1px solid var(--border);
