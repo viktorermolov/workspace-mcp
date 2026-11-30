@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- On phones, Kanban switches directly to a status lane and keeps all status counts in reach. (#285)
 - Shared buttons and button-style links use a consistent 44 px minimum tap-target height. (#244)
 
 ## [0.10.0] - 2026-11-29
