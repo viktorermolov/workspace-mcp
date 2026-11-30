@@ -378,8 +378,19 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.delete('/agents/:id', (c) => c.json(deleteAgent(db, actor(c), c.req.param('id'))));
   api.post('/tasks/:id/claim', async (c) => c.json(claimTask(db, actor(c), { id: c.req.param('id'), role: (await body<{ role?: string }>(c).catch(() => ({}) as { role?: string })).role })));
   api.post('/tasks/:id/comment', async (c) => c.json(commentTask(db, actor(c), { id: c.req.param('id'), body: String((await body<{ body?: string }>(c)).body ?? '') })));
+  const reviewTitle = (memberId: string, type: string, id: string) => {
+    const table = { rules: 'rules', role: 'role', project: 'project', document: 'document', routine: 'routine' } as const;
+    if (!Object.hasOwn(table, type)) return null;
+    const source = table[type as keyof typeof table];
+    const col = source === 'rules' || source === 'document' ? 'title' : 'name';
+    return get<{ title: string }>(db, `SELECT ${col} AS title FROM ${source} WHERE member_id = ? AND id = ?`, memberId, id)?.title ?? null;
+  };
   api.get('/reviews/counts', (c) => c.json(reviewCounts(db, actor(c).memberId)));
-  api.get('/reviews/:id', (c) => c.json(getReviewComment(db, actor(c).memberId, c.req.param('id'))));
+  api.get('/reviews/:id', (c) => {
+    const memberId = actor(c).memberId;
+    const review = getReviewComment(db, memberId, c.req.param('id'));
+    return c.json({ ...review, target_title: reviewTitle(memberId, review.target_type, review.target_id) });
+  });
   api.get('/reviews', (c) => {
     const q = c.req.query();
     const status = q.status === 'all' ? 'all' : q.status ? (q.status.split(',') as ReviewStatus[]) : undefined;
@@ -387,7 +398,8 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     const offset = q.offset ? Number(q.offset) : undefined;
     const version_id = q.version_id ? Number(q.version_id) : undefined;
     const version = q.version ? Number(q.version) : undefined;
-    return c.json(listReviewComments(db, actor(c).memberId, {
+    const memberId = actor(c).memberId;
+    const page = listReviewComments(db, memberId, {
       status,
       target_type: q.target_type,
       target_id: q.target_id,
@@ -397,7 +409,14 @@ export function createOwnerApi(deps: OwnerApiDeps) {
       include_resolved: q.include_resolved === '1',
       limit: Number.isFinite(limit) ? limit : undefined,
       offset: Number.isFinite(offset) ? offset : undefined,
-    }));
+    });
+    if (q.target_id) return c.json(page);
+    const titles = new Map<string, string | null>();
+    return c.json({ ...page, comments: page.comments.map((review) => {
+      const key = review.target_type + ':' + review.target_id;
+      if (!titles.has(key)) titles.set(key, reviewTitle(memberId, review.target_type, review.target_id));
+      return { ...review, target_title: titles.get(key) ?? null };
+    }) });
   });
   api.post('/reviews', async (c) => c.json(createReviewComment(db, actor(c), await body(c))));
   api.post('/reviews/:id/reply', async (c) => {

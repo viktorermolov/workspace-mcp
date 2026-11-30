@@ -6,7 +6,9 @@ import { saveProject, saveRole, updateRules } from '../src/domain/entities.ts';
 import { createReviewComment } from '../src/domain/reviews.ts';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
-test('Approvals preserves legacy review links and owner decisions across separate Reviews and Changes tabs', async ({ context, page }) => {
+test('Approvals preserves legacy review links and owner decisions across separate Reviews and Changes tabs', async ({ context, page }, info) => {
+  const phone = info.project.name === 'phone';
+  await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: path.resolve('dist/ui') } });
   try {
     const { browser } = await registerOwner(env);
@@ -50,9 +52,13 @@ test('Approvals preserves legacy review links and owner decisions across separat
     await expect(page.getByRole('heading', { name: 'Approvals' })).toBeVisible();
     const card = page.locator(`#${review.id}`);
     await expect(card.getByText('Please clarify the checklist.')).toBeVisible();
-    await expect(card.getByRole('link', { name: 'Open role' })).toHaveAttribute('href', `/read/role/${role.id}`);
+    await expect(card.getByRole('link', { name: 'Writer' })).toHaveAttribute('href', `/read/role/${role.id}`);
 
     const reply = card.getByRole('textbox', { name: 'Reply' });
+    await expect(reply).toHaveCount(0);
+    await card.getByRole('button', { name: 'Reply', exact: true }).click();
+    await expect(reply).toBeFocused();
+    await expect(reply).toHaveCSS('font-size', '16px');
     await reply.fill('Checklist updated.');
     let release!: () => void;
     let requested!: () => void;
@@ -74,7 +80,7 @@ test('Approvals preserves legacy review links and owner decisions across separat
     await expect(page.getByRole('region', { name: 'Reviews', exact: true })).toHaveAttribute('aria-busy', 'false');
     await expect(reply).toHaveValue('Checklist updated.');
     await page.unroute(waitingUrl);
-    await card.getByRole('button', { name: 'Reply' }).click();
+    await card.getByRole('button', { name: 'Send reply', exact: true }).click();
     await expect(card.getByText('Checklist updated.')).toBeVisible();
     await card.getByRole('button', { name: 'Resolve' }).click();
     await expect(card).toHaveCount(0);
@@ -88,6 +94,31 @@ test('Approvals preserves legacy review links and owner decisions across separat
     await expect(page.getByText('Nothing new since your last review.')).toBeVisible();
     await reviewsTab.click();
     await expect(page.getByText('Nothing needs a decision.')).toBeVisible();
+
+
+    await test.step('compact cards fit, actions are paired, and long comments can be expanded', async () => {
+      const another = saveRole(env.svc.db, actor, { name: 'Release reviewer', instruction: 'Check the sign-off list.' });
+      const brief = createReviewComment(env.svc.db, actor, { target_type: 'role', target_id: another.id, field: 'instruction', body: 'Please check the sign-off list.' });
+      const long = createReviewComment(env.svc.db, actor, { target_type: 'role', target_id: another.id, field: 'instruction', body: 'Line one.\nLine two.\nLine three.\nLine four.\nLine five.' });
+      await page.goto(env.base + '/changes');
+      const first = page.locator('#' + brief.id), second = page.locator('#' + long.id);
+      for (const item of [first, second]) {
+        await expect(item).toBeInViewport({ ratio: 0.98 });
+        const left = await item.getByRole('button', { name: 'Reply', exact: true }).boundingBox();
+        const right = await item.getByRole('button', { name: 'Resolve', exact: true }).boundingBox();
+        expect(Math.abs(left!.width - right!.width)).toBeLessThanOrEqual(1);
+        expect(Math.min(left!.height, right!.height)).toBeGreaterThanOrEqual(44);
+      }
+      const toggle = second.getByRole('button', { name: 'Show more' });
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await toggle.click();
+      await expect(second.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true');
+      await expect(second.locator('.review-body')).not.toHaveClass(/review-truncated/);
+      await second.getByRole('button', { name: 'Resolve', exact: true }).click();
+      await expect(second).toHaveCount(0);
+      await first.getByRole('button', { name: 'Resolve', exact: true }).click();
+      await expect(first).toHaveCount(0);
+    });
 
     await page.goto(`${env.base}/changes#${review.id}`);
     await expect(card.getByText('resolved', { exact: true })).toBeVisible();
