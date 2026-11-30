@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- Task details show parent and dependent links, claimant identity, the owner author, and archive and truncation indicators. (#282)
 - Overview now shows contrasting project progress, routine filter tiles, and a three-column desktop dashboard at 1200 px and above. (#273)
 - On screens below 900 px, Overview puts Tools near the top and uses the same destination icons as the main navigation. (#245)
 - The dashboard uses navy dark surfaces, one contrast-safe violet accent across both themes, and filled, labelled status chips. (#269, #270)

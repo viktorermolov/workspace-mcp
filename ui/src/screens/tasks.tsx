@@ -260,15 +260,22 @@ export function TasksScreen() {
   );
 }
 
+type TaskRelation = { id: string; title: string; status: string };
+
 interface TaskFull extends TaskSummary {
   for_agent?: string | null;
   description: string;
   result: string;
   blocking_reason: string;
-  claimed_by: { role?: string; connection?: string } | null;
-  created_by: { role?: string; connection?: string } | null;
-  depends_on: { id: string; title: string; status: string }[] | string[];
-  subtasks: { id: string; title: string; status: string }[];
+  claimed_by: { role?: string | null; connection?: string | null; agent?: string | null } | null;
+  created_by: 'owner' | { role?: string | null } | null;
+  parent_task?: { id: string; title: string } | null;
+  depends_on: TaskRelation[] | string[];
+  dependents?: TaskRelation[];
+  subtasks: TaskRelation[];
+  more_dependencies?: number;
+  more_dependents?: number;
+  more_subtasks?: number;
   created_at: string;
   comments: TaskComment[];
   comments_total: number;
@@ -294,7 +301,7 @@ export function TaskScreen({ id }: { id: string }) {
   const t = task.data;
   // A task that was just created stays in the form; otherwise the page reads first.
   const [editing, setEditing] = useState(isNew || q.has('edit'));
-  const deps = (t?.depends_on ?? []).filter((d): d is { id: string; title: string; status: string } => typeof d !== 'string');
+  const deps = (t?.depends_on ?? []).filter((d): d is TaskRelation => typeof d !== 'string');
   return (
     <Page title={isNew ? 'New task' : (t?.title ?? 'Task')} back={lastListUrl} actions={t && !editing ? <Button onClick={() => setEditing(true)}>Edit</Button> : undefined}>
       <Loading error={task.error} loading={task.loading}>
@@ -302,6 +309,7 @@ export function TaskScreen({ id }: { id: string }) {
           <div class="task-view">
             <p class="row wrap">
               <TaskStatusPill status={t.status} />
+              {t.archived && <Badge>Archived</Badge>}
               {t.priority !== 'normal' && <Badge tone={t.priority === 'low' ? 'neutral' : 'warn'}>{t.priority}</Badge>}
               {t.role && <a href={`/roles/${enc(t.role)}`}>@{t.role}</a>}
               {t.for_agent && (
@@ -313,17 +321,9 @@ export function TaskScreen({ id }: { id: string }) {
               {t.due_date && <span class="muted">due {t.due_date}</span>}
             </p>
             {t.status === 'blocked' && t.blocking_reason && <Alert kind="warn">Blocked: {t.blocking_reason}</Alert>}
-            {deps.length > 0 && (
-              <p class="small">
-                Waits for:{' '}
-                {deps.map((d, i) => (
-                  <span key={d.id}>
-                    {i > 0 && ', '}
-                    <a href={`/tasks/${enc(d.id)}`}>{d.title}</a> <span class="muted">({label(d.status)})</span>
-                  </span>
-                ))}
-              </p>
-            )}
+            {t.parent_task && <p class="small">Parent: <a href={`/tasks/${enc(t.parent_task.id)}`}>{t.parent_task.title}</a></p>}
+            <TaskRelations labelText="Waits for" tasks={deps} more={t.more_dependencies} />
+            <TaskRelations labelText="Blocks" tasks={t.dependents ?? []} more={t.more_dependents} />
             <div class="section-head">
               <h2>Description</h2>
             </div>
@@ -357,7 +357,7 @@ export function TaskScreen({ id }: { id: string }) {
             </Button>
           </div>
         )}
-        {t && <TaskExtras key={`${t.id}-${t.comments_total}`} task={t} onChange={task.reload} />}
+        {t && <TaskExtras key={`${t.id}-${t.comments_total}`} task={t} agents={choices.data?.agents ?? []} onChange={task.reload} />}
       </Loading>
     </Page>
   );
@@ -536,12 +536,31 @@ function TaskForm({
   );
 }
 
-function TaskExtras({ task, onChange }: { task: TaskFull; onChange: () => void }) {
+function TaskRelations({ labelText, tasks, more }: { labelText: string; tasks: TaskRelation[]; more?: number }) {
+  if (!tasks.length && !more) return null;
+  return (
+    <p class="small">
+      {labelText}: {tasks.map((item, i) => (
+        <span key={item.id}>
+          {i > 0 && ', '}
+          <a href={`/tasks/${enc(item.id)}`}>{item.title}</a> <span class="muted">({label(item.status)})</span>
+        </span>
+      ))}
+      {!!more && <span class="muted">{tasks.length ? ' · ' : ''}{more} more</span>}
+    </p>
+  );
+}
+
+function TaskExtras({ task, agents, onChange }: { task: TaskFull; agents: AgentChoice[]; onChange: () => void }) {
   const [comment, setComment] = useState('');
   const act = useAction();
   const older = useAction();
   const [earlier, setEarlier] = useState<TaskComment[]>([]);
   const [cursor, setCursor] = useState<string | null>(task.comments_cursor);
+  const claimant = task.claimed_by;
+  const agentName = claimant?.agent ? agents.find((a) => a.slug === claimant.agent)?.name ?? claimant.agent : null;
+  const claimantName = [agentName, claimant?.connection].filter(Boolean).join(' · ');
+  const authorRole = task.created_by && task.created_by !== 'owner' ? task.created_by.role : null;
   return (
     <>
       <Card>
@@ -549,20 +568,20 @@ function TaskExtras({ task, onChange }: { task: TaskFull; onChange: () => void }
           <dt>Created</dt>
           <dd>
             <Time at={task.created_at} />
-            {task.created_by?.role ? ` by @${task.created_by.role}` : ''}
+            {task.created_by === 'owner' ? ' by you' : authorRole ? ` by @${authorRole}` : ''}
           </dd>
           <dt>Updated</dt>
           <dd>
             <Time at={task.updated_at} />
           </dd>
-          {task.claimed_by && (
+          {claimant && (
             <>
               <dt>Claimed by</dt>
-              <dd>{task.claimed_by.role ? `@${task.claimed_by.role}` : (task.claimed_by.connection ?? 'someone')}</dd>
+              <dd>{claimantName}{claimant.role ? `${claimantName ? ' as ' : ''}@${claimant.role}` : !claimantName && 'Unknown'}</dd>
             </>
           )}
         </dl>
-        {task.subtasks.length > 0 && (
+        {(task.subtasks.length > 0 || !!task.more_subtasks) && (
           <>
             <h3>Subtasks</h3>
             <ul class="plain">
@@ -572,6 +591,7 @@ function TaskExtras({ task, onChange }: { task: TaskFull; onChange: () => void }
                 </li>
               ))}
             </ul>
+            {!!task.more_subtasks && <p class="muted small">{task.more_subtasks} more subtasks</p>}
           </>
         )}
         <div class="row">

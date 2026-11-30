@@ -306,6 +306,11 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     if (!ENTITY_TYPES.includes(type)) throw new DomainError('invalid', 'unknown type');
     const id = c.req.param('id');
     const data = getEntity(db, actor(c).memberId, type, id, { cursor: c.req.query('cursor') || undefined });
+    if (type === 'task' && 'parent_id' in data && typeof data.parent_id === 'string') {
+      const parent = get<{ id: string; title: string }>(db,
+        'SELECT id, title FROM task WHERE member_id = ? AND id = ?', actor(c).memberId, data.parent_id);
+      return c.json({ ...data, parent_task: parent ?? null });
+    }
     // The default-rules response also lists every set, so the reading index needs no new route.
     // MCP get(type: "rules") is unchanged: it uses getEntity directly.
     if (type === 'rules' && !id) {
