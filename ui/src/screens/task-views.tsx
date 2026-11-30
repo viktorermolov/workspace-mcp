@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useMemo, useRef, useState } from 'preact/hooks';
 import { enc, post } from '../api.ts';
-import { Alert, Badge, Button, Card, Empty, Field, label, STATUS_TONE, useAction } from '../ui.tsx';
+import { Alert, Badge, Button, Card, Empty, Field, label, TaskStatusPill, useAction } from '../ui.tsx';
 import './task-views.css';
 
 export type BoardTask = {
@@ -61,6 +61,15 @@ function BoardCard({ task, statuses, agentName, onSaved }: { task: BoardTask; st
 }
 
 export function KanbanView({ tasks, statuses, agentNames, onSaved }: { tasks: BoardTask[]; statuses: string[]; agentNames: Map<string, string>; onSaved: () => void }) {
+  const [lane, setLane] = useState(statuses[0]);
+  const boardTop = useRef<HTMLDivElement>(null);
+  const openLane = (status: string) => {
+    setLane(status);
+    // On a long lane the switch stays visible; return to the board top when swapping lanes.
+    if (boardTop.current && boardTop.current.getBoundingClientRect().top < 0) {
+      boardTop.current.scrollIntoView({ block: 'start' });
+    }
+  };
   const byStatus = useMemo(() => {
     const by = new Map<string, BoardTask[]>();
     for (const task of tasks) {
@@ -71,19 +80,34 @@ export function KanbanView({ tasks, statuses, agentNames, onSaved }: { tasks: Bo
     return by;
   }, [tasks]);
   return (
-    <div class="task-board" role="region" aria-label="Kanban board" tabIndex={0}>
-      {statuses.map((status) => {
-        const group = byStatus.get(status) ?? [];
-        return (
-          <section key={status} class="task-board-lane" aria-label={label(status)}>
-            <h2><Badge tone={STATUS_TONE[status]}>{label(status)}</Badge> <span class="muted">{group.length}</span></h2>
-            {group.length === 0
-              ? <p class="muted small task-board-empty">No tasks</p>
-              : group.map((task) => <BoardCard key={`${task.id}:${task.rev}`} task={task} statuses={statuses} agentName={task.for_agent ? agentNames.get(task.for_agent) : undefined} onSaved={onSaved} />)}
-          </section>
-        );
-      })}
-    </div>
+    <>
+      <div ref={boardTop}></div>
+      <div class="task-board-switch" role="group" aria-label="Kanban statuses">
+        {statuses.map((status) => {
+          const count = byStatus.get(status)?.length ?? 0;
+          return (
+            <Button key={status} kind={lane === status ? 'primary' : 'default'} aria-pressed={lane === status}
+              aria-controls={`task-lane-${status}`} onClick={() => openLane(status)}>
+              <span>{label(status)}</span>
+              <span class="task-board-switch-count">{count}</span>
+            </Button>
+          );
+        })}
+      </div>
+      <div class="task-board" role="region" aria-label="Kanban board" tabIndex={0}>
+        {statuses.map((status) => {
+          const group = byStatus.get(status) ?? [];
+          return (
+            <section key={status} id={`task-lane-${status}`} class={`task-board-lane${lane === status ? ' is-active' : ''}`} aria-label={label(status)}>
+              <h2><TaskStatusPill status={status} /> <span class="muted">{group.length}</span></h2>
+              {group.length === 0
+                ? <p class="muted small task-board-empty">No tasks</p>
+                : group.map((task) => <BoardCard key={`${task.id}:${task.rev}`} task={task} statuses={statuses} agentName={task.for_agent ? agentNames.get(task.for_agent) : undefined} onSaved={onSaved} />)}
+            </section>
+          );
+        })}
+      </div>
+    </>
   );
 }
 
@@ -122,7 +146,7 @@ export function DependencyGraph({ tasks, edges, selectedId, selectTask }: {
           <li key={item.id}>
             <button type="button" class="task-graph-node" onClick={() => selectTask(item.id)}>
               <strong>{item.title}</strong>
-              <Badge tone={STATUS_TONE[item.status]}>{label(item.status)}</Badge>
+              <TaskStatusPill status={item.status} />
             </button>
           </li>
         ))}</ul>}
@@ -144,7 +168,7 @@ export function DependencyGraph({ tasks, edges, selectedId, selectTask }: {
           <h2>Selected task</h2>
           <a class="task-graph-node" href={`/tasks/${enc(current.id)}`}>
             <strong>{current.title}</strong>
-            <Badge tone={STATUS_TONE[current.status]}>{label(current.status)}</Badge>
+            <TaskStatusPill status={current.status} />
           </a>
         </section>
         <span class="task-graph-arrow" aria-hidden="true">→</span>

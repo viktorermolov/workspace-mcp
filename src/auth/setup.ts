@@ -2,7 +2,7 @@ import { APIError } from 'better-auth/api';
 import type { Config } from '../config.ts';
 import { get, now, run, tx, type DB } from '../db/db.ts';
 import { ensureOwnerMember, ownerMember } from '../domain/entities.ts';
-import { newId } from '../domain/core.ts';
+import { newId, recordEvent, type Actor } from '../domain/core.ts';
 import { normalizeCode, oneTimeCode, sha256, signPayload, verifyPayload } from '../util/crypto.ts';
 
 /**
@@ -30,7 +30,7 @@ export function hasOwner(db: DB): boolean {
 }
 
 /** Issues a fresh code. Older unused codes of the same purpose stop working. */
-export function issueCode(db: DB, purpose: CodePurpose): { code: string; expiresAt: string } {
+export function issueCode(db: DB, purpose: CodePurpose, actor?: Actor): { code: string; expiresAt: string } {
   if (purpose === 'setup' && hasOwner(db)) throw new Error('The owner already exists; use a recovery code instead.');
   if (purpose === 'recovery' && !hasOwner(db)) throw new Error('No owner exists yet; open the web UI and ask for a setup code with `cli setup-code`.');
   const code = oneTimeCode();
@@ -38,6 +38,13 @@ export function issueCode(db: DB, purpose: CodePurpose): { code: string; expires
   tx(db, () => {
     run(db, 'UPDATE setup_code SET used_at = ? WHERE purpose = ? AND used_at IS NULL', now(), purpose);
     run(db, 'INSERT INTO setup_code (purpose, code_hash, created_at, expires_at) VALUES (?,?,?,?)', purpose, sha256(normalizeCode(code)), now(), expiresAt);
+    const owner = actor ?? (() => {
+      const member = ownerMember(db);
+      return member ? { kind: 'owner' as const, memberId: member.id } : undefined;
+    })();
+    if (owner) recordEvent(db, owner, 'passkey', null, 'passkey.code_issued', 'A one-time passkey setup or recovery code was issued', {
+      after: { purpose, issued: true },
+    });
   });
   return { code, expiresAt };
 }

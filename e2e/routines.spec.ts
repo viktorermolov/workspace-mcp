@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
 test('owner routines: list, filters, details, create/edit, pause/resume, comments and archive', async ({ page, context }, info) => {
+  const phone = info.project.name === 'phone';
+  await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
   try {
     const owner = (await registerOwner(server)).browser;
@@ -56,7 +58,26 @@ test('owner routines: list, filters, details, create/edit, pause/resume, comment
 
     await owner.json('/api/owner/routines', { json: { name: 'Pause synthetic sync', role: 'writer', schedule: 'Weekends', status: 'paused' } });
     await page.goto(server.base + '/routines');
-    await page.getByRole('button', { name: 'Paused', exact: true }).click();
+    const counts = page.getByRole('navigation', { name: 'Routine totals' });
+    await expect(counts.getByRole('link', { name: 'Active 1' })).toBeVisible();
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
+      const ratios = await counts.getByRole('link').evaluateAll((tiles) => tiles.map((tile) => {
+        const style = getComputedStyle(tile);
+        const luminance = (color: string) => color.match(/\d+/g)!.slice(0, 3)
+          .map((x) => Number(x) / 255)
+          .map((x) => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4)
+          .reduce((total, x, i) => total + x * [.2126, .7152, .0722][i]!, 0);
+        const a = luminance(style.color), b = luminance(style.backgroundColor);
+        return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+      }));
+      expect(ratios).toHaveLength(2);
+      for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
+    }
+    await counts.getByRole('link', { name: 'Paused 1' }).click();
+    await expect(page).toHaveURL(/\/routines\?status=paused$/);
+    await expect(counts.getByRole('link', { name: 'Active 1' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Paused', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('link', { name: /Pause synthetic sync/ })).toBeVisible();
     await expect(page.getByRole('link', { name: /Synthetic queue check/ })).toHaveCount(0);
     await page.getByRole('combobox', { name: 'Role', exact: true }).selectOption('operator');
@@ -64,6 +85,13 @@ test('owner routines: list, filters, details, create/edit, pause/resume, comment
     await page.getByRole('button', { name: 'All', exact: true }).click();
     await expect(page.getByRole('link', { name: /Synthetic queue check/ })).toBeVisible();
 
+    if (phone) {
+      const row = page.getByRole('link', { name: /Synthetic queue check/ });
+      await expect(row.locator('.routine-row-icon')).toHaveCSS('width', '36px');
+      await expect(row).toContainText('Operator · Weekdays at 8 am');
+      await expect(row).toContainText('Last run:');
+      expect((await row.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    }
     if (process.env.WORKSPACE_ROUTINE_SCREENSHOTS === '1') {
       await page.screenshot({ path: info.outputPath('routines-list.png'), fullPage: true });
     }

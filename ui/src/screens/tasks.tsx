@@ -3,7 +3,7 @@ import { useMemo, useState } from 'preact/hooks';
 import { api, enc, post } from '../api.ts';
 import { navigate } from '../router.ts';
 import { DependencyGraph, KanbanView } from './task-views.tsx';
-import { Alert, ArchiveControls, Badge, Button, Card, Empty, Field, label, Loading, Page, STATUS_TONE, Time, useAction, useData } from '../ui.tsx';
+import { Alert, ArchiveControls, Badge, Button, Card, Empty, Field, label, Loading, Page, TaskStatusPill, Time, useAction, useData } from '../ui.tsx';
 
 export const STATUSES = ['open', 'in_progress', 'blocked', 'in_review', 'done', 'cancelled'];
 export const PRIORITIES = ['low', 'normal', 'high', 'urgent'];
@@ -68,7 +68,7 @@ function TaskRow({ t, depth, deps, agentName }: { t: TaskSummary; depth: number;
           {t.priority !== 'normal' && <Badge tone={t.priority === 'low' ? 'neutral' : 'warn'}>{t.priority}</Badge>} {t.title}
         </span>
         <span class="task-meta">
-          <Badge tone={STATUS_TONE[t.status]}>{label(t.status)}</Badge>
+          <TaskStatusPill status={t.status} />
           {t.role && <span>@{t.role}</span>}
           <span>{t.for_agent ? `for ${agentName ?? t.for_agent}` : 'No agent assigned'}</span>
           {t.project && <span>{t.project}</span>}
@@ -188,7 +188,7 @@ export function TasksScreen() {
 
   return (
     <Page
-      title="Tasks"
+      title="Tasks" header="tasks"
       actions={
         <Button kind="primary" onClick={() => navigate(`/tasks/new${project ? `?project=${enc(project)}` : ''}`)}>
           New task
@@ -325,7 +325,7 @@ export function TaskScreen({ id }: { id: string }) {
         {t && !editing && (
           <div class="task-view">
             <p class="row wrap">
-              <Badge tone={STATUS_TONE[t.status]}>{label(t.status)}</Badge>
+              <TaskStatusPill status={t.status} />
               {t.archived && <Badge>Archived</Badge>}
               {t.priority !== 'normal' && <Badge tone={t.priority === 'low' ? 'neutral' : 'warn'}>{t.priority}</Badge>}
               {t.role && <a href={`/roles/${enc(t.role)}`}>@{t.role}</a>}
@@ -604,7 +604,7 @@ function TaskExtras({ task, agents, onChange }: { task: TaskFull; agents: AgentC
             <ul class="plain">
               {task.subtasks.map((s) => (
                 <li key={s.id}>
-                  <a href={`/tasks/${enc(s.id)}`}>{s.title}</a> <Badge tone={STATUS_TONE[s.status]}>{label(s.status)}</Badge>
+                  <a href={`/tasks/${enc(s.id)}`}>{s.title}</a> <TaskStatusPill status={s.status} />
                 </li>
               ))}
             </ul>

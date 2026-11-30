@@ -3,6 +3,19 @@
 @media (min-width: 768px) {
   .task-board { grid-auto-flow: column; grid-auto-columns: minmax(13rem, 1fr); grid-template-columns: none; max-width: 100%; overflow-x: auto; padding-bottom: .75rem; }
 }
+.task-board-switch { display: none; }
+@media (max-width: 767px) {
+  .task-board-switch {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .35rem; position: sticky; z-index: 2; top: 0; background: var(--bg); padding: .35rem 0 .55rem;
+  }
+  .task-board-switch .btn {
+    min-width: 0; padding: .25rem; gap: .25rem; font-size: .8rem; line-height: 1.2; white-space: normal;
+  }
+  .task-board-switch .btn span:first-child { text-transform: capitalize; overflow-wrap: anywhere; }
+  .task-board-switch-count { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .task-board-lane:not(.is-active) { display: none; }
+}
 .task-board-lane, .task-graph-side, .task-graph-focus { min-width: 0; padding: .75rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
 .task-board-lane h2, .task-graph-layout h2 { font-size: .95rem; margin: 0 0 .75rem; }
 .task-board-lane h2 .muted { margin-left: .35rem; }
@@ -20,8 +33,8 @@
 .task-graph-layout { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr); gap: .5rem; align-items: center; margin-top: .8rem; }
 .task-graph-layout ul { display: grid; gap: .5rem; list-style: none; padding: 0; margin: 0; }
 .task-graph-node { display: grid; width: 100%; min-width: 0; min-height: 44px; gap: .35rem; align-content: center; justify-items: start; text-align: left; padding: .55rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
-.task-graph-focus { border-color: var(--accent); }
-.task-graph-arrow { color: var(--accent); font-size: 1.2rem; line-height: 1; }
+.task-graph-focus { border-color: var(--accent-ink); }
+.task-graph-arrow { color: var(--accent-ink); font-size: 1.2rem; line-height: 1; }
 @media (max-width: 620px) {
   .task-graph-layout { grid-template-columns: minmax(0, 1fr); }
   .task-graph-arrow { justify-self: center; transform: rotate(90deg); }

@@ -1,4 +1,5 @@
-import { useState } from 'preact/hooks';
+import { agentRoleLabel } from '../agent-role-label.ts';
+import { useEffect, useState } from 'preact/hooks';
 import { api, del, enc, post, request } from '../api.ts';
 import { registerPasskey, signOut } from '../passkey.ts';
 import { navigate } from '../router.ts';
@@ -446,6 +447,7 @@ function RoleAccessSettings({
 
 interface Agent {
   id: string;
+  archived: boolean;
   slug: string;
   name: string;
   rev: number;
@@ -492,9 +494,9 @@ function UnattachedAgents({ agents, platforms, onChanged, workload }: { agents: 
               <a href={`/agents/${enc(a.slug)}`}>
                 <strong>{a.name}</strong>
               </a>{' '}
-              <span class="muted small">@{a.slug}</span>
+              <span class="muted small">@{a.slug}</span> {a.archived && <Badge>Archived</Badge>}
               <div class="row"><WorkloadCounts value={workload.data?.agents[a.id]} error={workload.error} loading={workload.loading} /></div>
-              <div class="row">{a.roles.length ? a.roles.map((r) => <Badge key={r.id}>{r.name}</Badge>) : <span class="muted small">no roles</span>}</div>
+              <div class="row">{a.roles.length ? a.roles.map((r) => <Badge key={r.id} tone={r.usable ? 'neutral' : 'warn'}>{agentRoleLabel(r)}</Badge>) : <span class="muted small">no roles</span>}</div>
             </div>
             <div class="row">
               <select aria-label={`Platform for ${a.name}`} value={target[a.id] ?? ''} onChange={(e) => setTarget({ ...target, [a.id]: (e.target as HTMLSelectElement).value })}>
@@ -523,6 +525,7 @@ function UnattachedAgents({ agents, platforms, onChanged, workload }: { agents: 
 function AgentList({ connection, agents, workspaceRoles, onChanged, workload }: { connection: Connection; agents: Agent[]; workspaceRoles: WorkspaceRole[]; onChanged: () => void; workload: ReturnType<typeof useWorkload> }) {
   const [editing, setEditing] = useState<string | null>(null);
   const act = useAction();
+  const activeAgents = agents.filter((a) => !a.archived);
   const remove = (a: Agent) => {
     if (!confirm(`Remove the agent "${a.name}"? The log keeps what it did.`)) return;
     act.run(async () => {
@@ -533,7 +536,7 @@ function AgentList({ connection, agents, workspaceRoles, onChanged, workload }: 
   return (
     <div class="connection-roles agents">
       <p class="small muted">Agents on this platform. Each may take some of the roles confirmed for the platform above.</p>
-      {agents.length === 1 && (
+      {activeAgents.length === 1 && (
         <label class="row small">
           <input
             type="checkbox"
@@ -547,7 +550,7 @@ function AgentList({ connection, agents, workspaceRoles, onChanged, workload }: 
             }
           />{' '}
           <span>
-            <strong>{agents[0]!.name}</strong> is the only agent on this platform: a call that names no agent counts as it, with its roles. Adding another
+            <strong>{activeAgents[0]!.name}</strong> is the only agent on this platform: a call that names no agent counts as it, with its roles. Adding another
             agent here switches this off.
           </span>
         </label>
@@ -574,18 +577,10 @@ function AgentList({ connection, agents, workspaceRoles, onChanged, workload }: 
                 <a href={`/agents/${enc(a.slug)}`}>
                   <strong>{a.name}</strong>
                 </a>{' '}
-                <span class="muted small">@{a.slug}</span>
+                <span class="muted small">@{a.slug}</span> {a.archived && <Badge>Archived</Badge>}
                 <div class="row"><WorkloadCounts value={workload.data?.agents[a.id]} error={workload.error} loading={workload.loading} /></div>
                 <div class="row">{a.roles.length
-                    ? a.roles.map((r) =>
-                        r.usable ? (
-                          <Badge key={r.id}>{r.name}</Badge>
-                        ) : (
-                          <Badge key={r.id} tone="warn">
-                            {r.name}: not in effect
-                          </Badge>
-                        ),
-                      )
+                    ? a.roles.map((r) => <Badge key={r.id} tone={r.usable ? 'neutral' : 'warn'}>{agentRoleLabel(r)}</Badge>)
                     : <span class="muted small">no roles yet</span>}</div>
               </div>
               <div class="row">
@@ -893,6 +888,9 @@ interface LogRow {
   entity_id: string | null;
   action: string;
   summary: string;
+  rollback_supported?: boolean;
+  reverts_event_id?: number;
+  audit?: { before?: Record<string, unknown>; after?: Record<string, unknown>; irreversible?: boolean };
 }
 
 export function LogScreen() {
@@ -900,26 +898,35 @@ export function LogScreen() {
   const et = q.get('entity_type');
   const eid = q.get('entity_id');
   const filtered = !!(et && eid);
+  const [eventType, setEventType] = useState('');
+  const [actorKind, setActorKind] = useState('');
   const [pages, setPages] = useState<LogRow[][]>([]);
   const [cursor, setCursor] = useState<string | number | null>(null);
   const [more, setMore] = useState(false);
+  const [archivedThrough, setArchivedThrough] = useState<number>();
   const load = async (after: string | number | null) => {
     if (filtered) {
-      const r = await api<{ events: LogRow[]; next_cursor: string | null; has_more: boolean }>(`/log?entity_type=${enc(et!)}&entity_id=${enc(eid!)}&limit=50${after ? `&cursor=${enc(String(after))}` : ''}`);
-      return { rows: r.events, next: r.next_cursor, more: r.has_more };
+      const r = await api<{ events: LogRow[]; next_cursor: string | null; has_more: boolean; history_pruned_through?: number }>(`/log?entity_type=${enc(et!)}&entity_id=${enc(eid!)}&limit=50${after ? `&cursor=${enc(String(after))}` : ''}`);
+      return { rows: r.events, next: r.next_cursor, more: r.has_more, archivedThrough: r.history_pruned_through };
     }
-    const r = await api<{ events: LogRow[] }>(`/log/latest?limit=50${after ? `&before=${after}` : ''}`);
+    const p = new URLSearchParams({ limit: '50' });
+    if (after) p.set('before', String(after));
+    if (eventType) p.set('entity_type', eventType);
+    if (actorKind) p.set('actor_kind', actorKind);
+    const r = await api<{ events: LogRow[]; history_pruned_through?: number }>(`/log/latest?${p}`);
     const last = r.events[r.events.length - 1];
     const rows = r.events.map((e) => ({ ...e, by: e.actor_kind === 'owner' ? 'you' : `${e.connection_name ?? e.actor_kind ?? 'system'}${e.agent ? `: ${e.agent}` : ''}` }));
-    return { rows, next: last ? last.id : null, more: r.events.length === 50 };
+    return { rows, next: last ? last.id : null, more: r.events.length === 50, archivedThrough: r.history_pruned_through };
   };
-  const first = useData(async () => {
-    const r = await load(null);
+  const first = useData(() => load(null), [et, eid, eventType, actorKind]);
+  useEffect(() => {
+    const r = first.data;
+    if (!r) return;
     setPages([r.rows]);
+    setArchivedThrough(r.archivedThrough);
     setCursor(r.next);
     setMore(r.more);
-    return true;
-  }, [et, eid]);
+  }, [first.data]);
   const act = useAction();
   const loadMore = () =>
     act.run(async () => {
@@ -941,7 +948,22 @@ export function LogScreen() {
           <a href="/log">Show the whole log</a>
         </p>
       )}
+      {!filtered && <div class="filters">
+        <select aria-label="Audit event category" disabled={act.busy} value={eventType} onChange={(e) => setEventType(e.currentTarget.value)}>
+          <option value="">All event categories</option>
+          {['agent', 'audit', 'backup', 'connection', 'document', 'oauth', 'passkey', 'project', 'role', 'routine', 'rules', 'session', 'settings', 'task', 'webhook', 'webhook_delivery'].map((type) =>
+            <option key={type} value={type}>{type.replaceAll('_', ' ')}</option>
+          )}
+        </select>
+        <select aria-label="Audit actor" disabled={act.busy} value={actorKind} onChange={(e) => setActorKind(e.currentTarget.value)}>
+          <option value="">All actors</option>
+          <option value="owner">Owner</option>
+          <option value="agent">Agent</option>
+          <option value="system">Service</option>
+        </select>
+      </div>}
       <Loading error={first.error} loading={first.loading}>
+        {archivedThrough && <Alert kind="info">Some events through #{archivedThrough} were archived by the server operator.</Alert>}
         {!rows.length && <Empty>Nothing recorded yet.</Empty>}
         <ul class="log">
           {rows.map((r) => {
@@ -954,6 +976,20 @@ export function LogScreen() {
                   {r.claimed_role ? ` as @${r.claimed_role}` : ''}
                   {r.whose ? ` · ${r.whose}` : r.owner_role && r.owner_role !== r.claimed_role ? ` · item of @${r.owner_role}` : ''} · <code>{r.action}</code>
                 </div>
+                {r.audit && <details class="small">
+                  <summary>Recorded change</summary>
+                  {r.audit.before && <div>Before: <code>{JSON.stringify(r.audit.before)}</code></div>}
+                  {r.audit.after && <div>After: <code>{JSON.stringify(r.audit.after)}</code></div>}
+                  {r.audit.irreversible && <div>This event cannot be undone.</div>}
+                </details>}
+                {r.reverts_event_id && <div class="small muted">Compensates event #{r.reverts_event_id}</div>}
+                {r.rollback_supported && <Button kind="quiet" busy={act.busy} onClick={() => {
+                  if (!confirm(`Restore the earlier values from event #${r.id}? This appends a new event.`)) return;
+                  void act.run(async () => {
+                    await post(`/log/${r.id}/rollback`);
+                    await first.reload();
+                  });
+                }}>Restore earlier values</Button>}
               </li>
             );
           })}
@@ -1658,7 +1694,7 @@ export function MoreScreen() {
     ['/rules', 'Working rules', 'Shared by every role'],
     ['/read', 'Reading', 'Rendered rules, instructions and documents'],
     ['/map', 'Map', 'Roles and how they work together'],
-    ['/roles', 'Roles', 'Who does what'],
+    ['/agents', 'Agents & roles', 'Who does what'],
     ['/projects', 'Projects and documents', 'Descriptions, specs, notes'],
     ['/github', 'GitHub issues', 'Read-only mirror'],
     ['/connections', 'Platforms', 'AI platforms with access, and their agents'],

@@ -224,6 +224,9 @@ describe('data safety', () => {
       const first = listBackups(env.config);
       assert.equal(first.length, 1);
       assert.equal(first[0]!.reason, 'scheduled');
+      const audit = get<{ actor_kind: string; data: string }>(env.svc.db, "SELECT actor_kind, data FROM event WHERE action = 'backup.created'")!;
+      assert.equal(audit.actor_kind, 'system');
+      assert.deepEqual(JSON.parse(audit.data).after, { reason: 'scheduled' });
       assert.ok(verifyDatabaseFile(path.join(env.config.backupDir, first[0]!.name)).ok);
       await env.close();
       env = await startService({ dataDir: env.dataDir, jobs: true });
@@ -337,6 +340,9 @@ describe('data safety', () => {
     const env2 = await startService({ dataDir: env.dataDir });
     const rules = get<{ body: string }>(env2.svc.db, 'SELECT v.body FROM rules r JOIN version v ON v.id = r.current_version WHERE r.is_default = 1')!;
     assert.equal(rules.body, 'Version one');
+    const restored = get<{ data: string }>(env2.svc.db, "SELECT data FROM event WHERE action = 'backup.restored'")!;
+    assert.deepEqual(JSON.parse(restored.data).after, { restored: true, pre_restore_backup: true });
+    assert.ok(!restored.data.includes(file));
     await env2.close();
   });
 
@@ -470,8 +476,8 @@ describe('data safety', () => {
     );
 
     const applied = runAppMigrations(db);
-    // titled-rules-sets (3) plus later migrations that also sit after 2 (connection_roles is 4 … agent-archived-at is 17).
-    assert.equal(applied, 15);
+    // All migrations after the legacy schema must run, including titled-rules-sets.
+    assert.equal(applied, migrations.filter((migration) => migration.id > 2).length);
     const row = get<{ id: string; slug: string; title: string; is_default: number; project_id: string | null; member_id: string }>(
       db,
       'SELECT id, slug, title, is_default, project_id, member_id FROM rules WHERE member_id = ?',
