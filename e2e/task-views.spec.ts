@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
-import { all } from '../src/db/db.ts';
-import { registerOwner, startService } from '../test/helpers/harness.ts';
+import { all, run, tx } from '../src/db/db.ts';
+import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
 test('owner tasks: switch views, move with validation and audit, and follow dependency edges', async ({ page, context }, info) => {
   const desktop = info.project.name === 'desktop';
@@ -10,43 +10,75 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
   try {
     const owner = (await registerOwner(server)).browser;
     await owner.json('/api/owner/roles', { json: { name: 'Design', slug: 'design' } });
-    await owner.json('/api/owner/roles', { json: { name: 'Engineering', slug: 'engineering' } });
+    const engineering = await owner.json<{ id: string; slug: string }>('/api/owner/roles', { json: { name: 'Engineering', slug: 'engineering' } });
     const create = (json: Record<string, unknown>) => owner.json<{ id: string; rev: number }>('/api/owner/tasks', { json });
     const prerequisite = await create({ title: 'Sketch dashboard cards', status: 'done', role: 'design' });
     const selected = await create({ title: 'Build dashboard cards', role: 'engineering', priority: 'high', depends_on: [prerequisite.id] });
     await create({ title: 'Review dashboard cards', status: 'in_review', role: 'engineering', depends_on: [selected.id] });
     await create({ title: 'Run acceptance checks', status: 'in_progress', role: 'engineering' });
+    if (!desktop) {
+      for (let i = 0; i < 55; i++) await create({ title: `Synthetic open task ${i + 1}`, role: 'engineering' });
+      await create({ title: 'Blocked demo task', role: 'engineering', status: 'blocked', blocking_reason: 'Waiting for a sample.' });
+    }
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
 
     await page.goto(server.base + '/tasks');
     await page.getByRole('button', { name: 'Kanban', exact: true }).click();
     await expect(page).toHaveURL(/view=kanban/);
     const lanes = page.getByRole('region', { name: 'Kanban board' });
-    await expect(lanes.getByRole('region')).toHaveCount(6);
+    await expect(lanes.getByRole('region')).toHaveCount(desktop ? 6 : 1);
+    const switcher = page.getByRole('group', { name: 'Kanban statuses' });
     const layout = () => lanes.evaluate((board) => ({
       viewportOverflow: document.documentElement.scrollWidth > innerWidth,
       boardOverflow: board.scrollWidth > board.clientWidth,
-      laneRows: new Set(Array.from(board.children, (lane) => lane.getBoundingClientRect().top)).size,
+      laneRows: new Set(Array.from(board.children).filter((lane) => lane.getClientRects().length).map((lane) => lane.getBoundingClientRect().top)).size,
     }));
     await expect.poll(layout).toEqual({
       viewportOverflow: false,
       boardOverflow: desktop,
-      laneRows: desktop ? 1 : 6,
+      laneRows: 1,
     });
     if (desktop) {
       await lanes.focus();
       await page.keyboard.press('ArrowRight');
       await expect.poll(() => lanes.evaluate((board) => board.scrollLeft)).toBeGreaterThan(0);
       await lanes.evaluate((board) => { board.scrollLeft = 0; });
+      await expect(switcher).toBeHidden();
+      if (process.env.KANBAN_ACCESS_CAPTURE === '1') await page.screenshot({ path: 'docs/screenshots/285/desktop.png', fullPage: false });
+    } else {
+      const blocked = switcher.getByRole('button', { name: /^blocked 1$/i });
+      for (const viewport of [{ width: 375, height: 812 }, { width: 390, height: 844 }]) {
+        await page.setViewportSize(viewport);
+        await expect(switcher.getByRole('button')).toHaveCount(6);
+        await expect(switcher.getByRole('button', { name: /^open 56$/i })).toHaveAttribute('aria-pressed', 'true');
+        for (const control of await switcher.getByRole('button').all()) {
+          const b = (await control.boundingBox())!;
+          expect(b.height).toBeGreaterThanOrEqual(44);
+          expect(b.y + b.height).toBeLessThan(viewport.height - 56);
+        }
+        await blocked.click();
+        await expect(lanes.getByRole('region', { name: /^blocked$/i })).toContainText('Blocked demo task');
+        await expect(lanes.getByRole('region')).toHaveCount(1);
+        if (process.env.KANBAN_ACCESS_CAPTURE === '1') await page.screenshot({ path: `docs/screenshots/285/phone-${viewport.width}.png`, fullPage: false });
+        await switcher.getByRole('button', { name: /^open 56$/i }).click();
+      }
+      const last = lanes.locator('.task-board-lane.is-active .task-board-card .task-view-title').last();
+      await last.scrollIntoViewIfNeeded();
+      await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(1000);
+      await blocked.click();
+      await expect(lanes.getByRole('region', { name: /^blocked$/i }).getByText('Blocked demo task')).toBeInViewport();
+      await switcher.getByRole('button', { name: /^done 1$/i }).click();
     }
     const card = lanes.locator('.task-board-card').filter({ has: page.getByRole('link', { name: 'Build dashboard cards', exact: true }) });
     const mover = card.getByRole('combobox');
     await expect(lanes.getByRole('region', { name: /^done$/i })).toContainText('Sketch dashboard cards');
+    if (!desktop) await switcher.getByRole('button', { name: /^open 56$/i }).click();
     await expect(card.getByRole('button', { name: 'Move' })).toBeDisabled();
     await mover.selectOption('blocked');
     await expect(card.getByRole('button', { name: 'Move' })).toBeDisabled();
     await card.getByLabel('Why it is blocked').fill('Awaiting synthetic acceptance notes.');
     await card.getByRole('button', { name: 'Move' }).click();
+    if (!desktop) await switcher.getByRole('button', { name: /^blocked 2$/i }).click();
     await expect(lanes.getByRole('region', { name: /^blocked$/i })).toContainText('Awaiting synthetic acceptance notes.');
     const audit = all<{ summary: string }>(server.svc.db, "SELECT summary FROM event WHERE entity_id = ? AND action = 'task.updated'", selected.id);
     expect(audit).toHaveLength(1);
@@ -78,6 +110,51 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
     await graph.getByRole('link', { name: /Sketch dashboard cards/ }).click();
     await page.getByRole('link', { name: 'Back', exact: true }).click();
     await expect(page).toHaveURL(/view=dependencies/);
+
+    await test.step('task detail renders parent, both edge directions, ownership and bounded remainders', async () => {
+      const root = await create({ title: 'Parent task example' });
+      const focus = await create({ title: 'Detailed task sample', parent_id: root.id, role: engineering.id, for_agent: '*' });
+      const downstream = await create({ title: 'Dependent task example', depends_on: [focus.id] });
+      const retired = await create({ title: 'Retired task example', depends_on: [focus.id] });
+      await owner.json('/api/owner/archive', { json: { type: 'task', id: retired.id } });
+      const { client } = await connectAgent(server, owner, 'Sample platform');
+      try {
+        const { connections } = await owner.json<{ connections: { client_id: string }[] }>('/api/owner/connections');
+        const platform = connections[0]!.client_id;
+        await owner.json(`/api/owner/connections/${encodeURIComponent(platform)}/roles`, { json: { roles: [engineering.id], confirm: true } });
+        const agent = await owner.json<{ slug: string }>('/api/owner/agents', { json: { name: 'Bea', platform, roles: [engineering.id] } });
+        await call(client, 'claim_task', { id: focus.id, agent: agent.slug, claimed_role: engineering.slug });
+      } finally {
+        await client.close();
+      }
+      // Simulate an imported workspace with more edges than the bounded preview.
+      const examples: string[] = [];
+      for (let i = 0; i < 102; i++) examples.push((await create({ title: `Synthetic prerequisite ${i}`, parent_id: focus.id })).id);
+      tx(server.svc.db, () => {
+        for (const item of examples) {
+          run(server.svc.db, 'INSERT INTO task_dependency (task_id, depends_on_id) VALUES (?, ?)', focus.id, item);
+        }
+      });
+
+      await page.goto(server.base + '/tasks/' + focus.id);
+      await expect(page.getByRole('heading', { name: 'Detailed task sample', exact: true })).toBeVisible();
+      const parent = page.getByText(/^Parent:/);
+      await expect(parent.getByRole('link', { name: 'Parent task example' })).toHaveAttribute('href', '/tasks/' + root.id);
+      const dependents = page.getByText(/^Blocks:/);
+      await expect(dependents.getByRole('link', { name: 'Dependent task example' })).toHaveAttribute('href', '/tasks/' + downstream.id);
+      await expect(dependents).toContainText('(open)');
+      await expect(dependents.getByRole('link', { name: 'Retired task example' })).toHaveCount(0);
+      await expect(page.getByText('Bea · Sample platform as @engineering')).toBeVisible();
+      await expect(page.locator('dd').filter({ hasText: /by you/ })).toBeVisible();
+      await expect(page.getByText(/^Waits for:/)).toContainText('2 more');
+      await expect(page.getByText('2 more subtasks')).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+      await owner.json('/api/owner/archive', { json: { type: 'task', id: focus.id } });
+      await page.reload();
+      await expect(page.getByText('Archived', { exact: true })).toBeVisible();
+      await expect(dependents.getByRole('link', { name: 'Retired task example' })).toBeVisible();
+    });
   } finally {
     await server.close();
   }

@@ -38,6 +38,10 @@ CI measures the server's `src/**/*.ts` with Node's unit/integration tests, inclu
 
 The minimum lives in [`.github/coverage.json`](.github/coverage.json): QA Engineer sets the three percentages, and CI fails below any configured minimum. Increases require QA Engineer's explicit acceptance recorded on the pull request. CI rejects a decrease against the pull request's base commit and rejects a missing or disabled minimum.
 
+The **tests-changed** pull-request label is informational and is not a required check. After PR CI runs, it flags deletions or edits in existing tests, newly introduced skip/only/fixme markers, or a drop in line, branch or function coverage against the PR base. New test files alone are not flagged. The job posts no comments. It removes the label when a later run finds none of those conditions; if the matching coverage reports are unavailable (for example, before the first baseline run or after artifact expiry), it can flag test changes but does not clear a potentially valid coverage label.
+
+For a no-write dry run, save a GitHub PR files response (an array) and the two LCOV reports, then run `node scripts/tests-changed.ts dry-run files.json base.lcov head.lcov`. Leave the reports off to check diff signals only.
+
 Keep markup and code as data in the owner UI. The tree check flags common string-to-markup and dynamic-code APIs, and requires native timers to use the typed callback wrapper in `ui/src/timers.ts`. It is a review guard, not a substitute for the CSP or code review.
 
 For dashboard UI changes, attach fresh screenshots from a synthetic workspace for every affected screen. Capture the viewport at **375 × 812** and **1280 × 800** (CSS pixels, one device pixel per CSS pixel), not the full page. In Playwright use `page.setViewportSize({ width, height })` and `page.screenshot({ fullPage: false })`. If an affected control starts below the fold, take an additional viewport capture after scrolling to it. The mobile tab bar should stay at the viewport bottom in every capture.

@@ -125,9 +125,13 @@ Input: `id` and `rev` (for updates), `name`, `slug`, `area` (area of responsibil
 
 `parent` is the canonical reporting line. Only the owner or a role marked `edit_any` may set or clear it, including when creating a role. A role cannot set its own parent. There is no `reports_to` argument for this field: that name is already a declared link type. Existing `reports_to` links are kept and still shown as declared links, but the UI no longer offers that type for new links.
 
+In the owner dashboard, **Roles → Edit** can set an associated project and/or an exclusive named agent. The `project` and `bound_agent` fields take a slug or ID; omit a field to preserve it or set it to `null` to clear it. Agents cannot change bindings. A project association is organizational metadata; it does not change workspace visibility, project rules, or task permissions.
+
+An exclusive agent still needs the role in its own assignments and on its platform's confirmed role list. OAuth verifies the platform, not the supplied agent name, so exclusive roles can only be taken on a platform the owner has set to run one agent. This is enforced during `start`, on role claims, and in task routing even in warning mode. When the assigned agent is archived, removed from its platform, or no longer the sole agent, the role remains reserved and cannot be used until the owner restores access or clears the binding. Project/agent bindings are portable, but a restored agent must be connected to its platform and authorized again. Clear a binding before permanently deleting its project or agent.
+
 The instruction is versioned. Edits to instructions are highlighted to the owner, because they change the behaviour of every later session. A slug stays reserved after the role is archived; creating or renaming a role to that slug fails with a conflict that says the existing role is archived and gives its id.
 
-`get` with `type: "role"` and `start` include `parent` (`{ id, slug, name }` on the current role, and a parent slug on each item in `data.roles`). They do not include map interactions, which are owner-only on `GET /api/owner/map`.
+`get` with `type: "role"` and `start` include `parent` (`{ id, slug, name }` on the current role, and a parent slug on each item in `data.roles`). They also return the `project` and `bound_agent` references on the current role. They do not include map interactions, which are owner-only on `GET /api/owner/map`.
 
 ### `save_agent`
 
@@ -262,3 +266,11 @@ Returns log events after the cursor, oldest first, each with who (owner, or conn
 2. `claim_task` the task you take, `get` what you need, `search` for the rest.
 3. Save your work with the write tools, passing the `rev` you read, your `agent` and, as `claimed_role`, the role you act in.
 4. Before you finish, update your tasks (status, result, blocking reason) and write a `checkpoint`.
+
+The change log accepts exact `action`, `actor_kind` (`owner`, `agent`, or `system`), and an ISO date-time `since`, in addition to the entity and cursor filters. The MCP result deliberately excludes raw audit data.
+
+### `rollback_event`
+
+The owner Log is the only place to compensate coordinator settings or agent-management events. It restores a supported change only if its receipt is complete and the current platform and agent state still agree.
+
+Supply `event_id` from `changes`, plus the acting role/agent when required. The initial compensating-write support is limited to task priority, due date, parent, and dependency changes; and archive/restore operations on workspace items. Mixed or unsupported changes are rejected. Existing item permissions apply, and newer values are never overwritten when they differ from the event. The original entry is unchanged; the new one points to it with `reverts_event_id`. Use the existing `rollback` tool for versioned text. Authentication changes, purge, and secrets are not reversed through the audit log.

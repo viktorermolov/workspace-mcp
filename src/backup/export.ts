@@ -28,6 +28,8 @@ const MAX_UNPACKED = 512 * 1024 * 1024;
  * Self-referential parent columns are applied in a second pass; see IMPORT_PARENT_SPECS.
  */
 const TABLES: { name: string; member: boolean; order: string }[] = [
+  // Import the optional facts first; older v1 exports backfill them via INSERT triggers.
+  { name: 'agent_slug_history', member: true, order: 'slug' },
   { name: 'version', member: true, order: 'id' },
   { name: 'role', member: true, order: 'created_at, id' },
   { name: 'setup_notes_history', member: true, order: 'id' },
@@ -36,6 +38,7 @@ const TABLES: { name: string; member: boolean; order: string }[] = [
   { name: 'role_link', member: true, order: 'created_at, id' },
   { name: 'routine', member: true, order: 'created_at, id' },
   { name: 'project', member: true, order: 'created_at, id' },
+  { name: 'role_binding', member: false, order: 'role_id' },
   { name: 'rules', member: true, order: 'created_at, id' },
   { name: 'document', member: true, order: 'created_at, id' },
   { name: 'task', member: true, order: 'created_at, id' },
@@ -82,8 +85,16 @@ function tableRows(db: DB, memberId: string, t: (typeof TABLES)[number]): Rows {
   if (t.name === 'github_repo_assigner') {
     return all(db, 'SELECT a.repo_id, a.role_id FROM github_repo_assigner a JOIN github_repo r ON r.id = a.repo_id WHERE r.member_id = ? ORDER BY a.repo_id, a.role_id', memberId);
   }
+  if (t.name === 'role_binding') {
+    return all(db, 'SELECT b.* FROM role_binding b JOIN role r ON r.id = b.role_id WHERE r.member_id = ? ORDER BY b.role_id', memberId);
+  }
   if (t.name === 'agent_role') {
     return all(db, 'SELECT ar.agent_id, ar.role_id FROM agent_role ar JOIN agent a ON a.id = ar.agent_id WHERE a.member_id = ? ORDER BY ar.agent_id, ar.role_id', memberId);
+  }
+  // A portable export does not transfer authentication history. Keep it on the source
+  // instance (and inside private SQLite backups or separately archived audit prefixes).
+  if (t.name === 'event') {
+    return all(db, "SELECT * FROM event WHERE member_id = ? AND entity_type NOT IN ('session','passkey','oauth') ORDER BY id", memberId);
   }
   const rows = all<Record<string, unknown>>(db, `SELECT * FROM ${t.name} WHERE member_id = ? ORDER BY ${t.order}`, memberId);
   // Connections are never exported, so an agent leaves without its platform: the name is kept for the reader,
@@ -99,13 +110,16 @@ function tableRows(db: DB, memberId: string, t: (typeof TABLES)[number]): Rows {
 export function buildExport(db: DB, memberId: string): { zip: Uint8Array; manifest: Manifest } {
   const tables: Record<string, Rows> = {};
   for (const t of TABLES) tables[t.name] = tableRows(db, memberId, t).map((r) => (t.member ? { ...r, member_id: undefined } : r));
-  const member = get<{ last_review_event_id: number }>(db, 'SELECT last_review_event_id FROM member WHERE id = ?', memberId);
+  const member = get<{ last_review_event_id: number; event_pruned_through: number }>(db, 'SELECT last_review_event_id, event_pruned_through FROM member WHERE id = ?', memberId);
   const files: Record<string, Uint8Array> = {};
-  files['workspace.json'] = strToU8(JSON.stringify({ member: { last_review_event_id: member?.last_review_event_id ?? 0 }, tables }, null, 1));
+  files['workspace.json'] = strToU8(JSON.stringify({ member: { last_review_event_id: member?.last_review_event_id ?? 0, ...(member?.event_pruned_through ? { event_pruned_through: member.event_pruned_through } : {}) }, tables }, null, 1));
 
   const slugOf = new Map<string, string>();
   for (const r of tables.role as unknown as RoleRow[]) slugOf.set(r.id, r.slug);
   for (const p of tables.project as unknown as ProjectRow[]) slugOf.set(p.id, p.slug);
+
+  for (const a of tables.agent as { id: string; slug: string }[]) slugOf.set(a.id, a.slug);
+  const bindings = new Map((tables.role_binding as { role_id: string; project_id: string | null; agent_id: string | null }[]).map((b) => [b.role_id, b]));
 
   const rulesSets = all<RulesRow>(db, 'SELECT * FROM rules WHERE member_id = ? ORDER BY is_default DESC, slug', memberId);
   const defaultRules = rulesSets.find((r) => r.is_default === 1) ?? rulesSets[0];
@@ -140,8 +154,9 @@ export function buildExport(db: DB, memberId: string): { zip: Uint8Array; manife
   }
   for (const r of tables.role as unknown as RoleRow[]) {
     const links = (tables.role_link as { from_role_id: string; to_role_id: string; type: string }[]).filter((l) => l.from_role_id === r.id).map((l) => `${l.type}: ${slugOf.get(l.to_role_id) ?? l.to_role_id}`);
+    const binding = bindings.get(r.id);
     files[unique(`roles/${safeName(r.slug, r.id)}.md`)] = strToU8(
-      frontMatter({ type: 'role', id: r.id, slug: r.slug, name: r.name, area: r.area, parent: r.parent_id ? slugOf.get(r.parent_id) : undefined, links: links.length ? links : undefined, edit_any: r.edit_any === 1 || undefined, archived_at: r.archived_at, updated_at: r.updated_at }) +
+      frontMatter({ type: 'role', id: r.id, slug: r.slug, name: r.name, area: r.area, project: binding?.project_id ? slugOf.get(binding.project_id) : undefined, bound_agent: binding?.agent_id ? slugOf.get(binding.agent_id) : undefined, parent: r.parent_id ? slugOf.get(r.parent_id) : undefined, links: links.length ? links : undefined, edit_any: r.edit_any === 1 || undefined, archived_at: r.archived_at, updated_at: r.updated_at }) +
         currentBody(db, r.current_version) +
         (r.setup_notes ? `\n\n## Setup notes\n\n${r.setup_notes}\n` : ''),
     );
@@ -225,7 +240,7 @@ export function buildExport(db: DB, memberId: string): { zip: Uint8Array; manife
 }
 
 /** Unpacks and verifies an export: format, version and every file's hash. */
-export function readExport(zip: Uint8Array): { manifest: Manifest; data: { member?: { last_review_event_id?: number }; tables: Record<string, Rows> } } {
+export function readExport(zip: Uint8Array): { manifest: Manifest; data: { member?: { last_review_event_id?: number; event_pruned_through?: number }; tables: Record<string, Rows> } } {
   let total = 0;
   let files: Record<string, Uint8Array>;
   try {
@@ -288,8 +303,10 @@ export function importExport(db: DB, memberId: string, zip: Uint8Array): { count
     // entries are shifted after them so the append-only log stays ordered and ids never collide.
     const offset = get<{ m: number | null }>(db, 'SELECT max(id) AS m FROM event')!.m ?? 0;
     for (const t of TABLES) {
-      const rows = data.tables[t.name] ?? [];
-      if (!Array.isArray(rows)) throw new DomainError('invalid', `workspace.json: ${t.name} is not a list`);
+      const payload = data.tables[t.name] ?? [];
+      if (!Array.isArray(payload)) throw new DomainError('invalid', `workspace.json: ${t.name} is not a list`);
+      // Chronological replay also rebuilds creation facts from the earliest recorded event in legacy exports.
+      const rows = t.name === 'event' ? [...payload].sort((a, b) => Number(a.id) - Number(b.id)) : payload;
       const cols = (all<{ name: string }>(db, `PRAGMA table_info(${t.name})`)).map((c) => c.name);
       if (t.name === 'rules') {
         const importedHaveIds = rows.some((row) => row && typeof row === 'object' && (row as { id?: unknown }).id);
@@ -331,9 +348,33 @@ export function importExport(db: DB, memberId: string, zip: Uint8Array): { count
         if ((t.name === 'version' || t.name === 'event') && vals.entity_type === 'rules' && !importedRulesHaveIds && defaultRulesId) {
           vals.entity_id = defaultRulesId;
         }
-        if (t.name === 'event') vals.id = Number(vals.id) + offset;
+        if (t.name === 'event') {
+          vals.id = Number(vals.id) + offset;
+          if (typeof vals.data === 'string') {
+            const eventData = JSON.parse(vals.data) as Record<string, unknown>;
+            const original = Number(eventData.reverts_event_id);
+            if (Number.isSafeInteger(original) && original > 0 && Number.isSafeInteger(original + offset)) {
+              vals.data = JSON.stringify({ ...eventData, reverts_event_id: original + offset });
+            }
+          }
+        }
         if (t.name === 'agent') vals.client_id = null;
+        if (t.name === 'agent_slug_history') {
+          if (typeof vals.slug !== 'string') throw invalid('import agent_slug_history.slug must be a string');
+          run(db, 'INSERT INTO agent_slug_history (member_id, slug) VALUES (?, ?) ON CONFLICT (member_id, slug) DO NOTHING', memberId, vals.slug);
+          continue;
+        }
         if (parentSpec) vals = omitParentColumn(vals, parentSpec);
+        if (t.name === 'role_binding') {
+          if (typeof vals.role_id !== 'string' || !vals.role_id) throw invalid('import role_binding requires a role id');
+          importedRoleOrThrow(db, memberId, vals.role_id, 'role_binding.role_id');
+          for (const table of ['project', 'agent'] as const) {
+            const id = vals[`${table}_id`];
+            if (id != null && (typeof id !== 'string' || !get(db, `SELECT 1 FROM ${table} WHERE id = ? AND member_id = ?`, id, memberId))) {
+              throw invalid(`import role_binding refers to a ${table} that is not in the import`);
+            }
+          }
+        }
         if (t.name === 'github_repo') importedRoleOrThrow(db, memberId, vals.default_role_id, 'github_repo.default_role_id');
         if (t.name === 'github_repo_assigner') importedRoleOrThrow(db, memberId, vals.role_id, 'github_repo_assigner.role_id');
         if (t.name === 'github_issue') importedRoleOrThrow(db, memberId, vals.role_id, 'github_issue.role_id');
@@ -345,6 +386,15 @@ export function importExport(db: DB, memberId: string, zip: Uint8Array): { count
     }
     const lr = Number(data.member?.last_review_event_id ?? 0);
     if (lr > 0) run(db, 'UPDATE member SET last_review_event_id = ? WHERE id = ?', lr + offset, memberId);
+    const pruned = data.member?.event_pruned_through;
+    if (pruned !== undefined) {
+      if (!Number.isSafeInteger(pruned) || pruned < 0 || !Number.isSafeInteger(pruned + offset)) throw invalid('Invalid archived audit cursor');
+      // Some retained operational facts may precede the boundary, but an archive receipt
+      // and the retained suffix follow it.
+      const last = (data.tables.event ?? []).reduce((max, row) => Math.max(max, Number(row.id)), 0);
+      if (pruned > 0 && (!Number.isSafeInteger(last) || pruned >= Number(last))) throw invalid('Archived audit cursor must precede the latest retained event');
+      if (pruned > 0) run(db, 'UPDATE member SET event_pruned_through = ? WHERE id = ?', pruned + offset, memberId);
+    }
     // Rebuild the search index from the imported current state.
     for (const r of all<RoleRow>(db, 'SELECT * FROM role WHERE member_id = ?', memberId)) indexRole(db, r);
     for (const p of all<ProjectRow>(db, 'SELECT * FROM project WHERE member_id = ?', memberId)) indexProject(db, p);

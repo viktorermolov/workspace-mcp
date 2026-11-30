@@ -1,3 +1,4 @@
+import { SearchIcon } from '../navigation-icons.tsx';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, enc } from '../api.ts';
 import { navigate, useLocation } from '../router.ts';
@@ -22,12 +23,6 @@ function searchUrl(query: string, type = '', cursor?: string): string {
   if (type) params.set('type', type);
   if (cursor) params.set('cursor', cursor);
   return '/search' + (params.size ? '?' + params : '');
-}
-
-export function SearchIcon() {
-  return <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-    <circle cx="10.8" cy="10.8" r="5.8" /><path d="m15.3 15.3 4 4" />
-  </svg>;
 }
 
 export function SearchShortcut() {
@@ -79,7 +74,7 @@ export function SearchScreen() {
     navigate(href);
   };
   return (
-    <Page title="Search">
+    <Page title="Search" header="search">
       <p class="muted">Find tasks, documents, roles and agents across your workspace.</p>
       <form class="workspace-search-form" role="search" aria-label="Workspace search" onSubmit={(event) => {
         event.preventDefault();

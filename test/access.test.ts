@@ -132,6 +132,9 @@ describe('access control', () => {
     assert.ok(await call(client, 'start'));
     const row = get<{ clientId: string }>(env.svc.db, 'SELECT clientId FROM oauthClient WHERE clientId = ?', CIMD_ID);
     assert.equal(row?.clientId, CIMD_ID);
+    const audit = get<{ data: string }>(env.svc.db, "SELECT data FROM event WHERE action = 'oauth.client_created' AND json_extract(data, '$.after.registration') = 'metadata_document'");
+    assert.deepEqual(JSON.parse(audit!.data), { after: { registration: 'metadata_document' } });
+    assert.ok(!audit!.data.includes(CIMD_ID));
     await client.close();
   });
 

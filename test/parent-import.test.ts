@@ -143,6 +143,37 @@ describe('import role parent links', () => {
     throwsInvalid(() => validateParentGraph(chainLinks(tooDeep), new Set(tooDeep), roleSpec), /deeper than 16/);
   });
 
+  it('includes height from existing descendants when placing a single imported link', () => {
+    const subtree = chainIds('existing-subtree-', 11); // 10 edges below the imported link
+    const parents = chainIds('existing-parent-', 7);
+    const existing = [...chainLinks(subtree), ...chainLinks(parents)];
+    const known = new Set([...subtree, ...parents]);
+
+    assert.doesNotThrow(() => validateParentGraph(
+      [{ id: subtree[0]!, parentId: parents[5]! }], known, roleSpec, existing,
+    ));
+    throwsInvalid(() => validateParentGraph(
+      [{ id: subtree[0]!, parentId: parents[6]! }], known, roleSpec, existing,
+    ), /deeper than 16/);
+  });
+
+  it('checks a large role forest with shared branches and accepts the exact depth cap', () => {
+    const ids = new Set<string>();
+    const links: { id: string; parentId: string }[] = [];
+    for (let team = 0; team < 250; team++) {
+      const branch = chainIds(`r${team}-`, 17);
+      for (const id of branch) ids.add(id);
+      links.push(...chainLinks(branch).reverse());
+      const secondLeaf = `branch-${team}`;
+      ids.add(secondLeaf);
+      links.push({ id: secondLeaf, parentId: branch[15]! });
+    }
+    assert.doesNotThrow(() => validateParentGraph(links, ids, roleSpec));
+    const extra = 'beyond-cap';
+    ids.add(extra);
+    throwsInvalid(() => validateParentGraph([...links, { id: extra, parentId: 'branch-249' }], ids, roleSpec), /deeper than 16/);
+  });
+
   it('applies role parents after a first-pass insert, including an existing same-workspace parent, and rejects a foreign parent', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wsmcp-role-parent-import-'));
     const db = openDatabase(path.join(dir, 'workspace.sqlite'));

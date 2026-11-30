@@ -260,6 +260,38 @@ export function roleLinks(db: DB, roleId: string) {
   );
 }
 
+function bindingTarget(db: DB, memberId: string, table: 'project' | 'agent', ref: string | null): string | null {
+  if (ref === null) return null;
+  const target = get<{ id: string }>(db, `SELECT id FROM ${table} WHERE member_id = ? AND (id = ? OR slug = ?) AND archived_at IS NULL`, memberId, ref, ref);
+  if (!target) throw notFound(`active ${table}`, ref);
+  return target.id;
+}
+
+function saveRoleBinding(db: DB, actor: Actor, roleId: string, input: SaveRoleInput): string[] {
+  if (input.project === undefined && input.bound_agent === undefined) return [];
+  const before = get<{ project_id: string | null; agent_id: string | null }>(db, 'SELECT project_id, agent_id FROM role_binding WHERE role_id = ?', roleId);
+  const previousProject = before?.project_id ?? null;
+  const previousAgent = before?.agent_id ?? null;
+  const project = input.project === undefined ? previousProject : bindingTarget(db, actor.memberId, 'project', input.project);
+  const agent = input.bound_agent === undefined ? previousAgent : bindingTarget(db, actor.memberId, 'agent', input.bound_agent);
+  const changed = [...(project !== previousProject ? ['project'] : []), ...(agent !== previousAgent ? ['bound_agent'] : [])];
+  if (!changed.length) return changed;
+  if (project === null && agent === null) run(db, 'DELETE FROM role_binding WHERE role_id = ?', roleId);
+  else run(db, `INSERT INTO role_binding (role_id, project_id, agent_id) VALUES (?,?,?)
+                 ON CONFLICT(role_id) DO UPDATE SET project_id = excluded.project_id, agent_id = excluded.agent_id`, roleId, project, agent);
+  return changed;
+}
+
+function roleBindings(db: DB, roleId: string) {
+  function target(table: 'project' | 'agent') {
+    const row = get<{ id: string; slug: string; name: string; archived: number }>(db,
+      `SELECT t.id, t.slug, t.name, t.archived_at IS NOT NULL AS archived
+       FROM role_binding b JOIN ${table} t ON t.id = b.${table}_id WHERE b.role_id = ?`, roleId);
+    return row ? { ...row, archived: !!row.archived } : null;
+  }
+  return { project: target('project'), bound_agent: target('agent') };
+}
+
 export function roleView(db: DB, r: RoleRow, withInstruction = true) {
   const v = r.current_version ? get<{ number: number }>(db, 'SELECT number FROM version WHERE id = ?', r.current_version) : undefined;
   return {
@@ -272,6 +304,7 @@ export function roleView(db: DB, r: RoleRow, withInstruction = true) {
     instruction_version: v?.number ?? 0,
     links: roleLinks(db, r.id).map((l) => ({ id: l.id, from: l.from_slug, to: l.to_slug, type: l.type })),
     parent: r.parent_id ? parentRef(db, r.parent_id) : null,
+    ...roleBindings(db, r.id),
     edit_any: r.edit_any === 1,
     rev: r.rev,
     archived: !!r.archived_at,
@@ -290,6 +323,8 @@ export interface SaveRoleInput {
   setup_notes?: string;
   links?: { to: string; type: string }[];
   parent?: string | null;
+  project?: string | null;
+  bound_agent?: string | null;
   note?: string;
   edit_any?: boolean;
   idempotency_key?: string;
@@ -418,6 +453,9 @@ function parentSummary(name: string, fromSlug: string | null, toSlug: string | n
 }
 
 export function saveRole(db: DB, actor: Actor, input: SaveRoleInput) {
+  if ((input.project !== undefined || input.bound_agent !== undefined) && actor.kind !== 'owner') {
+    throw new DomainError('forbidden', 'only the owner can change role bindings');
+  }
   checkLen('name', input.name, LIMITS.title);
   checkLen('area', input.area, LIMITS.shortText);
   checkLen('instruction', input.instruction, LIMITS.instruction);
@@ -455,13 +493,14 @@ export function saveRole(db: DB, actor: Actor, input: SaveRoleInput) {
           at,
           at,
         );
+        const bindings = saveRoleBinding(db, actor, id, input);
         if (input.setup_notes) ensureSetupNotesHistory(db, actor, id, input.setup_notes);
         let role = requireRole(db, actor.memberId, id);
         if (input.instruction) addVersion(db, actor, 'role', id, input.instruction, input.note);
         if (input.links) setRoleLinks(db, actor, role, input.links);
         role = requireRole(db, actor.memberId, id);
         indexRole(db, role);
-        recordEvent(db, actor, 'role', id, 'role.created', `Role "${role.name}" created`, withOwnerRole(db, id, { slug }));
+        recordEvent(db, actor, 'role', id, 'role.created', `Role "${role.name}" created`, withOwnerRole(db, id, { slug, ...(bindings.length ? { changed: bindings } : {}) }));
         return roleView(db, role);
       });
     }
@@ -471,7 +510,7 @@ export function saveRole(db: DB, actor: Actor, input: SaveRoleInput) {
       version: currentVersionNumber(db, role.current_version),
       versionField: 'instruction_version',
     });
-    const changed: string[] = [];
+    const changed = saveRoleBinding(db, actor, role.id, input);
     const sets: string[] = [];
     const vals: unknown[] = [];
     let setupNotesPrevious: string | undefined;
@@ -885,7 +924,7 @@ export function resolveEntityId(db: DB, memberId: string, type: ArchivableType, 
   return row.id;
 }
 
-export function setArchived(db: DB, actor: Actor, type: ArchivableType, ref: string, archived: boolean) {
+export function setArchived(db: DB, actor: Actor, type: ArchivableType, ref: string, archived: boolean, audit?: { reverts_event_id: number }) {
   return tx(db, () => {
     const id = resolveEntityId(db, actor.memberId, type, ref);
     if (type === 'role' && actor.kind !== 'owner' && get<{ edit_any: number }>(db, 'SELECT edit_any FROM role WHERE id = ?', id)?.edit_any === 1) {
@@ -896,7 +935,9 @@ export function setArchived(db: DB, actor: Actor, type: ArchivableType, ref: str
     if (!!row.archived_at === archived) return { type, id, archived, unchanged: true };
     run(db, `UPDATE ${archTable[type]} SET archived_at = ?, rev = rev + 1, updated_at = ? WHERE id = ?`, archived ? now() : null, now(), id);
     const owner = type === 'role' ? id : type === 'project' ? (get<{ owner_role_id: string | null }>(db, 'SELECT owner_role_id FROM project WHERE id = ?', id)?.owner_role_id ?? null) : type === 'document' ? documentOwnerRoleId(db, get<{ scope_type: string; scope_id: string | null }>(db, 'SELECT scope_type, scope_id FROM document WHERE id = ?', id)!) : type === 'task' || type === 'routine' ? (get<{ role_id: string | null }>(db, `SELECT role_id FROM ${type} WHERE id = ?`, id)?.role_id ?? null) : null;
-    recordEvent(db, actor, type, id, archived ? `${type}.archived` : `${type}.restored`, `${logLabel(db, type, id)} ${archived ? 'archived' : 'restored'}`, withOwnerRole(db, owner));
+    recordEvent(db, actor, type, id, archived ? `${type}.archived` : `${type}.restored`, `${logLabel(db, type, id)} ${archived ? 'archived' : 'restored'}`, withOwnerRole(db, owner, {
+      before: { archived: !!row.archived_at }, after: { archived }, ...audit,
+    }));
     return { type, id, archived, unchanged: false };
   });
 }
@@ -925,6 +966,7 @@ export function purge(db: DB, actor: Actor, type: ArchivableType, ref: string) {
         run(db, "DELETE FROM version WHERE entity_type = 'document' AND entity_id = ?", id);
         run(db, 'DELETE FROM document WHERE id = ?', id);
       } else if (type === 'project') {
+        if (get(db, 'SELECT 1 FROM role_binding WHERE project_id = ?', id)) throw invalid('the project is still bound to roles; change or clear the bindings first');
         const rulesN = get<{ n: number }>(db, 'SELECT count(*) AS n FROM rules WHERE project_id = ?', id)!.n;
         if (rulesN > 0) throw invalid('the project still has rules sets; move or delete them first');
         const used = get<{ n: number }>(
@@ -971,7 +1013,7 @@ export function purge(db: DB, actor: Actor, type: ArchivableType, ref: string) {
       run(db, 'DELETE FROM purge_guard');
     }
     unindexEntity(db, type, id);
-    recordEvent(db, actor, type, id, `${type}.deleted`, `${label} deleted permanently`);
+    recordEvent(db, actor, type, id, `${type}.deleted`, `${label} deleted permanently`, { before: { exists: true }, after: { exists: false }, irreversible: true });
     return { type, id, deleted: true };
   });
 }
