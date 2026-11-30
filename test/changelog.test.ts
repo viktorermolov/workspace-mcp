@@ -300,23 +300,31 @@ describe('changelog fragments', () => {
 
   it('preserves the migrated Unreleased entries once each', () => {
     const expected = fixtureBullets(FIXTURE);
-    assert.equal(expected.length, 29);
+    assert.equal(expected.length, 30);
     const seen = new Set<string>();
     for (const bullet of expected) {
       const name = `${bullet.id}.${bullet.type}.md`;
       assert.equal(seen.has(name), false, name);
       seen.add(name);
-      const body = readFileSync(join(ROOT, 'changelog.d', name), 'utf8').trim();
-      assert.equal(body, bullet.line);
-      assert.equal(/^#{1,6}\s/m.test(body), false);
     }
-    const files = readdirSync(join(ROOT, 'changelog.d')).filter((name) => name.endsWith('.md'));
-    assert.deepEqual(files.sort(), [...seen].sort());
     const changelog = readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8');
     const start = changelog.split('\n').findIndex((line) => line.trim() === '## [Unreleased]');
     const next = changelog.split('\n').findIndex((line, index) => index > start && line.startsWith('## '));
     const unreleased = changelog.split('\n').slice(start + 1, next);
     assert.equal(unreleased.some((line) => line.startsWith('- ') || line.startsWith('### ')), false);
+    const files = readdirSync(join(ROOT, 'changelog.d')).filter((name) => name.endsWith('.md'));
+    if (files.length === 0) {
+      assert.match(changelog, /^## \[0\.11\.0\] - /m);
+      for (const bullet of expected) assert.equal(changelog.split(bullet.line).length - 1, 1, bullet.line);
+      return;
+    }
+    for (const bullet of expected) {
+      const name = `${bullet.id}.${bullet.type}.md`;
+      const body = readFileSync(join(ROOT, 'changelog.d', name), 'utf8').trim();
+      assert.equal(body, bullet.line);
+      assert.equal(/^#{1,6}\s/m.test(body), false);
+    }
+    assert.deepEqual(files.sort(), [...seen].sort());
     const dir = mkdtempSync(join(tmpdir(), 'changelog-migrate-'));
     try {
       mkdirSync(join(dir, 'changelog.d'));

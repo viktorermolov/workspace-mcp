@@ -2,6 +2,7 @@
 
 ### Added
 
+- CI labels pull requests that change existing tests, add a skip or only, or lower coverage. (#196)
 - Agents & roles brings agent status, platform, role and workload together in a dashboard list. (#279)
 - The owner can compensate supported Log entries. MCP adds `rollback_event` and action, actor, and time filters for `changes`. (#264, #209)
 - Owner audit Log records redacted auth, connection, backup, import/export and webhook receipts. The offline audit archive preserves rows before pruning and discloses retained-history gaps; portable exports omit auth receipts. (#265, #209)
