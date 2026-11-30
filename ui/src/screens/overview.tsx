@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { NavigationIcon, WORKSPACE_NAV_ICONS } from '../navigation-icons.tsx';
 import { api, enc } from '../api.ts';
-import { Alert, Button, Card, Empty, Page, Time, useData } from '../ui.tsx';
+import { Alert, Badge, Button, Card, Empty, Page, Time, useData } from '../ui.tsx';
 import './overview.css';
 
 type ActiveStatus = 'open' | 'in_progress' | 'blocked' | 'in_review';
@@ -18,6 +18,8 @@ const ICONS = {
   tasks: 'M6 5H4v16h16V5h-2M8 3h8v4H8zM8 14l3 3 5-6',
   routines: 'M12 7v5l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z',
 } as const;
+const PROJECT_ICON = 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Zm2 2v10h14V8H5Z';
+const ROUTINE_ICON = { play: 'M8 4v16l12-8Z', pause: 'M6 4h4v16H6zm8 0h4v16h-4z' };
 const WORK: { key: ActiveStatus; label: string }[] = [
   { key: 'open', label: 'Open' }, { key: 'in_progress', label: 'In progress' },
   { key: 'blocked', label: 'Blocked' }, { key: 'in_review', label: 'In review' },
@@ -33,7 +35,7 @@ export function OverviewScreen() {
     desktop.addEventListener('change', update);
     return () => desktop.removeEventListener('change', update);
   }, []);
-  const tools = <section aria-labelledby="overview-tools">
+  const tools = <section class="overview-shortcuts" aria-labelledby="overview-tools">
     <h2 id="overview-tools">Tools</h2>
     <nav class="overview-tools" aria-label="Workspace shortcuts">
       <Shortcut href="/tasks" label="Tasks" icon="tasks" description="Tasks &amp; dependencies" />
@@ -41,8 +43,36 @@ export function OverviewScreen() {
       <Shortcut href="/changes?tab=changes" label="Changes" icon="changes" description="Review log" />
     </nav>
   </section>;
+  const activity = data ? (
+    <div class="overview-panels">
+      <Card>
+        <h2>Work status</h2>
+        <ul class="overview-rows">
+          {WORK.map(({ key, label }) => (
+            <li key={key}><a href={`/tasks?status=${key}`}><span class="overview-status"><i class={`overview-dot overview-${key}`} aria-hidden="true" />{label}</span><strong>{data.statuses[key]}</strong></a></li>
+          ))}
+        </ul>
+        {data.totals.open_tasks > 0 && (
+          <div class="overview-breakdown" aria-hidden="true">
+            {WORK.filter(({ key }) => data.statuses[key] > 0).map(({ key }) => (
+              <span key={key} class={`overview-${key}`} style={{ flexGrow: data.statuses[key] }} />
+            ))}
+          </div>
+        )}
+      </Card>
+      <Card>
+        <h2>Needs your attention</h2>
+        {data.attention.reviews + data.attention.changes === 0 ? <Empty>Nothing needs a decision.</Empty> : (
+          <ul class="overview-rows">
+            {data.attention.reviews > 0 && <li><a href="/changes"><span>Pending reviews</span><strong>{data.attention.reviews}</strong></a></li>}
+            {data.attention.changes > 0 && <li><a href="/changes?tab=changes"><span>Unreviewed changes</span><strong>{data.attention.changes}</strong></a></li>}
+          </ul>
+        )}
+      </Card>
+    </div>
+  ) : null;
   return (
-    <Page title="Overview">
+    <Page title="Overview" header="overview">
       {loading ? (
         <div class="overview overview-loading" aria-busy="true" aria-label="Loading overview">
           <div class="overview-counts" aria-hidden="true">
@@ -68,41 +98,32 @@ export function OverviewScreen() {
               <div class="overview-links"><a href="/roles">View roles</a><a href="/tasks">View tasks</a></div>
             </Card>
           )}
-          <div class="overview-panels">
-            <Card>
-              <h2>Work status</h2>
-              <ul class="overview-rows">
-                {WORK.map(({ key, label }) => (
-                  <li key={key}><a href={`/tasks?status=${key}`}><span class="overview-status"><i class={`overview-dot overview-${key}`} aria-hidden="true" />{label}</span><strong>{data.statuses[key]}</strong></a></li>
-                ))}
-              </ul>
-              {data.totals.open_tasks > 0 && (
-                <div class="overview-breakdown" aria-hidden="true">
-                  {WORK.filter(({ key }) => data.statuses[key] > 0).map(({ key }) => (
-                    <span key={key} class={`overview-${key}`} style={{ flexGrow: data.statuses[key] }} />
-                  ))}
-                </div>
-              )}
-            </Card>
-            <Card>
-              <h2>Needs your attention</h2>
-              {data.attention.reviews + data.attention.changes === 0 ? <Empty>Nothing needs a decision.</Empty> : (
-                <ul class="overview-rows">
-                  {data.attention.reviews > 0 && <li><a href="/changes"><span>Pending reviews</span><strong>{data.attention.reviews}</strong></a></li>}
-                  {data.attention.changes > 0 && <li><a href="/changes?tab=changes"><span>Unreviewed changes</span><strong>{data.attention.changes}</strong></a></li>}
-                </ul>
-              )}
-            </Card>
+          {compact && activity}
+          <div class="overview-primary">
             <Card>
               <h2>Project progress</h2>
               {data.projects.length === 0 ? <Empty>No projects yet.</Empty> : (
                 <ul class="overview-rows overview-projects">
-                  {data.projects.map((p) => (
-                    <li key={p.id}><a href={`/projects/${enc(p.id)}`}>
-                      <span>{p.name}</span><span class="muted">{p.open} open · {p.done} done</span>
-                      {p.open + p.done > 0 && <progress aria-label={`${p.name} completion`} value={p.done} max={p.open + p.done} />}
-                    </a></li>
-                  ))}
+                  {data.projects.map((p) => {
+                    const total = p.open + p.done;
+                    return <li key={p.id}>
+                      <a href={`/projects/${enc(p.id)}`}>
+                        <span class="overview-project-icon"><NavigationIcon d={PROJECT_ICON} /></span>
+                        <span class="overview-project-copy">
+                          <strong>{p.name}</strong>
+                          <span class="muted">{p.open} open · {p.done} done</span>
+                        </span>
+                        <span class="overview-chevron" aria-hidden="true">›</span>
+                        <span class="overview-project-bottom">
+                          {total > 0 && <>
+                            <progress aria-label={`${p.name} completion`} value={p.done} max={total} />
+                            <span>{Math.round(p.done / total * 100)}%</span>
+                          </>}
+                          <Badge tone={total > 0 && p.open === 0 ? 'ok' : 'neutral'}>{p.open > 0 ? 'Open tasks' : total > 0 ? 'All done' : 'No tasks'}</Badge>
+                        </span>
+                      </a>
+                    </li>;
+                  })}
                 </ul>
               )}
               {data.totals.projects > data.projects.length && <div class="overview-links"><a href="/projects">View all projects</a></div>}
@@ -111,10 +132,14 @@ export function OverviewScreen() {
               <h2>Routines</h2>
               {data.totals.routines === 0 ? <Empty>No routines yet.</Empty> : (
                 <>
-                  <ul class="overview-rows">
-                    <li><a href="/routines?status=enabled"><span>Active</span><strong>{data.routines.enabled}</strong></a></li>
-                    <li><a href="/routines?status=paused"><span>Paused</span><strong>{data.routines.paused}</strong></a></li>
-                  </ul>
+                  <div class="overview-routine-tiles">
+                    <a href="/routines?status=enabled" class="overview-routine-active">
+                      <span><NavigationIcon d={ROUTINE_ICON.play} /> Active</span><strong>{data.routines.enabled}</strong>
+                    </a>
+                    <a href="/routines?status=paused" class="overview-routine-paused">
+                      <span><NavigationIcon d={ROUTINE_ICON.pause} /> Paused</span><strong>{data.routines.paused}</strong>
+                    </a>
+                  </div>
                   {data.routines.recent_runs.length === 0 ? <p class="muted">No runs recorded yet.</p> : (
                     <>
                       <h3>Last run{data.routines.recent_runs.length > 1 ? "s" : ""}</h3>
@@ -128,8 +153,9 @@ export function OverviewScreen() {
                 </>
               )}
             </Card>
+            {!compact && tools}
           </div>
-          {!compact && tools}
+          {!compact && activity}
         </div>
       ) : null}
     </Page>
@@ -138,9 +164,10 @@ export function OverviewScreen() {
 
 function Count({ href, label, value, icon }: { href: string; label: string; value: number; icon: keyof typeof ICONS }) {
   return (
-    <a class="overview-count" href={href}>
+    <a class={`overview-count overview-metric overview-metric-${icon}`} href={href}>
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d={ICONS[icon]} /></svg>
       <span class="overview-count-copy"><span>{label}</span><strong>{value}</strong></span>
+      <span class="overview-metric-bar" aria-hidden="true" />
     </a>
   );
 }
@@ -154,6 +181,7 @@ function Shortcut({ href, label, icon, description }: { href: string; label: str
         <strong id={labelId}>{label}</strong>
         <span id={`${labelId}-description`}>{description}</span>
       </span>
+      <span class="overview-chevron" aria-hidden="true">›</span>
     </a>
   );
 }

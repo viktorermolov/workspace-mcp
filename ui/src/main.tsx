@@ -1,18 +1,19 @@
-import { NavigationIcon as Icon, WORKSPACE_NAV_ICONS } from './navigation-icons.tsx';
+import { NavigationIcon as Icon, WORKSPACE_NAV_ICONS, SearchIcon } from './navigation-icons.tsx';
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { api, ApiError, post, setUnauthorizedHandler } from './api.ts';
 import { match, navigate, onLinkClick, useLocation } from './router.ts';
 import { applyTheme, ConnectionsScreen, DataScreen, getTheme, GitHubScreen, LogScreen, MoreScreen, PasskeysScreen, WebhooksScreen } from './screens/admin.tsx';
 import { ConsentScreen, LoginScreen, SetupScreen } from './screens/auth.tsx';
-import { DocumentScreen, HistoryScreen, ProjectScreen, ProjectsScreen, RoleScreen, RolesScreen, RulesScreen } from './screens/content.tsx';
+import { DocumentScreen, HistoryScreen, ProjectScreen, ProjectsScreen, RoleScreen, RulesScreen } from './screens/content.tsx';
 import { ReadIndex, ReadItem } from './screens/read.tsx';
 import { ApprovalsScreen, LegacyReviewsRedirect } from './screens/approvals.tsx';
 import { AgentScreen } from './screens/agent.tsx';
+import { AgentsAndRolesScreen } from './screens/agents.tsx';
 import { RoutinesScreen } from './screens/routines.tsx';
 import { OverviewScreen } from './screens/overview.tsx';
 import { MapScreen } from './screens/map.tsx';
-import { SearchIcon, SearchScreen, SearchShortcut } from './screens/search.tsx';
+import { SearchScreen, SearchShortcut } from './screens/search.tsx';
 import { TaskScreen, TasksScreen } from './screens/tasks.tsx';
 import { Alert, Button } from './ui.tsx';
 import { SHELL_ICON } from './shell-icons.ts';
@@ -32,7 +33,8 @@ const ROUTES: Route[] = [
   ['/projects', () => <ProjectsScreen />],
   ['/projects/:id', (p) => <ProjectScreen key={p.id} id={p.id!} />],
   ['/documents/:id', (p) => <DocumentScreen key={p.id} id={p.id!} />],
-  ['/roles', () => <RolesScreen />],
+  ['/agents', () => <AgentsAndRolesScreen />],
+  ['/roles', () => <AgentsAndRolesScreen />],
   ['/roles/:id', (p) => <RoleScreen key={p.id} id={p.id!} />],
   ['/agents/:id', (p) => <AgentScreen key={p.id} id={p.id!} />],
   ['/rules', () => <RulesScreen />],
@@ -58,17 +60,17 @@ const ROUTES: Route[] = [
 ];
 
 type Destination = { href: string; label: string; icon: string; also?: string[] };
-const OVERVIEW: Destination = { href: '/', label: 'Overview', icon: 'M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z' };
+const OVERVIEW: Destination = { href: '/', label: 'Overview', icon: WORKSPACE_NAV_ICONS.overview };
 const TASKS: Destination = { href: '/tasks', label: 'Tasks', icon: WORKSPACE_NAV_ICONS.tasks };
 const ROUTINES: Destination = { href: '/routines', label: 'Routines', icon: WORKSPACE_NAV_ICONS.routines };
 const CHANGES: Destination = { href: '/changes', label: 'Changes', icon: WORKSPACE_NAV_ICONS.changes, also: ['/reviews'] };
-const PROJECTS: Destination = { href: '/projects', label: 'Projects', icon: 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Zm2 2v10h14V8H5Z', also: ['/documents', '/history'] };
-const MORE: Destination = { href: '/more', label: 'More', icon: 'M5 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4Zm7 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4Zm7 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z',
+const PROJECTS: Destination = { href: '/projects', label: 'Projects', icon: WORKSPACE_NAV_ICONS.projects, also: ['/documents', '/history'] };
+const MORE: Destination = { href: '/more', label: 'More', icon: WORKSPACE_NAV_ICONS.more,
   also: ['/map', '/projects', '/documents', '/history', '/roles', '/agents', '/rules', '/read', '/github', '/log', '/connections', '/webhooks', '/data', '/passkeys'] };
 const TABS = [OVERVIEW, TASKS, ROUTINES, CHANGES, MORE];
 const DESKTOP = [OVERVIEW, TASKS, PROJECTS, ROUTINES, CHANGES];
 const GROUPS = [
-  ['Content', [['/roles', 'Roles', SHELL_ICON.roles], ['/rules', 'Working rules', SHELL_ICON.rules],
+  ['Content', [['/agents', 'Agents & roles', WORKSPACE_NAV_ICONS.roles], ['/rules', 'Working rules', SHELL_ICON.rules],
     ['/read', 'Reading', SHELL_ICON.reading]]],
   ['Settings', [['/github', 'GitHub issues', SHELL_ICON.issues], ['/connections', 'Platforms', SHELL_ICON.platforms],
     ['/webhooks', 'Webhooks', SHELL_ICON.webhooks], ['/log', 'Log', SHELL_ICON.log],
@@ -77,6 +79,9 @@ const GROUPS = [
 
 function within(path: string, href: string): boolean {
   return path === href || (href !== '/' && path.startsWith(`${href}/`));
+}
+function groupActive(path: string, href: string): boolean {
+  return within(path, href) || (href === '/agents' && within(path, '/roles'));
 }
 function isActive(path: string, t: Destination): boolean {
   return within(path, t.href) || !!t.also?.some((href) => within(path, href));
@@ -177,8 +182,8 @@ function Shell({ path }: { path: string }) {
             <div key={title}>
               <div class="side-group">{title}</div>
               {entries.map(([href, label, icon]) => (
-                <a key={href} href={href} class={within(path, href) ? 'on' : ''} aria-current={within(path, href) ? 'page' : undefined}>
-                  <Icon d={icon} outlined /> {label}
+                <a key={href} href={href} class={groupActive(path, href) ? 'on' : ''} aria-current={groupActive(path, href) ? 'page' : undefined}>
+                  <Icon d={icon} outlined={href !== '/agents'} /> {label}
                 </a>
               ))}
             </div>

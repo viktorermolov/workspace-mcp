@@ -179,7 +179,7 @@ export function TasksScreen() {
 
   return (
     <Page
-      title="Tasks"
+      title="Tasks" header="tasks"
       actions={
         <Button kind="primary" onClick={() => navigate(`/tasks/new${project ? `?project=${enc(project)}` : ''}`)}>
           New task

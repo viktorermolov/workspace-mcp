@@ -61,6 +61,12 @@ describe('GitHub issues (read-only mirror)', () => {
     const row = get<{ token_enc: string }>(env.svc.db, 'SELECT token_enc FROM github_config')!;
     assert.ok(!row.token_enc.includes(TOKEN), 'token is not stored in plain text');
     assert.ok(!JSON.stringify(await owner.json('/api/owner/github')).includes(TOKEN), 'token is never sent back');
+    const audit = await owner.json('/api/owner/log/latest?entity_type=github');
+    assert.deepEqual(audit.events[0].audit, {
+      before: { connected: false }, after: { connected: true }, irreversible: false,
+    });
+    assert.doesNotMatch(JSON.stringify(audit), new RegExp(TOKEN));
+
   });
 
   it('mirrors issues of selected repositories, skips pull requests, and only reads', async () => {

@@ -76,19 +76,11 @@ interface RoleFull {
   updated_at: string;
 }
 
-export function RolesScreen() {
-  const workload = useWorkload();
+export function RolesList({ workload }: { workload: ReturnType<typeof useWorkload> }) {
   const [archived, setArchived] = useState(false);
   const list = useData(() => searchAll<{ id: string; title: string; snippet: string; updated_at: string; archived?: boolean }>(`/search?type=role${archived ? '&archived=1' : ''}`), [archived]);
   return (
-    <Page
-      title="Roles"
-      actions={
-        <Button kind="primary" onClick={() => navigate('/roles/new')}>
-          New role
-        </Button>
-      }
-    >
+    <>
       <label class="check">
         <input type="checkbox" checked={archived} onChange={(e) => setArchived((e.target as HTMLInputElement).checked)} /> include archived
       </label>
@@ -106,7 +98,7 @@ export function RolesScreen() {
           ))}
         </ul>
       </Loading>
-    </Page>
+    </>
   );
 }
 
@@ -545,7 +537,7 @@ export function ProjectsScreen() {
   const choices = useData(() => api<{ roles: { slug: string; name: string }[] }>('/choices'));
   return (
     <Page
-      title="Projects and documents"
+      title="Projects and documents" header="projects"
       actions={
         <Button kind="primary" onClick={() => navigate('/projects/new')}>
           New project
@@ -1057,6 +1049,7 @@ interface ChangeItem {
   diff: { from: number; to: number; added: number; removed: number; lines: DiffLine[]; truncated: boolean } | null;
 }
 interface Feed {
+  history_pruned_through?: number;
   last_review_event_id: number;
   latest_event_id: number;
   review_up_to: number;
@@ -1172,6 +1165,7 @@ export function ChangesFeedPanel({
       )}
       {!feed.error && feed.loading && !f && <p class="muted" role="status">Loading changes…</p>}
       {!feed.error && <>
+        {f?.history_pruned_through && <Alert kind="info">Some earlier log entries were archived by the server operator. This page lists the retained changes.</Alert>}
         {f && !f.items.length && <Empty>Nothing new since your last review.</Empty>}
         {critical.length > 0 && (
           <>

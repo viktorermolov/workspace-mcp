@@ -42,9 +42,13 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
       const bar = await page.locator('.tabbar').boundingBox();
       expect(toolsBox!.y + toolsBox!.height).toBeLessThan(bar!.y);
     } else {
-      const panels = await page.locator('.overview-panels').boundingBox();
-      expect(toolsBox!.y).toBeGreaterThan(panels!.y + panels!.height);
-
+      const projectTitle = await page.getByRole('heading', { name: 'Project progress' }).boundingBox();
+      const routinesTitle = await page.getByRole('heading', { name: 'Routines', exact: true }).boundingBox();
+      const toolsTitle = await page.getByRole('heading', { name: 'Tools' }).boundingBox();
+      expect(projectTitle!.x).toBeLessThan(routinesTitle!.x);
+      expect(routinesTitle!.x).toBeLessThan(toolsTitle!.x);
+      expect(Math.abs(projectTitle!.y - routinesTitle!.y)).toBeLessThan(2);
+      expect(toolsBox!.y).toBeLessThan(workBox!.y);
       const mark = page.locator('.side-mark rect');
       await expect(mark).toBeVisible();
       expect(await mark.evaluate((el) => getComputedStyle(el).fill)).toBe('rgb(92, 63, 223)');
@@ -66,13 +70,14 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
     const list = page.getByRole('region', { name: 'Routine list' });
     const entry = list.getByRole('link', { name: /Daily build check/ });
     await expect(entry).toBeVisible();
-    const active = entry.getByText('Active', { exact: true });
-    expect(await active.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(121, 215, 169)');
-    const columns = page.locator('.routine-columns');
-    if (phone) await expect(columns).toBeHidden();
+    const table = list.getByRole('table', { name: 'Routines' });
+    const entryRow = phone ? entry : table.getByRole('row', { name: /Daily build check/ });
+    await expect(entryRow.getByText('Active', { exact: true })).toHaveCSS('color', 'rgb(121, 215, 169)');
+    const columns = table.getByRole('columnheader');
+    if (phone) await expect(table).toHaveCount(0);
     else {
-      await expect(columns).toBeVisible();
-      await expect(columns.locator('span')).toHaveText(['Name', 'Role', 'Schedule', 'Status', 'Last run']);
+      await expect(table).toBeVisible();
+      await expect(columns).toHaveText(['Name', 'Role', 'Schedule', 'Status', 'Last run']);
     }
     await checkWidth();
     await entry.click();
@@ -90,6 +95,9 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
     } else {
       await expect(up).toBeHidden();
       await expect(list).toBeVisible();
+      await expect(table).toBeVisible();
+      await expect(entry).toHaveAttribute('aria-current', 'page');
+      await expect(columns).toHaveText(['Name', 'Role', 'Status', 'Last run']);
       await expect(title).toHaveCSS('margin-top', '0px');
       await checkWidth();
     }
@@ -155,14 +163,17 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
         await expect(page.getByRole('heading', { name: heading, exact: true, level: 1 })).toBeVisible();
         if (screen === 'kanban') {
           await page.getByRole('button', { name: 'Kanban', exact: true }).click();
+          if (phone) {
+            await page.getByRole('group', { name: 'Kanban statuses' }).getByRole('button', { name: /^blocked 1$/i }).click();
+          }
           await expect(page.getByRole('region', { name: 'blocked', exact: true }).locator('.status-pill')).toBeVisible();
           await assertContrast('.task-board-lane[aria-label="blocked"] .status-pill', 'body');
           if (phone) await expect(page.getByRole('combobox', { name: 'Status', exact: true })).toHaveCSS('font-size', '16px');
         }
         if (screen === 'routines') {
-          await expect(page.locator('.routine-status .status-pill svg[aria-hidden="true"]').first()).toBeVisible();
-          await assertContrast('.routine-status .badge-ok', 'body');
-          await assertContrast('.routine-status .badge-warn', 'body');
+          await expect(page.locator('.routine-status .status-pill:visible svg[aria-hidden="true"]').first()).toBeVisible();
+          await assertContrast('.routine-status .badge-ok:visible', 'body');
+          await assertContrast('.routine-status .badge-warn:visible', 'body');
           await assertContrast('.routine-layout .btn-primary', 'body');
         }
         if (screen === 'approvals') await assertContrast('.approvals-tabs a[aria-current]', 'body');
@@ -175,7 +186,7 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
         await expect(page.locator(`${nav} a.on`)).toHaveCSS('color', 'rgb(255, 255, 255)');
         if (light && screen === 'routines') {
           await expect(page.locator('.routine-layout .btn-primary').first()).toHaveCSS('background-color', 'rgb(91, 63, 214)');
-          await expect(page.locator('.routine-status .badge-ok').first()).toHaveCSS('color', 'rgb(22, 100, 59)');
+          await expect(page.locator('.routine-status .badge-ok:visible').first()).toHaveCSS('color', 'rgb(22, 100, 59)');
         }
         await checkWidth();
         if (phone) {

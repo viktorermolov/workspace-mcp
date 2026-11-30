@@ -1,5 +1,5 @@
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
-import { addWarning, agentMayTake, assertCanManageAgents, assertMayChangeSoleAgent, isRoleAllowedForConnection, roleByRef } from './access.ts';
+import { addWarning, agentMayTake, assertCanManageAgents, assertMayChangeSoleAgent, isRoleAllowedForConnection, roleByRef, soleAgent } from './access.ts';
 import { checkLen, checkRev, DomainError, idempotent, invalid, LIMITS, newId, notFound, recordEvent, slugify, type Actor } from './core.ts';
 
 /**
@@ -171,8 +171,9 @@ function endSoleAgent(db: DB, actor: Actor, clientId: string | null) {
   const c = get<{ sole_agent: number }>(db, 'SELECT sole_agent FROM connection WHERE client_id = ? AND member_id = ?', clientId, actor.memberId);
   if (c?.sole_agent !== 1) return [];
   assertMayChangeSoleAgent(db, actor, clientId);
+  const priorAgent = soleAgent(db, clientId)?.id;
   run(db, 'UPDATE connection SET sole_agent = 0 WHERE client_id = ?', clientId);
-  return [{ platform_id: clientId, before: { sole_agent: true }, after: { sole_agent: false } }];
+  return [{ platform_id: clientId, before: { sole_agent: true, ...(priorAgent ? { agent_id: priorAgent } : {}) }, after: { sole_agent: false } }];
 }
 
 function setRoles(db: DB, agentId: string, roles: { id: string }[]): void {
@@ -185,10 +186,7 @@ function setRoles(db: DB, agentId: string, roles: { id: string }[]): void {
  * it cannot be changed, and the slug of a removed agent that has history is not given to a new one (#141).
  */
 function slugHasHistory(db: DB, memberId: string, slug: string): boolean {
-  return (
-    !!get(db, 'SELECT 1 FROM event WHERE member_id = ? AND agent = ? LIMIT 1', memberId, slug) ||
-    !!get(db, 'SELECT 1 FROM checkpoint WHERE member_id = ? AND agent = ? LIMIT 1', memberId, slug)
-  );
+  return !!get(db, 'SELECT 1 FROM agent_slug_history WHERE member_id = ? AND slug = ? LIMIT 1', memberId, slug);
 }
 
 const slugTaken = (db: DB, memberId: string, slug: string) => !!findAgent(db, memberId, slug) || slugHasHistory(db, memberId, slug);
@@ -207,7 +205,7 @@ function freeSlug(db: DB, memberId: string, name: string): string {
   throw new DomainError('conflict', `could not find a free slug for "${name}"; pass slug`);
 }
 
-export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput) {
+export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: { reverts_event_id: number }) {
   assertCanManageAgents(db, actor);
   checkLen('name', input.name, LIMITS.title);
   if (input.slug !== undefined && !/^[a-z0-9][a-z0-9-]{0,59}$/.test(input.slug)) throw invalid('slug must be lowercase letters, digits and dashes (max 60)');
@@ -317,13 +315,14 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput) {
       roles: view.roles.map((r) => r.slug),
       before,
       after, ...(sideEffects.length ? { platform_side_effects: sideEffects } : {}),
+      ...audit,
     });
     return view;
   });
 }
 
 /** Soft-archive or restore an agent. Hidden from start and routing while archived; slug and history are kept. */
-export function setAgentArchived(db: DB, actor: Actor, ref: string, archived: boolean) {
+export function setAgentArchived(db: DB, actor: Actor, ref: string, archived: boolean, audit?: { reverts_event_id: number }) {
   assertCanManageAgents(db, actor);
   return tx(db, () => {
     const a = requireAgent(db, actor.memberId, ref);
@@ -352,6 +351,7 @@ export function setAgentArchived(db: DB, actor: Actor, ref: string, archived: bo
       roles: view.roles.map((r) => r.slug),
       before,
       after, ...(sideEffects.length ? { platform_side_effects: sideEffects } : {}),
+      ...audit,
     });
     return view;
   });

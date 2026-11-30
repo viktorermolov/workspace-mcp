@@ -691,6 +691,114 @@ CREATE UNIQUE INDEX IF NOT EXISTS connection_pending_bind_incoming
 ALTER TABLE agent ADD COLUMN archived_at TEXT;
 `,
   },
+  {
+    id: 18,
+    name: 'audit-retention-cursor',
+    sql: `
+ALTER TABLE member ADD COLUMN event_pruned_through INTEGER NOT NULL DEFAULT 0;
+`,
+  },
+  {
+    id: 19,
+    name: 'agent-slug-history',
+    sql: `
+CREATE TABLE agent_slug_history (
+  member_id TEXT NOT NULL REFERENCES member(id),
+  slug TEXT NOT NULL,
+  PRIMARY KEY (member_id, slug)
+) WITHOUT ROWID;
+
+INSERT INTO agent_slug_history (member_id, slug)
+SELECT member_id, agent FROM event WHERE agent IS NOT NULL
+UNION
+SELECT member_id, agent FROM checkpoint WHERE agent IS NOT NULL;
+
+-- Also covers portable v1 imports that predate the explicit history table.
+CREATE TRIGGER agent_slug_history_from_event AFTER INSERT ON event WHEN NEW.agent IS NOT NULL
+BEGIN
+  INSERT OR IGNORE INTO agent_slug_history (member_id, slug) VALUES (NEW.member_id, NEW.agent);
+END;
+
+CREATE TRIGGER agent_slug_history_from_checkpoint AFTER INSERT ON checkpoint WHEN NEW.agent IS NOT NULL
+BEGIN
+  INSERT OR IGNORE INTO agent_slug_history (member_id, slug) VALUES (NEW.member_id, NEW.agent);
+END;
+`,
+  },
+  {
+    id: 20,
+    name: 'task-notice-facts',
+    sql: `
+ALTER TABLE task ADD COLUMN creator_agent TEXT;
+ALTER TABLE task ADD COLUMN creator_event_seen INTEGER NOT NULL DEFAULT 0 CHECK (creator_event_seen IN (0,1));
+ALTER TABLE task ADD COLUMN closure_notice_recorded INTEGER NOT NULL DEFAULT 0 CHECK (closure_notice_recorded IN (0,1));
+
+WITH first_creation AS (
+  SELECT e.entity_id AS task_id, min(e.id) AS id FROM event e
+  JOIN task t ON t.id = e.entity_id AND t.member_id = e.member_id
+  WHERE e.entity_type = 'task' AND e.action = 'task.created' GROUP BY e.entity_id
+)
+UPDATE task SET creator_event_seen = 1,
+  creator_agent = (SELECT e.agent FROM first_creation c JOIN event e ON e.id = c.id WHERE c.task_id = task.id)
+WHERE id IN (SELECT task_id FROM first_creation);
+
+UPDATE task SET closure_notice_recorded = 1 WHERE id IN (
+  SELECT e.entity_id FROM event e JOIN task t ON t.id = e.entity_id AND t.member_id = e.member_id
+  WHERE e.entity_type = 'task' AND e.action = 'task.closed'
+);
+
+-- The first creation may have no agent; a later event may not fill in a different identity.
+-- These triggers also rebuild the facts when importing an older portable workspace.
+CREATE TRIGGER task_creator_fact_from_event AFTER INSERT ON event
+WHEN NEW.entity_type = 'task' AND NEW.action = 'task.created'
+BEGIN
+  UPDATE task SET creator_agent = NEW.agent, creator_event_seen = 1
+    WHERE id = NEW.entity_id AND member_id = NEW.member_id AND creator_event_seen = 0;
+END;
+
+CREATE TRIGGER task_closure_fact_from_event AFTER INSERT ON event
+WHEN NEW.entity_type = 'task' AND NEW.action = 'task.closed'
+BEGIN
+  UPDATE task SET closure_notice_recorded = 1
+    WHERE id = NEW.entity_id AND member_id = NEW.member_id AND closure_notice_recorded = 0;
+END;
+`,
+  },
+  {
+    id: 21,
+    name: 'connection-activity-facts',
+    sql: `
+CREATE TABLE connection_activity_fact (
+  member_id TEXT NOT NULL REFERENCES member(id),
+  kind TEXT NOT NULL CHECK (kind IN ('platform', 'agent_id', 'agent_slug')),
+  ref TEXT NOT NULL,
+  PRIMARY KEY (member_id, kind, ref)
+) WITHOUT ROWID;
+
+INSERT INTO connection_activity_fact (member_id, kind, ref)
+SELECT member_id, 'platform', connection_id FROM event WHERE action <> 'connection.approved' AND connection_id IS NOT NULL
+UNION
+SELECT member_id, 'platform', entity_id FROM event WHERE action <> 'connection.approved' AND entity_type = 'connection' AND entity_id IS NOT NULL
+UNION
+SELECT member_id, 'agent_id', entity_id FROM event WHERE action <> 'connection.approved' AND entity_type = 'agent' AND entity_id IS NOT NULL
+UNION
+SELECT member_id, 'agent_slug', agent FROM event WHERE action <> 'connection.approved' AND agent IS NOT NULL AND trim(agent) <> '';
+
+CREATE TRIGGER connection_activity_fact_from_event AFTER INSERT ON event
+WHEN NEW.action <> 'connection.approved'
+BEGIN
+  INSERT INTO connection_activity_fact (member_id, kind, ref)
+    SELECT NEW.member_id, 'platform', NEW.connection_id WHERE NEW.connection_id IS NOT NULL
+    UNION
+    SELECT NEW.member_id, 'platform', NEW.entity_id WHERE NEW.entity_type = 'connection' AND NEW.entity_id IS NOT NULL
+    UNION
+    SELECT NEW.member_id, 'agent_id', NEW.entity_id WHERE NEW.entity_type = 'agent' AND NEW.entity_id IS NOT NULL
+    UNION
+    SELECT NEW.member_id, 'agent_slug', NEW.agent WHERE NEW.agent IS NOT NULL AND trim(NEW.agent) <> ''
+    ON CONFLICT (member_id, kind, ref) DO NOTHING;
+END;
+`,
+  },
   // #48: optional owner-defined role bindings. Keep these separate to avoid
   // circular import dependencies between roles, projects and agents.
   {
@@ -705,6 +813,91 @@ CREATE TABLE role_binding (
 );
 CREATE INDEX role_binding_project ON role_binding (project_id);
 CREATE INDEX role_binding_agent ON role_binding (agent_id);
+`,
+  },
+  {
+    // 22 is used by the role-binding migration in #255.
+    id: 23,
+    name: 'connection-role-observation-facts',
+    sql: `
+CREATE TABLE connection_role_observation (
+  client_id TEXT NOT NULL REFERENCES connection(client_id) ON DELETE CASCADE,
+  role_id TEXT NOT NULL REFERENCES role(id) ON DELETE CASCADE,
+  PRIMARY KEY (client_id, role_id)
+) WITHOUT ROWID;
+CREATE INDEX connection_role_observation_by_role ON connection_role_observation (role_id);
+
+WITH observed AS (
+  ${['event', 'version', 'task_comment', 'checkpoint'].map((table) =>
+    `SELECT member_id, connection_id, claimed_role FROM ${table} WHERE connection_id IS NOT NULL AND claimed_role IS NOT NULL`
+  ).join(' UNION ALL ')}
+)
+INSERT OR IGNORE INTO connection_role_observation (client_id, role_id)
+SELECT c.client_id, r.id FROM observed o
+JOIN connection c ON c.client_id = o.connection_id AND c.member_id = o.member_id
+JOIN role r ON r.member_id = o.member_id AND (r.id = o.claimed_role OR r.slug = o.claimed_role);
+
+${['event', 'version', 'task_comment', 'checkpoint'].map((table) => `
+CREATE TRIGGER connection_role_observation_from_${table} AFTER INSERT ON ${table}
+WHEN NEW.claimed_role IS NOT NULL AND NEW.connection_id IS NOT NULL
+BEGIN
+  INSERT OR IGNORE INTO connection_role_observation (client_id, role_id)
+  SELECT c.client_id, r.id FROM connection c
+  JOIN role r ON r.member_id = NEW.member_id AND (r.id = NEW.claimed_role OR r.slug = NEW.claimed_role)
+  WHERE c.client_id = NEW.connection_id AND c.member_id = NEW.member_id;
+END;
+`).join('')}
+`,
+  },
+  {
+    id: 24,
+    name: 'closed-task-inbox-notices',
+    sql: `
+CREATE TABLE closed_task_inbox_notice (
+  member_id TEXT NOT NULL REFERENCES member(id),
+  id INTEGER NOT NULL,
+  entity_id TEXT NOT NULL,
+  action TEXT NOT NULL CHECK (action IN ('task.closed','task.commented')),
+  at TEXT NOT NULL,
+  actor_kind TEXT NOT NULL,
+  connection_id TEXT,
+  connection_name TEXT,
+  claimed_role TEXT,
+  agent TEXT,
+  data TEXT NOT NULL,
+  PRIMARY KEY (member_id, id)
+) WITHOUT ROWID;
+
+-- Equivalent to the existing 500-notice scan at start. No task or comment body is copied.
+WITH ranked AS (
+  SELECT *, row_number() OVER (PARTITION BY member_id ORDER BY id DESC) AS recent
+  FROM event
+  WHERE entity_type = 'task' AND entity_id IS NOT NULL AND json_valid(data)
+    AND (action = 'task.closed' OR (action = 'task.commented' AND json_extract(data, '$.on_closed_task') = 1))
+)
+INSERT INTO closed_task_inbox_notice
+  (member_id, id, entity_id, action, at, actor_kind, connection_id, connection_name, claimed_role, agent, data)
+SELECT member_id, id, entity_id, action, at, actor_kind, connection_id, connection_name, claimed_role, agent,
+  json_object('status', json_extract(data, '$.status'), 'comment_id', json_extract(data, '$.comment_id'),
+              'creator', json_extract(data, '$.creator'), 'assignee', json_extract(data, '$.assignee'))
+FROM ranked WHERE recent <= 500;
+
+-- Portable legacy event import also rebuilds the projection with its rebased event IDs.
+CREATE TRIGGER closed_task_inbox_from_event AFTER INSERT ON event
+WHEN NEW.entity_type = 'task' AND NEW.entity_id IS NOT NULL AND json_valid(NEW.data)
+  AND (NEW.action = 'task.closed' OR (NEW.action = 'task.commented' AND json_extract(NEW.data, '$.on_closed_task') = 1))
+BEGIN
+  INSERT INTO closed_task_inbox_notice
+    (member_id, id, entity_id, action, at, actor_kind, connection_id, connection_name, claimed_role, agent, data)
+  VALUES (NEW.member_id, NEW.id, NEW.entity_id, NEW.action, NEW.at, NEW.actor_kind, NEW.connection_id, NEW.connection_name, NEW.claimed_role, NEW.agent,
+    json_object('status', json_extract(NEW.data, '$.status'), 'comment_id', json_extract(NEW.data, '$.comment_id'),
+                'creator', json_extract(NEW.data, '$.creator'), 'assignee', json_extract(NEW.data, '$.assignee')));
+
+  DELETE FROM closed_task_inbox_notice
+  WHERE member_id = NEW.member_id AND id < (
+    SELECT id FROM closed_task_inbox_notice WHERE member_id = NEW.member_id ORDER BY id DESC LIMIT 1 OFFSET 499
+  );
+END;
 `,
   },
 ];
