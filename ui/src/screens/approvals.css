@@ -7,6 +7,7 @@
 .approvals-skeleton { display: grid; gap: .75rem; }
 .approvals-skeleton span { display: block; height: 3.5rem; border-radius: .4rem; background: var(--surface-2); }
 .approvals .review-compact { padding: .65rem .75rem; gap: .3rem; background: var(--surface); }
+.review-compact a.review-target { display: flex; align-items: center; min-height: 44px; }
 .review-compact .review-target { font-weight: 650; }
 .review-compact .review-truncated {
   display: -webkit-box;

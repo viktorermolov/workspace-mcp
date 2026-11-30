@@ -2,7 +2,7 @@ import { Segments } from '../segments.tsx';
 import { useState } from 'preact/hooks';
 import { api, ApiError, enc, post } from '../api.ts';
 import { navigate, useLocation } from '../router.ts';
-import { Alert, Badge, Button, Card, Empty, Field, Page, Time, useAction, useData } from '../ui.tsx';
+import { Alert, Button, Card, Empty, Field, Page, StatusPill, Time, useAction, useData } from '../ui.tsx';
 import { RoutineItem } from './content.tsx';
 import './routines.css';
 
@@ -232,9 +232,9 @@ export function RoutinesScreen({ id }: { id?: string }) {
 function RoutineStatusBadge({ status, archived }: { status: RoutineStatus; archived?: boolean }) {
   return (
     <span class="routine-status">
-      <Badge tone={archived ? 'neutral' : status === 'paused' ? 'warn' : 'ok'}>
+      <StatusPill tone={archived ? 'neutral' : status === 'paused' ? 'warn' : 'ok'} icon={archived ? 'archived' : status === 'paused' ? 'pause' : 'play'}>
         {archived ? 'Archived' : statusLabel(status)}
-      </Badge>
+      </StatusPill>
     </span>
   );
 }

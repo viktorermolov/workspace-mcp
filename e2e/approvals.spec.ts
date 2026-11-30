@@ -57,7 +57,9 @@ test('Approvals preserves legacy review links and owner decisions across separat
     expect(await segments.locator('.segment').evaluateAll((nodes) =>
       new Set(nodes.map((node) => node.getBoundingClientRect().y)).size)).toBe(1);
     if (phone) expect(await segments.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
-    await expect(card.getByRole('link', { name: 'Writer' })).toHaveAttribute('href', `/read/role/${role.id}`);
+    const reviewTarget = card.getByRole('link', { name: 'Writer' });
+    await expect(reviewTarget).toHaveAttribute('href', `/read/role/${role.id}`);
+    if (phone) expect((await reviewTarget.boundingBox())?.height).toBeGreaterThanOrEqual(44);
 
     const reply = card.getByRole('textbox', { name: 'Reply' });
     await expect(reply).toHaveCount(0);

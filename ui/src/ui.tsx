@@ -145,6 +145,36 @@ export function Badge({ children, tone = 'neutral' }: { children: ComponentChild
   return <span class={`badge badge-${tone}`}>{children}</span>;
 }
 
+const STATUS_ICON = {
+  dot: 'M8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z',
+  play: 'M5 3l8 5-8 5Z',
+  pause: 'M6 3v10M10 3v10',
+  alert: 'M8 3v6m0 3v1',
+  check: 'm3 8 3 3 7-7',
+  archived: 'M3 5h10M4 5v8h8V5M6 8h4',
+} as const;
+
+export function StatusPill({ children, tone = 'neutral', icon = 'dot' }: {
+  children: ComponentChildren;
+  tone?: Parameters<typeof Badge>[0]['tone'];
+  icon?: keyof typeof STATUS_ICON;
+}) {
+  return (
+    <span class={`badge status-pill badge-${tone}`}>
+      <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+        <path d={STATUS_ICON[icon]} />
+      </svg>
+      {children}
+    </span>
+  );
+}
+
+export function TaskStatusPill({ status }: { status: string }) {
+  const icon = status === 'blocked' ? 'alert' : status === 'done' ? 'check'
+    : status === 'cancelled' ? 'archived' : status === 'in_progress' ? 'play' : 'dot';
+  return <StatusPill tone={STATUS_TONE[status]} icon={icon}>{label(status)}</StatusPill>;
+}
+
 export interface DiffLine {
   op: '+' | '-' | ' ' | '…' | string;
   text: string;

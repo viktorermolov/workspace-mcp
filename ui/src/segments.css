@@ -27,9 +27,9 @@
   cursor: pointer;
 }
 .segments .segment:is([aria-current='page'], [aria-pressed='true']) {
-  background: var(--accent);
+  background: var(--segment-active-bg);
   border-color: var(--accent);
-  color: var(--accent-text);
+  color: var(--segment-active-text);
   font-weight: 600;
 }
 .segments .segment:focus-visible { outline-offset: -3px; }
