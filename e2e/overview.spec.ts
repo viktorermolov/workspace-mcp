@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
+import { createReviewComment } from '../src/domain/reviews.ts';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
 test('Overview shows loading, explains errors and retries to the real empty workspace', async ({ page, context }, info) => {
@@ -54,13 +55,13 @@ test('Overview shows loading, explains errors and retries to the real empty work
   }
 });
 
-test('Overview shows real project progress and routine links set the actual list filter', async ({ page, context }, info) => {
+test('Overview progress, routine links and shared workspace page headers', async ({ page, context }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
   try {
     const owner = (await registerOwner(server)).browser;
-    await owner.json('/api/owner/roles', { json: { name: 'Operator', slug: 'operator' } });
+    await owner.json('/api/owner/roles', { json: { name: 'Operator', slug: 'operator', instruction: 'Check the release checklist.' } });
     await owner.json('/api/owner/routines', { json: { name: 'Active routine example', role: 'operator', schedule: 'Weekdays', status: 'enabled' } });
     const paused = await owner.json<{ id: string }>('/api/owner/routines', { json: { name: 'Paused routine example', role: 'operator', schedule: 'Weekends', status: 'paused' } });
     const project = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Workspace dashboard', slug: 'workspace-dashboard' } });
@@ -135,6 +136,71 @@ test('Overview shows real project progress and routine links set the actual list
     await expect(page).toHaveURL(`${server.base}/routines`);
     await expect(activeRow).toBeVisible();
     await expect(pausedRow).toBeVisible();
+
+    const { member_id: memberId } = await owner.json<{ member_id: string }>('/api/owner/me');
+    const { id: roleId } = await owner.json<{ id: string }>('/api/owner/entity/role/operator');
+    await owner.json('/api/owner/projects', { json: { name: 'Atlas', focus: 'Prepare the next release' } });
+    await owner.json('/api/owner/tasks', { json: { title: 'Check the synthetic preview', project: 'atlas', role: 'operator' } });
+    createReviewComment(server.svc.db, { kind: 'owner', memberId }, { target_type: 'role', target_id: roleId, field: 'instruction', body: 'Confirm the checklist.' });
+
+    for (const theme of ['dark', 'light']) {
+      await page.evaluate((theme) => localStorage.setItem('theme', theme), theme);
+      for (const [path, title, action, navHref] of [
+        ['/', 'Overview', '', '/'], ['/tasks', 'Tasks', 'New task', '/tasks'],
+        ['/projects', 'Projects and documents', 'New project', '/projects'],
+        ['/routines', 'Routines', 'New routine', '/routines'],
+        ['/changes', 'Approvals', '', '/changes'], ['/roles', 'Agents & roles', 'New role', '/agents'],
+        ['/agents', 'Agents & roles', '', '/agents'],
+        ['/search', 'Search', '', '/search'],
+      ]) {
+        await page.goto(server.base + path);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        const header = page.locator('main .page-head-featured');
+        const heading = header.getByRole('heading', { name: title, exact: true, level: 1 });
+        await expect(heading).toBeVisible();
+        await expect(page.locator('main h1')).toHaveCount(1);
+        await expect(heading).toHaveCSS('font-size', phone ? '24px' : '28px');
+        const icon = header.locator('.page-icon');
+        const tile = (await icon.boundingBox())!;
+        expect(tile.width).toBe(phone ? 40 : 44);
+        expect(tile.height).toBe(tile.width);
+        await expect(icon.locator('svg')).toHaveAttribute('aria-hidden', 'true');
+        if (!phone) {
+          const navIcon = page.locator(`.sidebar a[href="${navHref}"] svg`).last();
+          expect(await icon.locator('svg').innerHTML()).toBe(await navIcon.innerHTML());
+        }
+        const copy = header.locator('.page-subtitle');
+        await expect(copy).toBeVisible();
+        const { lines, contrast } = await copy.evaluate((el) => {
+          const lum = (color: string) => color.match(/\d+(?:\.\d+)?/g)!.slice(0, 3).map((n) => Number(n) / 255)
+            .map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+            .reduce((out, v, i) => out + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+          const style = getComputedStyle(el);
+          const low = lum(style.color), bg = lum(getComputedStyle(document.body).backgroundColor);
+          return { lines: el.getBoundingClientRect().height / parseFloat(style.lineHeight), contrast: (Math.max(low, bg) + .05) / (Math.min(low, bg) + .05) };
+        });
+        expect(lines).toBeLessThanOrEqual(2.01);
+        expect(contrast).toBeGreaterThanOrEqual(4.5);
+        if (action) {
+          const controls = header.locator('.page-actions');
+          await expect(controls.getByText(action, { exact: true })).toBeVisible();
+          const bounds = (await controls.boundingBox())!;
+          const parent = (await header.boundingBox())!;
+          expect(bounds.height).toBeGreaterThanOrEqual(44);
+          expect(Math.abs(bounds.x + bounds.width - parent.x - parent.width)).toBeLessThanOrEqual(1);
+        }
+        if (phone && path === '/search') await expect(page.getByRole('searchbox')).toHaveCSS('font-size', '16px');
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+        if (phone) {
+          const tab = (await page.locator('.tabbar').boundingBox())!;
+          expect(Math.abs(tab.y + tab.height - 812)).toBeLessThanOrEqual(1);
+        }
+        if (process.env.HEADER_CAPTURE === '1') {
+          const screen = path === '/' ? 'overview' : path.slice(1);
+          await page.screenshot({ path: `docs/screenshots/271/${screen}-${info.project.name}-${theme}.png`, fullPage: false });
+        }
+      }
+    }
   } finally {
     await server.close();
   }

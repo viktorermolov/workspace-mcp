@@ -1,4 +1,4 @@
-import { NavigationIcon as Icon, WORKSPACE_NAV_ICONS } from './navigation-icons.tsx';
+import { NavigationIcon as Icon, WORKSPACE_NAV_ICONS, SearchIcon } from './navigation-icons.tsx';
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { api, ApiError, post, setUnauthorizedHandler } from './api.ts';
@@ -13,7 +13,7 @@ import { AgentsAndRolesScreen } from './screens/agents.tsx';
 import { RoutinesScreen } from './screens/routines.tsx';
 import { OverviewScreen } from './screens/overview.tsx';
 import { MapScreen } from './screens/map.tsx';
-import { SearchIcon, SearchScreen, SearchShortcut } from './screens/search.tsx';
+import { SearchScreen, SearchShortcut } from './screens/search.tsx';
 import { TaskScreen, TasksScreen } from './screens/tasks.tsx';
 import { Alert, Button } from './ui.tsx';
 import './styles.css';
@@ -59,12 +59,12 @@ const ROUTES: Route[] = [
 ];
 
 type Destination = { href: string; label: string; icon: string; also?: string[] };
-const OVERVIEW: Destination = { href: '/', label: 'Overview', icon: 'M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z' };
+const OVERVIEW: Destination = { href: '/', label: 'Overview', icon: WORKSPACE_NAV_ICONS.overview };
 const TASKS: Destination = { href: '/tasks', label: 'Tasks', icon: WORKSPACE_NAV_ICONS.tasks };
 const ROUTINES: Destination = { href: '/routines', label: 'Routines', icon: WORKSPACE_NAV_ICONS.routines };
 const CHANGES: Destination = { href: '/changes', label: 'Changes', icon: WORKSPACE_NAV_ICONS.changes, also: ['/reviews'] };
-const PROJECTS: Destination = { href: '/projects', label: 'Projects', icon: 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Zm2 2v10h14V8H5Z', also: ['/documents', '/history'] };
-const MORE: Destination = { href: '/more', label: 'More', icon: 'M5 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4Zm7 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4Zm7 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z',
+const PROJECTS: Destination = { href: '/projects', label: 'Projects', icon: WORKSPACE_NAV_ICONS.projects, also: ['/documents', '/history'] };
+const MORE: Destination = { href: '/more', label: 'More', icon: WORKSPACE_NAV_ICONS.more,
   also: ['/map', '/projects', '/documents', '/history', '/roles', '/agents', '/rules', '/read', '/github', '/log', '/connections', '/webhooks', '/data', '/passkeys'] };
 const TABS = [OVERVIEW, TASKS, ROUTINES, CHANGES, MORE];
 const DESKTOP = [OVERVIEW, TASKS, PROJECTS, ROUTINES, CHANGES];
@@ -175,7 +175,7 @@ function Shell({ path }: { path: string }) {
           <div key={title}>
             <div class="side-group">{title}</div>
             {entries.map(([href, label]) => (
-              <a key={href} href={href} class={groupActive(path, href) ? 'on' : ''} aria-current={groupActive(path, href) ? 'page' : undefined}>{label}</a>
+              <a key={href} href={href} class={groupActive(path, href) ? 'on' : ''} aria-current={groupActive(path, href) ? 'page' : undefined}>{href === '/agents' && <Icon d={WORKSPACE_NAV_ICONS.roles} />}{label}</a>
             ))}
           </div>
         ))}

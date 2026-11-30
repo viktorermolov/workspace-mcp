@@ -537,7 +537,7 @@ export function ProjectsScreen() {
   const choices = useData(() => api<{ roles: { slug: string; name: string }[] }>('/choices'));
   return (
     <Page
-      title="Projects and documents"
+      title="Projects and documents" header="projects"
       actions={
         <Button kind="primary" onClick={() => navigate('/projects/new')}>
           New project

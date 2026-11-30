@@ -24,7 +24,7 @@ export function AgentsAndRolesScreen() {
   const agents = useData(() => api<{ agents: AgentItem[] }>('/agents'));
   const roles = useData(() => api<{ roles: unknown[] }>('/choices'));
   const workload = useWorkload();
-  return <Page title="Agents & roles" actions={rolesTab ? <a class="btn btn-primary" href="/roles/new">New role</a> : undefined}>
+  return <Page title="Agents & roles" header="roles" actions={rolesTab ? <a class="btn btn-primary" href="/roles/new">New role</a> : undefined}>
     <nav class="segmented agent-roster-tabs" aria-label="Roster view">
       <a href="/agents" class={rolesTab ? undefined : 'on'} aria-current={rolesTab ? undefined : 'page'}>
         Agents{agents.data && <span class="agent-roster-count">{agents.data.agents.length}</span>}

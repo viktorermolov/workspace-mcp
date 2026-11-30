@@ -347,6 +347,20 @@ code.big {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.page-head-featured { gap: 12px; margin-bottom: 16px; }
+.page-title-group { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; }
+.page-title-group > div { min-width: 0; }
+.page-head-featured h1 { font-size: 24px; line-height: 1.15; margin: 0; }
+.page-subtitle { color: var(--muted); margin: 3px 0 0; line-height: 1.25; font-size: .875rem; overflow-wrap: anywhere; }
+.page-icon { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 10px; background: var(--accent-soft); color: var(--accent-ink, var(--accent)); }
+.page-head-featured .page-actions { margin-left: auto; }
+@media (min-width: 900px) {
+  .page-head-featured h1 { font-size: 28px; }
+  .page-icon { width: 44px; height: 44px; }
+}
+@media (max-width: 540px) {
+  .page-title-group { flex-basis: 100%; }
+}
 .page-actions {
   display: flex;
   gap: 8px;

@@ -1,3 +1,4 @@
+import { NavigationIcon, WORKSPACE_NAV_ICONS, SearchIcon } from './navigation-icons.tsx';
 import type { ButtonHTMLAttributes, ComponentChildren } from 'preact';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { ApiError, post } from './api.ts';
@@ -79,19 +80,38 @@ export function Time({ at }: { at: string | null | undefined }) {
   );
 }
 
-export function Page({ title, actions, children, back }: { title: string; actions?: ComponentChildren; children: ComponentChildren; back?: string }) {
+const HEADER_SUBTITLE = {
+  overview: 'Your workspace at a glance',
+  tasks: 'One list of tasks across projects',
+  projects: 'Projects and their documents',
+  routines: 'Recurring processes and automation',
+  changes: 'Reviews and changes that need your input',
+  roles: 'Browse workspace agents and roles',
+  search: 'Find items across your workspace',
+} as const;
+
+export function Page({ title, actions, children, back, header }: {
+  title: string; actions?: ComponentChildren; children: ComponentChildren; back?: string; header?: keyof typeof HEADER_SUBTITLE;
+}) {
   useEffect(() => {
     document.title = `${title} · Workspace`;
   }, [title]);
   return (
     <section class="page">
-      <header class="page-head">
+      <header class={`page-head${header ? ' page-head-featured' : ''}`}>
         {back && (
           <a class="back" href={back} aria-label="Back">
             ‹
           </a>
         )}
-        <h1>{title}</h1>
+        {header
+          ? <div class="page-title-group">
+              <span class="page-icon">{header === 'search'
+                ? <SearchIcon />
+                : <NavigationIcon d={WORKSPACE_NAV_ICONS[header]} />}</span>
+              <div><h1>{title}</h1><p class="page-subtitle">{HEADER_SUBTITLE[header]}</p></div>
+            </div>
+          : <h1>{title}</h1>}
         {actions && <div class="page-actions">{actions}</div>}
       </header>
       {children}
