@@ -398,6 +398,11 @@ const AUDIT_FIELDS: Record<string, readonly string[]> = {
   'oauth.token_refreshed': ['grant'],
   'oauth.revocation_requested': ['accepted'],
   'connection.renamed': ['name'],
+  'connection.settings_updated': ['name', 'sole_agent'],
+  'agent.created': ['name', 'platform', 'state'],
+  'agent.updated': ['name', 'platform', 'state'],
+  'agent.archived': ['name', 'platform', 'state'],
+  'agent.restored': ['name', 'platform', 'state'],
   'connection.sole_agent_updated': ['sole_agent'],
   'connection.roles_updated': ['confirmed', 'role_count'],
   'connection.roles_confirmed': ['confirmed', 'role_count'],
@@ -441,6 +446,10 @@ export function ownerAuditPage(db: DB, memberId: string, before: number, limit: 
     SELECT id, at, actor_kind, connection_name, claimed_role, agent, entity_type, entity_id, action, summary, data
     FROM event WHERE ${clauses.join(' AND ')} ORDER BY id DESC LIMIT ?
   `, ...args, limit).map(parseEvent);
+  const roleListActions = ['connection.roles_updated', 'connection.roles_confirmed'];
+  const roleSlugs = rows.some((r) => roleListActions.includes(r.action))
+    ? new Map(all<{ id: string; slug: string }>(db, 'SELECT id, slug FROM role WHERE member_id = ?', memberId).map((r) => [r.id, r.slug]))
+    : new Map<string, string>();
   const events = rows.map(({ data, connection_id: _connection, member_id: _member, ...r }) => {
     const keys = Object.hasOwn(AUDIT_FIELDS, r.action) ? AUDIT_FIELDS[r.action] : undefined;
     const audit = (key: 'before' | 'after') => {
@@ -456,14 +465,23 @@ export function ownerAuditPage(db: DB, memberId: string, before: number, limit: 
     };
     const before = audit('before');
     const after = audit('after');
+    const roleCounts = (key: 'before' | 'after') => {
+      const fields = key === 'before' ? before : after;
+      const roles = (data[key] as { role_ids?: unknown } | undefined)?.role_ids;
+      const confirmed = (data[key] as { confirmed?: unknown } | undefined)?.confirmed;
+      return Array.isArray(roles) && typeof confirmed === 'boolean'
+        ? { ...fields, role_count: roles.length, roles: roles.slice(0, 20).map((id) => roleSlugs.get(id) ?? '(unavailable)') }
+        : fields;
+    };
+    const allowList = roleListActions.includes(r.action);
     const item = { ...r, data };
     const rollback = auditEntryCanRollback(item);
     const task = rollback && r.action === 'task.updated' ? data.changes as Record<string, { from: unknown; to: unknown }> : undefined;
     const agent = rollback && r.action === 'agent.updated';
     const displayBefore = task ? Object.fromEntries(Object.entries(task).map(([k, v]) => [k, v.from]))
-      : agent ? { roles: (data.before as { roles: string[] }).roles } : before;
+      : agent ? { ...before, roles: (data.before as { roles: string[] }).roles } : allowList ? roleCounts('before') : before;
     const displayAfter = task ? Object.fromEntries(Object.entries(task).map(([k, v]) => [k, v.to]))
-      : agent ? { roles: (data.after as { roles: string[] }).roles } : after;
+      : agent ? { ...after, roles: (data.after as { roles: string[] }).roles } : allowList ? roleCounts('after') : after;
     return {
       ...r, owner_role: data.owner_role ?? null,
       ...(Number.isSafeInteger(data.reverts_event_id) ? { reverts_event_id: data.reverts_event_id } : {}),
