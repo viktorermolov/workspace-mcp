@@ -52,7 +52,7 @@ it('audits representative owner actions without persisting setup codes, key mate
         assert.ok(!flat.includes(secret));
       }
       assert.deepEqual(JSON.parse(records.find((row) => row.action === 'connection.renamed')!.data), {
-        before: { name: 'Audit agent connection' }, after: { name: 'Renamed connection' },
+        before: { name: 'Audit agent connection', sole_agent: false }, after: { name: 'Renamed connection', sole_agent: false },
       });
       const ownerLog = await browser.json('/api/owner/log/latest');
       assert.deepEqual(ownerLog.events.find((row: { action: string }) => row.action === 'connection.renamed')?.audit, {

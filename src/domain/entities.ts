@@ -888,6 +888,9 @@ export function resolveEntityId(db: DB, memberId: string, type: ArchivableType, 
 export function setArchived(db: DB, actor: Actor, type: ArchivableType, ref: string, archived: boolean, audit?: { reverts_event_id: number }) {
   return tx(db, () => {
     const id = resolveEntityId(db, actor.memberId, type, ref);
+    if (type === 'role' && actor.kind !== 'owner' && get<{ edit_any: number }>(db, 'SELECT edit_any FROM role WHERE id = ?', id)?.edit_any === 1) {
+      throw new DomainError('forbidden', 'only the owner can archive or restore an edit_any role');
+    }
     assertCanEditEntity(db, actor, type, id);
     const row = get<{ archived_at: string | null }>(db, `SELECT archived_at FROM ${archTable[type]} WHERE id = ?`, id)!;
     if (!!row.archived_at === archived) return { type, id, archived, unchanged: true };

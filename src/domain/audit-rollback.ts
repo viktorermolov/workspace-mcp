@@ -1,4 +1,5 @@
 import { all, get, tx, type DB } from '../db/db.ts';
+import { compensateCoordinatorReceipt, coordinatorReceipt } from './audit-coordinator.ts';
 import { agentView, requireAgent, saveAgent } from './agents.ts';
 import { DomainError, notFound, parseEvent, type Actor, type EventRecord } from './core.ts';
 import { setArchived, type ArchivableType } from './entities.ts';
@@ -32,7 +33,7 @@ const listEq = (a: string[], b: string[]) => JSON.stringify([...a].sort()) === J
 /** A narrow whitelist: never restore grants, claim ownership, deleted entries, secrets or request bodies. */
 export function auditEntryCanRollback(e: Pick<EventRecord, 'entity_type' | 'entity_id' | 'action' | 'data'>): boolean {
   if (!e.entity_id || e.data.irreversible === true) return false;
-  if (auditArchival(e)) return true;
+  if (auditArchival(e) || coordinatorReceipt(e)) return true;
   if (e.entity_type === 'task' && e.action === 'task.updated') {
     const data = e.data.changes;
     if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
@@ -43,8 +44,8 @@ export function auditEntryCanRollback(e: Pick<EventRecord, 'entity_type' | 'enti
     });
   }
   if (e.entity_type === 'agent' && e.action === 'agent.updated') {
-    const { changed, before, after } = e.data;
-    return Array.isArray(changed) && changed.length === 1 && changed[0] === 'roles' &&
+    const { changed, before, after, platform_side_effects } = e.data;
+    return platform_side_effects === undefined && Array.isArray(changed) && changed.length === 1 && changed[0] === 'roles' &&
       !!before && typeof before === 'object' && roleList((before as Record<string, unknown>).roles) &&
       !!after && typeof after === 'object' && roleList((after as Record<string, unknown>).roles);
   }
@@ -58,6 +59,8 @@ export function rollbackAuditEntry(db: DB, actor: Actor, eventId: number) {
     if (!raw) throw notFound('audit event', String(eventId));
     const e = parseEvent(raw);
     if (!auditEntryCanRollback(e)) throw unsupported();
+    const receipt = coordinatorReceipt(e);
+    if (receipt) return compensateCoordinatorReceipt(db, actor, e, receipt);
     const audit = { reverts_event_id: e.id };
     const archival = auditArchival(e);
     if (archival) {
@@ -88,6 +91,7 @@ export function rollbackAuditEntry(db: DB, actor: Actor, eventId: number) {
         parent_id: deltas.parent_id?.from, depends_on: deltas.depends_on?.from,
       }, audit);
     }
+    if (actor.kind !== 'owner') throw new DomainError('forbidden', 'only the owner can restore earlier agent assignments');
     const row = requireAgent(db, actor.memberId, e.entity_id!);
     const before = (e.data.before as { roles: string[] }).roles;
     const after = (e.data.after as { roles: string[] }).roles;
