@@ -76,19 +76,11 @@ interface RoleFull {
   updated_at: string;
 }
 
-export function RolesScreen() {
-  const workload = useWorkload();
+export function RolesList({ workload }: { workload: ReturnType<typeof useWorkload> }) {
   const [archived, setArchived] = useState(false);
   const list = useData(() => searchAll<{ id: string; title: string; snippet: string; updated_at: string; archived?: boolean }>(`/search?type=role${archived ? '&archived=1' : ''}`), [archived]);
   return (
-    <Page
-      title="Roles"
-      actions={
-        <Button kind="primary" onClick={() => navigate('/roles/new')}>
-          New role
-        </Button>
-      }
-    >
+    <>
       <label class="check">
         <input type="checkbox" checked={archived} onChange={(e) => setArchived((e.target as HTMLInputElement).checked)} /> include archived
       </label>
@@ -106,7 +98,7 @@ export function RolesScreen() {
           ))}
         </ul>
       </Loading>
-    </Page>
+    </>
   );
 }
 
