@@ -1045,7 +1045,7 @@ export function entityHref(type: string, id: string | null): string | null {
     case 'routine':
       return `/routines/${enc(id)}`;
     case 'rules':
-      return '/rules';
+      return `/read/rules/${enc(id)}`;
     case 'connection':
       return '/connections';
     case 'webhook':
