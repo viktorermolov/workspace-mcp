@@ -25,6 +25,34 @@ export function qaVerdict(statuses: Status[]): string | undefined {
   return statuses.find((status) => status.context === QA_CONTEXT)?.state;
 }
 
+/** GitHub login that posts QA verdicts. Other Cursor agents use this same login. */
+export const QA_LOGIN = 'viktorermolov';
+
+const verdictHeader = /^## QA (PASS|FAIL) @ ([a-f0-9]{40})(?![a-f0-9])/;
+
+export interface QaVerdictComment {
+  action: string;
+  login: string;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * A new, unedited comment from the QA login whose body starts with
+ * `## QA PASS @ <sha>` or `## QA FAIL @ <sha>`. Anything else is not a verdict.
+ */
+export function qaCommentStatus(comment: QaVerdictComment): { sha: string; state: 'success' | 'failure' } | null {
+  if (comment.action !== 'created') return null;
+  if (comment.login !== QA_LOGIN) return null;
+  if (!comment.createdAt || comment.createdAt !== comment.updatedAt) return null;
+  const match = verdictHeader.exec(comment.body);
+  if (!match) return null;
+  const kind = match[1];
+  if (kind !== 'PASS' && kind !== 'FAIL') return null;
+  return { sha: match[2], state: kind === 'PASS' ? 'success' : 'failure' };
+}
+
 /**
  * Publication is allowed for an exact PASS on the release commit, or when that commit has
  * no release-qa status and the head of the merged pull request that produced it has a PASS
@@ -92,6 +120,23 @@ function commentOnce(issue: number, marker: string, message: string): void {
   }
 }
 
+function recordComment(): void {
+  const verdict = qaCommentStatus({
+    action: process.env.QA_COMMENT_ACTION ?? '',
+    login: process.env.QA_COMMENT_LOGIN ?? '',
+    body: process.env.QA_COMMENT_BODY ?? '',
+    createdAt: process.env.QA_COMMENT_CREATED ?? '',
+    updatedAt: process.env.QA_COMMENT_UPDATED ?? '',
+  });
+  if (!verdict) {
+    console.log('QA comment ignored; no release status written.');
+    return;
+  }
+  const description = verdict.state === 'success' ? 'QA PASS on this release commit' : 'QA FAIL on this release commit';
+  write('POST', `${repoPath()}/statuses/${verdict.sha}`, { context: QA_CONTEXT, state: verdict.state, description });
+  console.log(`Recorded ${QA_CONTEXT} ${verdict.state} for ${verdict.sha}.`);
+}
+
 function command(args: string[]): void {
   const [mode, a = '', b = ''] = args;
   switch (mode) {
@@ -102,7 +147,7 @@ function command(args: string[]): void {
         console.log(`QA PASS recorded for exact commit ${sha}.`);
         break;
       }
-      const blocked = `No ${QA_CONTEXT} PASS on exact commit ${sha}; publication is blocked. Record a PASS and rerun release.`;
+      const blocked = `No ${QA_CONTEXT} PASS on exact commit ${sha}; publication is blocked. Post an unedited QA PASS comment for this commit and rerun release.`;
       if (qaVerdict(releaseStatuses)) throw new Error(blocked);
       const head = mergedPullHead(sha);
       if (!head || !releaseAuthorized(
@@ -119,10 +164,13 @@ function command(args: string[]): void {
       const repo = process.env.GITHUB_REPOSITORY!;
       const owner = repo.split('/')[0];
       commentOnce(Number(a), `<!-- workspace-mcp-release-review:${b} -->`,
-        `@${owner}: this release PR needs QA. Review the PR, then record \`${QA_CONTEXT}\` success on the pull request head. That PASS authorizes the squash commit only when its tree is identical; otherwise record the PASS on the exact master commit. See [release QA](https://github.com/${repo}/blob/master/docs/releases.md#release-qa).`);
+        `@${owner}: this release PR needs QA. Review the PR, then post a new comment that starts with \`## QA PASS @ \` and the full 40-character head SHA. Do not edit that comment. The release QA workflow records the status; that PASS authorizes the squash commit only when its tree is identical. See [release QA](https://github.com/${repo}/blob/master/docs/releases.md#release-qa).`);
       break;
     }
-    default: throw new Error('Usage: release-qa.ts authorize SHA | notify PR EVENT');
+    case 'record':
+      recordComment();
+      break;
+    default: throw new Error('Usage: release-qa.ts authorize SHA | notify PR EVENT | record');
   }
 }
 

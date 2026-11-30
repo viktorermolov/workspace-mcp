@@ -1,0 +1,44 @@
+name: Release QA comment
+
+# QA cannot write commit statuses. A new verdict comment from the QA login is
+# recorded here, on the default branch, with the workflow token. The comment body
+# is data. This workflow never checks out the SHA named in the comment.
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-qa-comment
+  cancel-in-progress: false
+
+jobs:
+  record:
+    if: >-
+      github.event.action == 'created' &&
+      github.event.comment.user.login == 'viktorermolov' &&
+      (startsWith(github.event.comment.body, '## QA PASS @ ') ||
+       startsWith(github.event.comment.body, '## QA FAIL @ '))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          QA_COMMENT_ACTION: ${{ github.event.action }}
+          QA_COMMENT_LOGIN: ${{ github.event.comment.user.login }}
+          QA_COMMENT_BODY: ${{ github.event.comment.body }}
+          QA_COMMENT_CREATED: ${{ github.event.comment.created_at }}
+          QA_COMMENT_UPDATED: ${{ github.event.comment.updated_at }}
+        run: node scripts/release-qa.ts record

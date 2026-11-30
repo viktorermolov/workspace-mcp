@@ -93,10 +93,10 @@ A stable-line patch still follows the [changelog convention](docs/releases.md#ch
 ## Releasing
 
 Releases are made only from `master`, with no tag to push by hand. After merge,
-publish requires a `workspace-mcp/release-qa` PASS on the exact master commit, or on the head of the merged release pull request when that head's git tree is identical to the master commit. QA records the status. A PASS on a different tree does not publish.
-See [release QA](docs/releases.md#release-qa) for recording the PASS and handling releases
+publish requires a `workspace-mcp/release-qa` success status on the exact master commit, or on the head of the merged release pull request when that head's git tree is identical to the master commit. QA records that status by posting a new comment that starts with `## QA PASS @ ` and the full 40-character pull request head SHA. The release QA workflow writes the status; QA does not write it by hand. A PASS on a different tree does not publish.
+See [release QA](docs/releases.md#release-qa) for the comment and for releases
 published outside the workflow. For an expedited hotfix check, prefix the release PR title with
-`Hotfix:` and name the affected area; the same pre-publication PASS still applies.
+`Hotfix:` and name the affected area; the same comment and pre-publication PASS still apply.
 
 A release pull request is one that changes the version in `package.json` or `package-lock.json`, or that adds a `## [X.Y.Z]` section to `CHANGELOG.md`. It is merged only after Viktor's explicit yes, relayed by Арина, plus Dev Guardian's PASS and green CI. Every other pull request is merged after Dev Guardian's PASS and green CI.
 

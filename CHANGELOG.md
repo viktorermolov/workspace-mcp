@@ -46,6 +46,7 @@ Unreleased changes are recorded as fragments in `changelog.d/` and assembled int
 - Item history shows newest events first, loads older pages without losing recent changes, and lists the author’s role only once. (#286)
 - Archived agents are clearly marked, excluded from active role and map counts, and can be restored by the owner. (#287)
 - On More, the three Theme buttons have 44 px tap targets and use the shared selected-state colors. (#313)
+- A QA PASS comment records the release status for the named commit, and that PASS authorizes the squash commit when both commits have the same tree. (#323)
 
 ## [0.10.0] - 2026-11-29
 
