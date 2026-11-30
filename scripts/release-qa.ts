@@ -53,6 +53,18 @@ export function qaCommentStatus(comment: QaVerdictComment): { sha: string; state
   return { sha: match[2], state: kind === 'PASS' ? 'success' : 'failure' };
 }
 
+export interface QaPullBinding {
+  headSha: string;
+  mergeCommitSha: string | null;
+}
+
+/** The named SHA is this pull request's current head, or its merge commit after it is merged. */
+export function qaShaOnPull(namedSha: string, pull: QaPullBinding | null): boolean {
+  if (!pull || !shaPattern.test(namedSha)) return false;
+  if (namedSha === pull.headSha) return true;
+  return pull.mergeCommitSha !== null && namedSha === pull.mergeCommitSha;
+}
+
 /**
  * Publication is allowed for an exact PASS on the release commit, or when that commit has
  * no release-qa status and the head of the merged pull request that produced it has a PASS
@@ -120,6 +132,14 @@ function commentOnce(issue: number, marker: string, message: string): void {
   }
 }
 
+function pullBinding(number: string): QaPullBinding {
+  const pull = gh<{ head?: { sha?: string }; merge_commit_sha?: string | null }>([`${repoPath()}/pulls/${number}`]);
+  const headSha = pull.head?.sha ?? '';
+  if (!shaPattern.test(headSha)) throw new Error(`Pull request ${number} has no head SHA.`);
+  const merge = pull.merge_commit_sha ?? '';
+  return { headSha, mergeCommitSha: shaPattern.test(merge) ? merge : null };
+}
+
 function recordComment(): void {
   const verdict = qaCommentStatus({
     action: process.env.QA_COMMENT_ACTION ?? '',
@@ -130,6 +150,21 @@ function recordComment(): void {
   });
   if (!verdict) {
     console.log('QA comment ignored; no release status written.');
+    return;
+  }
+  const number = process.env.QA_COMMENT_NUMBER ?? '';
+  if (!/^\d+$/.test(number)) {
+    console.log('QA comment has no pull request number; no release status written.');
+    return;
+  }
+  if (!(process.env.QA_COMMENT_PULL_URL ?? '')) {
+    console.log(`QA comment is on issue ${number}, not a pull request; no release status written.`);
+    return;
+  }
+  const pull = pullBinding(number);
+  if (!qaShaOnPull(verdict.sha, pull)) {
+    const merge = pull.mergeCommitSha ?? 'none';
+    console.log(`QA comment names ${verdict.sha}, which is not the head (${pull.headSha}) or merge commit (${merge}) of pull request ${number}; no release status written.`);
     return;
   }
   const description = verdict.state === 'success' ? 'QA PASS on this release commit' : 'QA FAIL on this release commit';
@@ -164,7 +199,7 @@ function command(args: string[]): void {
       const repo = process.env.GITHUB_REPOSITORY!;
       const owner = repo.split('/')[0];
       commentOnce(Number(a), `<!-- workspace-mcp-release-review:${b} -->`,
-        `@${owner}: this release PR needs QA. Review the PR, then post a new comment that starts with \`## QA PASS @ \` and the full 40-character head SHA. Do not edit that comment. The release QA workflow records the status; that PASS authorizes the squash commit only when its tree is identical. See [release QA](https://github.com/${repo}/blob/master/docs/releases.md#release-qa).`);
+        `@${owner}: this release PR needs QA. Review the PR, then post a new comment on it that starts with \`## QA PASS @ \` and that pull request's head SHA, or its merge commit SHA after it is merged. Do not edit that comment. The release QA workflow records the status; that PASS authorizes the squash commit only when its tree is identical. See [release QA](https://github.com/${repo}/blob/master/docs/releases.md#release-qa).`);
       break;
     }
     case 'record':

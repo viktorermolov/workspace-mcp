@@ -5,12 +5,14 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { QA_CONTEXT, QA_LOGIN, qaCommentStatus, type QaVerdictComment } from '../scripts/release-qa.ts';
+import { QA_CONTEXT, QA_LOGIN, qaCommentStatus, qaShaOnPull, type QaVerdictComment } from '../scripts/release-qa.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
 const sha = '3b968b234311bd7e58228ffa050c5124cd2b7cbb';
-const other = 'c'.repeat(40);
+const merge = 'e'.repeat(40);
+const older = 'a'.repeat(40);
+const master = '78b2949d60b8cc47cfc8a019dacbd91979361faa';
 const when = '2026-11-30T19:54:39Z';
 
 function comment(overrides: Partial<QaVerdictComment> = {}): QaVerdictComment {
@@ -32,9 +34,6 @@ test('a QA verdict is an unedited comment from the QA login with the exact heade
   assert.equal(qaCommentStatus(comment({ action: 'edited' })), null, 'edited action');
   assert.equal(qaCommentStatus(comment({ updatedAt: '2026-11-30T20:00:00Z' })), null, 'edited comment');
   assert.equal(qaCommentStatus(comment({ createdAt: '', updatedAt: '' })), null, 'missing timestamps');
-  const otherCommit = qaCommentStatus(comment({ body: `## QA PASS @ ${other}\n` }));
-  assert.deepEqual(otherCommit, { sha: other, state: 'success' }, 'a different SHA is recorded only for that SHA');
-  assert.notEqual(otherCommit?.sha, sha);
   assert.equal(qaCommentStatus(comment({ body: `## QA PASS @ ${sha.slice(0, 39)}\n` })), null, 'short SHA');
   assert.equal(qaCommentStatus(comment({ body: `## QA PASS @ ${sha}a\n` })), null, 'SHA longer than 40 hex characters');
   assert.equal(qaCommentStatus(comment({ body: `## QA PASS @ ${sha.toUpperCase()}\n` })), null, 'uppercase SHA');
@@ -46,6 +45,18 @@ test('a QA verdict is an unedited comment from the QA login with the exact heade
   assert.deepEqual(failAfterPass, { sha, state: 'failure' }, 'FAIL after PASS');
 });
 
+test('a verdict SHA is only the pull request head or its merge commit', () => {
+  const open = { headSha: sha, mergeCommitSha: null };
+  const merged = { headSha: sha, mergeCommitSha: merge };
+  assert.equal(qaShaOnPull(sha, open), true, 'current head');
+  assert.equal(qaShaOnPull(merge, merged), true, 'merge commit of a merged pull request');
+  assert.equal(qaShaOnPull(sha, merged), true, 'head remains valid after merge');
+  assert.equal(qaShaOnPull(merge, open), false, 'an open pull request has no merge commit');
+  assert.equal(qaShaOnPull(older, open), false, 'older head');
+  assert.equal(qaShaOnPull(master, merged), false, 'other SHA');
+  assert.equal(qaShaOnPull(sha, null), false, 'plain issue');
+});
+
 test('record writes the release status for a PASS and a later FAIL, and ignores every other comment', () => {
   const dir = mkdtempSync(join(tmpdir(), 'workspace-release-qa-comment-'));
   const writes = join(dir, 'writes');
@@ -55,10 +66,14 @@ set -eu
 printf '%s\\n' "$*" >> "$GH_WRITES"
 case "$*" in
   *"--method POST"*) cat >> "$GH_WRITES"; printf '%s\\n' '{}' ;;
+  *"/pulls/"*) printf '%s\\n' "$GH_PULL" ;;
   *) exit 2 ;;
 esac
 `, { mode: 0o755 });
-    const run = (overrides: Partial<QaVerdictComment>) => {
+    const openPull = JSON.stringify({ head: { sha }, merge_commit_sha: null });
+    const mergedPull = JSON.stringify({ head: { sha }, merge_commit_sha: merge, merged: true });
+    const posts = () => (readFileSync(writes, 'utf8').match(/--method POST/g) ?? []).length;
+    const run = (overrides: Partial<QaVerdictComment>, pull = openPull, issue: { number?: string; pullUrl?: string } = {}) => {
       const verdict = comment(overrides);
       return spawnSync(process.execPath, ['scripts/release-qa.ts', 'record'], {
         encoding: 'utf8',
@@ -66,11 +81,14 @@ esac
           PATH: `${dir}:${process.env.PATH}`,
           GITHUB_REPOSITORY: 'example/workspace-mcp',
           GH_WRITES: writes,
+          GH_PULL: pull,
           QA_COMMENT_ACTION: verdict.action,
           QA_COMMENT_LOGIN: verdict.login,
           QA_COMMENT_BODY: verdict.body,
           QA_COMMENT_CREATED: verdict.createdAt,
           QA_COMMENT_UPDATED: verdict.updatedAt,
+          QA_COMMENT_NUMBER: issue.number ?? '324',
+          QA_COMMENT_PULL_URL: issue.pullUrl ?? 'https://api.github.com/repos/example/workspace-mcp/pulls/324',
         },
       });
     };
@@ -80,16 +98,29 @@ esac
     const failed = run({ body: `## QA FAIL @ ${sha}\n` });
     assert.equal(failed.status, 0, failed.stderr);
     assert.match(failed.stdout, new RegExp(`Recorded ${QA_CONTEXT} failure for ${sha}`));
-    const named = run({ body: `## QA PASS @ ${other}\n` });
-    assert.equal(named.status, 0, named.stderr);
-    assert.match(named.stdout, new RegExp(`Recorded ${QA_CONTEXT} success for ${other}`));
+    const merged = run({ body: `## QA PASS @ ${merge}\n` }, mergedPull);
+    assert.equal(merged.status, 0, merged.stderr);
+    assert.match(merged.stdout, new RegExp(`Recorded ${QA_CONTEXT} success for ${merge}`), 'merge commit of a merged pull request');
     const posted = readFileSync(writes, 'utf8');
     assert.match(posted, new RegExp(`repos/example/workspace-mcp/statuses/${sha}`));
-    assert.match(posted, new RegExp(`repos/example/workspace-mcp/statuses/${other}`));
+    assert.match(posted, new RegExp(`repos/example/workspace-mcp/statuses/${merge}`));
+    assert.doesNotMatch(posted, new RegExp(`statuses/${master}`));
+    assert.doesNotMatch(posted, new RegExp(`statuses/${older}`));
     assert.match(posted, /"state":"success"/);
     assert.match(posted, /"state":"failure"/);
     assert.match(posted, new RegExp(`"context":"${QA_CONTEXT}"`));
-    const before = posted.length;
+    const before = posts();
+    const plain = run({}, openPull, { number: '15', pullUrl: '' });
+    assert.equal(plain.status, 0, plain.stderr);
+    assert.match(plain.stdout, /issue 15, not a pull request/);
+    const otherSha = run({ body: `## QA PASS @ ${master}\n` });
+    assert.equal(otherSha.status, 0, otherSha.stderr);
+    assert.match(otherSha.stdout, new RegExp(`names ${master}`));
+    assert.match(otherSha.stdout, /no release status written/);
+    const olderHead = run({ body: `## QA PASS @ ${older}\n` }, mergedPull);
+    assert.equal(olderHead.status, 0, olderHead.stderr);
+    assert.match(olderHead.stdout, new RegExp(`names ${older}`));
+    assert.match(olderHead.stdout, /no release status written/);
     for (const ignored of [
       { login: 'cursor[bot]' },
       { action: 'edited' },
@@ -101,7 +132,7 @@ esac
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /no release status written/);
     }
-    assert.equal(readFileSync(writes, 'utf8').length, before, 'rejected comments do not write a status');
+    assert.equal(posts(), before, 'rejected comments do not write a status');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -118,6 +149,9 @@ test('the comment workflow records a status from the default branch and docs do 
   assert.match(workflow, /startsWith\(github\.event\.comment\.body, '## QA FAIL @ '\)/);
   assert.match(workflow, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);
   assert.match(workflow, /QA_COMMENT_BODY: \$\{\{ github\.event\.comment\.body \}\}/);
+  assert.match(workflow, /QA_COMMENT_NUMBER: \$\{\{ github\.event\.issue\.number \}\}/);
+  assert.match(workflow, /QA_COMMENT_PULL_URL: \$\{\{ github\.event\.issue\.pull_request && github\.event\.issue\.pull_request\.url/);
+  assert.match(workflow, /pull-requests: read/);
   assert.match(workflow, /^ {8}run: node scripts\/release-qa\.ts record$/m);
   assert.doesNotMatch(workflow, /run:.*github\.event/);
   for (const path of ['CONTRIBUTING.md', 'docs/releases.md', 'docs/decisions/0013-release-qa-status.md']) {
@@ -128,6 +162,8 @@ test('the comment workflow records a status from the default branch and docs do 
   const releases = readFileSync(join(root, 'docs', 'releases.md'), 'utf8');
   assert.match(releases, /## QA PASS @/);
   assert.match(releases, /## QA FAIL @/);
+  assert.match(releases, /plain issue/);
+  assert.match(releases, /merge commit/);
   const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8');
   assert.match(changelog, /same tree\. \(#323\)/);
   assert.equal(existsSync(join(root, 'changelog.d', '323.fixed.md')), false);
