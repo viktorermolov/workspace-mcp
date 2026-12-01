@@ -115,11 +115,19 @@ export function runAppMigrations(db: DB): number {
   const pending = pendingAppMigrations(db);
   for (const m of pending) {
     let notes: { msg: string; fields: Record<string, unknown> }[] = [];
-    tx(db, () => {
-      if (m.sql) db.exec(m.sql);
-      if (m.run) notes = m.run(db) ?? [];
-      run(db, 'INSERT INTO app_migration (id, name, applied_at) VALUES (?, ?, ?)', m.id, m.name, new Date().toISOString());
-    });
+    if (m.relaxForeignKeys) db.exec('PRAGMA foreign_keys = OFF');
+    try {
+      tx(db, () => {
+        if (m.sql) db.exec(m.sql);
+        if (m.run) notes = m.run(db) ?? [];
+        if (m.relaxForeignKeys && all(db, 'PRAGMA foreign_key_check').length > 0) {
+          throw new Error(`migration ${m.id} (${m.name}) left a foreign key violation`);
+        }
+        run(db, 'INSERT INTO app_migration (id, name, applied_at) VALUES (?, ?, ?)', m.id, m.name, new Date().toISOString());
+      });
+    } finally {
+      if (m.relaxForeignKeys) db.exec('PRAGMA foreign_keys = ON');
+    }
     // Log only after the transaction commits. Never include tokens or secrets.
     for (const n of notes) log.info(n.msg, n.fields);
     log.info('migration applied', { id: m.id, name: m.name });

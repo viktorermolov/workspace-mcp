@@ -1010,6 +1010,7 @@ export function purge(db: DB, actor: Actor, type: ArchivableType, ref: string) {
         if (children.n > 0) throw invalid('the task has subtasks; delete or move them first');
         run(db, 'DELETE FROM task_dependency WHERE task_id = ? OR depends_on_id = ?', id, id);
         run(db, 'DELETE FROM task_comment WHERE task_id = ?', id);
+        run(db, "DELETE FROM version WHERE entity_type = 'task' AND entity_id = ?", id);
         run(db, 'DELETE FROM task WHERE id = ?', id);
       } else if (type === 'routine') {
         purgeReviewData(db, 'routine', id);

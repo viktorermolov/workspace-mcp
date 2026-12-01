@@ -14,6 +14,12 @@ export type Migration = {
   name: string;
   sql?: string;
   run?: (db: DatabaseSync) => MigrationLog[];
+  /**
+   * Rebuilds a table that other rows reference. Foreign keys cannot be toggled inside the
+   * migration transaction, so the runner turns them off around it, checks them before commit,
+   * and turns them on again. A thrown error still rolls the transaction back.
+   */
+  relaxForeignKeys?: boolean;
 };
 
 export const migrations: Migration[] = [
@@ -912,6 +918,7 @@ ALTER TABLE task ADD COLUMN github_issue_url TEXT;
   {
     id: 26,
     name: 'task-versions',
+    relaxForeignKeys: true,
     sql: `
 CREATE TABLE version_new (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -945,6 +952,15 @@ BEGIN SELECT RAISE(ABORT, 'versions are immutable'); END;
 CREATE TRIGGER version_immutable_delete BEFORE DELETE ON version
 WHEN NOT EXISTS (SELECT 1 FROM purge_guard)
 BEGIN SELECT RAISE(ABORT, 'versions are immutable'); END;
+
+CREATE TRIGGER connection_role_observation_from_version AFTER INSERT ON version
+WHEN NEW.claimed_role IS NOT NULL AND NEW.connection_id IS NOT NULL
+BEGIN
+  INSERT OR IGNORE INTO connection_role_observation (client_id, role_id)
+  SELECT c.client_id, r.id FROM connection c
+  JOIN role r ON r.member_id = NEW.member_id AND (r.id = NEW.claimed_role OR r.slug = NEW.claimed_role)
+  WHERE c.client_id = NEW.connection_id AND c.member_id = NEW.member_id;
+END;
 
 ALTER TABLE task ADD COLUMN current_version INTEGER;
 `,
