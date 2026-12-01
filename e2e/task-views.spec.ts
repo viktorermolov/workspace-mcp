@@ -56,17 +56,17 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
           expect(b.height).toBeGreaterThanOrEqual(44);
           expect(b.y + b.height).toBeLessThan(viewport.height - 56);
         }
+        const last = lanes.locator('.task-board-lane.is-active .task-board-card .task-view-title').last();
+        await last.scrollIntoViewIfNeeded();
+        await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(1000);
+        // Viewport intersection only. A click would scroll a static switch back into view.
+        await expect(switcher).toBeInViewport();
         await blocked.click();
         await expect(lanes.getByRole('region', { name: /^blocked$/i })).toContainText('Blocked demo task');
         await expect(lanes.getByRole('region')).toHaveCount(1);
         if (process.env.KANBAN_ACCESS_CAPTURE === '1') await page.screenshot({ path: `docs/screenshots/285/phone-${viewport.width}.png`, fullPage: false });
         await switcher.getByRole('button', { name: /^open 56$/i }).click();
       }
-      const last = lanes.locator('.task-board-lane.is-active .task-board-card .task-view-title').last();
-      await last.scrollIntoViewIfNeeded();
-      await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(1000);
-      await blocked.click();
-      await expect(lanes.getByRole('region', { name: /^blocked$/i }).getByText('Blocked demo task')).toBeInViewport();
       await switcher.getByRole('button', { name: /^done 1$/i }).click();
     }
     const card = lanes.locator('.task-board-card').filter({ has: page.getByRole('link', { name: 'Build dashboard cards', exact: true }) });
