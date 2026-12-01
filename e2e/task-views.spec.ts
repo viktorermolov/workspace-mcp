@@ -12,11 +12,14 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
     await owner.json('/api/owner/roles', { json: { name: 'Design', slug: 'design' } });
     const engineering = await owner.json<{ id: string; slug: string }>('/api/owner/roles', { json: { name: 'Engineering', slug: 'engineering' } });
     const create = (json: Record<string, unknown>) => owner.json<{ id: string; rev: number }>('/api/owner/tasks', { json });
+    const dashboard = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Dashboard', slug: 'dashboard' } });
     const prerequisite = await create({ title: 'Sketch dashboard cards', status: 'done', role: 'design' });
-    const selected = await create({ title: 'Build dashboard cards', role: 'engineering', priority: 'high', depends_on: [prerequisite.id] });
+    const selected = await create({ title: 'Build dashboard cards', role: 'engineering', project: dashboard.id, priority: 'high', depends_on: [prerequisite.id] });
     await create({ title: 'Review dashboard cards', status: 'in_review', role: 'engineering', depends_on: [selected.id] });
     await create({ title: 'Run acceptance checks', status: 'in_progress', role: 'engineering' });
-    if (!desktop) {
+    if (desktop) {
+      for (let i = 0; i < 3; i++) await create({ title: `Card sizing sample ${i + 1}`, role: 'engineering', project: dashboard.id });
+    } else {
       for (let i = 0; i < 55; i++) await create({ title: `Synthetic open task ${i + 1}`, role: 'engineering' });
       await create({ title: 'Blocked demo task', role: 'engineering', status: 'blocked', blocking_reason: 'Waiting for a sample.' });
     }
@@ -44,6 +47,11 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
       await expect.poll(() => lanes.evaluate((board) => board.scrollLeft)).toBeGreaterThan(0);
       await lanes.evaluate((board) => { board.scrollLeft = 0; });
       await expect(switcher).toBeHidden();
+      const open = lanes.getByRole('region', { name: 'open', exact: true });
+      const cards = open.locator('.task-board-card');
+      await expect(cards).toHaveCount(4);
+      const fourth = (await cards.nth(3).boundingBox())!;
+      expect(fourth.y + fourth.height).toBeLessThanOrEqual(800);
       if (process.env.KANBAN_ACCESS_CAPTURE === '1') await page.screenshot({ path: 'docs/screenshots/285/desktop.png', fullPage: false });
     } else {
       const blocked = switcher.getByRole('button', { name: /^blocked 1$/i });
@@ -70,19 +78,48 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
       await switcher.getByRole('button', { name: /^done 1$/i }).click();
     }
     const card = lanes.locator('.task-board-card').filter({ has: page.getByRole('link', { name: 'Build dashboard cards', exact: true }) });
-    const mover = card.getByRole('combobox');
+    const trigger = card.getByRole('button', { name: 'Move Build dashboard cards' });
+    const mover = card.getByRole('combobox', { name: 'Move to' });
+    const confirm = card.getByRole('button', { name: 'Confirm move' });
     await expect(lanes.getByRole('region', { name: /^done$/i })).toContainText('Sketch dashboard cards');
     if (!desktop) await switcher.getByRole('button', { name: /^open 56$/i }).click();
-    await expect(card.getByRole('button', { name: 'Move' })).toBeDisabled();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(mover).toBeHidden();
+    expect((await trigger.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await trigger.click();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(mover).toBeFocused();
+    await expect(mover).toHaveCSS('font-size', '16px');
+    await expect(confirm).toBeDisabled();
     await mover.selectOption('blocked');
-    await expect(card.getByRole('button', { name: 'Move' })).toBeDisabled();
-    await card.getByLabel('Why it is blocked').fill('Awaiting synthetic acceptance notes.');
-    await card.getByRole('button', { name: 'Move' }).click();
+    await expect(confirm).toBeDisabled();
+    const reason = card.getByLabel('Why it is blocked');
+    await expect(reason).toHaveCSS('font-size', '16px');
+    await reason.press('Escape');
+    await expect(trigger).toBeFocused();
+    await expect(mover).toBeHidden();
+
+    // A genuine concurrent owner change bumps the same task's revision.
+    await trigger.click();
+    await mover.selectOption('blocked');
+    await reason.fill('Stale move is rejected.');
+    await create({ id: selected.id, rev: selected.rev, result: 'Updated by another editor.' });
+    await confirm.click();
+    await expect(card.getByRole('alert')).toBeVisible();
+    await expect(lanes.getByRole('region', { name: /^open$/i })).toContainText('Build dashboard cards');
+    await card.getByRole('button', { name: 'Refresh tasks' }).click();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    await trigger.click();
+    await mover.selectOption('blocked');
+    await expect(confirm).toBeDisabled();
+    await reason.fill('Awaiting synthetic acceptance notes.');
+    await confirm.click();
     if (!desktop) await switcher.getByRole('button', { name: /^blocked 2$/i }).click();
     await expect(lanes.getByRole('region', { name: /^blocked$/i })).toContainText('Awaiting synthetic acceptance notes.');
     const audit = all<{ summary: string }>(server.svc.db, "SELECT summary FROM event WHERE entity_id = ? AND action = 'task.updated'", selected.id);
-    expect(audit).toHaveLength(1);
-    expect(audit[0]!.summary).toContain('status');
+    expect(audit).toHaveLength(2);
+    expect(audit.filter(({ summary }) => summary.includes('status'))).toHaveLength(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     if (process.env.WORKSPACE_TASK_VIEW_SCREENSHOTS === '1') {
       await lanes.evaluate((board) => { board.scrollLeft = 0; });
