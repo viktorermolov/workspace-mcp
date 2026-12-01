@@ -1,6 +1,7 @@
-import { useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { enc, post } from '../api.ts';
 import { Alert, Badge, Button, Card, Empty, Field, label, TaskStatusPill, useAction } from '../ui.tsx';
+import { TaskPriority } from '../task-priority.tsx';
 import './task-views.css';
 
 export type BoardTask = {
@@ -19,43 +20,68 @@ export type BoardTask = {
 export type DependencyEdge = { task_id: string; depends_on_id: string; depends_on_title: string; depends_on_status: string };
 
 function BoardCard({ task, statuses, agentName, onSaved }: { task: BoardTask; statuses: string[]; agentName?: string; onSaved: () => void }) {
+  const [open, setOpen] = useState(false);
   const [status, setStatus] = useState(task.status);
   const [why, setWhy] = useState(task.blocking_reason ?? '');
+  const trigger = useRef<HTMLButtonElement>(null);
+  const selector = useRef<HTMLSelectElement>(null);
+  const panelId = `task-move-${task.id}`;
   const action = useAction();
+  const needsReason = status === 'blocked' && status !== task.status;
+  useEffect(() => {
+    if (open) selector.current?.focus();
+  }, [open]);
+  const close = () => {
+    setOpen(false);
+    setStatus(task.status);
+    setWhy(task.blocking_reason ?? '');
+    action.setError(null);
+    trigger.current?.focus();
+  };
   const save = () => {
-    if (status === task.status || (status === 'blocked' && !why.trim())) return;
+    if (status === task.status || (needsReason && !why.trim())) return;
     void action.run(async () => {
-      // Use the same revision-checked, audited owner mutation as the task form, not a parallel status API.
-      await post('/tasks', { id: task.id, rev: task.rev, status, ...(status === 'blocked' ? { blocking_reason: why.trim() } : {}) });
+      // Use the same revision-checked, audited owner mutation as the task form.
+      await post('/tasks', { id: task.id, rev: task.rev, status, ...(needsReason ? { blocking_reason: why.trim() } : {}) });
       onSaved();
     });
   };
   return (
     <Card class="task-board-card">
-      <a href={`/tasks/${enc(task.id)}`} class="task-view-title">{task.title}</a>
-      <div class="row task-view-meta">
-        {task.role && <Badge>@{task.role}</Badge>}
-        {task.priority !== 'normal' && <Badge tone={task.priority === 'low' ? 'neutral' : 'warn'}>{task.priority}</Badge>}
-        <span class="muted small">{task.for_agent ? `for ${agentName ?? task.for_agent}` : 'No agent assigned'}</span>
-        {task.project && <Badge>{task.project}</Badge>}
-        {task.due_date && <span class="muted small">Due {task.due_date}</span>}
+      <div class="task-board-card-head">
+        <a href={`/tasks/${enc(task.id)}`} class="task-view-title" title={task.title}><span>{task.title}</span></a>
+        {!task.archived && <button ref={trigger} class="btn btn-quiet task-board-move" type="button"
+          aria-expanded={open} aria-controls={panelId} aria-label={`Move ${task.title}`} disabled={action.busy}
+          onClick={() => open ? close() : setOpen(true)}>Move</button>}
+      </div>
+      <div class="task-board-card-meta">
+        {task.project && <span class="task-board-project">
+          <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 4h5l2 2h5v7H2Z" /></svg>
+          {task.project}
+        </span>}
+        {task.role && <span>@{task.role}</span>}
+        {agentName && <span>for {agentName}</span>}
+        {(task.priority === 'high' || task.priority === 'urgent') && <TaskPriority level={task.priority} />}
+        {task.due_date && <span>Due {task.due_date}</span>}
+        {task.status === 'done' && <TaskStatusPill status="done" />}
         {task.archived && <Badge>Archived</Badge>}
       </div>
       {task.status === 'blocked' && task.blocking_reason && <p class="muted small">{task.blocking_reason}</p>}
-      {!task.archived && (
-        <div class="task-board-controls">
-          <select aria-label={`Move ${task.title} to`} value={status} disabled={action.busy} onChange={(e) => { setStatus(e.currentTarget.value); action.setError(null); }}>
-            {statuses.map((s) => <option key={s} value={s}>{label(s)}</option>)}
-          </select>
-          <Button kind="primary" onClick={save} busy={action.busy} disabled={status === task.status || (status === 'blocked' && !why.trim())}>Move</Button>
-        </div>
-      )}
-      {!task.archived && status === 'blocked' && status !== task.status && (
-        <Field label="Why it is blocked">
-          <input value={why} onInput={(e) => setWhy(e.currentTarget.value)} maxLength={1000} required />
-        </Field>
-      )}
-      {action.error && <><Alert>{action.error}</Alert><Button onClick={onSaved}>Refresh tasks</Button></>}
+      {!task.archived && <div id={panelId} class="task-board-move-panel" hidden={!open}
+        onKeyDown={(e) => { if (e.key === 'Escape' && !action.busy) { e.stopPropagation(); close(); } }}>
+        {open && <>
+          <Field label="Move to">
+            <select ref={selector} value={status} disabled={action.busy} onChange={(e) => { setStatus(e.currentTarget.value); action.setError(null); }}>
+              {statuses.map((s) => <option key={s} value={s}>{label(s)}</option>)}
+            </select>
+          </Field>
+          {needsReason && <Field label="Why it is blocked">
+            <input value={why} onInput={(e) => setWhy(e.currentTarget.value)} maxLength={1000} required />
+          </Field>}
+          <Button kind="primary" onClick={save} busy={action.busy} disabled={status === task.status || (needsReason && !why.trim())}>Confirm move</Button>
+          {action.error && <><Alert>{action.error}</Alert><Button onClick={onSaved}>Refresh tasks</Button></>}
+        </>}
+      </div>}
     </Card>
   );
 }
@@ -98,8 +124,8 @@ export function KanbanView({ tasks, statuses, agentNames, onSaved }: { tasks: Bo
         {statuses.map((status) => {
           const group = byStatus.get(status) ?? [];
           return (
-            <section key={status} id={`task-lane-${status}`} class={`task-board-lane${lane === status ? ' is-active' : ''}`} aria-label={label(status)}>
-              <h2><TaskStatusPill status={status} /> <span class="muted">{group.length}</span></h2>
+            <section key={status} id={`task-lane-${status}`} class={`task-board-lane${lane === status ? ' is-active' : ''}`} data-status={status} aria-label={label(status)}>
+              <h2><TaskStatusPill status={status} /> <span class="task-board-lane-count">{group.length}</span></h2>
               {group.length === 0
                 ? <p class="muted small task-board-empty">No tasks</p>
                 : group.map((task) => <BoardCard key={`${task.id}:${task.rev}`} task={task} statuses={statuses} agentName={task.for_agent ? agentNames.get(task.for_agent) : undefined} onSaved={onSaved} />)}
