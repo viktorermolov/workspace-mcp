@@ -1,6 +1,8 @@
 import type { ComponentChildren } from 'preact';
 import { Segments } from '../segments.tsx';
+import { TaskPriority } from '../task-priority.tsx';
 import './task-detail.css';
+import './task-list.css';
 import { Markdown } from '../markdown.ts';
 import { useMemo, useState } from 'preact/hooks';
 import { api, enc, post } from '../api.ts';
@@ -61,20 +63,21 @@ export function useChoices() {
 
 type Dep = { title: string; status: string };
 
-function TaskRow({ t, depth, deps, agentName }: { t: TaskSummary; depth: number; deps: Map<string, Dep[]>; agentName?: string }) {
+function TaskRow({ t, depth, deps, agentName, projectName }: { t: TaskSummary; depth: number; deps: Map<string, Dep[]>; agentName?: string; projectName?: string }) {
   // Dependencies come with their own title and status, so a filter never hides what a task waits for.
   const waiting = (deps.get(t.id) ?? []).filter((d) => !['done', 'cancelled'].includes(d.status));
   return (
     <li class={`task depth-${Math.min(depth, 4)}`}>
-      <a href={`/tasks/${enc(t.id)}`} class="task-link">
-        <span class="task-title">
-          {t.priority !== 'normal' && <Badge tone={t.priority === 'low' ? 'neutral' : 'warn'}>{t.priority}</Badge>} {t.title}
-        </span>
-        <span class="task-meta">
-          <TaskStatusPill status={t.status} />
+      <a href={`/tasks/${enc(t.id)}`} class="task-link task-list-entry">
+        <span class="task-title">{t.title}</span>
+        <TaskPriority level={t.priority} />
+        <span class="task-meta task-list-details">
+          <span class="task-list-line">
+            {t.project && <>{projectName ?? t.project} <span aria-hidden="true">·</span></>}
+            <span class={`task-state state-${t.status}`}><i aria-hidden="true" />{label(t.status)}</span>
+          </span>
           {t.role && <span>@{t.role}</span>}
           <span>{t.for_agent ? `for ${agentName ?? t.for_agent}` : 'No agent assigned'}</span>
-          {t.project && <span>{t.project}</span>}
           {t.due_date && <span>due {t.due_date}</span>}
           {t.archived && <Badge>archived</Badge>}
         </span>
@@ -194,12 +197,14 @@ export function TasksScreen() {
   const archivedRoles = tree.data?.filter_options?.archived_roles ?? [];
   const assignedAgents = tree.data?.filter_options?.agents ?? [];
   const agentNames = new Map(assignedAgents.map((a) => [a.slug, a.name]));
+  const projectNames = new Map((choices.data?.projects ?? []).map((p) => [p.slug, p.name]));
+  const createTask = () => navigate(`/tasks/new${project ? `?project=${enc(project)}` : ''}`);
 
   return (
     <Page
       title="Tasks" header="tasks"
       actions={
-        <Button kind="primary" onClick={() => navigate(`/tasks/new${project ? `?project=${enc(project)}` : ''}`)}>
+        <Button kind="primary" class={mode === 'list' ? 'task-new-desktop-only' : undefined} onClick={createTask}>
           New task
         </Button>
       }
@@ -260,9 +265,9 @@ export function TasksScreen() {
             {mode === 'kanban' && <KanbanView tasks={view.tasks} statuses={STATUSES} agentNames={agentNames} onSaved={() => { void tree.reload(); void totals.reload(); }} />}
             {mode === 'dependencies' && <DependencyGraph tasks={view.tasks} edges={view.edges} selectedId={focus} selectTask={(value) => setFilter('focus', value, setFocus)} />}
             {mode === 'list' && (view.rows.length ? (
-              <ul class="tasks">
+              <ul class="tasks task-list-with-fab">
                 {view.rows.map(({ t, depth }) => (
-                  <TaskRow key={t.id} t={t} depth={depth} deps={view.deps} agentName={t.for_agent ? agentNames.get(t.for_agent) : undefined} />
+                  <TaskRow key={t.id} t={t} depth={depth} deps={view.deps} agentName={t.for_agent ? agentNames.get(t.for_agent) : undefined} projectName={t.project ? projectNames.get(t.project) : undefined} />
                 ))}
               </ul>
             ) : (
@@ -282,6 +287,7 @@ export function TasksScreen() {
           </>
         )}
       </Loading>
+      {mode === 'list' && <Button class="task-list-fab" kind="primary" aria-label="New task" onClick={createTask}><span aria-hidden="true">+</span></Button>}
     </Page>
   );
 }
