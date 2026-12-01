@@ -14,3 +14,15 @@
 .approvals .change-head { flex-wrap: wrap; }
 .approvals-skeleton { display: grid; gap: .75rem; }
 .approvals-skeleton span { display: block; height: 3.5rem; border-radius: .4rem; background: var(--surface-2); }
+.approvals .review-compact { padding: .65rem .75rem; gap: .3rem; background: var(--surface); }
+.review-compact a.review-target { display: flex; align-items: center; min-height: 44px; }
+.review-compact .review-target { font-weight: 650; }
+.review-compact .review-truncated {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.review-show { justify-self: start; }
+.review-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.review-compact .review-reply-form textarea { font-size: max(16px, 1em); }

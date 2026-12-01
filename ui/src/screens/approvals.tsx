@@ -111,7 +111,7 @@ function Reviews({ filter, fragment, onReviewed }: {
           <>
             {loaded && list.data.linkError && <Alert kind="error">{list.data.linkError}</Alert>}
             <div class="review-list">
-              {visibleComments.map((c) => <CommentCard key={c.id} c={c} onChanged={changed} />)}
+              {visibleComments.map((c) => <CommentCard key={c.id} c={c} onChanged={changed} compact />)}
             </div>
             {loaded && !visibleComments.length && filter !== 'waiting' && <Empty>No review comments in this filter.</Empty>}
             <ScrollToItem id={selected} ready={loaded} />
