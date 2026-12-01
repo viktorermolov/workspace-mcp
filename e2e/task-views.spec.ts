@@ -72,7 +72,8 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
     const card = lanes.locator('.task-board-card').filter({ has: page.getByRole('link', { name: 'Build dashboard cards', exact: true }) });
     const mover = card.getByRole('combobox');
     const statusPicker = page.getByRole('combobox', { name: 'Status', exact: true });
-    await expect(statusPicker.locator('option[value="blocked"]')).toHaveText('blocked (0)');
+    const blockedBefore = desktop ? 0 : 1;
+    await expect(statusPicker.locator('option[value="blocked"]')).toHaveText(`blocked (${blockedBefore})`);
     await expect(page.getByRole('group', { name: 'Task view' }).getByRole('button', { name: 'Kanban', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(lanes.getByRole('region', { name: /^done$/i })).toContainText('Sketch dashboard cards');
     if (!desktop) await switcher.getByRole('button', { name: /^open 56$/i }).click();
@@ -83,7 +84,7 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
     await card.getByRole('button', { name: 'Move' }).click();
     if (!desktop) await switcher.getByRole('button', { name: /^blocked 2$/i }).click();
     await expect(lanes.getByRole('region', { name: /^blocked$/i })).toContainText('Awaiting synthetic acceptance notes.');
-    await expect(statusPicker.locator('option[value="blocked"]')).toHaveText('blocked (1)');
+    await expect(statusPicker.locator('option[value="blocked"]')).toHaveText(`blocked (${blockedBefore + 1})`);
     const audit = all<{ summary: string }>(server.svc.db, "SELECT summary FROM event WHERE entity_id = ? AND action = 'task.updated'", selected.id);
     expect(audit).toHaveLength(1);
     expect(audit[0]!.summary).toContain('status');
