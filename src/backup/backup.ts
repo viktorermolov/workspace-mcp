@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Config } from '../config.ts';
-import { backupTo, get, now, openOffline, run, type DB } from '../db/db.ts';
+import { backupTo, get, now, openOffline, run, tx, type DB } from '../db/db.ts';
 import { recordEvent, type Actor } from '../domain/core.ts';
 import { log } from '../util/log.ts';
 
@@ -37,7 +37,7 @@ export async function createBackup(db: DB, config: Config, reason: BackupReason,
   let file = path.join(config.backupDir, `workspace-${stamp()}-${reason}.sqlite`);
   for (let n = 1; fs.existsSync(file); n++) file = path.join(config.backupDir, `workspace-${stamp(new Date(Date.now() + n))}-${reason}.sqlite`);
   await backupTo(db, file);
-  if (actor) recordEvent(db, actor, 'backup', null, 'backup.created', 'Backup created', { after: { reason } });
+  if (actor) tx(db, () => recordEvent(db, actor, 'backup', null, 'backup.created', 'Backup created', { after: { reason } }));
   log.info('backup written', { file: path.basename(file), reason });
   return file;
 }

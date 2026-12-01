@@ -8,7 +8,7 @@ import { fetchClientMetadataResource } from '@better-auth/cimd/node';
 import { passkey } from '@better-auth/passkey';
 import type { ClientMetadataResourceFetch } from '@better-auth/oauth-provider';
 import type { Config } from '../config.ts';
-import type { DB } from '../db/db.ts';
+import { tx, type DB } from '../db/db.ts';
 import { recordEvent } from '../domain/core.ts';
 import { ownerMember } from '../domain/entities.ts';
 import { errMessage, log } from '../util/log.ts';
@@ -103,8 +103,8 @@ export function createAuth({ config, db, cimdFetch }: AuthDeps) {
         onClientCreated: ({ client }: { client: { clientId?: string; client_id?: string } }) => {
           recordDiag(db, { client_id: client.clientId ?? client.client_id ?? null, step: 'registration', method: 'GET', path: 'client-id-metadata-document', status: 200, outcome: 'ok', detail: { via: 'cimd' } });
           const member = ownerMember(db);
-          if (member?.user_id) recordEvent(db, { kind: 'system', memberId: member.id }, 'oauth', null, 'oauth.client_created',
-            'OAuth client registered by metadata document', { after: { registration: 'metadata_document' } });
+          if (member?.user_id) tx(db, () => recordEvent(db, { kind: 'system', memberId: member.id }, 'oauth', null, 'oauth.client_created',
+            'OAuth client registered by metadata document', { after: { registration: 'metadata_document' } }));
         },
       } as Parameters<typeof cimd>[0]),
       passkey({
