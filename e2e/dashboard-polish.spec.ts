@@ -178,9 +178,10 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
           await expect(page.locator('.routine-status .status-pill:visible svg[aria-hidden="true"]').first()).toBeVisible();
           await assertContrast('.routine-status .badge-ok:visible', 'body');
           await assertContrast('.routine-status .badge-warn:visible', 'body');
-          await assertContrast('.routine-layout .btn-primary', 'body');
+          await assertContrast('.routine-filters .segment[aria-pressed=true]', 'body');
+          await assertContrast('.page-actions .btn-primary', 'body');
         }
-        if (screen === 'approvals') await assertContrast('.approvals-tabs a[aria-current]', 'body');
+        if (screen === 'approvals') await assertContrast('.approvals-tabs .segment[aria-current=page]', 'body');
         const nav = phone ? '.tabbar' : '.sidebar';
         await assertContrast('body', 'body');
         await assertContrast(`${nav} a.on`, nav);
@@ -189,7 +190,8 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
         await expect(page.locator(`${nav} a.on`)).toHaveCSS('background-color', light ? 'rgb(91, 63, 214)' : 'rgb(92, 63, 223)');
         await expect(page.locator(`${nav} a.on`)).toHaveCSS('color', 'rgb(255, 255, 255)');
         if (light && screen === 'routines') {
-          await expect(page.locator('.routine-layout .btn-primary').first()).toHaveCSS('background-color', 'rgb(91, 63, 214)');
+          await expect(page.locator('.routine-filters .segment[aria-pressed=true]').first()).toHaveCSS('background-color', 'rgb(91, 63, 214)');
+          await expect(page.locator('.page-actions .btn-primary').first()).toHaveCSS('background-color', 'rgb(91, 63, 214)');
           await expect(page.locator('.routine-status .badge-ok:visible').first()).toHaveCSS('color', 'rgb(22, 100, 59)');
         }
         await checkWidth();

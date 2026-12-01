@@ -1,3 +1,4 @@
+import { Segments } from '../segments.tsx';
 import { useState } from 'preact/hooks';
 import { api, ApiError, enc, post } from '../api.ts';
 import { navigate, useLocation } from '../router.ts';
@@ -196,13 +197,15 @@ export function RoutinesScreen({ id }: { id?: string }) {
             ))}
           </nav>}
           <div class="routine-filters">
-            <div class="row" role="group" aria-label="Status filter">
-              {(['', 'enabled', 'paused'] as const).map((value) => (
-                <Button key={value} kind={status === value ? 'primary' : 'quiet'} aria-pressed={status === value} onClick={() => { setPage({ status: value, offset: 0 }); navigate(path + (value ? `?status=${value}` : '')); }}>
-                  {value ? statusLabel(value) : 'All'}
-                </Button>
-              ))}
-            </div>
+            <Segments label="Status filter" items={(['', 'enabled', 'paused'] as const).map((value) => {
+              const counts = totals.data?.routines;
+              return {
+                label: value ? statusLabel(value) : 'All',
+                count: counts ? value ? counts[value] : counts.enabled + counts.paused : undefined,
+                selected: status === value,
+                onSelect: () => { setPage({ status: value, offset: 0 }); navigate(path + (value ? `?status=${value}` : '')); },
+              };
+            })} />
             {roles.error ? <Retry error={roles.error} onRetry={roles.reload} /> :
               <label>Role <select value={role} onChange={(e) => { setRole(e.currentTarget.value); setOffset(0); }}>
                 <option value="">All roles</option>

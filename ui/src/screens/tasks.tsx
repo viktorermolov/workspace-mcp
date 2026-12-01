@@ -1,4 +1,5 @@
 import type { ComponentChildren } from 'preact';
+import { Segments } from '../segments.tsx';
 import { TaskPriority } from '../task-priority.tsx';
 import './task-detail.css';
 import './task-list.css';
@@ -143,6 +144,12 @@ export function TasksScreen() {
   const selectedStatus = status || (mode === 'list' ? 'active' : 'all');
   const [archived, setArchived] = useState(q.get('archived') === '1');
   const choices = useChoices();
+  const totals = useData(() => api<{ statuses: Record<string, number> }>('/overview'));
+  const countSuffix = (statuses: string[]) => {
+    const counts = totals.data?.statuses;
+    if (!counts || archived || role || project || agent) return '';
+    return ` (${statuses.reduce((sum, item) => sum + (counts[item] ?? 0), 0)})`;
+  };
   const tree = useData(() => {
     const p = new URLSearchParams();
     if (project) p.set('project', project);
@@ -202,19 +209,18 @@ export function TasksScreen() {
         </Button>
       }
     >
-      <div class="task-view-switch" role="group" aria-label="Task view">
-        {([['list', 'List'], ['kanban', 'Kanban'], ['dependencies', 'Dependencies']] as const).map(([key, title]) => (
-          <Button key={key} kind={mode === key ? 'primary' : undefined} aria-pressed={mode === key}
-            onClick={() => setFilter('view', key === 'list' ? '' : key, () => setMode(key))}>{title}</Button>
-        ))}
-      </div>
+      <Segments className="task-view-switch" label="Task view" items={
+        ([['list', 'List'], ['kanban', 'Kanban'], ['dependencies', 'Dependencies']] as const).map(([key, title]) => ({
+          label: title, selected: mode === key, onSelect: () => setFilter('view', key === 'list' ? '' : key, () => setMode(key)),
+        }))
+      } />
       <div class="filters">
         <select aria-label="Status" value={selectedStatus} onChange={(e) => setFilter('status', (e.target as HTMLSelectElement).value, setStatus)}>
-          <option value="active">Open and in progress</option>
-          <option value="all">All statuses</option>
+          <option value="active">Open and in progress{countSuffix(OPEN)}</option>
+          <option value="all">All statuses{countSuffix(STATUSES)}</option>
           {STATUSES.map((s) => (
             <option key={s} value={s}>
-              {label(s)}
+              {label(s)}{countSuffix([s])}
             </option>
           ))}
         </select>
@@ -256,7 +262,7 @@ export function TasksScreen() {
         {view && (
           <>
             {tree.data?.truncated && <Alert kind="warn">Showing the first 2,000 matching tasks. Narrow the filters to see omitted tasks.</Alert>}
-            {mode === 'kanban' && <KanbanView tasks={view.tasks} statuses={STATUSES} agentNames={agentNames} onSaved={tree.reload} />}
+            {mode === 'kanban' && <KanbanView tasks={view.tasks} statuses={STATUSES} agentNames={agentNames} onSaved={() => { void tree.reload(); void totals.reload(); }} />}
             {mode === 'dependencies' && <DependencyGraph tasks={view.tasks} edges={view.edges} selectedId={focus} selectTask={(value) => setFilter('focus', value, setFocus)} />}
             {mode === 'list' && (view.rows.length ? (
               <ul class="tasks task-list-with-fab">
