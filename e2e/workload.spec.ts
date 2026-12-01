@@ -1,8 +1,12 @@
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
+import { tx, run } from '../src/db/db.ts';
+import { recordEvent } from '../src/domain/core.ts';
 import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
 test('roles and agents show real workload in their existing owner screens', async ({ context, page }, info) => {
+  const phone = info.project.name === 'phone';
+  await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: path.resolve('dist/ui') } });
   try {
     const { browser } = await registerOwner(env);
@@ -44,6 +48,145 @@ test('roles and agents show real workload in their existing owner screens', asyn
       await expect(page.locator('.agent-view .list').getByRole('link', { name: /Check the build pipeline/ })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
       await page.screenshot({ path: info.outputPath('agent-workload.png') });
+
+      await test.step('the shell opens the combined roster, and both views preserve the owner data', async () => {
+        await page.goto(env.base);
+        if (phone) await page.locator('.tabbar').getByRole('link', { name: 'More', exact: true }).click();
+        const source = phone ? page.locator('main') : page.locator('.sidebar');
+        await source.getByRole('link', { name: /Agents & roles/ }).click();
+        await expect(page).toHaveURL(/\/agents$/);
+        const roster = page.getByRole('navigation', { name: 'Roster view' });
+        await expect(roster.getByRole('link', { name: 'Agents 2' })).toHaveAttribute('aria-current', 'page');
+        const adaRow = page.getByRole('list', { name: 'Agents', exact: true }).getByRole('link', { name: /Ada/ });
+        await expect(adaRow).toContainText('Example platform');
+        await expect(adaRow).toContainText('Development');
+        await expect(adaRow).toContainText('1 open');
+        expect((await adaRow.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+        for (const theme of ['light', 'dark', 'system']) {
+          await page.emulateMedia({ colorScheme: theme === 'light' ? 'light' : 'dark' });
+          await page.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
+          const badges = adaRow.locator('.badge-accent, .badge-ok');
+          const contrastTargets = badges.or(roster.locator('a.on, a.on .agent-roster-count'));
+          const contrasts = await contrastTargets.evaluateAll((nodes) => nodes.map((node) => {
+            const style = getComputedStyle(node);
+            const luminance = (value: string) => value.match(/\d+/g)!.slice(0, 3)
+              .map((n) => Number(n) / 255)
+              .map((n) => n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4)
+              .reduce((sum, n, k) => sum + n * [0.2126, 0.7152, 0.0722][k]!, 0);
+            const background = node.matches('.agent-roster-count')
+              ? getComputedStyle(node.parentElement!).backgroundColor
+              : style.backgroundColor;
+            const values = [luminance(style.color), luminance(background)];
+            return (Math.max(...values) + .05) / (Math.min(...values) + .05);
+          }));
+          expect(contrasts).toHaveLength(4);
+          for (const contrast of contrasts) expect(contrast).toBeGreaterThanOrEqual(4.5);
+        }
+        await expect(page.locator('.agent-roster-columns')).toHaveCSS('display', phone ? 'none' : 'grid');
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await adaRow.click();
+        await expect(page.getByRole('heading', { name: 'Ada', exact: true })).toBeVisible();
+        await page.goBack();
+        await roster.getByRole('link', { name: 'Roles 2' }).click();
+        await expect(page).toHaveURL(/\/agents\?tab=roles$/);
+        await expect(roster.getByRole('link', { name: 'Roles 2' })).toHaveAttribute('aria-current', 'page');
+        await expect(page.getByRole('link', { name: 'New role', exact: true })).toHaveAttribute('href', '/roles/new');
+        await expect(row).toContainText('2 open');
+        await row.click();
+        await expect(page.getByRole('heading', { name: 'Development', exact: true })).toBeVisible();
+        await page.goto(`${env.base}/roles`);
+        await expect(roster.getByRole('link', { name: 'Roles 2' })).toHaveAttribute('aria-current', 'page');
+      });
+
+      await test.step('agent and project previews count the full set and link to its remaining pages', async () => {
+        const project = await create('projects', { name: 'Preview project', slug: 'preview-project', owner_role: role.id });
+        const { member_id: memberId } = await browser.json<{ member_id: string }>('/api/owner/me');
+        for (let i = 0; i < 52; i++) {
+          await create('tasks', { title: `Assigned fixture ${i}`, role: role.id, for_agent: ada.slug, project: project.id });
+          await create('documents', { title: `Document fixture ${i}`, body: 'Synthetic documentation.', attach_to: { type: 'project', id: project.id } });
+        }
+        tx(env.svc.db, () => {
+          for (let i = 0; i < 52; i++) {
+            run(env.svc.db, `INSERT INTO task (id, member_id, title, status, claimed_agent, created_by_kind, created_at, updated_at)
+              VALUES (?, ?, ?, 'in_progress', ?, 'owner', ?, ?)`, `task_claim_${i}`, memberId, `Claimed fixture ${i}`, ada.slug, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+            recordEvent(env.svc.db, { kind: 'agent', memberId, agent: ada.slug, role: role.slug }, 'project', project.id, 'fixture.activity', `Activity fixture ${i}`);
+          }
+        });
+        await page.goto(`${env.base}/projects/${project.slug}`);
+        await expect(page.getByRole('heading', { name: 'Open tasks (52)' })).toBeVisible();
+        await expect(page.getByText('2 more open tasks')).toBeVisible();
+        await expect(page.getByText('2 more documents')).toBeVisible();
+        await expect(page.locator('.facts').getByRole('link', { name: '@development' })).toHaveAttribute('href', '/roles/development');
+        await expect(page.getByRole('link', { name: 'All tasks of this project' })).toHaveAttribute('href', '/tasks?project=preview-project');
+        await page.getByRole('link', { name: 'All project documents' }).click();
+        await expect(page.getByRole('heading', { name: 'Project documents · Preview project' })).toBeVisible();
+        await expect(page.getByRole('link', { name: /Document fixture/ })).toHaveCount(50);
+        await page.getByRole('link', { name: 'Next page' }).click();
+        await expect(page.getByRole('link', { name: /Document fixture/ })).toHaveCount(2);
+        await expect(page.getByRole('link', { name: 'Next page' })).toHaveCount(0);
+        await page.getByRole('link', { name: 'Previous page' }).click();
+        await expect(page.getByRole('link', { name: /Document fixture/ })).toHaveCount(50);
+        await page.getByRole('link', { name: 'Back', exact: true }).click();
+        await page.getByRole('link', { name: 'All tasks of this project' }).click();
+        await expect(page.getByRole('link', { name: /Assigned fixture/ })).toHaveCount(52);
+
+        await page.goto(`${env.base}/agents/${ada.slug}`);
+        await expect(page.getByRole('heading', { name: 'Recent tasks addressed to it (53)' })).toBeVisible();
+        await expect(page.getByText('3 more addressed tasks')).toBeVisible();
+        await expect(page.getByText('2 more taken tasks')).toBeVisible();
+        await expect(page.getByText('32 more changes')).toBeVisible();
+        for (const [from, list, remaining] of [
+          ['All addressed tasks', /Assigned fixture|Prepare the next build/, 3],
+          ['All other taken tasks', /Claimed fixture/, 2],
+          ['All agent activity', /Activity fixture/, 2],
+        ] as const) {
+          await page.getByRole('link', { name: from }).click();
+          await expect(page.getByRole('link', { name: list })).toHaveCount(50);
+          await page.getByRole('link', { name: 'Next page' }).click();
+          await expect(page.getByRole('link', { name: list })).toHaveCount(remaining);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+          await page.getByRole('link', { name: 'Back', exact: true }).click();
+          await expect(page.getByRole('heading', { name: 'Ada', exact: true })).toBeVisible();
+        }
+      });
+
+      await test.step('archive through MCP, verify four screens, and restore with the owner', async () => {
+        const old = await create('roles', { name: 'Old role', slug: 'old-role' });
+        await create(`connections/${encodeURIComponent(platform)}/roles`, { roles: [role.id, old.id], confirm: true });
+        const target = await create('agents', { name: 'Zed', platform, roles: [role.id, old.id] });
+        await create(`roles/${encodeURIComponent(role.id)}/edit-any`, { edit_any: true });
+        await create('archive', { type: 'role', id: old.id });
+        await call(client, 'archive_agent', { id: target.id, agent: ada.slug, claimed_role: role.slug });
+
+        await page.goto(`${env.base}/connections`);
+        const zed = page.locator('.version-row').filter({ has: page.getByRole('link', { name: 'Zed', exact: true }) });
+        await expect(zed.getByText('Archived', { exact: true })).toBeVisible();
+        await expect(zed).toContainText('Development: not in effect');
+        await expect(zed).toContainText('Old role (archived)');
+        await zed.getByRole('link', { name: 'Zed', exact: true }).click();
+        await expect(page.getByRole('heading', { name: 'Zed', exact: true })).toBeVisible();
+        await expect(page.getByText('Archived', { exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Development: not in effect' })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Old role (archived)' })).toBeVisible();
+
+        await page.goto(`${env.base}/roles/development`);
+        await expect(page.getByText(/Taken by/)).toContainText('Ada');
+        await expect(page.getByText(/Taken by/)).not.toContainText('Zed');
+        await page.goto(`${env.base}/map`);
+        const platforms = page.getByRole('region', { name: 'Platforms and their agents' });
+        await expect(platforms).toContainText('2 agents');
+        await expect(platforms.locator('li').filter({ has: page.getByRole('link', { name: 'Zed', exact: true }) })).toContainText('Archived');
+
+        const path = `/api/owner/agents/${target.id}/restore`;
+        expect((await fetch(env.base + path, { method: 'POST', headers: { origin: env.base } })).status).toBe(401);
+        await platforms.getByRole('link', { name: 'Zed', exact: true }).click();
+        await page.getByRole('button', { name: 'Restore agent' }).click();
+        await expect(page.getByRole('button', { name: 'Restore agent' })).toHaveCount(0);
+        await expect(page.getByRole('link', { name: 'Development', exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Old role (archived)' })).toBeVisible();
+        await page.goto(`${env.base}/map`);
+        await expect(platforms).toContainText('3 agents');
+      });
     } finally {
       await client.close();
     }

@@ -210,13 +210,22 @@ export function saveRoutine(db: DB, actor: Actor, input: SaveRoutineInput) {
     assertCanEdit(db, actor, row.role_id, { what: 'routine' });
     checkRev('routine', row.id, row.rev, input.rev);
     const changed: string[] = [];
+    const before: Record<string, unknown> = {};
+    const after: Record<string, unknown> = {};
     const sets: string[] = [];
     const vals: unknown[] = [];
+    const setText = (field: string, from: string, to: string) => {
+      before[field] = { characters: from.length };
+      after[field] = { characters: to.length };
+    };
     if (input.name !== undefined && input.name.trim() !== row.name) {
       if (!input.name.trim()) throw invalid('name must not be empty');
+      const next = input.name.trim();
       sets.push('name = ?');
-      vals.push(input.name.trim());
+      vals.push(next);
       changed.push('name');
+      before.name = row.name;
+      after.name = next;
     }
     if (input.role !== undefined) {
       const role = requireActiveRole(db, actor.memberId, input.role);
@@ -225,38 +234,52 @@ export function saveRoutine(db: DB, actor: Actor, input: SaveRoutineInput) {
         sets.push('role_id = ?');
         vals.push(role.id);
         changed.push('role');
+        before.role_id = row.role_id;
+        after.role_id = role.id;
       }
     }
     if (input.schedule !== undefined && input.schedule.trim() !== row.schedule) {
       if (!input.schedule.trim()) throw invalid('schedule must not be empty');
+      const next = input.schedule.trim();
       sets.push('schedule = ?');
-      vals.push(input.schedule.trim());
+      vals.push(next);
       changed.push('schedule');
+      before.schedule = row.schedule;
+      after.schedule = next;
     }
     if (input.timezone !== undefined && input.timezone !== row.timezone) {
       sets.push('timezone = ?');
       vals.push(input.timezone);
       changed.push('timezone');
+      before.timezone = row.timezone;
+      after.timezone = input.timezone;
     }
     if (input.status !== undefined && input.status !== row.status) {
       sets.push('status = ?');
       vals.push(input.status);
       changed.push('status');
+      before.status = row.status;
+      after.status = input.status;
     }
     if (input.external_id !== undefined && input.external_id !== row.external_id) {
       sets.push('external_id = ?');
       vals.push(input.external_id);
       changed.push('external_id');
+      before.external_id = row.external_id;
+      after.external_id = input.external_id;
     }
     if (input.last_run_at !== undefined && input.last_run_at !== row.last_run_at) {
       sets.push('last_run_at = ?');
       vals.push(input.last_run_at);
       changed.push('last_run_at');
+      before.last_run_at = row.last_run_at;
+      after.last_run_at = input.last_run_at;
     }
     if (input.last_run_result !== undefined && input.last_run_result !== row.last_run_result) {
       sets.push('last_run_result = ?');
       vals.push(input.last_run_result);
       changed.push('last_run_result');
+      setText('last_run_result', row.last_run_result, input.last_run_result);
     }
     if (changed.length === 0) return { ...routineView(db, row), unchanged: true };
     sets.push('rev = rev + 1', 'updated_at = ?');
@@ -264,7 +287,7 @@ export function saveRoutine(db: DB, actor: Actor, input: SaveRoutineInput) {
     run(db, `UPDATE routine SET ${sets.join(', ')} WHERE id = ?`, ...vals);
     const updated = requireRoutine(db, actor.memberId, row.id);
     indexRoutine(db, updated);
-    recordEvent(db, actor, 'routine', updated.id, 'routine.updated', `Routine "${updated.name}" updated: ${changed.join(', ')}`, withOwnerRole(db, updated.role_id, { changed }));
+    recordEvent(db, actor, 'routine', updated.id, 'routine.updated', `Routine "${updated.name}" updated: ${changed.join(', ')}`, withOwnerRole(db, updated.role_id, { changed, before, after }));
     return routineView(db, updated);
   });
 }

@@ -10,7 +10,9 @@ import { completePendingBind } from '../auth/connections.ts';
 import { classifyAuthPath, recordDiag, safeParams } from '../auth/diagnostics.ts';
 import { hasOwner, verifyCode } from '../auth/setup.ts';
 import type { Config } from '../config.ts';
-import type { DB } from '../db/db.ts';
+import { tx, type DB } from '../db/db.ts';
+import { recordEvent } from '../domain/core.ts';
+import { memberByUser, ownerMember } from '../domain/entities.ts';
 import { createMcpEndpoint } from '../mcp/endpoint.ts';
 import { log } from '../util/log.ts';
 import { RateLimiter } from '../util/ratelimit.ts';
@@ -121,7 +123,41 @@ export function createApp(deps: AppDeps) {
       headers.delete('content-length');
       req = new Request(req.url, { method: 'POST', headers, body: JSON.stringify(form) });
     }
+    const endpoint = url.pathname.slice('/api/auth'.length);
+    const signOutUser = endpoint === '/sign-out' && req.method === 'POST'
+      ? (await auth.api.getSession({ headers: req.headers }).catch(() => null))?.user?.id
+      : undefined;
     const res = await auth.handler(req);
+    if (res.ok && req.method === 'POST') {
+      const member = signOutUser ? memberByUser(db, signOutUser) : ownerMember(db);
+      if (member?.user_id) {
+        // Only protocol outcomes. No response bodies, credentials, client-supplied
+        // labels, URLs, session ids, or material from the passkey request.
+        const owner = { kind: 'owner' as const, memberId: member.id };
+        const service = { kind: 'system' as const, memberId: member.id };
+        // Better Auth has already committed. The receipt is the next durable SQLite write, in its own transaction.
+        let receipt: (() => void) | undefined;
+        if (endpoint === '/passkey/verify-authentication' && res.headers.getSetCookie().length) {
+          receipt = () => recordEvent(db, owner, 'session', null, 'session.signed_in', 'Owner signed in', { after: { authenticated: true } });
+        } else if (endpoint === '/passkey/verify-registration') {
+          receipt = () => recordEvent(db, owner, 'passkey', null, 'passkey.added', 'Owner passkey added', { after: { registered: true } });
+        } else if (endpoint === '/sign-out' && signOutUser) {
+          receipt = () => recordEvent(db, owner, 'session', null, 'session.signed_out', 'Owner signed out', { before: { authenticated: true }, after: { authenticated: false } });
+        } else if (step === 'registration') {
+          receipt = () => recordEvent(db, service, 'oauth', null, 'oauth.client_created', 'Dynamic OAuth client registered', { after: { registration: 'dynamic' } });
+        } else if (step === 'token') {
+          const grant = form instanceof URLSearchParams ? form.get('grant_type') : form?.grant_type;
+          if (grant === 'authorization_code' || grant === 'refresh_token') {
+            const action = grant === 'refresh_token' ? 'oauth.token_refreshed' : 'oauth.token_issued';
+            receipt = () => recordEvent(db, service, 'oauth', null, action, 'OAuth token operation completed', { after: { grant } });
+          }
+        } else if (step === 'revoke') {
+          // RFC 7009 reports success for an unknown/already revoked token as well.
+          receipt = () => recordEvent(db, service, 'oauth', null, 'oauth.revocation_requested', 'OAuth revocation accepted', { after: { accepted: true }, irreversible: true });
+        }
+        if (receipt) tx(db, receipt);
+      }
+    }
     if (step) await diagAuth(db, step, req, url, form, res);
     if (step === 'token' && res.ok) {
       const grant = form instanceof URLSearchParams ? form.get('grant_type') : typeof form?.grant_type === 'string' ? form.grant_type : null;

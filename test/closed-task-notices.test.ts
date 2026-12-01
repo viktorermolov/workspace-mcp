@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import { all } from '../src/db/db.ts';
+import { all, get, openDatabase, run, runAppMigrations, tx } from '../src/db/db.ts';
+import { buildExport, importExport } from '../src/backup/export.ts';
+import { migrations } from '../src/db/schema.ts';
+import { recordEvent } from '../src/domain/core.ts';
+import { ensureOwnerMember } from '../src/domain/entities.ts';
 import { call, connectAgent, registerOwner, startService, type Browser, type TestEnv } from './helpers/harness.ts';
 
 const confirmRoles = (owner: Browser, clientId: string, roles: string[]) =>
@@ -207,4 +211,51 @@ describe('closed tasks reach their creator (#183)', () => {
     assert.deepEqual(received.filter((r) => r.role === 'lead'), []);
     assert.deepEqual(await closedFor(grok, { agent: 'ada' }), []);
   });
+});
+
+it('bounds the session inbox projection without pruning journal rows and rebuilds it on legacy replay', () => {
+  const src = openDatabase(':memory:');
+  const dest = openDatabase(':memory:');
+  try {
+    src.exec('CREATE TABLE app_migration (id INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)');
+    for (const migration of migrations.filter((m) => m.id < 24)) {
+      // Historical repair callbacks have no connection state to repair in this empty fixture.
+      if (migration.sql) src.exec(migration.sql);
+      run(src, 'INSERT INTO app_migration (id, name, applied_at) VALUES (?,?,?)', migration.id, migration.name, '2026-11-30T00:00:00Z');
+    }
+    runAppMigrations(dest);
+    const member = ensureOwnerMember(src).id;
+    const actor = { kind: 'owner' as const, memberId: member };
+    const end = tx(src, () => {
+      for (let i = 0; i < 525; i++) {
+        recordEvent(src, actor, 'task', `task_fixture_${i}`, 'task.closed', 'Synthetic closure', {
+          status: 'done', creator: { kind: 'agent', agent: 'ada' }, unrelated: 'excluded from the projection',
+        });
+      }
+      recordEvent(src, actor, 'task', 'task_fixture', 'task.commented', 'An open task comment');
+      return get<{ id: number }>(src, "SELECT max(id) AS id FROM event WHERE action = 'task.closed'")!.id;
+    });
+    const projection = (db: typeof src, memberId: string) => get<{ n: number; first: number; last: number; data: string }>(
+      db, 'SELECT count(*) AS n, min(id) AS first, max(id) AS last, min(data) AS data FROM closed_task_inbox_notice WHERE member_id=?', memberId,
+    )!;
+    assert.equal(runAppMigrations(src), migrations.filter((m) => m.id >= 24).length);
+    const backfilled = projection(src, member);
+    assert.deepEqual([backfilled.n, backfilled.first, backfilled.last], [500, end - 499, end]);
+    const live = tx(src, () => recordEvent(src, actor, 'task', 'task_fixture_new', 'task.closed', 'Synthetic live closure', {
+      status: 'done', creator: { kind: 'agent', agent: 'ada' },
+    })).id;
+    const projected = projection(src, member);
+    assert.deepEqual([projected.n, projected.first, projected.last], [500, end - 498, live]);
+    assert.equal(get<{ n: number }>(src, "SELECT count(*) AS n FROM event WHERE action = 'task.closed'")!.n, 526);
+    assert.match(projected.data, /"creator":\{"kind":"agent","agent":"ada"\}/);
+    assert.doesNotMatch(projected.data, /excluded from the projection/);
+    const target = ensureOwnerMember(dest).id;
+    const before = tx(dest, () => recordEvent(dest, { kind: 'owner', memberId: target }, 'session', null, 'session.signed_in', 'Synthetic session')).id;
+    importExport(dest, target, buildExport(src, member).zip);
+    const rebuilt = projection(dest, target);
+    assert.deepEqual([rebuilt.n, rebuilt.first, rebuilt.last, rebuilt.data], [500, projected.first + before, projected.last + before, projected.data]);
+  } finally {
+    src.close();
+    dest.close();
+  }
 });

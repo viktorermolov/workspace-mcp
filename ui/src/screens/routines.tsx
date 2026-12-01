@@ -180,11 +180,21 @@ export function RoutinesScreen({ id }: { id?: string }) {
   const query = args.toString();
   const list = useData(() => api<RoutineList>(`/routines${query ? `?${query}` : ''}`), [query]);
   const roles = useData(() => api<{ roles: RoleChoice[] }>('/choices'));
+  const totals = useData(() => api<{ routines: Record<RoutineStatus, number> }>('/overview'));
+  const roleName = (slug: string) => roles.data?.roles.find((choice) => choice.slug === slug)?.name ?? slug;
+  const refresh = () => { void list.reload(); void totals.reload(); };
 
   return (
-    <Page title="Routines" actions={<a class="btn btn-primary" href={routineHref('new') + statusSearch}>New routine</a>}>
+    <Page title="Routines" header="routines" actions={<a class="btn btn-primary" href={routineHref('new') + statusSearch}>New routine</a>}>
       <div class={`routine-layout${id ? ' routine-selected' : ''}`}>
         <section class="routine-list" aria-label="Routine list">
+          {totals.data && <nav class="routine-kpis" aria-label="Routine totals">
+            {(['enabled', 'paused'] as const).map((value) => (
+              <a key={value} class={`routine-kpi routine-kpi-${value}`} href={`/routines?status=${value}`} aria-current={status === value ? 'page' : undefined}>
+                <RoutineGlyph status={value} /><span>{statusLabel(value)} <strong>{totals.data!.routines[value]}</strong></span>
+              </a>
+            ))}
+          </nav>}
           <div class="routine-filters">
             <div class="row" role="group" aria-label="Status filter">
               {(['', 'enabled', 'paused'] as const).map((value) => (
@@ -202,15 +212,31 @@ export function RoutinesScreen({ id }: { id?: string }) {
           {list.loading ? <Skeleton label="Loading routines" /> : list.error ? <Retry error={list.error} onRetry={list.reload} /> :
             !list.data?.routines.length ? <Empty>{status || role ? 'No routines match these filters.' : 'No routines yet.'}</Empty> :
               <>
-                <div class="routine-columns" aria-hidden="true">
-                  <span>Name</span><span>Role</span><span>Schedule</span><span>Status</span><span>Last run</span>
+                <div class="routine-table">
+                  <table aria-label="Routines">
+                    <thead><tr>
+                      <th scope="col">Name</th><th scope="col">Role</th><th scope="col" class="routine-schedule-cell">Schedule</th>
+                      <th scope="col">Status</th><th scope="col" class="routine-last-cell">Last run</th>
+                    </tr></thead>
+                    <tbody>
+                      {list.data.routines.map((r) => (
+                        <tr key={r.id}>
+                          <th scope="row"><a class="routine-table-link" href={routineHref(r.id) + statusSearch} aria-current={id === r.id ? 'page' : undefined}>{r.name}</a></th>
+                          <td>{roleName(r.role)}</td><td class="muted routine-schedule-cell">{r.schedule}</td>
+                          <td><RoutineStatusBadge status={r.status} /></td>
+                          <td class="muted routine-last-cell"><Time at={r.last_run_at} /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
                 <ul class="routine-list-rows">
                   {list.data.routines.map((r) => (
                     <li key={r.id}><a class="routine-row" href={routineHref(r.id) + statusSearch} aria-current={id === r.id ? 'page' : undefined}>
-                      <strong>{r.name}</strong><span>{roles.data?.roles.find((choice) => choice.slug === r.role)?.name ?? r.role}</span>
-                      <span class="muted">{r.schedule}</span><span><RoutineStatusBadge status={r.status} /></span>
-                      <span class="muted"><span class="routine-run-label">Last run: </span><Time at={r.last_run_at} /></span>
+                      <span class="routine-row-icon"><RoutineGlyph /></span>
+                      <span class="routine-row-label"><strong>{r.name}</strong><span class="muted">{roleName(r.role)} · {r.schedule}</span></span>
+                      <RoutineStatusBadge status={r.status} />
+                      <span class="muted routine-last-run">Last run: <Time at={r.last_run_at} /></span>
                     </a></li>
                   ))}
                 </ul></>}
@@ -219,10 +245,17 @@ export function RoutinesScreen({ id }: { id?: string }) {
             {list.data?.next_offset != null && <Button onClick={() => setOffset(list.data!.next_offset!)}>Next page</Button>}
           </div>}
         </section>
-        {id && <Card><RoutineInspector key={id} id={id} statusSearch={statusSearch} roles={roles.data?.roles} rolesError={roles.error} retryRoles={roles.reload} onMutation={list.reload} /></Card>}
+        {id && <Card><RoutineInspector key={id} id={id} statusSearch={statusSearch} roles={roles.data?.roles} rolesError={roles.error} retryRoles={roles.reload} onMutation={refresh} /></Card>}
       </div>
     </Page>
   );
+}
+
+function RoutineGlyph({ status }: { status?: RoutineStatus }) {
+  return <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    {status === 'enabled' ? <path d="M8 5l12 7-12 7z" /> : status === 'paused' ? <path d="M9 5v14m6-14v14" /> :
+      <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>}
+  </svg>;
 }
 
 function RoutineStatusBadge({ status, archived }: { status: RoutineStatus; archived?: boolean }) {

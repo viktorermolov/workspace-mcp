@@ -1,3 +1,4 @@
+import { auditEntryCanRollback } from '../domain/audit-rollback.ts';
 import { all, get, type DB } from '../db/db.ts';
 import { editedWhoseLabel } from '../domain/access.ts';
 import { actorLabel, parseEvent, type VersionedType } from '../domain/core.ts';
@@ -122,9 +123,9 @@ export function mapView(db: DB, memberId: string) {
   );
 
   // Who runs where: active platforms with their agents, and for each role the agents that may take it.
-  const agentRows = all<{ id: string; slug: string; name: string; client_id: string; platform: string }>(
+  const agentRows = all<{ id: string; slug: string; name: string; client_id: string; platform: string; archived_at: string | null }>(
     db,
-    `SELECT a.id, a.slug, a.name, a.client_id, c.name AS platform FROM agent a JOIN connection c ON c.client_id = a.client_id
+    `SELECT a.id, a.slug, a.name, a.client_id, c.name AS platform, a.archived_at FROM agent a JOIN connection c ON c.client_id = a.client_id
      WHERE a.member_id = ? AND c.revoked_at IS NULL ORDER BY a.name, a.slug`,
     memberId,
   );
@@ -139,7 +140,7 @@ export function mapView(db: DB, memberId: string) {
   const agentsByRole = new Map<string, { slug: string; name: string; platform: string }[]>();
   for (const ar of agentRoleRows) {
     const a = agentById.get(ar.agent_id);
-    if (!a) continue;
+    if (!a || a.archived_at) continue;
     rolesByAgent.set(a.id, [...(rolesByAgent.get(a.id) ?? []), { slug: ar.slug, name: ar.name }]);
     agentsByRole.set(ar.role_id, [...(agentsByRole.get(ar.role_id) ?? []), { slug: a.slug, name: a.name, platform: a.platform }]);
   }
@@ -151,7 +152,7 @@ export function mapView(db: DB, memberId: string) {
     id: c.client_id,
     name: c.name,
     last_activity_at: c.last_activity_at,
-    agents: agentRows.filter((a) => a.client_id === c.client_id).map((a) => ({ slug: a.slug, name: a.name, roles: rolesByAgent.get(a.id) ?? [] })),
+    agents: agentRows.filter((a) => a.client_id === c.client_id).map((a) => ({ slug: a.slug, name: a.name, archived: !!a.archived_at, roles: rolesByAgent.get(a.id) ?? [] })),
   }));
 
   const nodes = roles.map((r) => {
@@ -260,19 +261,25 @@ export function mapView(db: DB, memberId: string) {
   };
 }
 
-export function taskTree(db: DB, memberId: string, f: { project?: string; role?: string; status?: string[]; include_archived?: boolean }) {
+export function taskTree(db: DB, memberId: string, f: { project?: string; role?: string; agent?: string; status?: string[]; include_archived?: boolean }) {
   const conds = ['t.member_id = ?'];
   const vals: unknown[] = [memberId];
   if (!f.include_archived) conds.push('t.archived_at IS NULL');
   if (f.project) (conds.push('(p.slug = ? OR p.id = ?)'), vals.push(f.project, f.project));
-  if (f.role) (conds.push('(r.slug = ? OR r.id = ?)'), vals.push(f.role, f.role));
+  if (f.role === '-') conds.push('t.role_id IS NULL');
+  else if (f.role) (conds.push('(r.slug = ? OR r.id = ?)'), vals.push(f.role, f.role));
+  if (f.agent === '-') conds.push('t.agent_id IS NULL');
+  else if (f.agent) (conds.push('(a.slug = ? OR a.id = ?)'), vals.push(f.agent, f.agent));
   if (f.status?.length) (conds.push(`t.status IN (${f.status.map(() => '?').join(',')})`), vals.push(...f.status));
-  const tasks = all<TaskRow>(
+  const limit = 2000;
+  const matching = all<TaskRow>(
     db,
     `SELECT t.* FROM task t LEFT JOIN project p ON p.id = t.project_id LEFT JOIN role r ON r.id = t.role_id
-     WHERE ${conds.join(' AND ')} ORDER BY t.created_at LIMIT 2000`,
-    ...vals,
+     LEFT JOIN agent a ON a.id = t.agent_id AND a.member_id = t.member_id
+     WHERE ${conds.join(' AND ')} ORDER BY t.created_at, t.id LIMIT ?`,
+    ...vals, limit + 1,
   );
+  const tasks = matching.slice(0, limit);
   const ids = new Set(tasks.map((t) => t.id));
   // Each dependency carries the title and status of the task it waits for, which may be outside the
   // filter (another role, project or status): the list still shows what a task waits for.
@@ -285,14 +292,15 @@ export function taskTree(db: DB, memberId: string, f: { project?: string; role?:
   const issueConds = ['i.member_id = ?'];
   const issueVals: unknown[] = [memberId];
   if (f.project) (issueConds.push('(p.slug = ? OR p.id = ?)'), issueVals.push(f.project, f.project));
-  if (f.role) (issueConds.push('(ro.slug = ? OR ro.id = ?)'), issueVals.push(f.role, f.role));
+  if (f.role === '-') issueConds.push('i.role_id IS NULL');
+  else if (f.role) (issueConds.push('(ro.slug = ? OR ro.id = ?)'), issueVals.push(f.role, f.role));
   if (f.status?.length) {
     const open = f.status.some((s) => !['done', 'cancelled'].includes(s));
     const closed = f.status.some((s) => ['done', 'cancelled'].includes(s));
     if (open && !closed) issueConds.push("i.state = 'open'");
     if (closed && !open) issueConds.push("i.state = 'closed'");
   }
-  const issues = all<Record<string, unknown>>(
+  const issues = f.agent ? [] : all<Record<string, unknown>>(
     db,
     `SELECT i.id, i.number, i.title, i.state, i.url, i.labels, i.updated_at, r.full_name AS repo, p.slug AS project, ro.slug AS role
      FROM github_issue i JOIN github_repo r ON r.id = i.repo_id LEFT JOIN project p ON p.id = r.project_id LEFT JOIN role ro ON ro.id = i.role_id
@@ -303,6 +311,17 @@ export function taskTree(db: DB, memberId: string, f: { project?: string; role?:
     tasks: tasks.map((t) => ({ ...taskSummary(db, t), blocking_reason: t.blocking_reason || null, archived: !!t.archived_at })),
     dependencies: deps,
     issues,
+    truncated: matching.length > limit,
+    filter_options: {
+      archived_roles: all<{ slug: string; name: string }>(db, `
+        SELECT r.slug, r.name FROM role r WHERE r.member_id = ? AND r.archived_at IS NOT NULL
+          AND EXISTS (SELECT 1 FROM task t WHERE t.member_id = r.member_id AND t.role_id = r.id)
+        ORDER BY r.name COLLATE NOCASE, r.slug`, memberId),
+      agents: all<{ slug: string; name: string }>(db, `
+        SELECT a.slug, a.name FROM agent a WHERE a.member_id = ?
+          AND EXISTS (SELECT 1 FROM task t WHERE t.member_id = a.member_id AND t.agent_id = a.id)
+        ORDER BY a.name COLLATE NOCASE, a.slug`, memberId),
+    },
   };
 }
 
@@ -323,7 +342,9 @@ const VERSIONED_ACTIONS: Record<string, VersionedType> = {
  * later session), then newest first.
  */
 export function changeFeed(db: DB, memberId: string, limit = 200) {
-  const m = get<{ last_review_event_id: number }>(db, 'SELECT last_review_event_id FROM member WHERE id = ?', memberId)!;
+  const m = get<{ last_review_event_id: number; event_pruned_through: number }>(
+    db, 'SELECT last_review_event_id, event_pruned_through FROM member WHERE id = ?', memberId,
+  )!;
   const rows = all<Record<string, unknown>>(
     db,
     "SELECT * FROM event WHERE member_id = ? AND id > ? AND actor_kind <> 'owner' ORDER BY id LIMIT ?",
@@ -372,5 +393,122 @@ export function changeFeed(db: DB, memberId: string, limit = 200) {
   // remain hidden, otherwise everything (including the owner's own events).
   const reviewUpTo = more ? Math.max(...items.map((i) => i.id)) : latest;
   items.sort((a, b) => Number(b.critical) - Number(a.critical) || b.id - a.id);
-  return { last_review_event_id: m.last_review_event_id, latest_event_id: latest, review_up_to: reviewUpTo, has_more: more, items };
+  return {
+    last_review_event_id: m.last_review_event_id, latest_event_id: latest, review_up_to: reviewUpTo, has_more: more, items,
+    ...(m.event_pruned_through > m.last_review_event_id ? { history_pruned_through: m.event_pruned_through } : {}),
+  };
+}
+
+
+// Publish only bounded metadata for the new audit events, never arbitrary legacy event.data.
+const AUDIT_FIELDS: Record<string, readonly string[]> = {
+  'passkey.added': ['registered'],
+  'passkey.code_issued': ['purpose', 'issued'],
+  'passkey.deleted': ['passkeys'],
+  'passkey.renamed': ['named'],
+  'session.signed_in': ['authenticated'],
+  'session.signed_out': ['authenticated'],
+  'oauth.client_created': ['registration'],
+  'oauth.client_deleted': ['exists'],
+  'oauth.consent': ['decision'],
+  'oauth.token_issued': ['grant'],
+  'oauth.token_refreshed': ['grant'],
+  'oauth.revocation_requested': ['accepted'],
+  'connection.renamed': ['name'],
+  'connection.settings_updated': ['name', 'sole_agent'],
+  'agent.created': ['name', 'platform', 'state'],
+  'agent.updated': ['name', 'platform', 'state'],
+  'agent.archived': ['name', 'platform', 'state'],
+  'agent.restored': ['name', 'platform', 'state'],
+  'connection.sole_agent_updated': ['sole_agent'],
+  'connection.roles_updated': ['confirmed', 'role_count'],
+  'connection.roles_confirmed': ['confirmed', 'role_count'],
+  'role.privilege_updated': ['edit_any', 'routes_tasks'],
+  'settings.role_enforcement': ['mode'],
+  'settings.changes_reviewed': ['cursor'],
+  'github.connected': ['connected'],
+  'github.sync_requested': ['ok', 'issues'],
+  'github.disconnected': ['connected', 'repositories', 'issues'],
+  'github.repo_added': ['exists', 'project_id'],
+  'github.repo_mapped': ['project_id'],
+  'github.repo_default_role': ['role_id'],
+  'github.repo_assigners': ['role_count'],
+  'github.repo_removed': ['exists', 'project_id', 'issues'],
+  'backup.created': ['reason'],
+  'backup.restored': ['previous_database', 'restored', 'pre_restore_backup'],
+  'backup.downloaded': ['bytes'],
+  'workspace.exported': ['bytes'],
+  'workspace.imported': ['empty'],
+  ...Object.fromEntries(['created', 'updated', 'deleted'].map((step) => [
+    `webhook.${step}`, ['exists', 'enabled', 'role_id', 'authorization_configured'],
+  ])),
+  'webhook.test_queued': ['status', 'attempts'],
+  'webhook.delivery_attempt': ['status', 'attempts', 'http_status'],
+  'audit.archived': ['rows', 'archived_rows', 'archived_through'],
+  'task.created': ['exists', 'status', 'priority'],
+  'task.claimed': ['status', 'claimed'],
+  ...Object.fromEntries(['task', 'role', 'project', 'document', 'routine'].flatMap((type) => [
+    [`${type}.archived`, ['archived']], [`${type}.restored`, ['archived']], [`${type}.deleted`, ['exists']],
+  ])),
+};
+
+export function ownerAuditPage(db: DB, memberId: string, before: number, limit: number, filter: {
+  entity_type?: string; entity_id?: string; actor_kind?: 'owner' | 'agent' | 'system';
+} = {}) {
+  const clauses = ['member_id = ?', 'id < ?'];
+  const args: unknown[] = [memberId, before];
+  if (filter.entity_type) (clauses.push('entity_type = ?'), args.push(filter.entity_type));
+  if (filter.entity_id) (clauses.push('entity_id = ?'), args.push(filter.entity_id));
+  if (filter.actor_kind) (clauses.push('actor_kind = ?'), args.push(filter.actor_kind));
+  const rows = all<Record<string, unknown>>(db, `
+    SELECT id, at, actor_kind, connection_name, claimed_role, agent, entity_type, entity_id, action, summary, data
+    FROM event WHERE ${clauses.join(' AND ')} ORDER BY id DESC LIMIT ?
+  `, ...args, limit + 1);
+  const hasMore = rows.length > limit;
+  const page = rows.slice(0, limit).map(parseEvent);
+  const roleListActions = ['connection.roles_updated', 'connection.roles_confirmed'];
+  const roleSlugs = page.some((r) => roleListActions.includes(r.action))
+    ? new Map(all<{ id: string; slug: string }>(db, 'SELECT id, slug FROM role WHERE member_id = ?', memberId).map((r) => [r.id, r.slug]))
+    : new Map<string, string>();
+  const events = page.map(({ data, connection_id: _connection, member_id: _member, ...r }) => {
+    const keys = Object.hasOwn(AUDIT_FIELDS, r.action) ? AUDIT_FIELDS[r.action] : undefined;
+    const audit = (key: 'before' | 'after') => {
+      const input = data[key];
+      if (!keys || !input || typeof input !== 'object' || Array.isArray(input)) return undefined;
+      const out = Object.fromEntries(keys.flatMap((name) => {
+        const v = (input as Record<string, unknown>)[name];
+        return v === null || typeof v === 'boolean' || typeof v === 'number' || typeof v === 'string'
+          ? [[name, typeof v === 'string' ? v.slice(0, 100) : v]]
+          : [];
+      }));
+      return Object.keys(out).length ? out : undefined;
+    };
+    const before = audit('before');
+    const after = audit('after');
+    const roleCounts = (key: 'before' | 'after') => {
+      const fields = key === 'before' ? before : after;
+      const roles = (data[key] as { role_ids?: unknown } | undefined)?.role_ids;
+      const confirmed = (data[key] as { confirmed?: unknown } | undefined)?.confirmed;
+      return Array.isArray(roles) && typeof confirmed === 'boolean'
+        ? { ...fields, role_count: roles.length, roles: roles.slice(0, 20).map((id) => roleSlugs.get(id) ?? '(unavailable)') }
+        : fields;
+    };
+    const allowList = roleListActions.includes(r.action);
+    const item = { ...r, data };
+    const rollback = auditEntryCanRollback(item);
+    const task = rollback && r.action === 'task.updated' ? data.changes as Record<string, { from: unknown; to: unknown }> : undefined;
+    const agent = rollback && r.action === 'agent.updated';
+    const displayBefore = task ? Object.fromEntries(Object.entries(task).map(([k, v]) => [k, v.from]))
+      : agent ? { ...before, roles: (data.before as { roles: string[] }).roles } : allowList ? roleCounts('before') : before;
+    const displayAfter = task ? Object.fromEntries(Object.entries(task).map(([k, v]) => [k, v.to]))
+      : agent ? { ...after, roles: (data.after as { roles: string[] }).roles } : allowList ? roleCounts('after') : after;
+    return {
+      ...r, owner_role: data.owner_role ?? null,
+      ...(Number.isSafeInteger(data.reverts_event_id) ? { reverts_event_id: data.reverts_event_id } : {}),
+      ...(rollback ? { rollback_supported: true } : {}),
+      ...(displayBefore || displayAfter ? { audit: { before: displayBefore, after: displayAfter, irreversible: data.irreversible === true } } : {}),
+    };
+  });
+  const floor = get<{ event_pruned_through: number }>(db, 'SELECT event_pruned_through FROM member WHERE id = ?', memberId)?.event_pruned_through;
+  return { events, has_more: hasMore, next_before: hasMore ? events.at(-1)!.id : null, ...(floor ? { history_pruned_through: floor } : {}) };
 }

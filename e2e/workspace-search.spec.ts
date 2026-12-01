@@ -1,8 +1,12 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
+import { run, tx } from '../src/db/db.ts';
+import { recordEvent } from '../src/domain/core.ts';
 import { connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
 test('workspace search: shell entry, keyboard, grouped results, filters, links and retry', async ({ page, context }, info) => {
+  const phone = info.project.name === 'phone';
+  await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
   try {
     const owner = (await registerOwner(server)).browser;
@@ -10,6 +14,12 @@ test('workspace search: shell entry, keyboard, grouped results, filters, links a
     const role = await create('roles', { name: 'Atlas Editor' });
     const task = await create('tasks', { title: 'Publish Atlas' });
     const doc = await create('documents', { title: 'Launch guide', body: 'The [Atlas] rollout is due [Friday]. <b>Literal</b>.' });
+    await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
+    const { member_id: memberId } = await owner.json<{ member_id: string }>('/api/owner/me');
+    run(server.svc.db, 'UPDATE member SET name = ? WHERE id = ?', 'Morgan Chen', memberId);
+    tx(server.svc.db, () => recordEvent(server.svc.db, { kind: 'agent', memberId, role: 'atlas-editor' }, 'role', role.id, 'role.updated', 'Editor role updated.'));
+    await test.step('check both shell themes using the existing signed-in owner', () => verifyShell(page, server.base, phone));
+
     await connectAgent(server, owner, 'Synthetic platform');
     const { connections } = await owner.json<{ connections: { client_id: string }[] }>('/api/owner/connections');
     const agent = await create('agents', { name: 'Atlas Runner', platform: connections[0]!.client_id });
@@ -81,3 +91,60 @@ test('workspace search: shell entry, keyboard, grouped results, filters, links a
     await server.close();
   }
 });
+
+async function verifyShell(page: Page, base: string, phone: boolean) {
+  const top = page.getByRole('banner');
+  const sidebar = page.locator('nav.sidebar');
+  for (const theme of ['light', 'dark']) {
+    await page.goto(base);
+    await page.evaluate((value) => localStorage.setItem('theme', value), theme);
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await expect(page.locator('main h1')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(phone ? 375 : 1280);
+    if (phone) {
+      await expect(top).toHaveCount(0);
+      await expect(sidebar).toBeHidden();
+      const mobileSearch = page.getByRole('link', { name: 'Search', exact: true });
+      expect((await mobileSearch.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      await expect(page.locator('nav.tabbar').getByRole('link', { name: 'Changes', exact: true }).locator('.count')).toHaveText('1');
+      await mobileSearch.click();
+    } else {
+      const groupLinks = sidebar.locator('.sidebar-links').getByRole('link');
+      await expect(groupLinks).toHaveCount(15);
+      for (const link of await groupLinks.all()) {
+        await expect(link).toHaveAccessibleName(/\S/);
+        await expect(link.locator('svg')).toHaveAttribute('aria-hidden', 'true');
+        await expect(link.locator('svg')).toHaveCSS('width', '20px');
+      }
+      const account = sidebar.getByRole('link', { name: 'Account security for Morgan Chen' });
+      await expect(account).toHaveText('MCMorgan ChenOwner');
+      await expect(account).toBeInViewport({ ratio: 1 });
+      const before = await account.boundingBox();
+      await sidebar.locator('.sidebar-links').evaluate((node) => { node.scrollTop = node.scrollHeight; });
+      expect(await account.boundingBox()).toEqual(before);
+      const bell = top.getByRole('link', { name: 'Notifications' });
+      await expect(bell).toHaveAccessibleDescription('1 pending item');
+      await expect(sidebar.getByRole('link', { name: 'Changes', exact: true }).locator('.count')).toHaveText('1');
+      await expect(bell.locator('.count')).toHaveText('1');
+      await expect(top.getByRole('link', { name: 'Account security' })).toHaveText('MC');
+      await bell.click();
+      await expect(page).toHaveURL(/\/changes$/);
+      await top.getByRole('link', { name: 'Search', exact: true }).click();
+    }
+    await expect(page).toHaveURL(/\/search$/);
+    const input = page.getByRole('searchbox', { name: 'Search workspace' });
+    if (phone) await expect(input).toHaveCSS('font-size', '16px');
+    else {
+      await page.goto(base);
+      await expect(top.getByRole('link', { name: 'Search', exact: true })).toBeVisible();
+      await page.keyboard.press('Control+k');
+      await expect(page).toHaveURL(/\/search$/);
+      await expect(input).toBeVisible();
+      await page.keyboard.press('Meta+k');
+      await expect(input).toBeFocused();
+      await sidebar.getByRole('link', { name: 'Account security for Morgan Chen' }).click();
+      await expect(page).toHaveURL(/\/passkeys$/);
+    }
+  }
+}
