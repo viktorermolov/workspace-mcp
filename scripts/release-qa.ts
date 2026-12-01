@@ -14,6 +14,69 @@ export function qaPass(statuses: Status[]): boolean {
   return statuses.find((status) => status.context === QA_CONTEXT)?.state === 'success';
 }
 
+export interface QaCommit {
+  sha: string;
+  tree: string;
+  statuses: Status[];
+}
+
+/** Latest release-qa state on this commit, if QA has recorded one. Statuses are newest first. */
+export function qaVerdict(statuses: Status[]): string | undefined {
+  return statuses.find((status) => status.context === QA_CONTEXT)?.state;
+}
+
+/** GitHub login that posts QA verdicts. Other Cursor agents use this same login. */
+export const QA_LOGIN = 'viktorermolov';
+
+const verdictHeader = /^## QA (PASS|FAIL) @ ([a-f0-9]{40})(?![a-f0-9])/;
+
+export interface QaVerdictComment {
+  action: string;
+  login: string;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * A new, unedited comment from the QA login whose body starts with
+ * `## QA PASS @ <sha>` or `## QA FAIL @ <sha>`. Anything else is not a verdict.
+ */
+export function qaCommentStatus(comment: QaVerdictComment): { sha: string; state: 'success' | 'failure' } | null {
+  if (comment.action !== 'created') return null;
+  if (comment.login !== QA_LOGIN) return null;
+  if (!comment.createdAt || comment.createdAt !== comment.updatedAt) return null;
+  const match = verdictHeader.exec(comment.body);
+  if (!match) return null;
+  const kind = match[1];
+  if (kind !== 'PASS' && kind !== 'FAIL') return null;
+  return { sha: match[2], state: kind === 'PASS' ? 'success' : 'failure' };
+}
+
+export interface QaPullBinding {
+  headSha: string;
+  mergeCommitSha: string | null;
+}
+
+/** The named SHA is this pull request's current head, or its merge commit after it is merged. */
+export function qaShaOnPull(namedSha: string, pull: QaPullBinding | null): boolean {
+  if (!pull || !shaPattern.test(namedSha)) return false;
+  if (namedSha === pull.headSha) return true;
+  return pull.mergeCommitSha !== null && namedSha === pull.mergeCommitSha;
+}
+
+/**
+ * Publication is allowed for an exact PASS on the release commit, or when that commit has
+ * no release-qa status and the head of the merged pull request that produced it has a PASS
+ * and the same git tree. Any other verdict, tree, or missing pull request fails.
+ */
+export function releaseAuthorized(release: QaCommit, mergedHead: QaCommit | null): boolean {
+  const verdict = qaVerdict(release.statuses);
+  if (verdict) return verdict === 'success';
+  if (!mergedHead || mergedHead.tree !== release.tree) return false;
+  return qaPass(mergedHead.statuses);
+}
+
 export function isReleasePR(files: FileChange[]): boolean {
   const patch = (filename: string) => files.find((file) => file.filename === filename)?.patch ?? '';
   const rootVersion = (filename: string) =>
@@ -46,6 +109,20 @@ function write<T>(method: string, path: string, data: object): T {
 function statuses(sha: string): Status[] {
   return list<Status>(`${repoPath()}/commits/${requireSha(sha)}/statuses?per_page=100`);
 }
+function commitTree(sha: string): string {
+  const commit = gh<{ commit?: { tree?: { sha?: string } } }>([`${repoPath()}/commits/${requireSha(sha)}`]);
+  const tree = commit.commit?.tree?.sha ?? '';
+  if (!shaPattern.test(tree)) throw new Error(`No tree for commit ${sha}.`);
+  return tree;
+}
+interface MergedPull { merged_at: string | null; merge_commit_sha: string | null; head?: { sha?: string } }
+/** The head of the single merged pull request whose merge commit is `sha`, if there is exactly one. */
+function mergedPullHead(sha: string): string | null {
+  const pulls = list<MergedPull>(`${repoPath()}/commits/${requireSha(sha)}/pulls?per_page=100`);
+  const produced = pulls.filter((pr) => pr.merged_at && pr.merge_commit_sha === sha && shaPattern.test(pr.head?.sha ?? ''));
+  if (produced.length !== 1) return null;
+  return produced[0].head!.sha!;
+}
 function comments(issue: number): Comment[] {
   return list<Comment>(`${repoPath()}/issues/${issue}/comments?per_page=100`);
 }
@@ -55,15 +132,64 @@ function commentOnce(issue: number, marker: string, message: string): void {
   }
 }
 
+function pullBinding(number: string): QaPullBinding {
+  const pull = gh<{ head?: { sha?: string }; merge_commit_sha?: string | null }>([`${repoPath()}/pulls/${number}`]);
+  const headSha = pull.head?.sha ?? '';
+  if (!shaPattern.test(headSha)) throw new Error(`Pull request ${number} has no head SHA.`);
+  const merge = pull.merge_commit_sha ?? '';
+  return { headSha, mergeCommitSha: shaPattern.test(merge) ? merge : null };
+}
+
+function recordComment(): void {
+  const verdict = qaCommentStatus({
+    action: process.env.QA_COMMENT_ACTION ?? '',
+    login: process.env.QA_COMMENT_LOGIN ?? '',
+    body: process.env.QA_COMMENT_BODY ?? '',
+    createdAt: process.env.QA_COMMENT_CREATED ?? '',
+    updatedAt: process.env.QA_COMMENT_UPDATED ?? '',
+  });
+  if (!verdict) {
+    console.log('QA comment ignored; no release status written.');
+    return;
+  }
+  const number = process.env.QA_COMMENT_NUMBER ?? '';
+  if (!/^\d+$/.test(number)) {
+    console.log('QA comment has no pull request number; no release status written.');
+    return;
+  }
+  if (!(process.env.QA_COMMENT_PULL_URL ?? '')) {
+    console.log(`QA comment is on issue ${number}, not a pull request; no release status written.`);
+    return;
+  }
+  const pull = pullBinding(number);
+  if (!qaShaOnPull(verdict.sha, pull)) {
+    const merge = pull.mergeCommitSha ?? 'none';
+    console.log(`QA comment names ${verdict.sha}, which is not the head (${pull.headSha}) or merge commit (${merge}) of pull request ${number}; no release status written.`);
+    return;
+  }
+  const description = verdict.state === 'success' ? 'QA PASS on this release commit' : 'QA FAIL on this release commit';
+  write('POST', `${repoPath()}/statuses/${verdict.sha}`, { context: QA_CONTEXT, state: verdict.state, description });
+  console.log(`Recorded ${QA_CONTEXT} ${verdict.state} for ${verdict.sha}.`);
+}
+
 function command(args: string[]): void {
   const [mode, a = '', b = ''] = args;
   switch (mode) {
     case 'authorize': {
       const sha = requireSha(a);
-      if (!qaPass(statuses(sha))) {
-        throw new Error(`No ${QA_CONTEXT} PASS on exact commit ${sha}; publication is blocked. Record a PASS and rerun release.`);
+      const releaseStatuses = statuses(sha);
+      if (qaPass(releaseStatuses)) {
+        console.log(`QA PASS recorded for exact commit ${sha}.`);
+        break;
       }
-      console.log(`QA PASS recorded for exact commit ${sha}.`);
+      const blocked = `No ${QA_CONTEXT} PASS on exact commit ${sha}; publication is blocked. Post an unedited QA PASS comment for this commit and rerun release.`;
+      if (qaVerdict(releaseStatuses)) throw new Error(blocked);
+      const head = mergedPullHead(sha);
+      if (!head || !releaseAuthorized(
+        { sha, tree: commitTree(sha), statuses: releaseStatuses },
+        { sha: head, tree: commitTree(head), statuses: statuses(head) },
+      )) throw new Error(blocked);
+      console.log(`QA PASS on pull request head ${head} applies to ${sha}: the trees match.`);
       break;
     }
     case 'notify': {
@@ -73,10 +199,13 @@ function command(args: string[]): void {
       const repo = process.env.GITHUB_REPOSITORY!;
       const owner = repo.split('/')[0];
       commentOnce(Number(a), `<!-- workspace-mcp-release-review:${b} -->`,
-        `@${owner}: this release PR needs QA. Review the PR, then record the release QA status on the **exact merged commit** before publication. See [release QA](https://github.com/${repo}/blob/master/docs/releases.md#release-qa).`);
+        `@${owner}: this release PR needs QA. Review the PR, then post a new comment on it that starts with \`## QA PASS @ \` and that pull request's head SHA, or its merge commit SHA after it is merged. Do not edit that comment. The release QA workflow records the status; that PASS authorizes the squash commit only when its tree is identical. See [release QA](https://github.com/${repo}/blob/master/docs/releases.md#release-qa).`);
       break;
     }
-    default: throw new Error('Usage: release-qa.ts authorize SHA | notify PR EVENT');
+    case 'record':
+      recordComment();
+      break;
+    default: throw new Error('Usage: release-qa.ts authorize SHA | notify PR EVENT | record');
   }
 }
 

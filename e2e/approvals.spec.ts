@@ -152,6 +152,34 @@ test('Approvals preserves legacy review links and owner decisions across separat
       await expect(page.getByRole('heading', { name: 'Atlas checklist', exact: true })).toBeVisible();
       await expect(page.locator('.md').getByText('Verify the launch checklist.', { exact: true })).toBeVisible();
     }
+
+    await test.step('item history starts newest and the next page contains only older events', async () => {
+      const task = await browser.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Event paging fixture' } });
+      const agent = { kind: 'agent' as const, memberId, connectionName: 'Synthetic platform', role: 'writer', agent: 'bea' };
+      tx(env.svc.db, () => {
+        for (let n = 0; n <= 50; n++) recordEvent(env.svc.db, agent, 'task', task.id, 'task.commented', `Synthetic comment ${n}`);
+        recordEvent(env.svc.db, agent, 'role', role.id, 'role.updated', 'Other fixture event');
+      });
+      await page.goto(`${env.base}/tasks/${task.id}`);
+      await page.getByRole('link', { name: 'History', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'History of one item' })).toBeVisible();
+      const rows = page.locator('.log > li');
+      await expect(rows).toHaveCount(50);
+      await expect(rows.first()).toContainText('Synthetic comment 50');
+      await expect(rows.first()).toContainText('Synthetic platform: bea as @writer');
+      await expect(rows.first()).not.toContainText(/as @?writer.*as @?writer/);
+      await expect(rows.last()).toContainText('Synthetic comment 1');
+      await expect(page.getByText('Other fixture event', { exact: true })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Show older' }).click();
+      await expect(rows).toHaveCount(52);
+      await expect(rows.nth(50)).toContainText('Synthetic comment 0');
+      await expect(rows.last()).toContainText('Event paging fixture');
+      await expect(page.getByRole('button', { name: 'Show older' })).toHaveCount(0);
+      await page.getByRole('link', { name: 'Show the whole log' }).click();
+      await expect(rows.first()).toContainText('Other fixture event');
+      await expect(rows.nth(1)).toContainText('Synthetic platform: bea as @writer');
+      await expect(rows.nth(1)).not.toContainText(/as @?writer.*as @?writer/);
+    });
   } finally {
     await env.close();
   }

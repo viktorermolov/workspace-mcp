@@ -72,7 +72,7 @@ export function OverviewScreen() {
     </div>
   ) : null;
   return (
-    <Page title="Overview">
+    <Page title="Overview" header="overview">
       {loading ? (
         <div class="overview overview-loading" aria-busy="true" aria-label="Loading overview">
           <div class="overview-counts" aria-hidden="true">

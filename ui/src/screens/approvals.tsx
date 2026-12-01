@@ -36,7 +36,7 @@ export function ApprovalsScreen({ onReviewed }: { onReviewed?: () => void }) {
   reviewsQuery.delete('tab');
 
   return (
-    <Page title="Approvals">
+    <Page title="Approvals" header="changes">
       <div class="approvals">
         <Segments className="approvals-tabs" label="Approvals views" items={[
           { label: 'Reviews', href: reviewsQuery.size ? `/changes?${reviewsQuery}` : '/changes', selected: !changesTab },

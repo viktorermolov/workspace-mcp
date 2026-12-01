@@ -64,7 +64,13 @@ describe('role checks on writes', () => {
         [15, 'repair-empty-active-duplicates'],
         [16, 'pending-client-bind'],
         [17, 'agent-archived-at'],
+        [18, 'audit-retention-cursor'],
+        [19, 'agent-slug-history'],
+        [20, 'task-notice-facts'],
+        [21, 'connection-activity-facts'],
         [22, 'role-bindings'],
+        [23, 'connection-role-observation-facts'],
+        [24, 'closed-task-inbox-notices'],
       ],
     );
   });

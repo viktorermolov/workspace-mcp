@@ -319,7 +319,8 @@ describe('MCP behaviour', () => {
     assert.equal(get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM task')!.n, before);
     // Every tool is guarded, and each still advertises its arguments.
     const tools = (await c.listTools()).tools;
-    assert.equal(tools.length, 25);
+    assert.equal(tools.length, 26);
+    assert.ok(tools.some((tool) => tool.name === 'rollback_event'));
     for (const t of tools) assert.ok(t.inputSchema.properties && Object.keys(t.inputSchema.properties).length > 0, t.name);
     await c.close();
   });
