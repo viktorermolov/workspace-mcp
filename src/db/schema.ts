@@ -900,4 +900,13 @@ BEGIN
 END;
 `,
   },
+  {
+    id: 25,
+    name: 'task-github-issue-link',
+    sql: `
+ALTER TABLE task ADD COLUMN github_issue_repo TEXT;
+ALTER TABLE task ADD COLUMN github_issue_number INTEGER;
+ALTER TABLE task ADD COLUMN github_issue_url TEXT;
+`,
+  },
 ];
