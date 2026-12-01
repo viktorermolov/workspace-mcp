@@ -155,7 +155,7 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
 
     await test.step('task detail renders parent, both edge directions, ownership and bounded remainders', async () => {
       const root = await create({ title: 'Parent task example' });
-      const project = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Dashboard', slug: 'dashboard' } });
+      const project = dashboard;
       const focus = await create({ title: 'Detailed task sample', description: 'Confirm the layout matches the template.',
         parent_id: root.id, project: project.id, role: engineering.id, for_agent: '*' });
       const downstream = await create({ title: 'Dependent task example', depends_on: [focus.id] });
