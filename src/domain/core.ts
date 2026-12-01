@@ -179,8 +179,8 @@ export function parseEvent(r: Record<string, unknown>): EventRecord {
 
 // ---------- versions ----------
 
-export type VersionedType = 'rules' | 'role' | 'project' | 'document';
-const versionTable: Record<VersionedType, string> = { rules: 'rules', role: 'role', project: 'project', document: 'document' };
+export type VersionedType = 'rules' | 'role' | 'project' | 'document' | 'task';
+const versionTable: Record<VersionedType, string> = { rules: 'rules', role: 'role', project: 'project', document: 'document', task: 'task' };
 
 export interface VersionRow {
   id: number;

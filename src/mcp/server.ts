@@ -29,6 +29,7 @@ const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: fal
 const WRITE_IDEMPOTENT = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 
 const VERSIONED = ['rules', 'role', 'project', 'document'] as const;
+const VERSIONED_WITH_TASK = [...VERSIONED, 'task'] as const;
 const ARCHIVABLE = ['role', 'project', 'document', 'task', 'routine'] as const;
 
 const id = z.string().min(1).max(200);
@@ -596,9 +597,9 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Version history',
       description:
-        'Versions of working rules, a role instruction, a project description or a document. action "list" (default) lists versions, "get" returns one version\'s text, "compare" shows a line-by-line diff between two versions (from=0 means empty). type role_setup_notes lists a role’s setup-notes history (by role id or slug; list only, latest 50 at most).',
+        'Versions of working rules, a role instruction, a project description, a document, or a task. A task version is the title, description, status, priority, project, role, for_agent, result, blocking reason and GitHub issue link. rev is only the conflict check, not the version number. action "list" (default) lists versions, "get" returns one version\'s text, "compare" shows a line-by-line diff between two versions (from=0 means empty). type role_setup_notes lists a role’s setup-notes history (by role id or slug; list only, latest 50 at most).',
       inputSchema: z.object({
-        type: z.enum([...VERSIONED, 'role_setup_notes']),
+        type: z.enum([...VERSIONED_WITH_TASK, 'role_setup_notes']),
         id: id.optional().describe('Not needed for the default working rules; pass id or slug for another rules set.'),
         action: z.enum(['list', 'get', 'compare']).optional(),
         number: z.number().int().positive().optional().describe('For get.'),

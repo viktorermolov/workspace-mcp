@@ -909,4 +909,44 @@ ALTER TABLE task ADD COLUMN github_issue_number INTEGER;
 ALTER TABLE task ADD COLUMN github_issue_url TEXT;
 `,
   },
+  {
+    id: 26,
+    name: 'task-versions',
+    sql: `
+CREATE TABLE version_new (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  member_id TEXT NOT NULL REFERENCES member(id),
+  entity_type TEXT NOT NULL CHECK (entity_type IN ('rules','role','project','document','task')),
+  entity_id TEXT NOT NULL,
+  number INTEGER NOT NULL,
+  body TEXT NOT NULL,
+  actor_kind TEXT NOT NULL CHECK (actor_kind IN ('owner','agent','system')),
+  connection_id TEXT,
+  connection_name TEXT,
+  claimed_role TEXT,
+  note TEXT,
+  rollback_of INTEGER,
+  created_at TEXT NOT NULL,
+  agent TEXT,
+  UNIQUE (entity_type, entity_id, number)
+);
+INSERT INTO version_new (
+  id, member_id, entity_type, entity_id, number, body, actor_kind, connection_id, connection_name,
+  claimed_role, note, rollback_of, created_at, agent
+)
+SELECT
+  id, member_id, entity_type, entity_id, number, body, actor_kind, connection_id, connection_name,
+  claimed_role, note, rollback_of, created_at, agent
+FROM version;
+DROP TABLE version;
+ALTER TABLE version_new RENAME TO version;
+CREATE TRIGGER version_immutable_update BEFORE UPDATE ON version
+BEGIN SELECT RAISE(ABORT, 'versions are immutable'); END;
+CREATE TRIGGER version_immutable_delete BEFORE DELETE ON version
+WHEN NOT EXISTS (SELECT 1 FROM purge_guard)
+BEGIN SELECT RAISE(ABORT, 'versions are immutable'); END;
+
+ALTER TABLE task ADD COLUMN current_version INTEGER;
+`,
+  },
 ];

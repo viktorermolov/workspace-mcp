@@ -42,7 +42,7 @@ const MAX_IMPORT_BYTES = 100 * 1024 * 1024;
 
 type Env = { Variables: { actor: Actor; userId: string } };
 
-const VERSIONED: VersionedType[] = ['rules', 'role', 'project', 'document'];
+const VERSIONED: VersionedType[] = ['rules', 'role', 'project', 'document', 'task'];
 const ARCHIVABLE: ArchivableType[] = ['role', 'project', 'document', 'task', 'routine'];
 
 export function createOwnerApi(deps: OwnerApiDeps) {
