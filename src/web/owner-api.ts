@@ -239,7 +239,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
         response_types: ['code'],
       },
     })) as { client_id: string; client_secret?: string };
-    recordEvent(db, actor(c), 'oauth', null, 'oauth.client_created', 'Manual OAuth client created', { after: { registration: 'manual' } });
+    tx(db, () => recordEvent(db, actor(c), 'oauth', null, 'oauth.client_created', 'Manual OAuth client created', { after: { registration: 'manual' } }));
     return c.json({ client_id: created.client_id, client_secret: created.client_secret ?? null, token_endpoint_auth_method: b.confidential === false ? 'none' : 'client_secret_post' });
   });
   api.delete('/clients/:id', async (c) => {
@@ -250,7 +250,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
       throw new DomainError('invalid', 'This client is bound to a platform; revoke the platform first');
     }
     await auth.api.deleteOAuthClient({ headers: c.req.raw.headers, body: { client_id: id } });
-    recordEvent(db, actor(c), 'oauth', null, 'oauth.client_deleted', 'OAuth client deleted', { before: { exists: true }, after: { exists: false }, irreversible: true });
+    tx(db, () => recordEvent(db, actor(c), 'oauth', null, 'oauth.client_deleted', 'OAuth client deleted', { before: { exists: true }, after: { exists: false }, irreversible: true }));
     return c.json({ ok: true });
   });
 
@@ -511,9 +511,9 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.post('/github/sync', async (c) => {
     const owner = actor(c);
     const result = await github.sync(owner.memberId);
-    recordEvent(db, owner, 'github', null, 'github.sync_requested', 'Owner requested GitHub sync', {
+    tx(db, () => recordEvent(db, owner, 'github', null, 'github.sync_requested', 'Owner requested GitHub sync', {
       after: { ok: result.ok, issues: result.issues },
-    });
+    }));
     return c.json(result);
   });
   api.post('/issues/:id/role', async (c) => {
@@ -549,12 +549,12 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     c.header('content-type', 'application/vnd.sqlite3');
     c.header('content-disposition', `attachment; filename="${c.req.param('name')}"`);
     const data = fs.readFileSync(p);
-    recordEvent(db, actor(c), 'backup', null, 'backup.downloaded', 'Backup downloaded', { after: { bytes: data.byteLength } });
+    tx(db, () => recordEvent(db, actor(c), 'backup', null, 'backup.downloaded', 'Backup downloaded', { after: { bytes: data.byteLength } }));
     return c.body(data);
   });
   api.get('/export', (c) => {
     const { zip } = buildExport(db, actor(c).memberId);
-    recordEvent(db, actor(c), 'backup', null, 'workspace.exported', 'Workspace exported', { after: { bytes: zip.byteLength } });
+    tx(db, () => recordEvent(db, actor(c), 'backup', null, 'workspace.exported', 'Workspace exported', { after: { bytes: zip.byteLength } }));
     const name = `workspace-export-${new Date().toISOString().slice(0, 10)}.zip`;
     c.header('content-type', 'application/zip');
     c.header('content-disposition', `attachment; filename="${name}"`);

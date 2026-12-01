@@ -161,7 +161,7 @@ async function main(argv: string[]): Promise<number> {
         const file = path.resolve(args[0] ?? `workspace-export-${new Date().toISOString().slice(0, 10)}.zip`);
         const { zip, manifest } = buildExport(db, owner.id);
         fs.writeFileSync(file, zip);
-        recordEvent(db, { kind: 'owner', memberId: owner.id }, 'backup', null, 'workspace.exported', 'Workspace exported', { after: { bytes: zip.byteLength } });
+        tx(db, () => recordEvent(db, { kind: 'owner', memberId: owner.id }, 'backup', null, 'workspace.exported', 'Workspace exported', { after: { bytes: zip.byteLength } }));
         out(`${file}  (${Object.entries(manifest.counts).map(([k, v]) => `${k} ${v}`).join(', ')})`);
         return 0;
       });

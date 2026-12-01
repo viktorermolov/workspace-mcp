@@ -520,7 +520,9 @@ export function revokeConnection(db: DB, actor: Actor, clientId: string): boolea
     const revokedClients = new Set(acceptedClientIds(db, c));
     revokedClients.add(c.client_id);
     for (const id of revokedClients) dropGrants(db, id);
-    recordEvent(db, actor, 'connection', clientId, 'connection.revoked', `Connection "${c.name}" revoked`);
+    recordEvent(db, actor, 'connection', clientId, 'connection.revoked', `Connection "${c.name}" revoked`, {
+      before: { revoked: false }, after: { revoked: true }, irreversible: true,
+    });
     return true;
   });
 }
