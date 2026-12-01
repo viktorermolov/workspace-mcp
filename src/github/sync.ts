@@ -147,7 +147,9 @@ export function updateRepoSettings(db: DB, actor: Actor, repoId: number, input: 
       const projectId = input.project ? requireProject(db, actor.memberId, input.project).id : null;
       if (projectId !== repo.project_id) {
         run(db, 'UPDATE github_repo SET project_id = ? WHERE id = ?', projectId, repo.id);
-        recordEvent(db, actor, 'github', String(repo.id), 'github.repo_mapped', `Repository ${repo.full_name} mapped to ${input.project ?? 'no project'}`);
+        recordEvent(db, actor, 'github', String(repo.id), 'github.repo_mapped', 'Repository project mapping updated', {
+          before: { project_id: repo.project_id }, after: { project_id: projectId },
+        });
       }
     }
     if (input.default_role !== undefined) {
@@ -161,6 +163,7 @@ export function updateRepoSettings(db: DB, actor: Actor, repoId: number, input: 
           new_role: next ? next.slug : null,
           old_role_id: prev?.id ?? null,
           new_role_id: nextId,
+          before: { role_id: repo.default_role_id }, after: { role_id: nextId },
         });
       }
     }
@@ -176,6 +179,7 @@ export function updateRepoSettings(db: DB, actor: Actor, repoId: number, input: 
           new_roles: after.map((r) => r.slug),
           old_role_ids: before.map((r) => r.id),
           new_role_ids: after.map((r) => r.id),
+          before: { role_count: before.length }, after: { role_count: after.length },
         });
       }
     }
@@ -277,6 +281,7 @@ export class GithubSync {
       throw new DomainError('invalid', `The token could not be validated: ${errMessage(e)}`);
     }
     tx(this.db, () => {
+      const connected = !!get(this.db, 'SELECT 1 FROM github_config WHERE member_id = ?', actor.memberId);
       run(
         this.db,
         `INSERT INTO github_config (member_id, token_enc, login, connected_at) VALUES (?,?,?,?)
@@ -286,7 +291,9 @@ export class GithubSync {
         login,
         now(),
       );
-      recordEvent(this.db, actor, 'github', null, 'github.connected', `GitHub connected as ${login}`);
+      recordEvent(this.db, actor, 'github', null, 'github.connected', connected ? 'GitHub connection credentials replaced' : 'GitHub connected', {
+        before: { connected }, after: { connected: true }, irreversible: connected,
+      });
     });
     return this.status(actor.memberId);
   }
@@ -294,11 +301,17 @@ export class GithubSync {
   /** Removes the token, the selected repositories and every mirrored issue. */
   disconnect(actor: Actor): void {
     tx(this.db, () => {
-      for (const i of all<{ id: string }>(this.db, 'SELECT id FROM github_issue WHERE member_id = ?', actor.memberId)) unindexEntity(this.db, 'issue', i.id);
+      const connected = !!get(this.db, 'SELECT 1 FROM github_config WHERE member_id = ?', actor.memberId);
+      const issues = all<{ id: string }>(this.db, 'SELECT id FROM github_issue WHERE member_id = ?', actor.memberId);
+      for (const i of issues) unindexEntity(this.db, 'issue', i.id);
       run(this.db, 'DELETE FROM github_issue WHERE member_id = ?', actor.memberId);
-      run(this.db, 'DELETE FROM github_repo WHERE member_id = ?', actor.memberId);
+      const repositories = Number(run(this.db, 'DELETE FROM github_repo WHERE member_id = ?', actor.memberId).changes);
       run(this.db, 'DELETE FROM github_config WHERE member_id = ?', actor.memberId);
-      recordEvent(this.db, actor, 'github', null, 'github.disconnected', 'GitHub disconnected; mirrored issues removed');
+      if (connected || repositories || issues.length) {
+        recordEvent(this.db, actor, 'github', null, 'github.disconnected', 'GitHub disconnected; mirrored issues removed', {
+          before: { connected, repositories, issues: issues.length }, after: { connected: false, repositories: 0, issues: 0 }, irreversible: true,
+        });
+      }
     });
   }
 
@@ -342,13 +355,16 @@ export class GithubSync {
       );
       const id = Number(r.lastInsertRowid);
       if (opts.assigners) setAssigners(this.db, actor.memberId, id, opts.assigners);
-      recordEvent(this.db, actor, 'github', String(id), 'github.repo_added', `Repository ${fullName} added${project ? ` for project ${project}` : ''}`);
+      recordEvent(this.db, actor, 'github', String(id), 'github.repo_added', 'Repository added to the issue mirror', {
+        before: { exists: false }, after: { exists: true, project_id: projectId },
+      });
       if (defaultRole) {
         recordEvent(this.db, actor, 'github', String(id), 'github.repo_default_role', `Default role for ${fullName} set to ${defaultRole.slug}`, {
           old_role: null,
           new_role: defaultRole.slug,
           old_role_id: null,
           new_role_id: defaultRole.id,
+          before: { role_id: null }, after: { role_id: defaultRole.id },
         });
       }
       if (opts.assigners && opts.assigners.length) {
@@ -358,6 +374,7 @@ export class GithubSync {
           new_roles: after.map((x) => x.slug),
           old_role_ids: [],
           new_role_ids: after.map((x) => x.id),
+          before: { role_count: 0 }, after: { role_count: after.length },
         });
       }
       return id;
@@ -370,12 +387,16 @@ export class GithubSync {
 
   removeRepo(actor: Actor, repoId: number): void {
     tx(this.db, () => {
-      const r = get<{ full_name: string }>(this.db, 'SELECT full_name FROM github_repo WHERE id = ? AND member_id = ?', repoId, actor.memberId);
+      const r = get<{ project_id: string | null }>(this.db, 'SELECT project_id FROM github_repo WHERE id = ? AND member_id = ?', repoId, actor.memberId);
       if (!r) throw new DomainError('not_found', `repository not found: ${repoId}`);
-      for (const i of all<{ id: string }>(this.db, 'SELECT id FROM github_issue WHERE repo_id = ?', repoId)) unindexEntity(this.db, 'issue', i.id);
+      const issues = all<{ id: string }>(this.db, 'SELECT id FROM github_issue WHERE repo_id = ?', repoId);
+      for (const i of issues) unindexEntity(this.db, 'issue', i.id);
       run(this.db, 'DELETE FROM github_issue WHERE repo_id = ?', repoId);
       run(this.db, 'DELETE FROM github_repo WHERE id = ?', repoId);
-      recordEvent(this.db, actor, 'github', String(repoId), 'github.repo_removed', `Repository ${r.full_name} removed; its mirrored issues deleted`);
+      recordEvent(this.db, actor, 'github', String(repoId), 'github.repo_removed', 'Repository removed; mirrored issues deleted', {
+        before: { exists: true, project_id: r.project_id, issues: issues.length },
+        after: { exists: false, issues: 0 }, irreversible: true,
+      });
     });
   }
 

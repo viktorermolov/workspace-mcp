@@ -38,6 +38,10 @@ CI measures the server's `src/**/*.ts` with Node's unit/integration tests, inclu
 
 The minimum lives in [`.github/coverage.json`](.github/coverage.json): QA Engineer sets the three percentages, and CI fails below any configured minimum. Increases require QA Engineer's explicit acceptance recorded on the pull request. CI rejects a decrease against the pull request's base commit and rejects a missing or disabled minimum.
 
+The **tests-changed** pull-request label is informational and is not a required check. After PR CI runs, it flags deletions or edits in existing tests, newly introduced skip/only/fixme markers, or a drop in line, branch or function coverage against the PR base. New test files alone are not flagged. The job posts no comments. It removes the label when a later run finds none of those conditions; if the matching coverage reports are unavailable (for example, before the first baseline run or after artifact expiry), it can flag test changes but does not clear a potentially valid coverage label.
+
+For a no-write dry run, save a GitHub PR files response (an array) and the two LCOV reports, then run `node scripts/tests-changed.ts dry-run files.json base.lcov head.lcov`. Leave the reports off to check diff signals only.
+
 Keep markup and code as data in the owner UI. The tree check flags common string-to-markup and dynamic-code APIs, and requires native timers to use the typed callback wrapper in `ui/src/timers.ts`. It is a review guard, not a substitute for the CSP or code review.
 
 For dashboard UI changes, attach fresh screenshots from a synthetic workspace for every affected screen. Capture the viewport at **375 × 812** and **1280 × 800** (CSS pixels, one device pixel per CSS pixel), not the full page. In Playwright use `page.setViewportSize({ width, height })` and `page.screenshot({ fullPage: false })`. If an affected control starts below the fold, take an additional viewport capture after scrolling to it. The mobile tab bar should stay at the viewport bottom in every capture.
@@ -60,18 +64,43 @@ For dashboard UI changes, attach fresh screenshots from a synthetic workspace fo
 - Describe what changes for a user, and how you tested it.
 - A pull request is merged when CI is green and it has been reviewed. See [Releasing](#releasing) for the extra requirement on a release pull request, and for when nothing else may merge.
 
+## Changelog fragments
+
+Do not edit the `## [Unreleased]` section of `CHANGELOG.md` in a feature pull request. A pull request that changes `src/` adds its own file under `changelog.d/`:
+
+```text
+changelog.d/<issue-or-pr-number>.<type>.md
+```
+
+`<type>` is `added`, `changed`, `fixed`, `security`, or `removed`. The file contains the changelog bullets, lines starting with `- `, and no headings. Two pull requests then use different files, so one can merge without a `CHANGELOG.md` conflict in the other.
+
+A docs-only or test-only pull request that does not change `src/` needs no fragment. When a pull request does change `src/` and should not appear in the changelog, including a docs-only or test-only change that still touches `src/`, put this line alone in the pull request description:
+
+```text
+Changelog: skip
+```
+
+CI rejects a `src/` change that has neither a new fragment nor that line. At release, from the repository root:
+
+```sh
+npm run changelog:assemble -- X.Y.Z YYYY-MM-DD
+```
+
+That writes `## [X.Y.Z] - YYYY-MM-DD` from the fragments, in the order Added, Changed, Fixed, Security, Removed, and deletes the fragment files. Bullets in a section are ordered by issue or pull request number. Add `### Upgrade` and `### Docs` to that section afterwards when the release needs them; those are not fragment types. `npm run changelog:assemble -- X.Y.Z YYYY-MM-DD --dry-run` prints the section and leaves the files in place.
+
+A stable-line patch still follows the [changelog convention](docs/releases.md#changelog-convention): `fixed` or `security`, not `added`.
 
 ## Releasing
 
 Releases are made only from `master`, with no tag to push by hand. After merge,
-publish requires a recorded QA PASS on the exact resulting commit (not just the PR head).
-See [release QA](docs/releases.md#release-qa) for recording the PASS and handling releases
+publish requires a `workspace-mcp/release-qa` success status on the exact master commit, or on the head of the merged release pull request when that head's git tree is identical to the master commit. QA records that status by posting a new comment on the pull request that starts with `## QA PASS @ ` and that pull request's head SHA, or its merge commit SHA after it is merged. The release QA workflow writes the status; QA does not write it by hand. A PASS on a different tree does not publish.
+See [release QA](docs/releases.md#release-qa) for the comment and for releases
 published outside the workflow. For an expedited hotfix check, prefix the release PR title with
-`Hotfix:` and name the affected area; the same pre-publication PASS still applies.
+`Hotfix:` and name the affected area; the same comment and pre-publication PASS still apply.
 
 A release pull request is one that changes the version in `package.json` or `package-lock.json`, or that adds a `## [X.Y.Z]` section to `CHANGELOG.md`. It is merged only after Viktor's explicit yes, relayed by Арина, plus Dev Guardian's PASS and green CI. Every other pull request is merged after Dev Guardian's PASS and green CI.
 
-1. In a release pull request, set `version` in `package.json` (and `package-lock.json`) to `X.Y.Z`, [update the matching registry metadata](docs/releases.md#directory-package-metadata), and rename the `## [Unreleased]` section of `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD`, with a new empty `## [Unreleased]` above it. For the first release, also update the pre-release wording in `README.md` (status), `SECURITY.md`, `docs/deployment.md` (published images) and `docs/runbook-raspberry-pi.md`. Merge it only under the rule above. That merge does not itself publish the release: the release is cut from the first `master` push that the release workflow processes while `package.json` names that unreleased version and `CHANGELOG.md` has a section for it.
+1. In a release pull request, set `version` in `package.json` (and `package-lock.json`) to `X.Y.Z`, [update the matching registry metadata](docs/releases.md#directory-package-metadata), and run `npm run changelog:assemble -- X.Y.Z YYYY-MM-DD` so `CHANGELOG.md` gains a `## [X.Y.Z] - YYYY-MM-DD` section from `changelog.d/`. For the first release, also update the pre-release wording in `README.md` (status), `SECURITY.md`, `docs/deployment.md` (published images) and `docs/runbook-raspberry-pi.md`. Merge it only under the rule above. That merge does not itself publish the release: the release is cut from the first `master` push that the release workflow processes while `package.json` names that unreleased version and `CHANGELOG.md` has a section for it.
 2. After the first release only: GitHub creates the container package as private. Make it public in the package settings (Package settings → Change visibility), so `docker pull` works without signing in.
 
 While `master` holds an unreleased version (the version in `package.json` has a `## [X.Y.Z]` changelog section and no published GitHub Release yet), do not merge any other pull request into `master`, documentation included, until that Release is published. Otherwise the release is cut from a later, unrelated commit.

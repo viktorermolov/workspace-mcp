@@ -1,3 +1,4 @@
+import { BrowsePage } from './browse.tsx';
 import { worksWith } from '../works-with.ts';
 import { Markdown } from '../markdown.ts';
 import { groupChanges } from '../changes.ts';
@@ -76,19 +77,11 @@ interface RoleFull {
   updated_at: string;
 }
 
-export function RolesScreen() {
-  const workload = useWorkload();
+export function RolesList({ workload }: { workload: ReturnType<typeof useWorkload> }) {
   const [archived, setArchived] = useState(false);
   const list = useData(() => searchAll<{ id: string; title: string; snippet: string; updated_at: string; archived?: boolean }>(`/search?type=role${archived ? '&archived=1' : ''}`), [archived]);
   return (
-    <Page
-      title="Roles"
-      actions={
-        <Button kind="primary" onClick={() => navigate('/roles/new')}>
-          New role
-        </Button>
-      }
-    >
+    <>
       <label class="check">
         <input type="checkbox" checked={archived} onChange={(e) => setArchived((e.target as HTMLInputElement).checked)} /> include archived
       </label>
@@ -106,7 +99,7 @@ export function RolesScreen() {
           ))}
         </ul>
       </Loading>
-    </Page>
+    </>
   );
 }
 
@@ -532,6 +525,9 @@ interface ProjectFull {
   rev: number;
   archived: boolean;
   updated_at: string;
+  owner_role: string | null;
+  open_tasks_total: number;
+  documents_total: number;
   open_tasks: { id: string; title: string; status: string; role: string | null }[];
   documents: { id: string; title: string; kind: string; version: number; updated_at: string }[];
 }
@@ -545,7 +541,7 @@ export function ProjectsScreen() {
   const choices = useData(() => api<{ roles: { slug: string; name: string }[] }>('/choices'));
   return (
     <Page
-      title="Projects and documents"
+      title="Projects and documents" header="projects"
       actions={
         <Button kind="primary" onClick={() => navigate('/projects/new')}>
           New project
@@ -617,6 +613,13 @@ export function ProjectsScreen() {
   );
 }
 
+export function ProjectDocumentsScreen({ id }: { id: string }) {
+  return <BrowsePage<ProjectFull['documents'][number]> title="Project documents" back={`/projects/${enc(id)}`} endpoint={`/projects/${enc(id)}/documents`}
+    render={(items) => items.length ? <ul class="list">{items.map((d) => (
+      <li key={d.id}><a href={`/documents/${enc(d.id)}`}><strong>{d.title}</strong><span class="muted small">{d.kind} · <Time at={d.updated_at} /></span></a></li>
+    ))}</ul> : <Empty>No documents.</Empty>} />;
+}
+
 export function ProjectScreen({ id }: { id: string }) {
   const isNew = id === 'new';
   const project = useData(() => (isNew ? Promise.resolve(null) : api<ProjectFull>(`/entity/project/${enc(id)}`)), [id]);
@@ -641,6 +644,7 @@ export function ProjectScreen({ id }: { id: string }) {
         {p && !editing && (
           <div class="project-view">
             <dl class="facts">
+              {p.owner_role && <><dt>Owner role</dt><dd><a href={`/roles/${enc(p.owner_role)}`}>@{p.owner_role}</a></dd></>}
               <dt>Focus</dt>
               <dd>{p.focus || <span class="muted">not set</span>}</dd>
               <dt>Where work stopped</dt>
@@ -672,7 +676,7 @@ export function ProjectScreen({ id }: { id: string }) {
         {p && (
           <>
             <div class="section-head">
-              <h2>Open tasks</h2>
+              <h2>Open tasks ({p.open_tasks_total})</h2>
               <a class="btn btn-default" href={`/tasks/new?project=${enc(p.slug)}`}>
                 New task
               </a>
@@ -693,8 +697,10 @@ export function ProjectScreen({ id }: { id: string }) {
             ) : (
               <Empty>No open tasks.</Empty>
             )}
+            {p.open_tasks_total > p.open_tasks.length && <p class="muted">{p.open_tasks_total - p.open_tasks.length} more open tasks</p>}
+            <p><a href={`/tasks?project=${enc(p.slug)}`}>All tasks of this project</a></p>
             <div class="section-head">
-              <h2>Documents</h2>
+              <h2>Documents ({p.documents_total})</h2>
               <a class="btn btn-default" href={`/documents/new?project=${enc(p.slug)}`}>
                 New document
               </a>
@@ -715,6 +721,8 @@ export function ProjectScreen({ id }: { id: string }) {
             ) : (
               <Empty>No documents.</Empty>
             )}
+            {p.documents_total > p.documents.length && <p class="muted">{p.documents_total - p.documents.length} more documents</p>}
+            <p><a href={`/projects/${enc(p.slug)}/documents`}>All project documents</a></p>
             <div class="row">
               <ArchiveControls type="project" id={p.id} archived={p.archived} onDone={project.reload} onDeleted={() => navigate('/projects')} />
             </div>
@@ -1057,6 +1065,7 @@ interface ChangeItem {
   diff: { from: number; to: number; added: number; removed: number; lines: DiffLine[]; truncated: boolean } | null;
 }
 interface Feed {
+  history_pruned_through?: number;
   last_review_event_id: number;
   latest_event_id: number;
   review_up_to: number;
@@ -1172,6 +1181,7 @@ export function ChangesFeedPanel({
       )}
       {!feed.error && feed.loading && !f && <p class="muted" role="status">Loading changes…</p>}
       {!feed.error && <>
+        {f?.history_pruned_through && <Alert kind="info">Some earlier log entries were archived by the server operator. This page lists the retained changes.</Alert>}
         {f && !f.items.length && <Empty>Nothing new since your last review.</Empty>}
         {critical.length > 0 && (
           <>

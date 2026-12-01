@@ -193,7 +193,7 @@ export function TasksScreen() {
 
   return (
     <Page
-      title="Tasks"
+      title="Tasks" header="tasks"
       actions={
         <Button kind="primary" class={mode === 'list' ? 'task-new-desktop-only' : undefined} onClick={createTask}>
           New task

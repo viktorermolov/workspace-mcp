@@ -214,7 +214,7 @@ function emitDependentsUnblocked(db: DB, actor: Actor, finishedId: string): void
   }
 }
 
-export function saveTask(db: DB, actor: Actor, input: SaveTaskInput) {
+export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { reverts_event_id: number }) {
   checkLen('title', input.title, LIMITS.title);
   checkLen('description', input.description, LIMITS.text);
   checkLen('result', input.result, LIMITS.text);
@@ -277,6 +277,8 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput) {
           project_id: t.project_id,
           status: t.status,
           from_role: actor.role ?? null,
+          before: { exists: false },
+          after: { exists: true, status: t.status, priority: t.priority },
         }));
         if (t.role_id) recordEvent(db, actor, 'task', id, 'task.assigned', `Task "${t.title}" assigned to ${slugOf(db, 'role', t.role_id)}`, withOwnerRole(db, t.role_id, { role_id: t.role_id, from_role: actor.role ?? null }));
         return taskView(db, t);
@@ -313,7 +315,12 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput) {
     const vals: unknown[] = [];
     const setField = (col: keyof TaskRow, value: unknown) => {
       if (value === undefined || value === t[col]) return;
-      changes[col] = { from: t[col], to: value };
+      // Retain structured fields for compensation but don't duplicate task free text.
+      if (col === 'title' || col === 'description' || col === 'result' || col === 'blocking_reason') {
+        changes[col] = { from: { characters: String(t[col] ?? '').length }, to: { characters: String(value ?? '').length } };
+      } else {
+        changes[col] = { from: t[col], to: value };
+      }
       sets.push(`${col} = ?`);
       vals.push(value);
     };
@@ -371,6 +378,7 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput) {
       role_id: u.role_id,
       project_id: u.project_id,
       changes,
+      ...audit,
     }));
     if (changes.role_id && u.role_id) {
       recordEvent(db, actor, 'task', t.id, 'task.assigned', `Task "${u.title}" assigned to ${slugOf(db, 'role', u.role_id)}`, withOwnerRole(db, u.role_id, { role_id: u.role_id, from_role: actor.role ?? null }));
@@ -463,7 +471,9 @@ export function claimTask(db: DB, actor: Actor, input: { id: string; role?: stri
       });
     }
     const u = requireTask(db, actor.memberId, t.id);
-    recordEvent(db, actor, 'task', t.id, 'task.claimed', `Task "${u.title}" claimed`, withOwnerRole(db, u.role_id, { role_id: u.role_id }));
+    recordEvent(db, actor, 'task', t.id, 'task.claimed', `Task "${u.title}" claimed`, withOwnerRole(db, u.role_id, {
+      role_id: u.role_id, before: { status: t.status, claimed: false }, after: { status: u.status, claimed: true },
+    }));
     return taskView(db, u);
   });
 }

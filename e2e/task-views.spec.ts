@@ -16,37 +16,69 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
     const selected = await create({ title: 'Build dashboard cards', role: 'engineering', priority: 'high', depends_on: [prerequisite.id] });
     await create({ title: 'Review dashboard cards', status: 'in_review', role: 'engineering', depends_on: [selected.id] });
     await create({ title: 'Run acceptance checks', status: 'in_progress', role: 'engineering' });
+    if (!desktop) {
+      for (let i = 0; i < 55; i++) await create({ title: `Synthetic open task ${i + 1}`, role: 'engineering' });
+      await create({ title: 'Blocked demo task', role: 'engineering', status: 'blocked', blocking_reason: 'Waiting for a sample.' });
+    }
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
 
     await page.goto(server.base + '/tasks');
     await page.getByRole('button', { name: 'Kanban', exact: true }).click();
     await expect(page).toHaveURL(/view=kanban/);
     const lanes = page.getByRole('region', { name: 'Kanban board' });
-    await expect(lanes.getByRole('region')).toHaveCount(6);
+    await expect(lanes.getByRole('region')).toHaveCount(desktop ? 6 : 1);
+    const switcher = page.getByRole('group', { name: 'Kanban statuses' });
     const layout = () => lanes.evaluate((board) => ({
       viewportOverflow: document.documentElement.scrollWidth > innerWidth,
       boardOverflow: board.scrollWidth > board.clientWidth,
-      laneRows: new Set(Array.from(board.children, (lane) => lane.getBoundingClientRect().top)).size,
+      laneRows: new Set(Array.from(board.children).filter((lane) => lane.getClientRects().length).map((lane) => lane.getBoundingClientRect().top)).size,
     }));
     await expect.poll(layout).toEqual({
       viewportOverflow: false,
       boardOverflow: desktop,
-      laneRows: desktop ? 1 : 6,
+      laneRows: 1,
     });
     if (desktop) {
       await lanes.focus();
       await page.keyboard.press('ArrowRight');
       await expect.poll(() => lanes.evaluate((board) => board.scrollLeft)).toBeGreaterThan(0);
       await lanes.evaluate((board) => { board.scrollLeft = 0; });
+      await expect(switcher).toBeHidden();
+      if (process.env.KANBAN_ACCESS_CAPTURE === '1') await page.screenshot({ path: 'docs/screenshots/285/desktop.png', fullPage: false });
+    } else {
+      const blocked = switcher.getByRole('button', { name: /^blocked 1$/i });
+      for (const viewport of [{ width: 375, height: 812 }, { width: 390, height: 844 }]) {
+        await page.setViewportSize(viewport);
+        await expect(switcher.getByRole('button')).toHaveCount(6);
+        await expect(switcher.getByRole('button', { name: /^open 56$/i })).toHaveAttribute('aria-pressed', 'true');
+        for (const control of await switcher.getByRole('button').all()) {
+          const b = (await control.boundingBox())!;
+          expect(b.height).toBeGreaterThanOrEqual(44);
+          expect(b.y + b.height).toBeLessThan(viewport.height - 56);
+        }
+        const last = lanes.locator('.task-board-lane.is-active .task-board-card .task-view-title').last();
+        await last.scrollIntoViewIfNeeded();
+        await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(1000);
+        // Viewport intersection only. A click would scroll a static switch back into view.
+        await expect(switcher).toBeInViewport();
+        await blocked.click();
+        await expect(lanes.getByRole('region', { name: /^blocked$/i })).toContainText('Blocked demo task');
+        await expect(lanes.getByRole('region')).toHaveCount(1);
+        if (process.env.KANBAN_ACCESS_CAPTURE === '1') await page.screenshot({ path: `docs/screenshots/285/phone-${viewport.width}.png`, fullPage: false });
+        await switcher.getByRole('button', { name: /^open 56$/i }).click();
+      }
+      await switcher.getByRole('button', { name: /^done 1$/i }).click();
     }
     const card = lanes.locator('.task-board-card').filter({ has: page.getByRole('link', { name: 'Build dashboard cards', exact: true }) });
     const mover = card.getByRole('combobox');
     await expect(lanes.getByRole('region', { name: /^done$/i })).toContainText('Sketch dashboard cards');
+    if (!desktop) await switcher.getByRole('button', { name: /^open 56$/i }).click();
     await expect(card.getByRole('button', { name: 'Move' })).toBeDisabled();
     await mover.selectOption('blocked');
     await expect(card.getByRole('button', { name: 'Move' })).toBeDisabled();
     await card.getByLabel('Why it is blocked').fill('Awaiting synthetic acceptance notes.');
     await card.getByRole('button', { name: 'Move' }).click();
+    if (!desktop) await switcher.getByRole('button', { name: /^blocked 2$/i }).click();
     await expect(lanes.getByRole('region', { name: /^blocked$/i })).toContainText('Awaiting synthetic acceptance notes.');
     const audit = all<{ summary: string }>(server.svc.db, "SELECT summary FROM event WHERE entity_id = ? AND action = 'task.updated'", selected.id);
     expect(audit).toHaveLength(1);
@@ -183,7 +215,6 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
       await expect(capWarning).toHaveCount(0);
       await expect(page.getByText('No tasks match these filters.')).toBeVisible();
     });
-
     await test.step('mobile list action clears the last row and priority is readable in both themes', async () => {
       const project = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Mobile list project', slug: 'mobile-list' } });
       for (let i = 0; i < 14; i++) await create({

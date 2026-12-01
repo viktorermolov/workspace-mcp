@@ -12,7 +12,7 @@ import type { Config } from './config.ts';
 import { hasUserTables, openDatabase, pendingAppMigrations, runAppMigrations, type DB } from './db/db.ts';
 import { clearEventHooks, clearVersionHooks } from './domain/core.ts';
 import { attachReviewHooks } from './domain/reviews.ts';
-import { ensureOwnerMember } from './domain/entities.ts';
+import { ensureOwnerMember, ownerMember } from './domain/entities.ts';
 import { GithubSync } from './github/sync.ts';
 import { errMessage, log } from './util/log.ts';
 import { createApp } from './web/app.ts';
@@ -111,15 +111,19 @@ export async function createService(config: Config, opts: ServiceOptions = {}): 
         every(60 * 60_000, () => expireUnusedClients(db, config.unusedClientTtlDays), 'expire-clients');
         if (config.backupIntervalHours > 0) {
           // A new instance would otherwise wait a whole interval for its first copy.
+          const scheduledBackup = () => {
+            const member = ownerMember(db);
+            return createBackup(db, config, 'scheduled', member ? { kind: 'system', memberId: member.id } : undefined);
+          };
           if (!listBackups(config).length) {
             try {
-              await createBackup(db, config, 'scheduled');
+              await scheduledBackup();
             } catch (e) {
               log.error('background job failed', { job: 'backup', error: errMessage(e) });
             }
           }
           every(config.backupIntervalHours * 3600_000, async () => {
-            await createBackup(db, config, 'scheduled');
+            await scheduledBackup();
             pruneBackups(config);
           }, 'backup');
         }
