@@ -81,6 +81,10 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
     const trigger = card.getByRole('button', { name: 'Move Build dashboard cards' });
     const mover = card.getByRole('combobox', { name: 'Move to' });
     const confirm = card.getByRole('button', { name: 'Confirm move' });
+    const statusPicker = page.getByRole('combobox', { name: 'Status', exact: true });
+    const blockedBefore = desktop ? 0 : 1;
+    await expect(statusPicker.locator('option[value="blocked"]')).toHaveText(`blocked (${blockedBefore})`);
+    await expect(page.getByRole('group', { name: 'Task view' }).getByRole('button', { name: 'Kanban', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(lanes.getByRole('region', { name: /^done$/i })).toContainText('Sketch dashboard cards');
     if (!desktop) await switcher.getByRole('button', { name: /^open 56$/i }).click();
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
@@ -117,6 +121,7 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
     await confirm.click();
     if (!desktop) await switcher.getByRole('button', { name: /^blocked 2$/i }).click();
     await expect(lanes.getByRole('region', { name: /^blocked$/i })).toContainText('Awaiting synthetic acceptance notes.');
+    await expect(statusPicker.locator('option[value="blocked"]')).toHaveText(`blocked (${blockedBefore + 1})`);
     const audit = all<{ summary: string }>(server.svc.db, "SELECT summary FROM event WHERE entity_id = ? AND action = 'task.updated'", selected.id);
     expect(audit).toHaveLength(2);
     expect(audit.filter(({ summary }) => summary.includes('status'))).toHaveLength(1);
@@ -150,7 +155,7 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
 
     await test.step('task detail renders parent, both edge directions, ownership and bounded remainders', async () => {
       const root = await create({ title: 'Parent task example' });
-      const project = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Dashboard', slug: 'dashboard' } });
+      const project = dashboard;
       const focus = await create({ title: 'Detailed task sample', description: 'Confirm the layout matches the template.',
         parent_id: root.id, project: project.id, role: engineering.id, for_agent: '*' });
       const downstream = await create({ title: 'Dependent task example', depends_on: [focus.id] });

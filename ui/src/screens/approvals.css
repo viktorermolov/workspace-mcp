@@ -1,14 +1,6 @@
 .approvals { min-width: 0; }
-.approvals-tabs, .approvals-filters { display: flex; flex-wrap: wrap; gap: .25rem; }
 .approvals-tabs { margin-bottom: 1rem; border-bottom: 1px solid var(--border); }
 .approvals-filters { margin-bottom: .75rem; }
-.approvals-tabs a, .approvals-filters a {
-  display: inline-flex; align-items: center; min-height: 44px; padding: .4rem .75rem; color: var(--text);
-  text-decoration: none; border: 1px solid transparent; border-radius: .4rem;
-}
-.approvals-tabs a[aria-current], .approvals-filters a[aria-current] {
-  background: var(--segment-active-bg); color: var(--segment-active-text); border-color: var(--accent); font-weight: 600;
-}
 .approvals-reviews > section { min-width: 0; }
 .approvals .change, .approvals .review-card { overflow-wrap: anywhere; scroll-margin-top: 1rem; }
 .approvals .change-head { flex-wrap: wrap; }
