@@ -185,11 +185,18 @@ test('Overview progress, routine links and shared workspace page headers', async
         expect(contrast).toBeGreaterThanOrEqual(4.5);
         if (action) {
           const controls = header.locator('.page-actions');
-          await expect(controls.getByText(action, { exact: true })).toBeVisible();
-          const bounds = (await controls.boundingBox())!;
-          const parent = (await header.boundingBox())!;
-          expect(bounds.height).toBeGreaterThanOrEqual(44);
-          expect(Math.abs(bounds.x + bounds.width - parent.x - parent.width)).toBeLessThanOrEqual(1);
+          if (phone && path === '/tasks') {
+            await expect(controls.getByText(action, { exact: true })).toBeHidden();
+            const fab = page.getByRole('button', { name: 'New task', exact: true });
+            await expect(fab).toBeVisible();
+            expect((await fab.boundingBox())?.width).toBe(56);
+          } else {
+            await expect(controls.getByText(action, { exact: true })).toBeVisible();
+            const bounds = (await controls.boundingBox())!;
+            const parent = (await header.boundingBox())!;
+            expect(bounds.height).toBeGreaterThanOrEqual(44);
+            expect(Math.abs(bounds.x + bounds.width - parent.x - parent.width)).toBeLessThanOrEqual(1);
+          }
         }
         if (phone && path === '/search') await expect(page.getByRole('searchbox')).toHaveCSS('font-size', '16px');
         expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
