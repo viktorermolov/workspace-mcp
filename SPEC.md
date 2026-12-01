@@ -37,7 +37,11 @@ The owner also uses the service as the one place to see and steer the agents on 
 
 Storage decisions:
 
-- SQLite is the single source of truth, including Markdown text and all its versions (versions are immutable). There is no parallel tree of .md files: real .md files appear on export.
+- SQLite stores the live Workspace: the reflection of the team, plus the live store for tasks, checkpoints, and cross-platform comments, including Markdown text held in the board and all its versions (versions stay immutable).
+- Workspace is not the only source of truth, and not the single source of truth for the team's own rules, roadmaps, documents, or bot-level task records. Those live in the team's files and each bot's own records and must be synchronized with Workspace.
+- Sync does not read the host file system. An agent writes the board document, task, or checkpoint in the same step as its own record write, only when the file hash or that state actually changed. MCP still has no access to the host file system.
+- If a file or bot record and the board diverge, neither side is silently overwritten. The change is visible in Workspace history (`versions` / `compare` for versioned text; task history once that exists).
+- Export may still produce real `.md` files. The service does not claim that no parallel tree of `.md` files exists outside it.
 - Search: SQLite FTS5, local, no LLM and no embeddings.
 - Concurrent edits: record version, a clear error on conflict instead of a silent overwrite. Creating operations are idempotent by key. Claiming a task is atomic.
 - A change and its event are written in one transaction.
