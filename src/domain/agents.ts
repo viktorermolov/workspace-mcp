@@ -434,6 +434,8 @@ export function deleteAgent(db: DB, actor: Actor, ref: string) {
     const a = requireAgent(db, actor.memberId, ref);
     if (get(db, 'SELECT 1 FROM role_binding WHERE agent_id = ?', a.id)) throw invalid('the agent is still bound to roles; change or clear the bindings first');
     const sideEffects = endSoleAgent(db, actor, a.client_id);
+    // Routines may optionally reference an agent; clear the binding so delete is not blocked by FK.
+    run(db, 'UPDATE routine SET agent_id = NULL WHERE agent_id = ?', a.id);
     run(db, 'DELETE FROM agent WHERE id = ?', a.id);
     recordEvent(db, actor, 'agent', a.id, 'agent.deleted', `Agent "${a.name}" removed`, {
       slug: a.slug,

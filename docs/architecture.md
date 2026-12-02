@@ -76,7 +76,7 @@ Every workspace table has a `member_id`. Today there is exactly one member, the 
 | `review_comment`, `review_reply` | Owner review comments on a versioned field or on setup notes, with original and current anchors (`exact`, `moved`, `outdated`, or `none`), status (`open`, `answered`, `resolved`), and replies. |
 | `task`, `task_dependency`, `task_comment` | Tasks with status, role, project, parent, dependencies, priority, due date, result, blocking reason; comments. |
 | `checkpoint` | What an agent did, where it stopped and what is next, per role and project. |
-| `routine` | A recurring job owned by a role: name, schedule, timezone, status (`enabled` / `paused`), optional external platform id, last run time and result. The server stores this; it does not run the schedule. |
+| `routine`, `routine_run` | A recurring job owned by a role: name, schedule, timezone, status (`enabled` / `paused`), optional external platform id, last run time/status/result, next run time, optional project/agent/timeout/retries, and an append-only run history. The server stores this; it does not run the schedule. |
 | `event` | The log: who changed what and when. Read by cursor. |
 | `idempotency` | Keys that make creates safe to retry. |
 | `start_cursor` | Per connection and role, the event id of the previous `start`, for "changes since your last call". |

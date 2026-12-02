@@ -168,9 +168,9 @@ There is no MCP tool that deletes an agent. Permanent delete stays owner-only in
 
 ### `save_routine`
 
-Input: `id` and `rev` (for updates), `name`, `role` (owning role, slug or id; required on create), `schedule` (cron or a short description; required on create), `timezone` (IANA name such as `America/Los_Angeles`; defaults to `UTC` on create), `status` (`enabled` or `paused`; defaults to `enabled` on create), `external_id` (id of this routine on an external platform, or `null` to clear), `last_run_at` (ISO 8601 time of the last run, or `null` to clear), `last_run_result`, `claimed_role`, `idempotency_key`.
+Input: `id` and `rev` (for updates), `name`, `role` (owning role, slug or id; required on create), `schedule` (cron or a short description; required on create), `timezone` (IANA name such as `America/Los_Angeles`; defaults to `UTC` on create), `status` (`enabled` or `paused`; defaults to `enabled` on create), `external_id` (id of this routine on an external platform, or `null` to clear), `last_run_at` (ISO 8601 time of the last run, or `null` to clear), `last_run_result` (short log), `last_run_status` (`ok` or `failed`, or `null` to clear), `next_run_at` (ISO 8601 next planned run, or `null` to clear), `project` (optional slug or id, or `null` to clear), `for_agent` (optional agent slug or id this routine is for; returned as `agent` on `get`, or `null` to clear; distinct from `agent`, which names the caller), `timeout_seconds` (1–86400, or `null` to clear), `retries` (0–100, or `null` to clear), `claimed_role`, `agent`, `idempotency_key`.
 
-The server stores the routine; it does not run the schedule. `start` returns every routine in `data.routines`, and the given role's routines in `data.role_routines`. `get` with `type: "routine"` returns one routine. `search` with `types: ["routine"]` is the paginated global list.
+The server stores the routine; it does not run the schedule. Setting or changing `last_run_at` appends a row to the routine's run history (time, status, short log). `get` with `type: "routine"` returns `runs` (newest first, capped). `start` returns every routine in `data.routines`, and the given role's routines in `data.role_routines`. `search` with `types: ["routine"]` is the paginated global list.
 
 ### `save_project`
 

@@ -27,9 +27,26 @@ export function overviewCounts(db: DB, memberId: string) {
   for (const { status, total } of all<{ status: keyof typeof routines; total: number }>(
     db, 'SELECT status, count(*) AS total FROM routine WHERE member_id = ? AND archived_at IS NULL GROUP BY status', memberId,
   )) routines[status] = total;
-  const recentRuns = all<{ id: string; name: string; last_run_at: string }>(db, `
-    SELECT id, name, last_run_at FROM routine WHERE member_id = ? AND archived_at IS NULL AND last_run_at IS NOT NULL
+  const errors = get<{ total: number }>(
+    db,
+    `SELECT count(*) AS total FROM routine WHERE member_id = ? AND archived_at IS NULL AND last_run_status = 'failed'`,
+    memberId,
+  )!.total;
+  const upcoming = get<{ total: number }>(
+    db,
+    `SELECT count(*) AS total FROM routine
+      WHERE member_id = ? AND archived_at IS NULL AND status = 'enabled'
+        AND next_run_at IS NOT NULL AND julianday(next_run_at) >= julianday('now')`,
+    memberId,
+  )!.total;
+  const recentRuns = all<{ id: string; name: string; last_run_at: string; last_run_status: string | null }>(db, `
+    SELECT id, name, last_run_at, last_run_status FROM routine WHERE member_id = ? AND archived_at IS NULL AND last_run_at IS NOT NULL
     ORDER BY julianday(last_run_at) DESC, id LIMIT ?`, memberId, PREVIEW_LIMIT);
+  const upcomingRuns = all<{ id: string; name: string; next_run_at: string }>(db, `
+    SELECT id, name, next_run_at FROM routine
+     WHERE member_id = ? AND archived_at IS NULL AND status = 'enabled'
+       AND next_run_at IS NOT NULL AND julianday(next_run_at) >= julianday('now')
+     ORDER BY julianday(next_run_at) ASC, id LIMIT ?`, memberId, PREVIEW_LIMIT);
 
   const reviews = reviewCounts(db, memberId);
   return {
@@ -40,7 +57,7 @@ export function overviewCounts(db: DB, memberId: string) {
     },
     statuses,
     projects,
-    routines: { ...routines, recent_runs: recentRuns },
+    routines: { ...routines, errors, upcoming, recent_runs: recentRuns, upcoming_runs: upcomingRuns },
     reviews: { open: reviews.open, answered: reviews.answered },
   };
 }

@@ -983,8 +983,32 @@ CREATE UNIQUE INDEX IF NOT EXISTS task_project_number ON task (project_id, numbe
       return [];
     },
   },
+  {
+    id: 28,
+    name: 'routine-run-fields',
+    sql: `
+ALTER TABLE routine ADD COLUMN last_run_status TEXT CHECK (last_run_status IS NULL OR last_run_status IN ('ok','failed'));
+ALTER TABLE routine ADD COLUMN next_run_at TEXT;
+ALTER TABLE routine ADD COLUMN project_id TEXT REFERENCES project(id);
+ALTER TABLE routine ADD COLUMN agent_id TEXT REFERENCES agent(id);
+ALTER TABLE routine ADD COLUMN timeout_seconds INTEGER CHECK (timeout_seconds IS NULL OR timeout_seconds > 0);
+ALTER TABLE routine ADD COLUMN retries INTEGER CHECK (retries IS NULL OR retries >= 0);
+CREATE INDEX routine_last_run_status ON routine (member_id, last_run_status) WHERE archived_at IS NULL AND last_run_status IS NOT NULL;
+CREATE INDEX routine_next_run ON routine (member_id, next_run_at) WHERE archived_at IS NULL AND next_run_at IS NOT NULL;
+
+CREATE TABLE routine_run (
+  id TEXT PRIMARY KEY,
+  member_id TEXT NOT NULL REFERENCES member(id),
+  routine_id TEXT NOT NULL REFERENCES routine(id),
+  ran_at TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('ok','failed')),
+  log TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX routine_run_routine ON routine_run (routine_id, ran_at DESC, id DESC);
+`,
+  },
   // #295: concurrent-task capacity so agent load % and busy status can be derived.
-  // id 28 is reserved by the open #293 routine-fields PR; keep this one after it.
   {
     id: 29,
     name: 'agent-capacity',
