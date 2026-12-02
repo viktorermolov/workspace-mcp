@@ -1,5 +1,5 @@
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
-import { checkLen, checkRev, DomainError, idempotent, indexEntity, invalid, LIMITS, newId, notFound, recordEvent, type Actor } from './core.ts';
+import { addVersion, checkLen, checkRev, DomainError, idempotent, indexEntity, invalid, LIMITS, newId, notFound, recordEvent, type Actor } from './core.ts';
 import { actorRoutesTasks, agentMayTake, assertCanEdit, assertTaskHandler, roleCandidateAgents, taskHandlerConflict, withOwnerRole } from './access.ts';
 import { findRole, requireProject, requireRole } from './entities.ts';
 import { closedCommentData, noticeTaskClosed } from './task-notices.ts';
@@ -86,6 +86,39 @@ export function taskListFacts(db: DB, t: TaskRow) {
     blocking_reason: t.blocking_reason,
     github_issue: taskIssueLink(t),
   };
+}
+
+/** Canonical version text. `rev` is not included: it is only the conflict-check counter. */
+export function taskVersionText(db: DB, t: TaskRow): string {
+  const link = taskIssueLink(t);
+  const issue = link ? [link.repo ?? '', link.number == null ? '' : String(link.number), link.url ?? ''].filter((part) => part !== '').join(' ') : '';
+  const line = (name: string, value: string) => `${name}: ${value}`;
+  return [
+    line('title', t.title),
+    line('status', t.status),
+    line('priority', t.priority),
+    line('project', slugOf(db, 'project', t.project_id) ?? ''),
+    line('role', slugOf(db, 'role', t.role_id) ?? ''),
+    line('for_agent', slugOf(db, 'agent', t.agent_id) ?? ''),
+    line('blocking_reason', t.blocking_reason),
+    line('github_issue', issue),
+    'description:',
+    ...t.description.split('\n'),
+    'result:',
+    ...t.result.split('\n'),
+  ].join('\n');
+}
+
+/** Writes a new immutable version when the versioned text changed. An unchanged text keeps its number. */
+function recordTaskVersion(db: DB, actor: Actor, before: TaskRow | null, after: TaskRow): number | null {
+  const next = taskVersionText(db, after);
+  const prior = before ? taskVersionText(db, before) : null;
+  if (prior !== null && prior === next) {
+    return get<{ n: number | null }>(db, 'SELECT max(number) AS n FROM version WHERE entity_type = ? AND entity_id = ?', 'task', after.id)?.n ?? null;
+  }
+  const existing = get<{ n: number | null }>(db, 'SELECT max(number) AS n FROM version WHERE entity_type = ? AND entity_id = ?', 'task', after.id)?.n ?? null;
+  if (existing == null && prior !== null) addVersion(db, actor, 'task', after.id, prior, 'State before the first versioned edit');
+  return addVersion(db, actor, 'task', after.id, next).number;
 }
 
 export function taskView(db: DB, t: TaskRow, opts: { comments?: boolean; commentsBefore?: string } = {}) {
@@ -340,10 +373,12 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
         }
         const t = requireTask(db, actor.memberId, id);
         indexTask(db, t);
+        const version = recordTaskVersion(db, actor, null, t);
         recordEvent(db, actor, 'task', id, 'task.created', `Task "${t.title}" created${roleId ? ` for ${slugOf(db, 'role', roleId)}` : ''}`, withOwnerRole(db, t.role_id, {
           role_id: t.role_id,
           project_id: t.project_id,
           status: t.status,
+          version,
           from_role: actor.role ?? null,
           before: { exists: false },
           after: { exists: true, status: t.status, priority: t.priority },
@@ -447,10 +482,12 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
     run(db, `UPDATE task SET ${sets.join(', ')} WHERE id = ?`, ...vals);
     const u = requireTask(db, actor.memberId, t.id);
     indexTask(db, u);
-    recordEvent(db, actor, 'task', t.id, 'task.updated', `Task "${u.title}" updated: ${Object.keys(changes).join(', ')}`, withOwnerRole(db, u.role_id, {
+    const version = recordTaskVersion(db, actor, t, u);
+    recordEvent(db, actor, 'task', t.id, 'task.updated', `Task "${u.title}" updated: ${Object.keys(changes).join(', ')}${version ? ` (version ${version})` : ''}`, withOwnerRole(db, u.role_id, {
       role_id: u.role_id,
       project_id: u.project_id,
       changes,
+      ...(version ? { version } : {}),
       ...audit,
     }));
     if (changes.role_id && u.role_id) {
@@ -544,8 +581,9 @@ export function claimTask(db: DB, actor: Actor, input: { id: string; role?: stri
       });
     }
     const u = requireTask(db, actor.memberId, t.id);
-    recordEvent(db, actor, 'task', t.id, 'task.claimed', `Task "${u.title}" claimed`, withOwnerRole(db, u.role_id, {
-      role_id: u.role_id, before: { status: t.status, claimed: false }, after: { status: u.status, claimed: true },
+    const version = recordTaskVersion(db, actor, t, u);
+    recordEvent(db, actor, 'task', t.id, 'task.claimed', `Task "${u.title}" claimed${version ? ` (version ${version})` : ''}`, withOwnerRole(db, u.role_id, {
+      role_id: u.role_id, version, before: { status: t.status, claimed: false }, after: { status: u.status, claimed: true },
     }));
     return taskView(db, u);
   });

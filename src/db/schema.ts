@@ -14,6 +14,12 @@ export type Migration = {
   name: string;
   sql?: string;
   run?: (db: DatabaseSync) => MigrationLog[];
+  /**
+   * Rebuilds a table that other rows reference. Foreign keys cannot be toggled inside the
+   * migration transaction, so the runner turns them off around it, checks them before commit,
+   * and turns them on again. A thrown error still rolls the transaction back.
+   */
+  relaxForeignKeys?: boolean;
 };
 
 export const migrations: Migration[] = [
@@ -907,6 +913,56 @@ END;
 ALTER TABLE task ADD COLUMN github_issue_repo TEXT;
 ALTER TABLE task ADD COLUMN github_issue_number INTEGER;
 ALTER TABLE task ADD COLUMN github_issue_url TEXT;
+`,
+  },
+  {
+    id: 26,
+    name: 'task-versions',
+    relaxForeignKeys: true,
+    sql: `
+CREATE TABLE version_new (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  member_id TEXT NOT NULL REFERENCES member(id),
+  entity_type TEXT NOT NULL CHECK (entity_type IN ('rules','role','project','document','task')),
+  entity_id TEXT NOT NULL,
+  number INTEGER NOT NULL,
+  body TEXT NOT NULL,
+  actor_kind TEXT NOT NULL CHECK (actor_kind IN ('owner','agent','system')),
+  connection_id TEXT,
+  connection_name TEXT,
+  claimed_role TEXT,
+  note TEXT,
+  rollback_of INTEGER,
+  created_at TEXT NOT NULL,
+  agent TEXT,
+  UNIQUE (entity_type, entity_id, number)
+);
+INSERT INTO version_new (
+  id, member_id, entity_type, entity_id, number, body, actor_kind, connection_id, connection_name,
+  claimed_role, note, rollback_of, created_at, agent
+)
+SELECT
+  id, member_id, entity_type, entity_id, number, body, actor_kind, connection_id, connection_name,
+  claimed_role, note, rollback_of, created_at, agent
+FROM version;
+DROP TABLE version;
+ALTER TABLE version_new RENAME TO version;
+CREATE TRIGGER version_immutable_update BEFORE UPDATE ON version
+BEGIN SELECT RAISE(ABORT, 'versions are immutable'); END;
+CREATE TRIGGER version_immutable_delete BEFORE DELETE ON version
+WHEN NOT EXISTS (SELECT 1 FROM purge_guard)
+BEGIN SELECT RAISE(ABORT, 'versions are immutable'); END;
+
+CREATE TRIGGER connection_role_observation_from_version AFTER INSERT ON version
+WHEN NEW.claimed_role IS NOT NULL AND NEW.connection_id IS NOT NULL
+BEGIN
+  INSERT OR IGNORE INTO connection_role_observation (client_id, role_id)
+  SELECT c.client_id, r.id FROM connection c
+  JOIN role r ON r.member_id = NEW.member_id AND (r.id = NEW.claimed_role OR r.slug = NEW.claimed_role)
+  WHERE c.client_id = NEW.connection_id AND c.member_id = NEW.member_id;
+END;
+
+ALTER TABLE task ADD COLUMN current_version INTEGER;
 `,
   },
 ];

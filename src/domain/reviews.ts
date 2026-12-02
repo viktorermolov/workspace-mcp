@@ -1181,6 +1181,7 @@ export function reanchorField(db: DB, memberId: string, targetType: ReviewTarget
 
 function onNewVersionFixed(db: DB, actor: Actor, row: VersionRow, previousBody: string): void {
   const memberId = actor.memberId;
+  if (row.entity_type === 'task') return;
   const field = VERSION_FIELD[row.entity_type];
   reanchorField(db, memberId, row.entity_type, row.entity_id, field, {
     newVersionId: row.id,

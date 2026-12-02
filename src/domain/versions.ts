@@ -1,8 +1,9 @@
 import { diffLines } from 'diff';
 import { get, now, run, tx, type DB } from '../db/db.ts';
 import { assertCanEditEntity, entityOwnerRoleId, withOwnerRole } from './access.ts';
-import { addVersion, checkRev, currentVersionNumber, getVersion, indexEntity, listVersions, notFound, recordEvent, type Actor, type VersionedType } from './core.ts';
+import { addVersion, checkRev, currentVersionNumber, getVersion, indexEntity, invalid, listVersions, notFound, recordEvent, type Actor, type VersionedType } from './core.ts';
 import { findRules, indexProject, indexRole, logLabel, requireDocument, requireProject, requireRole, type ProjectRow, type RoleRow } from './entities.ts';
+import { requireTask } from './tasks.ts';
 
 export interface DiffLine {
   op: '+' | '-' | ' ';
@@ -56,7 +57,10 @@ export function versionedId(db: DB, memberId: string, type: VersionedType, ref?:
   if (!ref) throw notFound(type, '(missing id)');
   if (type === 'role') return requireRole(db, memberId, ref).id;
   if (type === 'project') return requireProject(db, memberId, ref).id;
-  return requireDocument(db, memberId, ref).id;
+  if (type === 'task') return requireTask(db, memberId, ref).id;
+  if (type === 'document') return requireDocument(db, memberId, ref).id;
+  const unreachable: never = type;
+  throw notFound(unreachable, ref ?? '');
 }
 
 export function versionHistory(db: DB, memberId: string, type: VersionedType, ref: string | undefined, limit = 50, before?: number) {
@@ -78,10 +82,11 @@ export function compareVersions(db: DB, memberId: string, type: VersionedType, r
   return { type, id, from, to, added: d.added, removed: d.removed, diff: d.lines };
 }
 
-const entityTable: Record<Exclude<VersionedType, 'rules'>, string> = { role: 'role', project: 'project', document: 'document' };
+const entityTable: Record<Exclude<VersionedType, 'rules' | 'task'>, string> = { role: 'role', project: 'project', document: 'document' };
 
 /** Rollback = a new version with the text of an old one. Nothing is erased. */
 export function rollback(db: DB, actor: Actor, type: VersionedType, ref: string | undefined, toNumber: number, rev: number | undefined, note?: string) {
+  if (type === 'task') throw invalid('Task versions stay immutable. Save the task to record a new version; rollback does not rewrite a task.');
   return tx(db, () => {
     const id = versionedId(db, actor.memberId, type, ref);
     assertCanEditEntity(db, actor, type, id);

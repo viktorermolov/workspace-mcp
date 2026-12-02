@@ -221,7 +221,9 @@ Archived items are hidden from the main lists and kept with their history. `star
 
 ### `versions`
 
-Input: `type` (`rules`, `role`, `project` or `document`), `id` (not needed for the default working rules; pass id or slug for another rules set), `action`:
+Input: `type` (`rules`, `role`, `project`, `document` or `task`), `id` (not needed for the default working rules; pass id or slug for another rules set), `action`:
+
+A task version records `title`, `description`, `status`, `priority`, `project`, `role`, `for_agent`, `result`, `blocking_reason` and the structured GitHub issue link. `rev` stays the conflict-check counter and is not the version number. Saving a task without changing that text does not write a version. `rollback` does not apply to tasks: a correction is a new version.
 
 - `list` (default): versions, newest first, with number, author, time and note. A version made by `rollback` has `rollback_of`, the number of the version it restored; for other versions it is `null`. `limit` and `before` page through them.
 - `get`: the full text of version `number`.
