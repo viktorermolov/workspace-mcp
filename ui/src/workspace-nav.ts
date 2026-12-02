@@ -11,7 +11,8 @@ export const PROJECTS: WorkspaceDestination = {
   href: '/projects',
   label: 'Projects',
   icon: WORKSPACE_NAV_ICONS.projects,
-  also: ['/documents', '/history'],
+  // `/documents` is the Documents & rules hub (#357); keep Projects active only for history under projects.
+  also: ['/history'],
 };
 export const MORE: WorkspaceDestination = {
   href: '/more',
