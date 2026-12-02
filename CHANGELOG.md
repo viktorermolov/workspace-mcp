@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows [Kee
 
 Unreleased changes are recorded as fragments in `changelog.d/` and assembled into a version section at release.
 
+## [0.12.0] - 2026-12-01
+
+### Added
+
+- Tasks can store an optional structured GitHub issue link. `start` and `search` task rows include that link and `blocking_reason`. (#332)
+- Task field changes record an immutable version. `versions` can list, read and compare a task line by line, while `rev` stays the conflict check. (#333)
+
+### Changed
+
+- Routine, role, project, document and rules updates record compact before/after values, and a portable export after audit pruning keeps only the retained log plus its gap marker. (#209)
+- Routines, Approvals, and Tasks use one accessible one-row segment style and existing status totals. (#275)
+- Task rows show project and status under the title, with a separate priority pill. On phones, New task floats above the tab bar. (#276)
+- Task details group facts and actions separately and expose History in one tap. (#277)
+- Approvals review cards show their target and a short preview, and open the reply editor only when requested. (#278)
+- Kanban uses compact cards, colored lane headers, and a disclosure for revision-checked moves. (#280)
+- The README records that Claude, ChatGPT, Hermes, Grok, Muse AI, Manus, and Gemini were verified live through Workspace on 30 Nov 2026. (#325)
+
 ## [0.11.0] - 2026-11-30
 
 ### Added
