@@ -247,7 +247,11 @@ export function ReviewsScreen() {
         ))}
       </div>
       <Loading error={list.error} loading={list.loading}>
-        {list.data && !list.data.comments.length && <Empty>No review comments in this filter.</Empty>}
+        {list.data && !list.data.comments.length && (
+          <Empty>
+            No review comments in this filter. Only you start a review: open a document in <a href="/projects">Projects and documents</a>, tap a paragraph and choose Add comment.
+          </Empty>
+        )}
         <div class="review-list">
           {list.data?.comments.map((c) => (
             <CommentCard key={c.id} c={c} onChanged={() => list.reload()} />
