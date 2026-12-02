@@ -1,8 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { DomainError } from '../src/domain/core.ts';
+import { normalizeGithubIssue } from '../src/domain/tasks.ts';
 import { call, connectAgent, registerOwner, startService } from './helpers/harness.ts';
 
 const ISSUE_URL = 'https://github.com/viktorermolov/workspace-mcp/issues/209';
+
+test('normalizeGithubIssue rejects URL/repo mismatch, number mismatch, a bad owner/name, and a non-http URL', () => {
+  const rejects = (input: Parameters<typeof normalizeGithubIssue>[0], message: RegExp) => {
+    assert.throws(() => normalizeGithubIssue(input), (e: unknown) => e instanceof DomainError && e.code === 'invalid' && message.test(e.message));
+  };
+  rejects({ url: ISSUE_URL, repo: 'other/repo' }, /repo does not match the issue URL/);
+  rejects({ url: ISSUE_URL, number: 1 }, /number does not match the issue URL/);
+  rejects({ repo: 'not-a-repo' }, /owner\/name/);
+  rejects({ url: 'ftp://github.com/viktorermolov/workspace-mcp/issues/209' }, /http\(s\) URL/);
+  rejects({ url: 'not a url' }, /http\(s\) URL/);
+});
 
 test('a task keeps an optional GitHub issue link, and start and search show the blocker', async () => {
   const env = await startService({ adminChannel: false });
