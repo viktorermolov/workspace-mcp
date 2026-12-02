@@ -1699,6 +1699,7 @@ export function MoreScreen() {
   const act = useAction();
   const links: [string, string, string][] = [
     ['/routines', 'Routines', 'Recurring processes and automation'],
+    ['/documents', 'Documents & rules', 'Working rules, role instructions and documents'],
     ['/rules', 'Working rules', 'Shared by every role'],
     ['/read', 'Reading', 'Rendered rules, instructions and documents'],
     ['/agents', 'Agents & roles', 'Who does what'],
