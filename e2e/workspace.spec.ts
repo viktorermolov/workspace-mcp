@@ -63,6 +63,10 @@ test('first-time setup registers the owner passkey', async () => {
   await expect(page.getByRole('heading', { name: 'Workspace is ready' })).toBeVisible();
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page).toHaveURL(/\/connections\?welcome=1/);
+  await expect(page.getByRole('heading', { name: 'Platforms' })).toBeVisible();
+  const welcome = page.locator('.notice');
+  await expect(welcome.getByText(/Step 2 of setup/)).toBeVisible();
+  await expect(welcome.getByRole('link', { name: 'Overview', exact: true })).toHaveAttribute('href', '/');
   await expect(page.getByText(`${server.base}/mcp`, { exact: true })).toBeVisible();
   const creds = await cdp.send('WebAuthn.getCredentials', { authenticatorId });
   expect(creds.credentials).toHaveLength(1);
@@ -80,7 +84,7 @@ test('sign out and sign in again with the passkey', async () => {
 });
 
 test('the empty map explains how to start', async () => {
-  await go('Map');
+  await go('Team map');
   await expect(page.getByText('No roles yet.')).toBeVisible();
 });
 
@@ -110,7 +114,7 @@ test('owner creates roles, a project and a task', async () => {
   await page.getByRole('button', { name: /^(Create|Save)/ }).click();
   await expect(page.getByRole('heading', { name: 'Draft the intro' })).toBeVisible();
 
-  await go('Map');
+  await go('Team map');
   await expect(page.locator('.graph')).toBeVisible();
   // The tree card of a role carries its open-task count; the details are on the role page.
   await expect(page.locator('.graph-card[data-slug="writer"]')).toContainText('1 open');
@@ -138,7 +142,7 @@ test('the map lays a parent and child out as a tree, including at 390×844', asy
   });
   expect(routineRes.ok, `create routine: ${routineRes.status} ${routineRes.text}`).toBeTruthy();
 
-  await go('Map');
+  await go('Team map');
   const graph = page.locator('.graph');
   await expect(graph).toBeVisible();
   await expect(graph).toHaveAttribute('data-layout', 'tree');
@@ -884,7 +888,7 @@ test('navigation fits the screen and the page breaks no content security rule', 
   if (isPhone()) {
     await expect(page.locator('nav.tabbar')).toBeVisible();
     await expect(page.locator('nav.sidebar')).toBeHidden();
-    await expect(page.locator('nav.tabbar a > span:first-of-type')).toHaveText(['Overview', 'Tasks', 'Routines', 'Changes', 'More']);
+    await expect(page.locator('nav.tabbar a > span:first-of-type')).toHaveText(['Overview', 'Tasks', 'Team map', 'Changes', 'More']);
     for (const tab of await page.locator('nav.tabbar a').all()) {
       expect((await tab.boundingBox())?.height).toBeGreaterThanOrEqual(44);
       expect((await tab.boundingBox())?.width).toBeGreaterThanOrEqual(44);
@@ -944,7 +948,7 @@ test('the owner can compensate an audit entry from the log', async () => {
 });
 
 test('muted Map cards keep open-task counts legible in light mode', async () => {
-  await go('Map');
+  await go('Team map');
   const originalTheme = await page.evaluate(() => localStorage.getItem('theme'));
   await page.evaluate(() => localStorage.setItem('theme', 'light'));
   try {

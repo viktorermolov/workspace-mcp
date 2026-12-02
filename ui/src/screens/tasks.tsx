@@ -12,7 +12,11 @@ import { Alert, ArchiveControls, Badge, Button, Card, Empty, Field, label, Loadi
 
 export const STATUSES = ['open', 'in_progress', 'blocked', 'in_review', 'done', 'cancelled'];
 export const PRIORITIES = ['low', 'normal', 'high', 'urgent'];
-const OPEN = ['open', 'in_progress', 'blocked', 'in_review'];
+/** Default list filter and its count: open + in_progress only (#366). */
+const OPEN_AND_IN_PROGRESS = ['open', 'in_progress'];
+const EMPTY_UNFILTERED =
+  'No tasks yet. Tasks you or a connected agent create appear here. Use New task, or ask a connected agent to add one.';
+const EMPTY_FILTERED = 'No tasks match these filters.';
 
 interface TaskSummary {
   id: string;
@@ -165,12 +169,20 @@ export function TasksScreen() {
     if (project) p.set('project', project);
     if (role) p.set('role', role);
     if (agent) p.set('agent', agent);
-    const st = selectedStatus === 'active' ? OPEN : selectedStatus === 'all' ? [] : [selectedStatus];
+    const st = selectedStatus === 'active' ? OPEN_AND_IN_PROGRESS : selectedStatus === 'all' ? [] : [selectedStatus];
     for (const s of st) p.append('status', s);
     if (archived) p.set('archived', '1');
     if (mine) p.set('mine', '1');
     return api<Tree>(`/tasks?${p}`);
   }, [project, role, agent, selectedStatus, archived, mine]);
+
+  const emptyListMessage = () => {
+    if (project || role || agent || archived) return EMPTY_FILTERED;
+    const counts = totals.data?.statuses;
+    if (!counts) return EMPTY_UNFILTERED;
+    const any = STATUSES.some((s) => (counts[s] ?? 0) > 0);
+    return any ? EMPTY_FILTERED : EMPTY_UNFILTERED;
+  };
 
   const setFilter = (k: string, v: string, set: (v: string) => void) => {
     set(v);
@@ -239,7 +251,7 @@ export function TasksScreen() {
       ]} />}
       <div class="filters">
         <select aria-label="Status" value={selectedStatus} onChange={(e) => setFilter('status', (e.target as HTMLSelectElement).value, setStatus)}>
-          <option value="active">Open and in progress{countSuffix(OPEN)}</option>
+          <option value="active">Open and in progress{countSuffix(OPEN_AND_IN_PROGRESS)}</option>
           <option value="all">All statuses{countSuffix(STATUSES)}</option>
           {STATUSES.map((s) => (
             <option key={s} value={s}>
@@ -294,7 +306,7 @@ export function TasksScreen() {
                 ))}
               </ul>
             ) : (
-              <Empty>No tasks match these filters.</Empty>
+              <Empty>{emptyListMessage()}</Empty>
             ))}
             {mode === 'list' && view.issues.length > 0 && (
               <>
