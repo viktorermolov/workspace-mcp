@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { Buffer } from 'node:buffer';
 
 export const QA_CONTEXT = 'workspace-mcp/release-qa';
 const bot = 'github-actions[bot]';
@@ -63,6 +64,18 @@ export function qaShaOnPull(namedSha: string, pull: QaPullBinding | null): boole
   if (!pull || !shaPattern.test(namedSha)) return false;
   if (namedSha === pull.headSha) return true;
   return pull.mergeCommitSha !== null && namedSha === pull.mergeCommitSha;
+}
+
+const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
+/**
+ * A 0.x version may be started by the QA comment workflow. 1.0.0 and every later version,
+ * including a prerelease, are the owner's manual decision. Anything that is not SemVer throws.
+ */
+export function autoDispatchRelease(version: string): boolean {
+  const match = semver.exec(version);
+  if (!match) throw new Error(`package.json version ${JSON.stringify(version)} is not a SemVer version.`);
+  return Number(match[1]) < 1;
 }
 
 /**
@@ -170,6 +183,55 @@ function recordComment(): void {
   const description = verdict.state === 'success' ? 'QA PASS on this release commit' : 'QA FAIL on this release commit';
   write('POST', `${repoPath()}/statuses/${verdict.sha}`, { context: QA_CONTEXT, state: verdict.state, description });
   console.log(`Recorded ${QA_CONTEXT} ${verdict.state} for ${verdict.sha}.`);
+  if (verdict.state !== 'success' || masterTip() !== verdict.sha) return;
+  const version = packageVersion(verdict.sha);
+  if (!autoDispatchRelease(version)) {
+    console.log(`Release not dispatched for ${verdict.sha}: package.json version ${version} is 1.0.0 or newer and is published only by a manual release dispatch.`);
+    return;
+  }
+  execFileSync('gh', ['api', '--method', 'POST', `${repoPath()}/actions/workflows/release.yml/dispatches`, '--input', '-'], {
+    input: JSON.stringify({ ref: 'master' }),
+    encoding: 'utf8',
+  });
+  console.log(`Dispatched release.yml on master ${verdict.sha}.`);
+}
+
+function packageVersion(sha: string): string {
+  let file: { content?: string; encoding?: string };
+  try {
+    file = gh<{ content?: string; encoding?: string }>([`${repoPath()}/contents/package.json?ref=${requireSha(sha)}`]);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`Release not dispatched for ${sha}: package.json version could not be read (${detail}). A manual release dispatch is required.`);
+  }
+  if (file.encoding !== 'base64' || !file.content) {
+    throw new Error(`Release not dispatched for ${sha}: package.json version could not be read. A manual release dispatch is required.`);
+  }
+  let version: unknown;
+  try {
+    const parsed = JSON.parse(Buffer.from(file.content.replace(/\s/g, ''), 'base64').toString('utf8')) as { version?: unknown };
+    version = parsed.version;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`Release not dispatched for ${sha}: package.json version could not be read (${detail}). A manual release dispatch is required.`);
+  }
+  if (typeof version !== 'string') {
+    throw new Error(`Release not dispatched for ${sha}: package.json version could not be read. A manual release dispatch is required.`);
+  }
+  try {
+    autoDispatchRelease(version);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`Release not dispatched for ${sha}: ${detail} A manual release dispatch is required.`);
+  }
+  return version;
+}
+
+function masterTip(): string {
+  const commit = gh<{ sha?: string }>([`${repoPath()}/commits/master`]);
+  const sha = commit.sha ?? '';
+  if (!shaPattern.test(sha)) throw new Error('master has no commit SHA.');
+  return sha;
 }
 
 function command(args: string[]): void {
