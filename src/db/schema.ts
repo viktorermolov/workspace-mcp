@@ -983,4 +983,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS task_project_number ON task (project_id, numbe
       return [];
     },
   },
+  // #295: concurrent-task capacity so agent load % and busy status can be derived.
+  // id 28 is reserved by the open #293 routine-fields PR; keep this one after it.
+  {
+    id: 29,
+    name: 'agent-capacity',
+    sql: `
+ALTER TABLE agent ADD COLUMN capacity INTEGER NOT NULL DEFAULT 3 CHECK (capacity >= 1 AND capacity <= 1000);
+`,
+  },
 ];

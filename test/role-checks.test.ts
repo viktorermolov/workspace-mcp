@@ -74,6 +74,7 @@ describe('role checks on writes', () => {
         [25, 'task-github-issue-link'],
         [26, 'task-versions'],
         [27, 'task-short-number-reviewer-owner'],
+        [29, 'agent-capacity'],
       ],
     );
   });

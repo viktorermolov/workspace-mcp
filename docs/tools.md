@@ -112,9 +112,12 @@ Like `changes`, a page ends with `has_more` and `next_cursor`: while `has_more` 
 
 `summary` needs no arguments. It returns exact workspace totals and task counts by status,
 the same capped project and recent-run previews as the dashboard, open/answered review counts,
-and `workload.roles` / `workload.agents` keyed by slug. Missing workload keys mean zero.
-Open work follows the addressee; in-progress work follows the recorded claimant, or the
-addressee when no claimant is recorded. Archived tasks and routines are excluded.
+and `workload.roles` / `workload.agents` keyed by slug. Missing role workload keys mean zero.
+Every agent in the registry visibility set has a workload entry: `open`, `in_progress`,
+`capacity`, `status` (`active` when no in-progress work, `partially_busy` when any), and
+`load_pct` (`round(in_progress / capacity * 100)`). Open work follows the addressee;
+in-progress work follows the recorded claimant, or the addressee when no claimant is recorded.
+Archived tasks and routines are excluded.
 Agent totals and workload use active registry visibility, matching `search` with `types: ["agent"]`;
 optionally pass your confirmed coordinator `claimed_role` and `agent` for coordinator visibility.
 The tool is read-only, records no events, and never returns owner attention or connection details.
@@ -135,7 +138,9 @@ The instruction is versioned. Edits to instructions are highlighted to the owner
 
 ### `save_agent`
 
-Input: `id` and `rev` (omit `id` to create; both required to update), `name`, `slug` (optional on create; cannot be changed later), `platform` (an approved, non-revoked platform of this workspace; the connection id; required on create; an update is also refused if the agent's current platform is revoked), `roles` (optional; a full list of role slugs or ids, which replaces the agent's roles; omit on an update to leave them unchanged), `claimed_role`, `agent`, `idempotency_key` (required on create: a retry with the same key returns the same agent and does not create a duplicate).
+Input: `id` and `rev` (omit `id` to create; both required to update), `name`, `slug` (optional on create; cannot be changed later), `platform` (an approved, non-revoked platform of this workspace; the connection id; required on create; an update is also refused if the agent's current platform is revoked), `roles` (optional; a full list of role slugs or ids, which replaces the agent's roles; omit on an update to leave them unchanged), `capacity` (optional; integer 1–1000; how many in-progress tasks count as 100% load; defaults to 3 on create), `claimed_role`, `agent`, `idempotency_key` (required on create: a retry with the same key returns the same agent and does not create a duplicate).
+
+`get` with `type: "agent"` also returns `capacity`, `status`, `load_pct`, `open` and `in_progress` using the same rules as `summary` workload.
 
 Only a role marked as allowed to edit any item (the coordinator) may call this, or the owner in the dashboard. The coordinator check applies in warning mode as well as once enforcement is on: the claimed role must be on this connection's confirmed allow-list, and a named agent must be allowed to take it; otherwise the call is refused and nothing is written. Roles must be confirmed for that platform. A coordinator can change `routes_tasks` assignments but cannot add or remove `edit_any` assignments or move an agent holding `edit_any` to another platform. There are no separate `assign_role` or `remove_role` tools.
 

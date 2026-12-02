@@ -455,6 +455,7 @@ interface Agent {
   archived: boolean;
   slug: string;
   name: string;
+  capacity: number;
   rev: number;
   platform: { id: string; name: string; active: boolean } | null;
   roles: { id: string; slug: string; name: string; archived: boolean; usable: boolean }[];
@@ -622,6 +623,7 @@ function AgentList({ connection, agents, workspaceRoles, onChanged, workload }: 
 function AgentForm({ connection, agent, workspaceRoles, onDone, onCancel }: { connection: Connection; agent?: Agent; workspaceRoles: WorkspaceRole[]; onDone: () => void; onCancel: () => void }) {
   const [name, setName] = useState(agent?.name ?? '');
   const [slug, setSlug] = useState('');
+  const [capacity, setCapacity] = useState(String(agent?.capacity ?? 3));
   // A name with no Latin letters or digits gives nothing to make a slug from, so the owner types one.
   const needsSlug = !agent && name.trim() !== '' && !/[a-z0-9]/i.test(name.normalize('NFKD'));
   const [selected, setSelected] = useState<Set<string>>(new Set((agent?.roles ?? []).map((r) => r.id)));
@@ -640,7 +642,16 @@ function AgentForm({ connection, agent, workspaceRoles, onDone, onCancel }: { co
   const save = (e: Event) => {
     e.preventDefault();
     act.run(async () => {
-      await post('/agents', agent ? { id: agent.id, rev: agent.rev, name, roles: [...selected] } : { name, platform: connection.client_id, roles: [...selected], ...(slug.trim() ? { slug: slug.trim() } : {}) });
+      const capacityValue = Number(capacity);
+      const body = {
+        name,
+        roles: [...selected],
+        capacity: capacityValue,
+        ...(agent
+          ? { id: agent.id, rev: agent.rev }
+          : { platform: connection.client_id, ...(slug.trim() ? { slug: slug.trim() } : {}) }),
+      };
+      await post('/agents', body);
       onDone();
     });
   };
@@ -672,6 +683,18 @@ function AgentForm({ connection, agent, workspaceRoles, onDone, onCancel }: { co
           </span>
         </Field>
       )}
+      <Field label="Capacity">
+        <input
+          type="number"
+          min={1}
+          max={1000}
+          step={1}
+          required
+          value={capacity}
+          onInput={(e) => setCapacity((e.target as HTMLInputElement).value)}
+        />
+        <span class="small muted">How many in-progress tasks count as 100% load. Status is Partially busy when any task is in progress.</span>
+      </Field>
       <fieldset>
         <legend>Roles it may take</legend>
         {!onPlatform.size && <p class="small muted">Confirm the roles for this platform first (the list above). An agent can take only roles from that list.</p>}

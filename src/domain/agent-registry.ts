@@ -1,4 +1,5 @@
 import { all, get, type DB } from '../db/db.ts';
+import { agentWorkloadById, enrichAgentWorkload } from './agent-load.ts';
 import { listConnectionRoles, soleAgent } from './access.ts';
 import { agentOverview, assertCanManageAgents, requireAgent } from './agents.ts';
 import { DomainError, notFound, type Actor } from './core.ts';
@@ -58,12 +59,18 @@ export function registryAgent(db: DB, memberId: string, ref: string, manage: boo
   const active = !!p && !p.revoked_at && !p.merged_into_client_id;
   if (!manage && (a.archived_at || !active)) throw notFound('agent', ref);
   const view = agentOverview(db, memberId, a.id, manage);
+  const workload = agentWorkloadById(db, memberId)[a.id] ?? enrichAgentWorkload(0, 0, view.capacity);
   return {
     id: view.id,
     slug: view.slug,
     name: view.name,
     rev: view.rev,
     archived: view.archived,
+    capacity: view.capacity,
+    status: workload.status,
+    load_pct: workload.load_pct,
+    open: workload.open,
+    in_progress: workload.in_progress,
     platform: p ? { ...(manage ? { id: p.client_id } : {}), name: p.name, active } : null,
     roles: view.roles.filter(r => manage || r.usable).map(({ id, slug, name, usable }) => ({ id, slug, name, usable })),
     tasks_for_agent: view.tasks_for_agent,
