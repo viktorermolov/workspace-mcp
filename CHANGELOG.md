@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 Unreleased changes are recorded as fragments in `changelog.d/` and assembled into a version section at release.
 
+## [0.12.1] - 2026-12-02
+
+### Fixed
+
+- The Overview Agents totals tile opens the Agents roster (`/agents`) instead of Platforms. (#350)
+
 ## [0.12.0] - 2026-12-01
 
 ### Added

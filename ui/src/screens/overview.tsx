@@ -87,7 +87,7 @@ export function OverviewScreen() {
         <div class="overview">
           <nav class="overview-counts" aria-label="Workspace totals">
             <Count href="/projects" label="Projects" icon="projects" value={data.totals.projects} />
-            <Count href="/connections" label="Agents" icon="agents" value={data.totals.agents} />
+            <Count href="/agents" label="Agents" icon="agents" value={data.totals.agents} />
             <Count href="/tasks" label="Open tasks" icon="tasks" value={data.totals.open_tasks} />
             <Count href="/routines" label="Routines" icon="routines" value={data.totals.routines} />
           </nav>
