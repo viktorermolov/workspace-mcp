@@ -226,3 +226,78 @@ test('Overview progress, routine links and shared workspace page headers', async
     await server.close();
   }
 });
+
+test('Overview tiles assert their href against the workspace routes', async ({ page, context }, info) => {
+  test.setTimeout(180_000);
+  const phone = info.project.name === 'phone';
+  await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
+  const server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
+  try {
+    const owner = (await registerOwner(server)).browser;
+    await owner.json('/api/owner/roles', { json: { name: 'Operator', slug: 'operator', instruction: 'Check the release checklist.' } });
+    const enabled = await owner.json<{ id: string }>('/api/owner/routines', { json: { name: 'Active routine example', role: 'operator', schedule: 'Weekdays', status: 'enabled' } });
+    await owner.json('/api/owner/routines', { json: { name: 'Paused routine example', role: 'operator', schedule: 'Weekends', status: 'paused' } });
+    const { rev } = await owner.json<{ rev: number }>(`/api/owner/routines/${enabled.id}`);
+    await owner.json('/api/owner/routines', { json: { id: enabled.id, rev, last_run_at: '2026-11-29T09:00:00.000Z' } });
+    const project = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Workspace dashboard', slug: 'workspace-dashboard' } });
+    const empty = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Empty project', slug: 'empty-project' } });
+    for (const [title, status] of [['Sketch dashboard', 'done'], ['Implement dashboard', 'open'], ['Write notes', 'in_progress'], ['Unblock deploy', 'blocked'], ['Review copy', 'in_review'], ['Not planned', 'cancelled']]) {
+      await owner.json('/api/owner/tasks', { json: { title, status, project: project.id, role: 'operator', ...(status === 'blocked' ? { blocking_reason: 'Waiting for a sample.' } : {}) } });
+    }
+    const { member_id: memberId } = await owner.json<{ member_id: string }>('/api/owner/me');
+    const { id: roleId } = await owner.json<{ id: string }>('/api/owner/entity/role/operator');
+    createReviewComment(server.svc.db, { kind: 'owner', memberId }, { target_type: 'role', target_id: roleId, field: 'instruction', body: 'Confirm the checklist.' });
+    await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
+    await page.goto(server.base);
+
+    // One table: tile -> route + heading. Destinations follow ui/src/screens/overview.tsx;
+    // paths must exist in ROUTES in ui/src/main.tsx. A rendered tile missing from this table fails the count check.
+    const tiles = [
+      { scope: 'totals', name: /^Projects/, href: '/projects', heading: 'Projects and documents' },
+      { scope: 'totals', name: /^Agents/, href: '/agents', heading: 'Agents & roles' },
+      { scope: 'totals', name: /^Open tasks/, href: '/tasks', heading: 'Tasks' },
+      { scope: 'totals', name: /^Routines/, href: '/routines', heading: 'Routines' },
+      { scope: 'shortcuts', name: 'Tasks', exact: true, href: '/tasks', heading: 'Tasks' },
+      { scope: 'shortcuts', name: 'Routines', exact: true, href: '/routines', heading: 'Routines' },
+      { scope: 'shortcuts', name: 'Changes', exact: true, href: '/changes?tab=changes', heading: 'Approvals' },
+      { scope: 'routineTiles', name: /^Active/, href: '/routines?status=enabled', heading: 'Routines' },
+      { scope: 'routineTiles', name: /^Paused/, href: '/routines?status=paused', heading: 'Routines' },
+      { scope: 'workStatus', name: /^Open \d/, href: '/tasks?status=open', heading: 'Tasks' },
+      { scope: 'workStatus', name: /^In progress/, href: '/tasks?status=in_progress', heading: 'Tasks' },
+      { scope: 'workStatus', name: /^Blocked/, href: '/tasks?status=blocked', heading: 'Tasks' },
+      { scope: 'workStatus', name: /^In review/, href: '/tasks?status=in_review', heading: 'Tasks' },
+      { scope: 'attention', name: /^Pending reviews/, href: '/changes', heading: 'Approvals' },
+      { scope: 'projects', name: /Workspace dashboard/, href: `/projects/${project.id}`, heading: 'Workspace dashboard' },
+      { scope: 'projects', name: /Empty project/, href: `/projects/${empty.id}`, heading: 'Empty project' },
+      { scope: 'lastRuns', name: /Active routine example/, href: `/routines/${enabled.id}`, heading: 'Active routine example' },
+    ] as const;
+
+    const scopeRoot = (scope: (typeof tiles)[number]['scope']) => {
+      switch (scope) {
+        case 'totals': return page.getByRole('navigation', { name: 'Workspace totals' });
+        case 'shortcuts': return page.getByRole('navigation', { name: 'Workspace shortcuts' });
+        case 'routineTiles': return page.locator('.overview-routine-tiles');
+        case 'workStatus': return page.getByRole('heading', { name: 'Work status' }).locator('xpath=following-sibling::ul');
+        case 'attention': return page.getByRole('heading', { name: 'Needs your attention' }).locator('xpath=following-sibling::ul');
+        case 'projects': return page.getByRole('heading', { name: 'Project progress' }).locator('xpath=following-sibling::ul');
+        case 'lastRuns': return page.getByRole('heading', { name: /^Last run/ }).locator('xpath=following-sibling::ul');
+      }
+    };
+    const tileLink = (tile: (typeof tiles)[number]) => scopeRoot(tile.scope).getByRole('link', { name: tile.name, exact: 'exact' in tile && tile.exact });
+
+    await expect(page.locator('.overview a[href]')).toHaveCount(tiles.length);
+    for (const tile of tiles) {
+      await expect(tileLink(tile)).toHaveAttribute('href', tile.href);
+    }
+
+    for (const tile of tiles) {
+      await expect(page.getByRole('navigation', { name: 'Workspace totals' })).toBeVisible();
+      await tileLink(tile).click();
+      await expect(page).toHaveURL(server.base + tile.href);
+      await expect(page.getByRole('heading', { name: tile.heading, exact: true })).toBeVisible();
+      await page.goto(server.base);
+    }
+  } finally {
+    await server.close();
+  }
+});
