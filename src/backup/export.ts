@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import { all, get, run, tx, type DB } from '../db/db.ts';
+import { backfillTaskShortNumbers } from '../db/task-short-numbers.ts';
 import { currentBody, DomainError, indexEntity, invalid, slugify } from '../domain/core.ts';
 import { indexProject, indexRole, type DocumentRow, type ProjectRow, type RoleRow, type RulesRow } from '../domain/entities.ts';
 import { indexRoutine, type RoutineRow } from '../domain/routines.ts';
@@ -398,6 +399,8 @@ export function importExport(db: DB, memberId: string, zip: Uint8Array): { count
       if (pruned > 0 && (!Number.isSafeInteger(last) || pruned >= Number(last))) throw invalid('Archived audit cursor must precede the latest retained event');
       if (pruned > 0) run(db, 'UPDATE member SET event_pruned_through = ? WHERE id = ?', pruned + offset, memberId);
     }
+    // Older exports omit project key / task numbers; fill them the same way as migration 27.
+    backfillTaskShortNumbers(db, memberId);
     // Rebuild the search index from the imported current state.
     for (const r of all<RoleRow>(db, 'SELECT * FROM role WHERE member_id = ?', memberId)) indexRole(db, r);
     for (const p of all<ProjectRow>(db, 'SELECT * FROM project WHERE member_id = ?', memberId)) indexProject(db, p);
