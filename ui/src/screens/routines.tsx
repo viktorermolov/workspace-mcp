@@ -18,10 +18,13 @@ interface Routine {
   last_run_result: string;
   archived: boolean;
 }
-interface RoutineDetail extends Routine { rev: number }
+interface RoutineDetail extends Routine { rev: number; external_id: string | null }
 interface RoutineList { routines: Routine[]; next_offset: number | null }
 interface RoleChoice { slug: string; name: string }
 const statusLabel = (status: RoutineStatus) => status === 'enabled' ? 'Active' : 'Paused';
+const LIST_FILTERS = ['', 'enabled', 'paused', 'archived'] as const;
+type ListFilter = typeof LIST_FILTERS[number];
+const filterSearch = (value: ListFilter) => value === 'archived' ? '?archived=1' : value ? `?status=${value}` : '';
 const routineHref = (id: string) => `/routines/${enc(id)}`;
 
 function Skeleton({ label }: { label: string }) {
@@ -103,11 +106,16 @@ function RoutineInspector({ id, statusSearch, roles, rolesError, retryRoles, onM
       await onMutation();
     });
   };
-  const archive = () => {
-    if (!routine || act.busy || !window.confirm('Archive this routine?')) return;
+  const toggleArchive = () => {
+    if (!routine || act.busy || (!routine.archived && !window.confirm('Archive this routine?'))) return;
     void act.run(async () => {
-      await post('/archive', { type: 'routine', id });
-      navigate(`/routines${statusSearch}`);
+      await post('/archive', { type: 'routine', id, restore: routine.archived });
+      if (routine.archived) {
+        navigate(routineHref(id), true);
+        await read.reload();
+      } else {
+        navigate(`/routines${statusSearch}`);
+      }
       await onMutation();
     });
   };
@@ -147,13 +155,14 @@ function RoutineInspector({ id, statusSearch, roles, rolesError, retryRoles, onM
               <dt>Role</dt><dd><a href={`/roles/${enc(routine.role)}`}>{roles?.find((r) => r.slug === routine.role)?.name ?? routine.role}</a></dd>
               <dt>Schedule</dt><dd>{routine.schedule}</dd>
               <dt>Timezone</dt><dd>{routine.timezone}</dd>
+              {routine.external_id && <><dt>External ID</dt><dd><code>{routine.external_id}</code></dd></>}
               <dt>Last run</dt><dd><Time at={routine.last_run_at} /></dd>
               {routine.last_run_result && <><dt>Last result</dt><dd class="routine-result">{routine.last_run_result}</dd></>}
             </dl>
-            {!routine.archived && (
+            {routine.archived ? <Button kind="primary" onClick={toggleArchive} busy={act.busy}>Restore</Button> : (
               <div class="row"><Button kind="primary" onClick={() => setEditing(true)}>Edit routine</Button>
                 <Button onClick={changeStatus} busy={act.busy}>{routine.status === 'enabled' ? 'Pause' : 'Resume'}</Button>
-                <Button kind="quiet" onClick={archive} busy={act.busy}>Archive</Button></div>
+                <Button kind="quiet" onClick={toggleArchive} busy={act.busy}>Archive</Button></div>
             )}
             <h3>Comments</h3>
             <ul class="routine-comments"><RoutineItem routine={routine} link={false} /></ul>
@@ -168,14 +177,14 @@ function RoutineInspector({ id, statusSearch, roles, rolesError, retryRoles, onM
 export function RoutinesScreen({ id }: { id?: string }) {
   const { path, query: locationQuery } = useLocation();
   const requestedStatus = locationQuery.get('status');
-  const status = requestedStatus === 'enabled' || requestedStatus === 'paused' ? requestedStatus : '';
-  const statusSearch = status ? `?status=${status}` : '';
+  const filter: ListFilter = locationQuery.get('archived') === '1' ? 'archived'
+    : requestedStatus === 'enabled' || requestedStatus === 'paused' ? requestedStatus : '';
+  const statusSearch = filterSearch(filter);
   const [role, setRole] = useState('');
-  const [page, setPage] = useState({ status, offset: 0 });
-  const offset = page.status === status ? page.offset : 0;
-  const setOffset = (offset: number) => setPage({ status, offset });
-  const args = new URLSearchParams();
-  if (status) args.set('status', status);
+  const [page, setPage] = useState({ filter, offset: 0 });
+  const offset = page.filter === filter ? page.offset : 0;
+  const setOffset = (offset: number) => setPage({ filter, offset });
+  const args = new URLSearchParams(statusSearch);
   if (role) args.set('role', role);
   if (offset) args.set('offset', String(offset));
   const query = args.toString();
@@ -186,24 +195,24 @@ export function RoutinesScreen({ id }: { id?: string }) {
   const refresh = () => { void list.reload(); void totals.reload(); };
 
   return (
-    <Page title="Routines" header="routines" actions={<a class="btn btn-primary" href={routineHref('new') + statusSearch}>New routine</a>}>
+    <Page title="Routines" header="routines" actions={<a class="btn btn-primary" href={routineHref('new') + (filter === 'archived' ? '' : statusSearch)}>New routine</a>}>
       <div class={`routine-layout${id ? ' routine-selected' : ''}`}>
         <section class="routine-list" aria-label="Routine list">
           {totals.data && <nav class="routine-kpis" aria-label="Routine totals">
             {(['enabled', 'paused'] as const).map((value) => (
-              <a key={value} class={`routine-kpi routine-kpi-${value}`} href={`/routines?status=${value}`} aria-current={status === value ? 'page' : undefined}>
+              <a key={value} class={`routine-kpi routine-kpi-${value}`} href={`/routines?status=${value}`} aria-current={filter === value ? 'page' : undefined}>
                 <RoutineGlyph status={value} /><span>{statusLabel(value)} <strong>{totals.data!.routines[value]}</strong></span>
               </a>
             ))}
           </nav>}
           <div class="routine-filters">
-            <Segments label="Status filter" items={(['', 'enabled', 'paused'] as const).map((value) => {
+            <Segments label="Status filter" items={LIST_FILTERS.map((value) => {
               const counts = totals.data?.routines;
               return {
-                label: value ? statusLabel(value) : 'All',
-                count: counts ? value ? counts[value] : counts.enabled + counts.paused : undefined,
-                selected: status === value,
-                onSelect: () => { setPage({ status: value, offset: 0 }); navigate(path + (value ? `?status=${value}` : '')); },
+                label: value === 'archived' ? 'Archived' : value ? statusLabel(value) : 'All',
+                count: counts && value !== 'archived' ? value ? counts[value] : counts.enabled + counts.paused : undefined,
+                selected: filter === value,
+                onSelect: () => { setPage({ filter: value, offset: 0 }); navigate(path + filterSearch(value)); },
               };
             })} />
             {roles.error ? <Retry error={roles.error} onRetry={roles.reload} /> :
@@ -213,7 +222,7 @@ export function RoutinesScreen({ id }: { id?: string }) {
               </select></label>}
           </div>
           {list.loading ? <Skeleton label="Loading routines" /> : list.error ? <Retry error={list.error} onRetry={list.reload} /> :
-            !list.data?.routines.length ? <Empty>{status || role ? 'No routines match these filters.' : 'No routines yet.'}</Empty> :
+            !list.data?.routines.length ? <Empty>{filter === 'archived' && !role ? 'No archived routines.' : filter || role ? 'No routines match these filters.' : 'No routines yet.'}</Empty> :
               <>
                 <div class="routine-table">
                   <table aria-label="Routines">
@@ -226,7 +235,7 @@ export function RoutinesScreen({ id }: { id?: string }) {
                         <tr key={r.id}>
                           <th scope="row"><a class="routine-table-link" href={routineHref(r.id) + statusSearch} aria-current={id === r.id ? 'page' : undefined}>{r.name}</a></th>
                           <td>{roleName(r.role)}</td><td class="muted routine-schedule-cell">{r.schedule}</td>
-                          <td><RoutineStatusBadge status={r.status} /></td>
+                          <td><RoutineStatusBadge status={r.status} archived={r.archived} /></td>
                           <td class="muted routine-last-cell"><Time at={r.last_run_at} /></td>
                         </tr>
                       ))}
@@ -238,7 +247,7 @@ export function RoutinesScreen({ id }: { id?: string }) {
                     <li key={r.id}><a class="routine-row" href={routineHref(r.id) + statusSearch} aria-current={id === r.id ? 'page' : undefined}>
                       <span class="routine-row-icon"><RoutineGlyph /></span>
                       <span class="routine-row-label"><strong>{r.name}</strong><span class="muted">{roleName(r.role)} · {r.schedule}</span></span>
-                      <RoutineStatusBadge status={r.status} />
+                      <RoutineStatusBadge status={r.status} archived={r.archived} />
                       <span class="muted routine-last-run">Last run: <Time at={r.last_run_at} /></span>
                     </a></li>
                   ))}
