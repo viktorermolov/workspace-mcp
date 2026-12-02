@@ -40,10 +40,17 @@ test('owner overview counts current work and attention from the existing domain 
   assert.deepEqual(view.totals, { projects: 1, roles: 1, agents: 0, open_tasks: 2, routines: 2 });
   assert.deepEqual(view.statuses, { open: 1, in_progress: 0, blocked: 0, in_review: 1, done: 1, cancelled: 1 });
   assert.deepEqual(view.projects, [{ id: project.id, name: 'Atlas', open: 2, done: 1 }]);
-  assert.deepEqual(view.routines, { enabled: 1, paused: 1, recent_runs: [
-    { id: routine.id, name: 'Daily build', last_run_at: lastRun },
-    { id: paused.id, name: 'Paused', last_run_at: pausedRun },
-  ] });
+  assert.deepEqual(view.routines, {
+    enabled: 1,
+    paused: 1,
+    errors: 0,
+    upcoming: 0,
+    recent_runs: [
+      { id: routine.id, name: 'Daily build', last_run_at: lastRun, last_run_status: 'ok' },
+      { id: paused.id, name: 'Paused', last_run_at: pausedRun, last_run_status: 'ok' },
+    ],
+    upcoming_runs: [],
+  });
   const counts = await browser.json('/api/owner/reviews/counts');
   const changes = await browser.json('/api/owner/changes');
   assert.equal(view.attention.reviews, counts.open + counts.answered);

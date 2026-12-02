@@ -49,7 +49,8 @@ test('owner routines: list, filters, details, create/edit, pause/resume, comment
       id, rev: r.rev, last_run_at: '2026-11-29T05:00:00.000Z', last_run_result: 'No queued synthetic work.', external_id: externalId,
     } });
     await page.reload();
-    await expect(page.getByText('No queued synthetic work.')).toBeVisible();
+    await expect(page.locator('.routine-fields .routine-result')).toHaveText('No queued synthetic work.');
+    await expect(page.getByRole('heading', { name: 'Run history' })).toBeVisible();
     await expect(page.getByText('External ID', { exact: true })).toBeVisible();
     await expect(page.getByText(externalId, { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Comment', exact: true }).click();

@@ -1063,6 +1063,7 @@ export function purge(db: DB, actor: Actor, type: ArchivableType, ref: string) {
         run(db, 'DELETE FROM task WHERE id = ?', id);
       } else if (type === 'routine') {
         purgeReviewData(db, 'routine', id);
+        run(db, 'DELETE FROM routine_run WHERE routine_id = ?', id);
         run(db, 'DELETE FROM routine WHERE id = ?', id);
       } else if (type === 'document') {
         purgeReviewData(db, 'document', id);
@@ -1080,6 +1081,8 @@ export function purge(db: DB, actor: Actor, type: ArchivableType, ref: string) {
         )!;
         if (used.n > 0) throw invalid('the project still has tasks or documents; delete or move them first');
         run(db, 'UPDATE github_repo SET project_id = NULL WHERE project_id = ?', id);
+        // Routines may optionally reference a project; clear the binding so purge is not blocked by FK.
+        run(db, 'UPDATE routine SET project_id = NULL WHERE project_id = ?', id);
         run(db, 'DELETE FROM checkpoint WHERE project_id = ?', id);
         purgeReviewData(db, 'project', id);
         run(db, "DELETE FROM version WHERE entity_type = 'project' AND entity_id = ?", id);
@@ -1102,6 +1105,7 @@ export function purge(db: DB, actor: Actor, type: ArchivableType, ref: string) {
         for (const rtn of all<{ id: string }>(db, 'SELECT id FROM routine WHERE role_id = ?', id)) {
           purgeReviewData(db, 'routine', rtn.id);
           unindexEntity(db, 'routine', rtn.id);
+          run(db, 'DELETE FROM routine_run WHERE routine_id = ?', rtn.id);
         }
         run(db, 'DELETE FROM routine WHERE role_id = ?', id);
         run(db, 'UPDATE github_issue SET role_id = NULL WHERE role_id = ?', id);
