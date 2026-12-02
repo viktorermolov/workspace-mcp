@@ -62,7 +62,11 @@ export function OverviewScreen() {
       </Card>
       <Card>
         <h2>Needs your attention</h2>
-        {data.attention.reviews + data.attention.changes === 0 ? <Empty>Nothing needs a decision.</Empty> : (
+        {data.attention.reviews + data.attention.changes === 0 ? (
+          <Empty>
+            Nothing needs a decision: no replies are waiting and no changes are unreviewed. Start a review from a document in <a href="/projects">Projects and documents</a>.
+          </Empty>
+        ) : (
           <ul class="overview-rows">
             {data.attention.reviews > 0 && <li><a href="/changes"><span>Pending reviews</span><strong>{data.attention.reviews}</strong></a></li>}
             {data.attention.changes > 0 && <li><a href="/changes?tab=changes"><span>Unreviewed changes</span><strong>{data.attention.changes}</strong></a></li>}

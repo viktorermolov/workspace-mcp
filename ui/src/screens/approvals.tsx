@@ -125,13 +125,19 @@ function Reviews({ filter, fragment, counts, onReviewed }: {
             <div class="review-list">
               {visibleComments.map((c) => <CommentCard key={c.id} c={c} onChanged={changed} compact />)}
             </div>
-            {loaded && !visibleComments.length && filter !== 'waiting' && <Empty>No review comments in this filter.</Empty>}
+            {loaded && !visibleComments.length && filter !== 'waiting' && (
+              <Empty>
+                No review comments in this filter. Only you start a review: open a document in <a href="/projects">Projects and documents</a>, tap a paragraph and choose Add comment.
+              </Empty>
+            )}
             <ScrollToItem id={selected} ready={loaded} />
           </>
         )}
       </section>
       {loaded && !list.data?.linkError && !visibleComments.length && filter === 'waiting' && (
-        <Empty>Nothing needs a decision.</Empty>
+        <Empty>
+          Nothing is waiting for your decision. To start a review, open a document in <a href="/projects">Projects and documents</a>, tap a paragraph and choose Add comment; agents can only reply.
+        </Empty>
       )}
     </div>
   );
