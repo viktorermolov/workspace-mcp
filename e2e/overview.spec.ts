@@ -54,18 +54,34 @@ test('Overview shows loading, explains errors and retries to the real empty work
     await server.close();
   }
 });
+test.describe('Overview progress and tile hrefs', () => {
+  // One shared owner: better-auth keeps a process-wide memory rate limit for
+  // /passkey/verify-registration (max 10 / 60s, keyed by IP). Each startService
+  // has its own server, but they all share that Map, so a third registerOwner
+  // in this file pushes workspace-search over the limit on the same worker.
+  test.describe.configure({ mode: 'serial' });
 
-test('Overview progress, routine links and shared workspace page headers', async ({ page, context }, info) => {
-  const phone = info.project.name === 'phone';
-  await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
-  const server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
-  try {
-    const owner = (await registerOwner(server)).browser;
+  let server: Awaited<ReturnType<typeof startService>>;
+  let owner: Awaited<ReturnType<typeof registerOwner>>['browser'];
+  let fixture: { enabledId: string; projectId: string; emptyId: string; atlasId: string };
+
+  test.beforeAll(async () => {
+    server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
+    owner = (await registerOwner(server)).browser;
+  });
+
+  test.afterAll(async () => {
+    await server.close();
+  });
+
+  test('Overview progress, routine links and shared workspace page headers', async ({ page, context }, info) => {
+    const phone = info.project.name === 'phone';
+    await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
     await owner.json('/api/owner/roles', { json: { name: 'Operator', slug: 'operator', instruction: 'Check the release checklist.' } });
-    await owner.json('/api/owner/routines', { json: { name: 'Active routine example', role: 'operator', schedule: 'Weekdays', status: 'enabled' } });
+    const enabled = await owner.json<{ id: string }>('/api/owner/routines', { json: { name: 'Active routine example', role: 'operator', schedule: 'Weekdays', status: 'enabled' } });
     const paused = await owner.json<{ id: string }>('/api/owner/routines', { json: { name: 'Paused routine example', role: 'operator', schedule: 'Weekends', status: 'paused' } });
     const project = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Workspace dashboard', slug: 'workspace-dashboard' } });
-    await owner.json('/api/owner/projects', { json: { name: 'Empty project', slug: 'empty-project' } });
+    const empty = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Empty project', slug: 'empty-project' } });
     for (const [title, status] of [['Sketch dashboard', 'done'], ['Implement dashboard', 'open'], ['Not planned', 'cancelled']]) {
       await owner.json('/api/owner/tasks', { json: { title, status, project: project.id, role: 'operator' } });
     }
@@ -151,9 +167,10 @@ test('Overview progress, routine links and shared workspace page headers', async
 
     const { member_id: memberId } = await owner.json<{ member_id: string }>('/api/owner/me');
     const { id: roleId } = await owner.json<{ id: string }>('/api/owner/entity/role/operator');
-    await owner.json('/api/owner/projects', { json: { name: 'Atlas', focus: 'Prepare the next release' } });
+    const atlas = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Atlas', focus: 'Prepare the next release' } });
     await owner.json('/api/owner/tasks', { json: { title: 'Check the synthetic preview', project: 'atlas', role: 'operator' } });
     createReviewComment(server.svc.db, { kind: 'owner', memberId }, { target_type: 'role', target_id: roleId, field: 'instruction', body: 'Confirm the checklist.' });
+    fixture = { enabledId: enabled.id, projectId: project.id, emptyId: empty.id, atlasId: atlas.id };
 
     for (const theme of ['dark', 'light']) {
       await page.evaluate((theme) => localStorage.setItem('theme', theme), theme);
@@ -222,36 +239,23 @@ test('Overview progress, routine links and shared workspace page headers', async
         }
       }
     }
-  } finally {
-    await server.close();
-  }
-});
+  });
 
-test('Overview tiles assert their href against the workspace routes', async ({ page, context }, info) => {
-  test.setTimeout(180_000);
-  const phone = info.project.name === 'phone';
-  await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
-  const server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
-  try {
-    const owner = (await registerOwner(server)).browser;
-    await owner.json('/api/owner/roles', { json: { name: 'Operator', slug: 'operator', instruction: 'Check the release checklist.' } });
-    const enabled = await owner.json<{ id: string }>('/api/owner/routines', { json: { name: 'Active routine example', role: 'operator', schedule: 'Weekdays', status: 'enabled' } });
-    await owner.json('/api/owner/routines', { json: { name: 'Paused routine example', role: 'operator', schedule: 'Weekends', status: 'paused' } });
-    const { rev } = await owner.json<{ rev: number }>(`/api/owner/routines/${enabled.id}`);
-    await owner.json('/api/owner/routines', { json: { id: enabled.id, rev, last_run_at: '2026-11-29T09:00:00.000Z' } });
-    const project = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Workspace dashboard', slug: 'workspace-dashboard' } });
-    const empty = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Empty project', slug: 'empty-project' } });
-    for (const [title, status] of [['Sketch dashboard', 'done'], ['Implement dashboard', 'open'], ['Write notes', 'in_progress'], ['Unblock deploy', 'blocked'], ['Review copy', 'in_review'], ['Not planned', 'cancelled']]) {
-      await owner.json('/api/owner/tasks', { json: { title, status, project: project.id, role: 'operator', ...(status === 'blocked' ? { blocking_reason: 'Waiting for a sample.' } : {}) } });
+  test('Overview tiles assert their href against the workspace routes', async ({ page, context }, info) => {
+    test.setTimeout(180_000);
+    const phone = info.project.name === 'phone';
+    await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
+    const { rev } = await owner.json<{ rev: number }>(`/api/owner/routines/${fixture.enabledId}`);
+    await owner.json('/api/owner/routines', { json: { id: fixture.enabledId, rev, last_run_at: '2026-11-29T09:00:00.000Z' } });
+    for (const [title, status] of [['Write notes', 'in_progress'], ['Unblock deploy', 'blocked'], ['Review copy', 'in_review']]) {
+      await owner.json('/api/owner/tasks', { json: { title, status, project: fixture.projectId, role: 'operator', ...(status === 'blocked' ? { blocking_reason: 'Waiting for a sample.' } : {}) } });
     }
-    const { member_id: memberId } = await owner.json<{ member_id: string }>('/api/owner/me');
-    const { id: roleId } = await owner.json<{ id: string }>('/api/owner/entity/role/operator');
-    createReviewComment(server.svc.db, { kind: 'owner', memberId }, { target_type: 'role', target_id: roleId, field: 'instruction', body: 'Confirm the checklist.' });
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
     await page.goto(server.base);
 
     // One table: tile -> route + heading. Destinations follow ui/src/screens/overview.tsx;
     // paths must exist in ROUTES in ui/src/main.tsx. A rendered tile missing from this table fails the count check.
+    // Atlas remains from the shared progress setup, so it is part of the expected tile set.
     const tiles = [
       { scope: 'totals', name: /^Projects/, href: '/projects', heading: 'Projects and documents' },
       { scope: 'totals', name: /^Agents/, href: '/agents', heading: 'Agents & roles' },
@@ -267,9 +271,10 @@ test('Overview tiles assert their href against the workspace routes', async ({ p
       { scope: 'workStatus', name: /^Blocked/, href: '/tasks?status=blocked', heading: 'Tasks' },
       { scope: 'workStatus', name: /^In review/, href: '/tasks?status=in_review', heading: 'Tasks' },
       { scope: 'attention', name: /^Pending reviews/, href: '/changes', heading: 'Approvals' },
-      { scope: 'projects', name: /Workspace dashboard/, href: `/projects/${project.id}`, heading: 'Workspace dashboard' },
-      { scope: 'projects', name: /Empty project/, href: `/projects/${empty.id}`, heading: 'Empty project' },
-      { scope: 'lastRuns', name: /Active routine example/, href: `/routines/${enabled.id}`, heading: 'Active routine example' },
+      { scope: 'projects', name: /Workspace dashboard/, href: `/projects/${fixture.projectId}`, heading: 'Workspace dashboard' },
+      { scope: 'projects', name: /Empty project/, href: `/projects/${fixture.emptyId}`, heading: 'Empty project' },
+      { scope: 'projects', name: /Atlas/, href: `/projects/${fixture.atlasId}`, heading: 'Atlas' },
+      { scope: 'lastRuns', name: /Active routine example/, href: `/routines/${fixture.enabledId}`, heading: 'Active routine example' },
     ] as const;
 
     const scopeRoot = (scope: (typeof tiles)[number]['scope']) => {
@@ -281,6 +286,10 @@ test('Overview tiles assert their href against the workspace routes', async ({ p
         case 'attention': return page.getByRole('heading', { name: 'Needs your attention' }).locator('xpath=following-sibling::ul');
         case 'projects': return page.getByRole('heading', { name: 'Project progress' }).locator('xpath=following-sibling::ul');
         case 'lastRuns': return page.getByRole('heading', { name: /^Last run/ }).locator('xpath=following-sibling::ul');
+        default: {
+          const _exhaustive: never = scope;
+          return _exhaustive;
+        }
       }
     };
     const tileLink = (tile: (typeof tiles)[number]) => scopeRoot(tile.scope).getByRole('link', { name: tile.name, exact: 'exact' in tile && tile.exact });
@@ -297,7 +306,5 @@ test('Overview tiles assert their href against the workspace routes', async ({ p
       await expect(page.getByRole('heading', { name: tile.heading, exact: true })).toBeVisible();
       await page.goto(server.base);
     }
-  } finally {
-    await server.close();
-  }
+  });
 });
