@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { all, get, now, run, type DB } from '../db/db.ts';
+import { all, get, inTransaction, now, run, type DB } from '../db/db.ts';
 
 /** Who is making a change. Agents are identified by their OAuth connection; the role is the one they passed as claimed_role and that the server accepted. */
 export interface Actor {
@@ -135,6 +135,7 @@ export function recordEvent(
   summary: string,
   data: Record<string, unknown> = {},
 ): EventRecord {
+  if (!inTransaction()) throw new Error(`Audit event ${action} must be written in the same transaction as the change`);
   const at = now();
   const res = run(
     db,
@@ -178,8 +179,8 @@ export function parseEvent(r: Record<string, unknown>): EventRecord {
 
 // ---------- versions ----------
 
-export type VersionedType = 'rules' | 'role' | 'project' | 'document';
-const versionTable: Record<VersionedType, string> = { rules: 'rules', role: 'role', project: 'project', document: 'document' };
+export type VersionedType = 'rules' | 'role' | 'project' | 'document' | 'task';
+const versionTable: Record<VersionedType, string> = { rules: 'rules', role: 'role', project: 'project', document: 'document', task: 'task' };
 
 export interface VersionRow {
   id: number;

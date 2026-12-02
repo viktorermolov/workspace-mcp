@@ -23,7 +23,7 @@ import { listRoutines, requireRoutine, routineSummary, routineView } from './rou
 import { agentSelf, agentSummaries, findAgent } from './agents.ts';
 import { registryAgentHits } from './agent-registry.ts';
 
-import { lastCheckpoint, requireTask, taskDependencyIds, taskDependents, taskSummary, taskView, type TaskRow } from './tasks.ts';
+import { lastCheckpoint, requireTask, taskDependencyIds, taskDependents, taskListFacts, taskSummary, taskView, type TaskRow } from './tasks.ts';
 import { closedTaskInbox, inboxView } from './task-notices.ts';
 
 export const ENTITY_TYPES = ['rules', 'role', 'project', 'document', 'task', 'checkpoint', 'issue', 'routine', 'review_comment'] as const;
@@ -136,9 +136,12 @@ interface Hit {
   snippet?: string;
   snippet_parts?: SearchPart[];
   status?: string;
+  priority?: string;
   role?: string | null;
   project?: string | null;
   for_agent?: string | null;
+  blocking_reason?: string;
+  github_issue?: { repo: string | null; number: number | null; url: string | null } | null;
   updated_at?: string;
 }
 
@@ -268,8 +271,11 @@ function hydrate(db: DB, type: string, id: string, input: SearchInput, roleId?: 
     if (projectId && t.project_id !== projectId) return null;
     if (!statusOk(input, t.status)) return null;
     if (agent && t.agent_id !== agent.id && t.claimed_agent !== agent.slug) return null;
-    const s = taskSummary(db, t);
-    return { type, id, title: t.title, status: t.status, role: s.role, project: s.project, ...(s.for_agent ? { for_agent: s.for_agent } : {}), updated_at: t.updated_at };
+    const s = taskListFacts(db, t);
+    return {
+      type, id, title: t.title, status: t.status, priority: s.priority, role: s.role, project: s.project,
+      ...(s.for_agent ? { for_agent: s.for_agent } : {}), blocking_reason: s.blocking_reason, github_issue: s.github_issue, updated_at: t.updated_at,
+    };
   }
   if (type === 'document') {
     const d = get<DocumentRow>(db, 'SELECT * FROM document WHERE id = ?', id);
@@ -460,7 +466,7 @@ export function startView(db: DB, actor: Actor, roleRef?: string, opts: { budget
       `SELECT * FROM task WHERE role_id = ? AND archived_at IS NULL AND status NOT IN ('done','cancelled') ${me ? 'AND (agent_id IS NULL OR agent_id = ?)' : ''}
        ORDER BY ${me ? 'agent_id IS NULL,' : ''} CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, updated_at DESC LIMIT 30`,
       ...(me ? [r.id, me] : [r.id]),
-    ).map((t) => taskSummary(db, t));
+    ).map((t) => taskListFacts(db, t));
     // Tasks of the role where the last word is the owner's: a comment nobody has answered yet.
     const ownerComments = all<{ task_id: string; title: string; body: string; created_at: string }>(
       db,

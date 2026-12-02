@@ -365,7 +365,13 @@ export function deleteAgent(db: DB, actor: Actor, ref: string) {
     if (get(db, 'SELECT 1 FROM role_binding WHERE agent_id = ?', a.id)) throw invalid('the agent is still bound to roles; change or clear the bindings first');
     const sideEffects = endSoleAgent(db, actor, a.client_id);
     run(db, 'DELETE FROM agent WHERE id = ?', a.id);
-    recordEvent(db, actor, 'agent', a.id, 'agent.deleted', `Agent "${a.name}" removed`, { slug: a.slug, ...(sideEffects.length ? { platform_side_effects: sideEffects } : {}) });
+    recordEvent(db, actor, 'agent', a.id, 'agent.deleted', `Agent "${a.name}" removed`, {
+      slug: a.slug,
+      before: { exists: true, name: a.name, platform_id: a.client_id },
+      after: { exists: false },
+      irreversible: true,
+      ...(sideEffects.length ? { platform_side_effects: sideEffects } : {}),
+    });
     return { id: a.id, deleted: true };
   });
 }

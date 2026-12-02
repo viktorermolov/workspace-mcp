@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { tx } from '../src/db/db.ts';
 import { recordEvent } from '../src/domain/core.ts';
 import { registerOwner, startService } from './helpers/harness.ts';
 
@@ -34,7 +35,7 @@ test('owner overview counts current work and attention from the existing domain 
 
   await create('reviews', { target_type: 'role', target_id: role.id, field: 'instruction', body: 'Please review.' });
   const { member_id: memberId } = await browser.json('/api/owner/me');
-  recordEvent(env.svc.db, { kind: 'system', memberId }, 'system', null, 'test.completed', 'Sample system change');
+  tx(env.svc.db, () => recordEvent(env.svc.db, { kind: 'system', memberId }, 'system', null, 'test.completed', 'Sample system change'));
   const view = await browser.json(endpoint);
   assert.deepEqual(view.totals, { projects: 1, roles: 1, agents: 0, open_tasks: 2, routines: 2 });
   assert.deepEqual(view.statuses, { open: 1, in_progress: 0, blocked: 0, in_review: 1, done: 1, cancelled: 1 });

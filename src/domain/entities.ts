@@ -209,7 +209,22 @@ export function updateRules(
       existing.id,
       'rules.updated',
       textChanging ? `${after.title} updated to version ${after.version}` : `${after.title} updated`,
-      { version: after.version, note: input.note ?? null },
+      {
+        ...(textChanging ? { version: after.version } : {}),
+        note: input.note ?? null,
+        before: {
+          ...(existing.title !== after.title ? { title: existing.title } : {}),
+          ...(existing.slug !== after.slug ? { slug: existing.slug } : {}),
+          ...(existing.project_id !== projectId ? { project_id: existing.project_id } : {}),
+          ...(textChanging ? { version: current.version } : {}),
+        },
+        after: {
+          ...(existing.title !== after.title ? { title: after.title } : {}),
+          ...(existing.slug !== after.slug ? { slug: after.slug } : {}),
+          ...(existing.project_id !== projectId ? { project_id: projectId } : {}),
+          ...(textChanging ? { version: after.version } : {}),
+        },
+      },
     );
     return { ...after, unchanged: false };
   });
@@ -563,17 +578,33 @@ export function saveRole(db: DB, actor: Actor, input: SaveRoleInput) {
     if (setupNotesPrevious !== undefined) recordSetupNotesChange(db, actor, role.id, setupNotesPrevious, input.setup_notes ?? '');
     const updated = requireRole(db, actor.memberId, role.id);
     indexRole(db, updated);
+    const before: Record<string, unknown> = {};
+    const afterFields: Record<string, unknown> = {};
+    const scalarBefore = { name: role.name, slug: role.slug, area: role.area, edit_any: role.edit_any === 1, setup_notes: { characters: role.setup_notes.length } };
+    const scalarAfter = { name: updated.name, slug: updated.slug, area: updated.area, edit_any: updated.edit_any === 1, setup_notes: { characters: updated.setup_notes.length } };
+    for (const key of ['name', 'slug', 'area', 'edit_any', 'setup_notes'] as const) {
+      if (JSON.stringify(scalarBefore[key]) !== JSON.stringify(scalarAfter[key])) {
+        before[key] = scalarBefore[key];
+        afterFields[key] = scalarAfter[key];
+      }
+    }
+    if (instructionVersion) {
+      before.instruction_version = currentVersionNumber(db, role.current_version);
+      afterFields.instruction_version = instructionVersion;
+    }
     if (instructionVersion) {
       recordEvent(db, actor, 'role', role.id, 'role.instruction_updated', `Instruction of role "${updated.name}" updated to version ${instructionVersion}`, withOwnerRole(db, role.id, {
         version: instructionVersion,
         changed,
+        before,
+        after: afterFields,
         note: input.note ?? null,
         ...parentFromTo,
       }));
     } else if (parentFromTo && changed.length === 1 && changed[0] === 'parent') {
-      recordEvent(db, actor, 'role', role.id, 'role.updated', parentSummary(updated.name, parentFromTo.parent_from, parentFromTo.parent_to), withOwnerRole(db, role.id, { changed, ...parentFromTo }));
+      recordEvent(db, actor, 'role', role.id, 'role.updated', parentSummary(updated.name, parentFromTo.parent_from, parentFromTo.parent_to), withOwnerRole(db, role.id, { changed, before, after: afterFields, ...parentFromTo }));
     } else {
-      recordEvent(db, actor, 'role', role.id, 'role.updated', `Role "${updated.name}" updated: ${changed.join(', ')}`, withOwnerRole(db, role.id, { changed, ...parentFromTo }));
+      recordEvent(db, actor, 'role', role.id, 'role.updated', `Role "${updated.name}" updated: ${changed.join(', ')}`, withOwnerRole(db, role.id, { changed, before, after: afterFields, ...parentFromTo }));
     }
     return roleView(db, updated);
   });
@@ -750,8 +781,19 @@ export function saveProject(db: DB, actor: Actor, input: SaveProjectInput) {
     run(db, `UPDATE project SET ${sets.join(', ')} WHERE id = ?`, ...vals);
     const updated = requireProject(db, actor.memberId, p.id);
     indexProject(db, updated);
+    const before: Record<string, unknown> = {};
+    const afterFields: Record<string, unknown> = {};
+    if (updated.name !== p.name) { before.name = p.name; afterFields.name = updated.name; }
+    if (updated.slug !== p.slug) { before.slug = p.slug; afterFields.slug = updated.slug; }
+    if (updated.repos !== p.repos) { before.repos = p.repos; afterFields.repos = updated.repos; }
+    if (updated.owner_role_id !== p.owner_role_id) { before.owner_role_id = p.owner_role_id; afterFields.owner_role_id = updated.owner_role_id; }
+    if (updated.focus !== p.focus) { before.focus = p.focus; afterFields.focus = updated.focus; }
+    if (updated.state !== p.state) { before.state = { characters: p.state.length }; afterFields.state = { characters: updated.state.length }; }
+    if (ver) { before.description_version = currentVersionNumber(db, p.current_version); afterFields.description_version = ver; }
     recordEvent(db, actor, 'project', p.id, 'project.updated', `Project "${updated.name}" updated: ${changed.join(', ')}`, withOwnerRole(db, updated.owner_role_id, {
       changed,
+      before,
+      after: afterFields,
       ...(ver ? { version: ver } : {}),
       ...(input.focus !== undefined ? { focus: updated.focus } : {}),
     }));
@@ -893,8 +935,19 @@ export function saveDocument(db: DB, actor: Actor, input: SaveDocumentInput) {
     run(db, `UPDATE document SET ${sets.join(', ')} WHERE id = ?`, ...vals);
     const updated = requireDocument(db, actor.memberId, d.id);
     indexEntity(db, actor.memberId, 'document', d.id, updated.title, currentBody(db, updated.current_version));
+    const before: Record<string, unknown> = {};
+    const afterFields: Record<string, unknown> = {};
+    if (updated.title !== d.title) { before.title = d.title; afterFields.title = updated.title; }
+    if (updated.kind !== d.kind) { before.kind = d.kind; afterFields.kind = updated.kind; }
+    if (updated.scope_type !== d.scope_type || updated.scope_id !== d.scope_id) {
+      before.scope = { type: d.scope_type, id: d.scope_id };
+      afterFields.scope = { type: updated.scope_type, id: updated.scope_id };
+    }
+    if (ver) { before.body_version = currentVersionNumber(db, d.current_version); afterFields.body_version = ver; }
     recordEvent(db, actor, 'document', d.id, 'document.updated', `Document "${updated.title}" updated: ${changed.join(', ')}`, withOwnerRole(db, documentOwnerRoleId(db, updated), {
       changed,
+      before,
+      after: afterFields,
       ...(ver ? { version: ver } : {}),
       scope_type: updated.scope_type,
       scope_id: updated.scope_id,
@@ -957,6 +1010,7 @@ export function purge(db: DB, actor: Actor, type: ArchivableType, ref: string) {
         if (children.n > 0) throw invalid('the task has subtasks; delete or move them first');
         run(db, 'DELETE FROM task_dependency WHERE task_id = ? OR depends_on_id = ?', id, id);
         run(db, 'DELETE FROM task_comment WHERE task_id = ?', id);
+        run(db, "DELETE FROM version WHERE entity_type = 'task' AND entity_id = ?", id);
         run(db, 'DELETE FROM task WHERE id = ?', id);
       } else if (type === 'routine') {
         purgeReviewData(db, 'routine', id);

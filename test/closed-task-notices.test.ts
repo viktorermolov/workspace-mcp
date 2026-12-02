@@ -241,16 +241,16 @@ it('bounds the session inbox projection without pruning journal rows and rebuild
     assert.equal(runAppMigrations(src), migrations.filter((m) => m.id >= 24).length);
     const backfilled = projection(src, member);
     assert.deepEqual([backfilled.n, backfilled.first, backfilled.last], [500, end - 499, end]);
-    const live = recordEvent(src, actor, 'task', 'task_fixture_new', 'task.closed', 'Synthetic live closure', {
+    const live = tx(src, () => recordEvent(src, actor, 'task', 'task_fixture_new', 'task.closed', 'Synthetic live closure', {
       status: 'done', creator: { kind: 'agent', agent: 'ada' },
-    }).id;
+    })).id;
     const projected = projection(src, member);
     assert.deepEqual([projected.n, projected.first, projected.last], [500, end - 498, live]);
     assert.equal(get<{ n: number }>(src, "SELECT count(*) AS n FROM event WHERE action = 'task.closed'")!.n, 526);
     assert.match(projected.data, /"creator":\{"kind":"agent","agent":"ada"\}/);
     assert.doesNotMatch(projected.data, /excluded from the projection/);
     const target = ensureOwnerMember(dest).id;
-    const before = recordEvent(dest, { kind: 'owner', memberId: target }, 'session', null, 'session.signed_in', 'Synthetic session').id;
+    const before = tx(dest, () => recordEvent(dest, { kind: 'owner', memberId: target }, 'session', null, 'session.signed_in', 'Synthetic session')).id;
     importExport(dest, target, buildExport(src, member).zip);
     const rebuilt = projection(dest, target);
     assert.deepEqual([rebuilt.n, rebuilt.first, rebuilt.last, rebuilt.data], [500, projected.first + before, projected.last + before, projected.data]);

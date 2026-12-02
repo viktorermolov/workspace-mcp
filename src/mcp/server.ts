@@ -29,6 +29,7 @@ const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: fal
 const WRITE_IDEMPOTENT = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 
 const VERSIONED = ['rules', 'role', 'project', 'document'] as const;
+const VERSIONED_WITH_TASK = [...VERSIONED, 'task'] as const;
 const ARCHIVABLE = ['role', 'project', 'document', 'task', 'routine'] as const;
 
 const id = z.string().min(1).max(200);
@@ -505,7 +506,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     'save_task',
     {
       title: 'Create or update a task',
-      description: 'Create (omit id) or update (id + rev) a task: status, role, project, parent, dependencies, priority, due date, result, blocking reason. Use claim_task to take an open task.',
+      description: 'Create (omit id) or update (id + rev) a task: status, role, project, parent, dependencies, priority, due date, result, blocking reason, and an optional GitHub issue link. The link is not copied from the description. Use claim_task to take an open task. This does not write to GitHub.',
       inputSchema: z.object({
         id: id.optional(),
         rev: rev.optional(),
@@ -521,6 +522,11 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
         result: z.string().max(LIMITS.text).optional(),
         blocking_reason: z.string().max(LIMITS.shortText).optional(),
+        github_issue: z.object({
+          repo: z.string().max(200).nullable().optional().describe('owner/name. Filled from a github.com issue URL when omitted.'),
+          number: z.number().int().positive().nullable().optional(),
+          url: z.string().max(LIMITS.shortText).nullable().optional().describe('Issue URL the agent sets. A github.com /issues/N URL also supplies repo and number.'),
+        }).strict().nullable().optional().describe('Structured GitHub issue link. Null clears it. Omitted leaves it unchanged. Not inferred from description, and nothing is written to GitHub.'),
         claimed_role: z.string().max(200).optional(), agent: agentArg,
         idempotency_key: idem.optional(),
       }),
@@ -591,9 +597,9 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Version history',
       description:
-        'Versions of working rules, a role instruction, a project description or a document. action "list" (default) lists versions, "get" returns one version\'s text, "compare" shows a line-by-line diff between two versions (from=0 means empty). type role_setup_notes lists a role’s setup-notes history (by role id or slug; list only, latest 50 at most).',
+        'Versions of working rules, a role instruction, a project description, a document, or a task. A task version is the title, description, status, priority, project, role, for_agent, result, blocking reason and GitHub issue link. rev is only the conflict check, not the version number. action "list" (default) lists versions, "get" returns one version\'s text, "compare" shows a line-by-line diff between two versions (from=0 means empty). type role_setup_notes lists a role’s setup-notes history (by role id or slug; list only, latest 50 at most).',
       inputSchema: z.object({
-        type: z.enum([...VERSIONED, 'role_setup_notes']),
+        type: z.enum([...VERSIONED_WITH_TASK, 'role_setup_notes']),
         id: id.optional().describe('Not needed for the default working rules; pass id or slug for another rules set.'),
         action: z.enum(['list', 'get', 'compare']).optional(),
         number: z.number().int().positive().optional().describe('For get.'),

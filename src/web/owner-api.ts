@@ -42,7 +42,7 @@ const MAX_IMPORT_BYTES = 100 * 1024 * 1024;
 
 type Env = { Variables: { actor: Actor; userId: string } };
 
-const VERSIONED: VersionedType[] = ['rules', 'role', 'project', 'document'];
+const VERSIONED: VersionedType[] = ['rules', 'role', 'project', 'document', 'task'];
 const ARCHIVABLE: ArchivableType[] = ['role', 'project', 'document', 'task', 'routine'];
 
 export function createOwnerApi(deps: OwnerApiDeps) {
@@ -239,7 +239,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
         response_types: ['code'],
       },
     })) as { client_id: string; client_secret?: string };
-    recordEvent(db, actor(c), 'oauth', null, 'oauth.client_created', 'Manual OAuth client created', { after: { registration: 'manual' } });
+    tx(db, () => recordEvent(db, actor(c), 'oauth', null, 'oauth.client_created', 'Manual OAuth client created', { after: { registration: 'manual' } }));
     return c.json({ client_id: created.client_id, client_secret: created.client_secret ?? null, token_endpoint_auth_method: b.confidential === false ? 'none' : 'client_secret_post' });
   });
   api.delete('/clients/:id', async (c) => {
@@ -250,7 +250,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
       throw new DomainError('invalid', 'This client is bound to a platform; revoke the platform first');
     }
     await auth.api.deleteOAuthClient({ headers: c.req.raw.headers, body: { client_id: id } });
-    recordEvent(db, actor(c), 'oauth', null, 'oauth.client_deleted', 'OAuth client deleted', { before: { exists: true }, after: { exists: false }, irreversible: true });
+    tx(db, () => recordEvent(db, actor(c), 'oauth', null, 'oauth.client_deleted', 'OAuth client deleted', { before: { exists: true }, after: { exists: false }, irreversible: true }));
     return c.json({ ok: true });
   });
 
@@ -441,8 +441,19 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.delete('/agents/:id', (c) => c.json(deleteAgent(db, actor(c), c.req.param('id'))));
   api.post('/tasks/:id/claim', async (c) => c.json(claimTask(db, actor(c), { id: c.req.param('id'), role: (await body<{ role?: string }>(c).catch(() => ({}) as { role?: string })).role })));
   api.post('/tasks/:id/comment', async (c) => c.json(commentTask(db, actor(c), { id: c.req.param('id'), body: String((await body<{ body?: string }>(c)).body ?? '') })));
+  const reviewTitle = (memberId: string, type: string, id: string) => {
+    const table = { rules: 'rules', role: 'role', project: 'project', document: 'document', routine: 'routine' } as const;
+    if (!Object.hasOwn(table, type)) return null;
+    const source = table[type as keyof typeof table];
+    const col = source === 'rules' || source === 'document' ? 'title' : 'name';
+    return get<{ title: string }>(db, `SELECT ${col} AS title FROM ${source} WHERE member_id = ? AND id = ?`, memberId, id)?.title ?? null;
+  };
   api.get('/reviews/counts', (c) => c.json(reviewCounts(db, actor(c).memberId)));
-  api.get('/reviews/:id', (c) => c.json(getReviewComment(db, actor(c).memberId, c.req.param('id'))));
+  api.get('/reviews/:id', (c) => {
+    const memberId = actor(c).memberId;
+    const review = getReviewComment(db, memberId, c.req.param('id'));
+    return c.json({ ...review, target_title: reviewTitle(memberId, review.target_type, review.target_id) });
+  });
   api.get('/reviews', (c) => {
     const q = c.req.query();
     const status = q.status === 'all' ? 'all' : q.status ? (q.status.split(',') as ReviewStatus[]) : undefined;
@@ -450,7 +461,8 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     const offset = q.offset ? Number(q.offset) : undefined;
     const version_id = q.version_id ? Number(q.version_id) : undefined;
     const version = q.version ? Number(q.version) : undefined;
-    return c.json(listReviewComments(db, actor(c).memberId, {
+    const memberId = actor(c).memberId;
+    const page = listReviewComments(db, memberId, {
       status,
       target_type: q.target_type,
       target_id: q.target_id,
@@ -460,7 +472,14 @@ export function createOwnerApi(deps: OwnerApiDeps) {
       include_resolved: q.include_resolved === '1',
       limit: Number.isFinite(limit) ? limit : undefined,
       offset: Number.isFinite(offset) ? offset : undefined,
-    }));
+    });
+    if (q.target_id) return c.json(page);
+    const titles = new Map<string, string | null>();
+    return c.json({ ...page, comments: page.comments.map((review) => {
+      const key = review.target_type + ':' + review.target_id;
+      if (!titles.has(key)) titles.set(key, reviewTitle(memberId, review.target_type, review.target_id));
+      return { ...review, target_title: titles.get(key) ?? null };
+    }) });
   });
   api.post('/reviews', async (c) => c.json(createReviewComment(db, actor(c), await body(c))));
   api.post('/reviews/:id/reply', async (c) => {
@@ -511,9 +530,9 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.post('/github/sync', async (c) => {
     const owner = actor(c);
     const result = await github.sync(owner.memberId);
-    recordEvent(db, owner, 'github', null, 'github.sync_requested', 'Owner requested GitHub sync', {
+    tx(db, () => recordEvent(db, owner, 'github', null, 'github.sync_requested', 'Owner requested GitHub sync', {
       after: { ok: result.ok, issues: result.issues },
-    });
+    }));
     return c.json(result);
   });
   api.post('/issues/:id/role', async (c) => {
@@ -549,12 +568,12 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     c.header('content-type', 'application/vnd.sqlite3');
     c.header('content-disposition', `attachment; filename="${c.req.param('name')}"`);
     const data = fs.readFileSync(p);
-    recordEvent(db, actor(c), 'backup', null, 'backup.downloaded', 'Backup downloaded', { after: { bytes: data.byteLength } });
+    tx(db, () => recordEvent(db, actor(c), 'backup', null, 'backup.downloaded', 'Backup downloaded', { after: { bytes: data.byteLength } }));
     return c.body(data);
   });
   api.get('/export', (c) => {
     const { zip } = buildExport(db, actor(c).memberId);
-    recordEvent(db, actor(c), 'backup', null, 'workspace.exported', 'Workspace exported', { after: { bytes: zip.byteLength } });
+    tx(db, () => recordEvent(db, actor(c), 'backup', null, 'workspace.exported', 'Workspace exported', { after: { bytes: zip.byteLength } }));
     const name = `workspace-export-${new Date().toISOString().slice(0, 10)}.zip`;
     c.header('content-type', 'application/zip');
     c.header('content-disposition', `attachment; filename="${name}"`);

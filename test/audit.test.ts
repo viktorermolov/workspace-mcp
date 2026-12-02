@@ -12,7 +12,8 @@ import { changes } from '../src/domain/views.ts';
 import { DomainError, recordEvent } from '../src/domain/core.ts';
 import { all, backupTo, get, openDatabase, run, runAppMigrations, tx, type DB } from '../src/db/db.ts';
 import { migrations } from '../src/db/schema.ts';
-import { ensureOwnerMember, saveRole } from '../src/domain/entities.ts';
+import { ensureOwnerMember, saveDocument, saveProject, saveRole } from '../src/domain/entities.ts';
+import { saveRoutine } from '../src/domain/routines.ts';
 import { requireTask } from '../src/domain/tasks.ts';
 import { closedCommentData, noticeTaskClosed, taskCreator } from '../src/domain/task-notices.ts';
 import { call, connectAgent, registerOwner, signIn, startService } from './helpers/harness.ts';
@@ -140,6 +141,10 @@ it('archives old audit rows before pruning, discloses the gap and preserves the 
     assert.equal((await browser.json('/api/owner/log/latest')).history_pruned_through, header.archived_through);
     const { data } = readExport(buildExport(db, memberId).zip);
     assert.equal(data.member?.event_pruned_through, header.archived_through);
+    const exportedIds = new Set((data.tables.event ?? []).map((row) => Number(row.id)));
+    for (const row of rows) assert.equal(exportedIds.has(row.id), false, `pruned event ${row.id} is not in the portable export`);
+    assert.equal(exportedIds.has(pinned.id), true);
+    assert.equal(JSON.stringify(data).includes('private-audit.jsonl'), false);
     assert.throws(() => db.exec('DELETE FROM event'), /append-only/);
     assert.throws(() => db.exec("UPDATE event SET summary = 'changed'"), /append-only/);
   } finally {
@@ -277,12 +282,12 @@ it('backfills agent slug history from pre-upgrade events and checkpoints and tra
     const sourceOwner = ensureOwnerMember(source);
     const owner = { kind: 'owner' as const, memberId: sourceOwner.id };
     const sourceRole = saveRole(source, owner, { name: 'History', slug: 'history' });
-    recordEvent(source, { ...owner, agent: 'old-event-agent' }, 'audit', null, 'audit.fixture', 'Historical event');
+    tx(source, () => recordEvent(source, { ...owner, agent: 'old-event-agent' }, 'audit', null, 'audit.fixture', 'Historical event'));
     run(source, `INSERT INTO checkpoint (id, member_id, role_id, done, stopped_at, next, actor_kind, created_at, agent)
       VALUES ('cpt_history', ?, ?, '', '', '', 'owner', '2026-01-01T00:00:00.000Z', 'old-checkpoint-agent')`, owner.memberId, sourceRole.id);
     assert.equal(runAppMigrations(source), 1);
     // A later write updates the derived fact even though it is not doing agent management.
-    recordEvent(source, { ...owner, agent: 'later-agent' }, 'audit', null, 'audit.fixture', 'Later event');
+    tx(source, () => recordEvent(source, { ...owner, agent: 'later-agent' }, 'audit', null, 'audit.fixture', 'Later event'));
 
     const slugs = (db: DB, memberId: string) =>
       all<{ slug: string }>(db, 'SELECT slug FROM agent_slug_history WHERE member_id = ? ORDER BY slug', memberId).map((row) => row.slug);
@@ -331,10 +336,10 @@ it('retains the original task creator and deduplicates closure after journal-ind
     const at = '2026-01-01T00:00:00.000Z';
     for (const id of ['t_known', 't_unnamed']) run(source, `INSERT INTO task (id, member_id, title, status, created_by_kind, created_at, updated_at)
       VALUES (?, ?, 'Legacy task', 'done', 'agent', ?, ?)`, id, owner.memberId, at, at);
-    recordEvent(source, maker, 'task', 't_known', 'task.created', 'Task created');
-    recordEvent(source, { ...maker, agent: undefined }, 'task', 't_unnamed', 'task.created', 'Task created without an agent name');
-    recordEvent(source, maker, 'task', 't_unnamed', 'task.created', 'A later event must not replace an unnamed creator');
-    recordEvent(source, owner, 'task', 't_known', 'task.closed', 'Creator already notified');
+    tx(source, () => recordEvent(source, maker, 'task', 't_known', 'task.created', 'Task created'));
+    tx(source, () => recordEvent(source, { ...maker, agent: undefined }, 'task', 't_unnamed', 'task.created', 'Task created without an agent name'));
+    tx(source, () => recordEvent(source, maker, 'task', 't_unnamed', 'task.created', 'A later event must not replace an unnamed creator'));
+    tx(source, () => recordEvent(source, owner, 'task', 't_known', 'task.closed', 'Creator already notified'));
     assert.equal(runAppMigrations(source), 1);
 
     const { zip } = buildExport(source, owner.memberId);
@@ -360,10 +365,10 @@ it('retains the original task creator and deduplicates closure after journal-ind
       assert.equal((closedCommentData(db, importedOwner, known).creator as { agent: string }).agent, maker.agent);
       const count = () => all(db, "SELECT id FROM event WHERE action = 'task.closed'").length;
       const before = count();
-      noticeTaskClosed(db, importedOwner, known);
+      tx(db, () => noticeTaskClosed(db, importedOwner, known));
       assert.equal(count(), before, 'reopening and closing must not notify the creator again');
-      noticeTaskClosed(db, importedOwner, unnamed);
-      noticeTaskClosed(db, importedOwner, unnamed);
+      tx(db, () => noticeTaskClosed(db, importedOwner, unnamed));
+      tx(db, () => noticeTaskClosed(db, importedOwner, unnamed));
       assert.equal(count(), before + 1, 'a task without its first notice still gets one');
     }
   } finally {
@@ -392,10 +397,10 @@ it('preserves duplicate protection independently from retained connection events
     const create = (db: DB, member: string, id: string) =>
       run(db, 'INSERT INTO connection (client_id, member_id, name, created_at, approved_at) VALUES (?, ?, ?, ?, ?)', id, member, id, at, at);
     for (const id of ['empty', 'direct', 'entity', 'agent-origin', 'agent-target']) create(source, owner.memberId, id);
-    recordEvent(source, { ...owner, connectionId: 'empty' }, 'connection', 'empty', 'connection.approved', 'Approval alone');
-    recordEvent(source, { ...owner, connectionId: 'direct' }, 'task', 'task-1', 'task.created', 'Direct activity');
-    recordEvent(source, owner, 'connection', 'entity', 'connection.renamed', 'Entity activity');
-    recordEvent(source, { ...owner, agent: 'tracked-agent' }, 'task', 'task-2', 'task.created', 'Named agent activity');
+    tx(source, () => recordEvent(source, { ...owner, connectionId: 'empty' }, 'connection', 'empty', 'connection.approved', 'Approval alone'));
+    tx(source, () => recordEvent(source, { ...owner, connectionId: 'direct' }, 'task', 'task-1', 'task.created', 'Direct activity'));
+    tx(source, () => recordEvent(source, owner, 'connection', 'entity', 'connection.renamed', 'Entity activity'));
+    tx(source, () => recordEvent(source, { ...owner, agent: 'tracked-agent' }, 'task', 'task-2', 'task.created', 'Named agent activity'));
     run(source, `INSERT INTO agent (id, member_id, client_id, slug, name, rev, created_at, updated_at)
       VALUES ('test-agent-id', ?, 'agent-origin', 'tracked-agent', 'Agent', 1, ?, ?)`, owner.memberId, at, at);
     assert.equal(runAppMigrations(source), 1);
@@ -409,9 +414,9 @@ it('preserves duplicate protection independently from retained connection events
     assert.equal(has(source, 'agent-target'), true, 'activity follows the agent current assignment');
     run(source, "UPDATE agent SET slug = 'unused-in-events' WHERE id = 'test-agent-id'");
     assert.equal(has(source, 'agent-target'), false, 'no prior activity for the unrelated slug');
-    recordEvent(source, owner, 'agent', 'test-agent-id', 'agent.updated', 'Agent ID activity');
+    tx(source, () => recordEvent(source, owner, 'agent', 'test-agent-id', 'agent.updated', 'Agent ID activity'));
     assert.equal(has(source, 'agent-target'), true, 'an agent entity event is also evidence');
-    recordEvent(source, owner, 'connection', 'empty', 'connection.renamed', 'New activity after migration');
+    tx(source, () => recordEvent(source, owner, 'connection', 'empty', 'connection.renamed', 'New activity after migration'));
     assert.equal(has(source, 'empty'), true);
     assert.throws(() => run(source, 'DELETE FROM event'), /append-only/);
 
@@ -450,11 +455,11 @@ it('retention is owner-only and keeps routing facts and pending webhook referenc
     const owner = { kind: 'owner' as const, memberId };
     const at = '2026-11-30T00:00:00.000Z';
     const role = saveRole(db, owner, { name: 'Synthetic delivery role' });
-    const routing = recordEvent(db, owner, 'task', 'task_fixture', 'task.created', 'Synthetic routing fact').id;
-    for (let i = 0; i < 4; i++) recordEvent(db, owner, 'audit', null, 'audit.fixture', 'Older eligible fixture');
-    const pending = recordEvent(db, owner, 'audit', null, 'audit.fixture', 'Pending signal fixture').id;
-    const recent = recordEvent(db, owner, 'audit', null, 'audit.fixture', 'Newer than the pending signal').id;
-    for (let i = 0; i < 4; i++) recordEvent(db, owner, 'audit', null, 'audit.fixture', 'Later eligible fixture');
+    const routing = tx(db, () => recordEvent(db, owner, 'task', 'task_fixture', 'task.created', 'Synthetic routing fact')).id;
+    for (let i = 0; i < 4; i++) tx(db, () => recordEvent(db, owner, 'audit', null, 'audit.fixture', 'Older eligible fixture'));
+    const pending = tx(db, () => recordEvent(db, owner, 'audit', null, 'audit.fixture', 'Pending signal fixture')).id;
+    const recent = tx(db, () => recordEvent(db, owner, 'audit', null, 'audit.fixture', 'Newer than the pending signal')).id;
+    for (let i = 0; i < 4; i++) tx(db, () => recordEvent(db, owner, 'audit', null, 'audit.fixture', 'Later eligible fixture'));
     run(db, `INSERT INTO webhook (id, member_id, role_id, url, signing_secret_enc, events, enabled, created_at, updated_at)
       VALUES ('wh_fixture', ?, ?, 'https://example.invalid', 'inert fixture', '[]', 0, ?, ?)`, memberId, role.id, at, at);
     run(db, `INSERT INTO webhook_delivery (id, webhook_id, member_id, status, events, next_attempt_at, created_at)
@@ -507,5 +512,75 @@ it('records a redacted receipt for a successful owner import', async () => {
   } finally {
     src.close();
     await env.close();
+  }
+});
+
+it('stores compact before/after for a routine and a document version number, not the document body', () => {
+  const db = openDatabase(':memory:');
+  try {
+    runAppMigrations(db);
+    const owner = { kind: 'owner' as const, memberId: ensureOwnerMember(db).id };
+    const role = saveRole(db, owner, { name: 'Ops', slug: 'ops' });
+    const routine = saveRoutine(db, owner, { name: 'Nightly', role: role.id, schedule: '0 0 * * *', timezone: 'UTC' });
+    const secretResult = 'do-not-copy-this-run-result';
+    saveRoutine(db, owner, { id: routine.id, rev: routine.rev, name: 'Nightly check', last_run_result: secretResult });
+    const routineEvent = JSON.parse(get<{ data: string }>(db, "SELECT data FROM event WHERE action = 'routine.updated'")!.data) as {
+      before: { name: string; last_run_result: { characters: number } };
+      after: { name: string; last_run_result: { characters: number } };
+    };
+    assert.equal(routineEvent.before.name, 'Nightly');
+    assert.equal(routineEvent.after.name, 'Nightly check');
+    assert.deepEqual(routineEvent.after.last_run_result, { characters: secretResult.length });
+    assert.equal(JSON.stringify(routineEvent).includes(secretResult), false);
+
+    const body = 'full document body that must stay in versions only';
+    const created = saveDocument(db, owner, { title: 'Notes', body, attach_to: { type: 'role', id: role.id } });
+    saveDocument(db, owner, { id: created.id, rev: created.rev, title: 'Field notes', body: body + ' extra' });
+    const documentEvent = JSON.parse(get<{ data: string }>(db, "SELECT data FROM event WHERE action = 'document.updated'")!.data) as {
+      before: { title: string; body_version: number };
+      after: { title: string; body_version: number };
+    };
+    assert.equal(documentEvent.before.title, 'Notes');
+    assert.equal(documentEvent.after.title, 'Field notes');
+    assert.equal(typeof documentEvent.after.body_version, 'number');
+    assert.equal(JSON.stringify(documentEvent).includes(body), false);
+
+    const instruction = 'secret instruction body';
+    const revised = saveRole(db, owner, { id: role.id, rev: role.rev, instruction });
+    const roleEvent = JSON.parse(get<{ data: string }>(db, "SELECT data FROM event WHERE action = 'role.instruction_updated'")!.data) as {
+      before: { instruction_version: number };
+      after: { instruction_version: number };
+    };
+    assert.equal(typeof roleEvent.before.instruction_version, 'number');
+    assert.equal(typeof roleEvent.after.instruction_version, 'number');
+    assert.equal(JSON.stringify(roleEvent).includes(instruction), false);
+
+    const project = saveProject(db, owner, { name: 'Site', slug: 'site', state: 'stopped' });
+    const state = 'stopped here with a note that must not be copied in full';
+    saveProject(db, owner, { id: project.id, rev: project.rev, state });
+    const projectEvent = JSON.parse(get<{ data: string }>(db, "SELECT data FROM event WHERE action = 'project.updated'")!.data) as {
+      before: { state: { characters: number } };
+      after: { state: { characters: number } };
+    };
+    assert.deepEqual(projectEvent.before.state, { characters: 'stopped'.length });
+    assert.deepEqual(projectEvent.after.state, { characters: state.length });
+    assert.equal(JSON.stringify(projectEvent).includes(state), false);
+    assert.ok(revised.id);
+  } finally {
+    db.close();
+  }
+});
+
+it('refuses to record an audit row outside the change transaction', () => {
+  const db = openDatabase(':memory:');
+  try {
+    runAppMigrations(db);
+    const owner = ensureOwnerMember(db);
+    assert.throws(
+      () => recordEvent(db, { kind: 'owner', memberId: owner.id }, 'audit', null, 'audit.fixture', 'Outside the transaction'),
+      /same transaction/,
+    );
+  } finally {
+    db.close();
   }
 });
