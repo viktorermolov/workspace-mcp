@@ -44,11 +44,17 @@ interface RoutineTotals {
 const statusLabel = (status: RoutineStatus) => status === 'enabled' ? 'Active' : 'Paused';
 const routineHref = (id: string) => `/routines/${enc(id)}`;
 
-type ListFilter = { kind: 'all' } | { kind: 'status'; status: RoutineStatus } | { kind: 'errors' } | { kind: 'upcoming' };
+type ListFilter =
+  | { kind: 'all' }
+  | { kind: 'status'; status: RoutineStatus }
+  | { kind: 'archived' }
+  | { kind: 'errors' }
+  | { kind: 'upcoming' };
 
 function parseFilter(query: URLSearchParams): ListFilter {
   if (query.get('errors') === '1') return { kind: 'errors' };
   if (query.get('upcoming') === '1') return { kind: 'upcoming' };
+  if (query.get('archived') === '1') return { kind: 'archived' };
   const status = query.get('status');
   if (status === 'enabled' || status === 'paused') return { kind: 'status', status };
   return { kind: 'all' };
@@ -56,6 +62,7 @@ function parseFilter(query: URLSearchParams): ListFilter {
 
 function filterSearch(filter: ListFilter): string {
   if (filter.kind === 'status') return `?status=${filter.status}`;
+  if (filter.kind === 'archived') return '?archived=1';
   if (filter.kind === 'errors') return '?errors=1';
   if (filter.kind === 'upcoming') return '?upcoming=1';
   return '';
@@ -200,6 +207,15 @@ function RoutineInspector({ id, listSearch, roles, projects, agents, choicesErro
       await onMutation();
     });
   };
+  const restore = () => {
+    if (!routine || act.busy) return;
+    void act.run(async () => {
+      await post('/archive', { type: 'routine', id, restore: true });
+      navigate(routineHref(id), true);
+      await read.reload();
+      await onMutation();
+    });
+  };
 
   return (
     <section class="routine-inspector" aria-label={title}>
@@ -262,7 +278,9 @@ function RoutineInspector({ id, listSearch, roles, projects, agents, choicesErro
               {routine.retries != null && <><dt>Retries</dt><dd>{routine.retries}</dd></>}
               {routine.external_id && <><dt>External ID</dt><dd>{routine.external_id}</dd></>}
             </dl>
-            {!routine.archived && (
+            {routine.archived ? (
+              <div class="row"><Button kind="primary" onClick={restore} busy={act.busy}>Restore</Button></div>
+            ) : (
               <div class="row"><Button kind="primary" onClick={() => setEditing(true)}>Edit routine</Button>
                 <Button onClick={changeStatus} busy={act.busy}>{routine.status === 'enabled' ? 'Pause' : 'Resume'}</Button>
                 <Button kind="quiet" onClick={archive} busy={act.busy}>Archive</Button></div>
@@ -298,6 +316,7 @@ export function RoutinesScreen({ id }: { id?: string }) {
   const setOffset = (offset: number) => setPage({ filterKey: listSearch, offset });
   const args = new URLSearchParams();
   if (filter.kind === 'status') args.set('status', filter.status);
+  if (filter.kind === 'archived') args.set('archived', '1');
   if (filter.kind === 'errors') args.set('errors', '1');
   if (filter.kind === 'upcoming') args.set('upcoming', '1');
   if (role) args.set('role', role);
@@ -319,7 +338,7 @@ export function RoutinesScreen({ id }: { id?: string }) {
   };
 
   return (
-    <Page title="Routines" header="routines" actions={<a class="btn btn-primary" href={routineHref('new') + listSearch}>New routine</a>}>
+    <Page title="Routines" header="routines" actions={<a class="btn btn-primary" href={routineHref('new') + (filter.kind === 'archived' ? '' : listSearch)}>New routine</a>}>
       <div class={`routine-layout${id ? ' routine-selected' : ''}`}>
         <section class="routine-list" aria-label="Routine list">
           {totals.data && <nav class="routine-kpis" aria-label="Routine totals">
@@ -344,17 +363,24 @@ export function RoutinesScreen({ id }: { id?: string }) {
               { kind: 'all' as const, label: 'All' },
               { kind: 'status' as const, status: 'enabled' as const, label: 'Active' },
               { kind: 'status' as const, status: 'paused' as const, label: 'Paused' },
+              { kind: 'archived' as const, label: 'Archived' },
             ]).map((item) => {
               const counts = totals.data?.routines;
-              const count = !counts ? undefined
+              const count = !counts || item.kind === 'archived' ? undefined
                 : item.kind === 'all' ? counts.enabled + counts.paused
                 : counts[item.status];
-              const selected = item.kind === 'all' ? filter.kind === 'all' : filter.kind === 'status' && filter.status === item.status;
+              const selected = item.kind === 'all' ? filter.kind === 'all'
+                : item.kind === 'archived' ? filter.kind === 'archived'
+                : filter.kind === 'status' && filter.status === item.status;
               return {
                 label: item.label,
                 count,
                 selected,
-                onSelect: () => goFilter(item.kind === 'all' ? { kind: 'all' } : { kind: 'status', status: item.status }),
+                onSelect: () => goFilter(
+                  item.kind === 'all' ? { kind: 'all' }
+                    : item.kind === 'archived' ? { kind: 'archived' }
+                    : { kind: 'status', status: item.status },
+                ),
               };
             })} />
             {choices.error ? <Retry error={choices.error} onRetry={choices.reload} /> :
@@ -364,7 +390,7 @@ export function RoutinesScreen({ id }: { id?: string }) {
               </select></label>}
           </div>
           {list.loading ? <Skeleton label="Loading routines" /> : list.error ? <Retry error={list.error} onRetry={list.reload} /> :
-            !list.data?.routines.length ? <Empty>{filter.kind !== 'all' || role ? 'No routines match these filters.' : 'No routines yet.'}</Empty> :
+            !list.data?.routines.length ? <Empty>{filter.kind === 'archived' && !role ? 'No archived routines.' : filter.kind !== 'all' || role ? 'No routines match these filters.' : 'No routines yet.'}</Empty> :
               <>
                 <div class="routine-table">
                   <table aria-label="Routines">
@@ -377,7 +403,7 @@ export function RoutinesScreen({ id }: { id?: string }) {
                         <tr key={r.id}>
                           <th scope="row"><a class="routine-table-link" href={routineHref(r.id) + listSearch} aria-current={id === r.id ? 'page' : undefined}>{r.name}</a></th>
                           <td>{roleName(r.role)}</td><td class="muted routine-schedule-cell">{r.schedule}</td>
-                          <td><RoutineStatusBadge status={r.status} failed={r.last_run_status === 'failed'} /></td>
+                          <td><RoutineStatusBadge status={r.status} archived={r.archived} failed={r.last_run_status === 'failed'} /></td>
                           <td class="muted routine-last-cell">
                             <Time at={r.last_run_at} />
                             {r.next_run_at && <div class="routine-next-inline">Next: <Time at={r.next_run_at} /></div>}
@@ -392,7 +418,7 @@ export function RoutinesScreen({ id }: { id?: string }) {
                     <li key={r.id}><a class="routine-row" href={routineHref(r.id) + listSearch} aria-current={id === r.id ? 'page' : undefined}>
                       <span class="routine-row-icon"><RoutineGlyph /></span>
                       <span class="routine-row-label"><strong>{r.name}</strong><span class="muted">{roleName(r.role)} · {r.schedule}</span></span>
-                      <RoutineStatusBadge status={r.status} failed={r.last_run_status === 'failed'} />
+                      <RoutineStatusBadge status={r.status} archived={r.archived} failed={r.last_run_status === 'failed'} />
                       <span class="muted routine-last-run">
                         Last run: <Time at={r.last_run_at} />
                         {r.next_run_at && <> · Next: <Time at={r.next_run_at} /></>}

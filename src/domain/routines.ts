@@ -63,15 +63,15 @@ export function listRoutines(db: DB, memberId: string, opts: { roleId?: string; 
   return all<RoutineRow>(db, `SELECT r.* FROM routine r WHERE ${conds.join(' AND ')} ORDER BY r.name, r.id`, ...vals);
 }
 
-/** Owner dashboard listing. Filter before paging; archived rows remain reachable by direct ID. */
+/** Owner dashboard listing. Switch archive scope and apply filters before paging. */
 export const ROUTINE_PAGE_SIZE = 200;
 
 export function listOwnerRoutines(
   db: DB,
   memberId: string,
-  options: { status?: string; role?: string; offset?: string; errors?: string; upcoming?: string },
+  options: { status?: string; role?: string; offset?: string; archived?: string; errors?: string; upcoming?: string },
 ) {
-  const { status, role } = options;
+  const { status, role, archived } = options;
   const errors = options.errors === '1';
   const upcoming = options.upcoming === '1';
   const offset = Number(options.offset ?? 0);
@@ -82,10 +82,10 @@ export function listOwnerRoutines(
     throw invalid('status must be enabled or paused');
   }
   if (errors && upcoming) throw invalid('pass only one of errors=1 or upcoming=1');
-  if ((errors || upcoming) && status !== undefined) {
-    throw invalid('status cannot be combined with errors=1 or upcoming=1');
+  if ((errors || upcoming) && (status !== undefined || archived === '1')) {
+    throw invalid('errors=1 and upcoming=1 cannot be combined with status or archived=1');
   }
-  const conditions = ['r.member_id = ?', 'r.archived_at IS NULL'];
+  const conditions = ['r.member_id = ?', archived === '1' ? 'r.archived_at IS NOT NULL' : 'r.archived_at IS NULL'];
   const values: (string | number)[] = [memberId];
   if (status !== undefined) {
     conditions.push('r.status = ?');
@@ -141,7 +141,7 @@ function routineListItem(db: DB, r: RoutineRow & { role_slug?: string }) {
     agent: slugOf(db, 'agent', r.agent_id),
     timeout_seconds: r.timeout_seconds,
     retries: r.retries,
-    archived: false,
+    archived: r.archived_at !== null,
   };
 }
 
