@@ -624,12 +624,47 @@ export interface ProjectRow {
   focus: string;
   state: string;
   repos: string;
+  /** Short uppercase key used in task numbers (#CS-12). */
+  key: string;
+  /** Last allocated task number for this project. */
+  task_seq: number;
   current_version: number | null;
   rev: number;
   owner_role_id: string | null;
   archived_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** Derives a 2–4 character uppercase project key from a slug. */
+export function deriveProjectKey(slug: string): string {
+  const raw = slug.replace(/[^a-z0-9]/gi, '').toUpperCase();
+  return (raw.slice(0, 4) || 'PRJ').padEnd(2, 'X').slice(0, 4);
+}
+
+export function normalizeProjectKey(input: string): string {
+  const key = input.trim().toUpperCase();
+  if (!/^[A-Z0-9]{2,5}$/.test(key)) throw invalid('project key must be 2–5 uppercase letters or digits');
+  return key;
+}
+
+function allocateProjectKey(db: DB, memberId: string, preferred: string, exceptId?: string): string {
+  const base = preferred;
+  let key = base;
+  let n = 2;
+  for (;;) {
+    const clash = get<{ id: string }>(
+      db,
+      'SELECT id FROM project WHERE member_id = ? AND key = ? AND (? IS NULL OR id != ?)',
+      memberId,
+      key,
+      exceptId ?? null,
+      exceptId ?? null,
+    );
+    if (!clash) return key;
+    const suffix = String(n++);
+    key = `${base.slice(0, Math.max(1, 5 - suffix.length))}${suffix}`;
+  }
 }
 
 export function findProject(db: DB, memberId: string, ref: string): ProjectRow | undefined {
@@ -647,6 +682,7 @@ export function projectView(db: DB, p: ProjectRow, withDescription = true) {
     id: p.id,
     slug: p.slug,
     name: p.name,
+    key: p.key,
     focus: p.focus,
     state: p.state,
     repos: JSON.parse(p.repos) as string[],
@@ -666,6 +702,8 @@ export interface SaveProjectInput {
   rev?: number;
   name?: string;
   slug?: string;
+  /** Short key for task numbers (#CS-12). 2–5 uppercase letters or digits. */
+  key?: string;
   description?: string;
   focus?: string;
   state?: string;
@@ -715,15 +753,18 @@ export function saveProject(db: DB, actor: Actor, input: SaveProjectInput) {
         if (!input.name?.trim()) throw invalid('name is required to create a project');
         const slug = input.slug ?? slugify(input.name);
         if (findProject(db, actor.memberId, slug)) throw new DomainError('conflict', `a project with slug "${slug}" already exists`);
+        const preferred = input.key !== undefined ? normalizeProjectKey(input.key) : deriveProjectKey(slug);
+        const key = allocateProjectKey(db, actor.memberId, preferred);
         const id = newId('proj');
         const at = now();
         run(
           db,
-          'INSERT INTO project (id, member_id, slug, name, focus, state, repos, rev, owner_role_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,1,?,?,?)',
+          'INSERT INTO project (id, member_id, slug, name, key, task_seq, focus, state, repos, rev, owner_role_id, created_at, updated_at) VALUES (?,?,?,?,?,0,?,?,?,1,?,?,?)',
           id,
           actor.memberId,
           slug,
           input.name.trim(),
+          key,
           input.focus ?? '',
           input.state ?? '',
           JSON.stringify(input.repos ?? []),
@@ -758,6 +799,14 @@ export function saveProject(db: DB, actor: Actor, input: SaveProjectInput) {
         sets.push(`${f} = ?`);
         vals.push(v);
         changed.push(f);
+      }
+    }
+    if (input.key !== undefined) {
+      const nextKey = allocateProjectKey(db, actor.memberId, normalizeProjectKey(input.key), p.id);
+      if (nextKey !== p.key) {
+        sets.push('key = ?');
+        vals.push(nextKey);
+        changed.push('key');
       }
     }
     if (input.repos !== undefined && JSON.stringify(input.repos) !== p.repos) {

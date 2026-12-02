@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { repairReauthDuplicateConnections } from './repair-reauth-duplicates.ts';
 import { repairEmptyActiveDuplicates } from './repair-empty-active-duplicates.ts';
+import { backfillTaskShortNumbers } from './task-short-numbers.ts';
 
 /**
  * Application schema migrations. Each entry runs once, in order, inside a transaction.
@@ -964,5 +965,22 @@ END;
 
 ALTER TABLE task ADD COLUMN current_version INTEGER;
 `,
+  },
+  {
+    id: 27,
+    name: 'task-short-number-reviewer-owner',
+    run(db) {
+      db.exec(`
+ALTER TABLE project ADD COLUMN key TEXT;
+ALTER TABLE project ADD COLUMN task_seq INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE task ADD COLUMN number INTEGER;
+ALTER TABLE task ADD COLUMN reviewer_role_id TEXT REFERENCES role(id);
+ALTER TABLE task ADD COLUMN for_owner INTEGER NOT NULL DEFAULT 0 CHECK (for_owner IN (0, 1));
+CREATE UNIQUE INDEX IF NOT EXISTS project_member_key ON project (member_id, key) WHERE key IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS task_project_number ON task (project_id, number) WHERE project_id IS NOT NULL AND number IS NOT NULL;
+`);
+      backfillTaskShortNumbers(db);
+      return [];
+    },
   },
 ];

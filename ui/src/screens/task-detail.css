@@ -47,6 +47,39 @@
 .task-detail-actions a, .task-detail-actions button { min-height: 44px; }
 .task-detail > .card { margin: 0; }
 .task-detail .card > h2:first-child { margin-top: 0; }
+.task-progress {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  min-width: 0;
+}
+.task-progress progress {
+  flex: 1;
+  min-width: 4rem;
+  height: .5rem;
+  accent-color: var(--accent-ink);
+}
+.task-checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: .35rem;
+}
+.task-checklist li {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  min-height: 44px;
+}
+.task-checklist-mark {
+  width: 1.25rem;
+  text-align: center;
+  color: var(--muted);
+}
+.task-checklist li.is-done .task-checklist-mark { color: var(--success); }
+.task-checklist li.is-done a { color: var(--muted); text-decoration: line-through; }
+.task-scope-switch { margin-bottom: .65rem; }
 @media (max-width: 599px) {
   .page-actions:has(.task-detail-actions) { flex-basis: 100%; }
 }

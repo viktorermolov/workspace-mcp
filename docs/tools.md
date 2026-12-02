@@ -169,7 +169,7 @@ The server stores the routine; it does not run the schedule. `start` returns eve
 
 ### `save_project`
 
-Input: `id`, `rev`, `name`, `slug`, `description` (versioned), `focus` (current focus), `state` (where work stopped), `repos` (repository URLs or `owner/name`), `owner_role` (optional slug or id of the owning role, or `null` to leave the project shared), `note`, `claimed_role`, `idempotency_key`.
+Input: `id`, `rev`, `name`, `slug`, `key` (optional 2–5 uppercase letters or digits for task short numbers; derived from the slug when omitted), `description` (versioned), `focus` (current focus), `state` (where work stopped), `repos` (repository URLs or `owner/name`), `owner_role` (optional slug or id of the owning role, or `null` to leave the project shared), `note`, `claimed_role`, `idempotency_key`.
 
 ### `save_document`
 
@@ -185,7 +185,9 @@ Omit `id` and `slug` to update the default working rules, same as before: this r
 
 ### `save_task`
 
-Input: `id`, `rev`, `title`, `description`, `status`, `role` (or `null` to clear), `project` (or `null`), `for_agent` (the slug of the one agent the task is addressed to, which must be able to take the task's role, or `"*"` for any agent with the role; a role the owner marked as allowed to address tasks to agents may change it on a task of any role, in a call that changes nothing else), `parent_id` (or `null`), `depends_on` (replaces the list), `priority`, `due_date` (`YYYY-MM-DD` or `null`), `result`, `blocking_reason`, `github_issue` (or `null` to clear), `claimed_role`, `idempotency_key`.
+Input: `id`, `rev`, `title`, `description`, `status`, `role` (or `null` to clear), `project` (or `null`), `for_agent` (the slug of the one agent the task is addressed to, which must be able to take the task's role, or `"*"` for any agent with the role; a role the owner marked as allowed to address tasks to agents may change it on a task of any role, in a call that changes nothing else), `reviewer` (role slug or id, or `null` to clear), `for_owner` (boolean: when true the task appears in the owner Mine filter), `parent_id` (or `null`), `depends_on` (replaces the list), `priority`, `due_date` (`YYYY-MM-DD` or `null`), `result`, `blocking_reason`, `github_issue` (or `null` to clear), `claimed_role`, `idempotency_key`.
+
+A task created with a project receives the next sequential `number` for that project. `get` and list rows include `number`, `short_id` (for example `#CS-12`), `reviewer`, `for_owner`, and `progress` (percent of subtasks with status `done`, or `null` when there are no subtasks). The Checklist tab in the owner UI is the subtask list; there is no separate checklist entity.
 
 `github_issue` is optional: `{ repo, number, url }`. `repo` is `owner/name`. A `https://github.com/owner/name/issues/N` URL fills `repo` and `number` when they are omitted. `repo` and `number` without a URL become `https://github.com/<repo>/issues/<number>`. Pass `null` to clear the link. Leave it out to keep the current link. The field is not copied from `description` or any other text, and `save_task` does not write to GitHub. `get` returns `github_issue: null` when it was never set. `start` open-task rows and `search` task rows include `priority`, `blocking_reason`, and `github_issue` (`null` when unset).
 

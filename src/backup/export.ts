@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import { all, get, run, tx, type DB } from '../db/db.ts';
+import { backfillTaskShortNumbers } from '../db/task-short-numbers.ts';
 import { currentBody, DomainError, indexEntity, invalid, slugify } from '../domain/core.ts';
 import { indexProject, indexRole, type DocumentRow, type ProjectRow, type RoleRow, type RulesRow } from '../domain/entities.ts';
 import { indexRoutine, type RoutineRow } from '../domain/routines.ts';
@@ -180,7 +181,7 @@ export function buildExport(db: DB, memberId: string): { zip: Uint8Array; manife
   }
   for (const p of tables.project as unknown as ProjectRow[]) {
     files[unique(`projects/${safeName(p.slug, p.id)}.md`)] = strToU8(
-      frontMatter({ type: 'project', id: p.id, slug: p.slug, name: p.name, focus: p.focus, state: p.state, repos: JSON.parse(p.repos || '[]'), owner_role: p.owner_role_id ? (slugOf.get(p.owner_role_id) ?? p.owner_role_id) : null, archived_at: p.archived_at, updated_at: p.updated_at }) +
+      frontMatter({ type: 'project', id: p.id, slug: p.slug, name: p.name, key: p.key, focus: p.focus, state: p.state, repos: JSON.parse(p.repos || '[]'), owner_role: p.owner_role_id ? (slugOf.get(p.owner_role_id) ?? p.owner_role_id) : null, archived_at: p.archived_at, updated_at: p.updated_at }) +
         currentBody(db, p.current_version),
     );
   }
@@ -212,6 +213,9 @@ export function buildExport(db: DB, memberId: string): { zip: Uint8Array; manife
         priority: t.priority,
         role: t.role_id ? (slugOf.get(t.role_id) ?? t.role_id) : null,
         project: t.project_id ? (slugOf.get(t.project_id) ?? t.project_id) : null,
+        number: t.number,
+        reviewer: t.reviewer_role_id ? (slugOf.get(t.reviewer_role_id) ?? t.reviewer_role_id) : null,
+        for_owner: t.for_owner === 1 || undefined,
         parent: t.parent_id,
         depends_on: deps.filter((d) => d.task_id === t.id).map((d) => d.depends_on_id),
         due_date: t.due_date,
@@ -395,6 +399,8 @@ export function importExport(db: DB, memberId: string, zip: Uint8Array): { count
       if (pruned > 0 && (!Number.isSafeInteger(last) || pruned >= Number(last))) throw invalid('Archived audit cursor must precede the latest retained event');
       if (pruned > 0) run(db, 'UPDATE member SET event_pruned_through = ? WHERE id = ?', pruned + offset, memberId);
     }
+    // Older exports omit project key / task numbers; fill them the same way as migration 27.
+    backfillTaskShortNumbers(db, memberId);
     // Rebuild the search index from the imported current state.
     for (const r of all<RoleRow>(db, 'SELECT * FROM role WHERE member_id = ?', memberId)) indexRole(db, r);
     for (const p of all<ProjectRow>(db, 'SELECT * FROM project WHERE member_id = ?', memberId)) indexProject(db, p);

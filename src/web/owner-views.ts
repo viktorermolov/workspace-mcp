@@ -261,10 +261,11 @@ export function mapView(db: DB, memberId: string) {
   };
 }
 
-export function taskTree(db: DB, memberId: string, f: { project?: string; role?: string; agent?: string; status?: string[]; include_archived?: boolean }) {
+export function taskTree(db: DB, memberId: string, f: { project?: string; role?: string; agent?: string; status?: string[]; include_archived?: boolean; mine?: boolean }) {
   const conds = ['t.member_id = ?'];
   const vals: unknown[] = [memberId];
   if (!f.include_archived) conds.push('t.archived_at IS NULL');
+  if (f.mine) conds.push('t.for_owner = 1');
   if (f.project) (conds.push('(p.slug = ? OR p.id = ?)'), vals.push(f.project, f.project));
   if (f.role === '-') conds.push('t.role_id IS NULL');
   else if (f.role) (conds.push('(r.slug = ? OR r.id = ?)'), vals.push(f.role, f.role));
