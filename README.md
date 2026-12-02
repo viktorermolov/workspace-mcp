@@ -33,7 +33,7 @@ You confirm which roles a platform may act as, add its agents, and give each age
 - **Working rules**: how to work with you, shared by every role and platform.
 - **Agents**: the named bots on each platform and the roles each may take. Only you change this list.
 - **Roles**: area of responsibility, instruction, typed links to other roles, an optional wake-up webhook, and setup notes for what a new platform must recreate by hand (connectors, triggers).
-- **Routines**: a recurring job owned by a role, with a schedule, timezone, status, optional external platform id, and last run. The server stores this; it does not run the schedule.
+- **Routines**: a recurring job owned by a role, with a schedule, timezone, status, optional external platform id, last run (time, status, result), next run, optional project/agent/timeout/retries, and a run history. The server stores this; it does not run the schedule.
 - **Projects**: description, current focus, where work stopped, repositories.
 - **Documents**: Markdown of any kind, attached to the workspace, a project or a role, with full-text search.
 - **Tasks**: status, role, the agent it is addressed to (optional), project, parent, dependencies, priority, due date, result, comments and history. Claiming is atomic; cycles are rejected.

@@ -9,7 +9,14 @@ interface Overview {
   totals: { projects: number; roles: number; agents: number; open_tasks: number; routines: number };
   statuses: Record<ActiveStatus | 'done' | 'cancelled', number>;
   projects: { id: string; name: string; open: number; done: number }[];
-  routines: { enabled: number; paused: number; recent_runs: { id: string; name: string; last_run_at: string }[] };
+  routines: {
+    enabled: number;
+    paused: number;
+    errors: number;
+    upcoming: number;
+    recent_runs: { id: string; name: string; last_run_at: string; last_run_status?: string | null }[];
+    upcoming_runs: { id: string; name: string; next_run_at: string }[];
+  };
   attention: { reviews: number; changes: number };
 }
 const ICONS = {
@@ -19,7 +26,12 @@ const ICONS = {
   routines: 'M12 7v5l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z',
 } as const;
 const PROJECT_ICON = 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Zm2 2v10h14V8H5Z';
-const ROUTINE_ICON = { play: 'M8 4v16l12-8Z', pause: 'M6 4h4v16H6zm8 0h4v16h-4z' };
+const ROUTINE_ICON = {
+  play: 'M8 4v16l12-8Z',
+  pause: 'M6 4h4v16H6zm8 0h4v16h-4z',
+  errors: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18Zm3 6-6 6m0-6 6 6',
+  upcoming: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18Zm0 4v5l3 2',
+};
 const WORK: { key: ActiveStatus; label: string }[] = [
   { key: 'open', label: 'Open' }, { key: 'in_progress', label: 'In progress' },
   { key: 'blocked', label: 'Blocked' }, { key: 'in_review', label: 'In review' },
@@ -143,6 +155,16 @@ export function OverviewScreen() {
                     <a href="/routines?status=paused" class="overview-routine-paused">
                       <span><NavigationIcon d={ROUTINE_ICON.pause} /> Paused</span><strong>{data.routines.paused}</strong>
                     </a>
+                    {data.routines.errors > 0 && (
+                      <a href="/routines?errors=1" class="overview-routine-errors">
+                        <span><NavigationIcon d={ROUTINE_ICON.errors} /> Errors</span><strong>{data.routines.errors}</strong>
+                      </a>
+                    )}
+                    {data.routines.upcoming > 0 && (
+                      <a href="/routines?upcoming=1" class="overview-routine-upcoming">
+                        <span><NavigationIcon d={ROUTINE_ICON.upcoming} /> Upcoming</span><strong>{data.routines.upcoming}</strong>
+                      </a>
+                    )}
                   </div>
                   {data.routines.recent_runs.length === 0 ? <p class="muted">No runs recorded yet.</p> : (
                     <>
@@ -150,6 +172,16 @@ export function OverviewScreen() {
                       <ul class="overview-rows">
                         {data.routines.recent_runs.map((r) => (
                           <li key={r.id}><a href={`/routines/${enc(r.id)}`}><span>{r.name}</span><Time at={r.last_run_at} /></a></li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                  {data.routines.upcoming_runs.length > 0 && (
+                    <>
+                      <h3>Upcoming</h3>
+                      <ul class="overview-rows">
+                        {data.routines.upcoming_runs.map((r) => (
+                          <li key={r.id}><a href={`/routines/${enc(r.id)}`}><span>{r.name}</span><Time at={r.next_run_at} /></a></li>
                         ))}
                       </ul>
                     </>

@@ -416,7 +416,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Create or update a routine',
       description:
-        'Create a routine (omit id) or update one (id + rev). A routine belongs to a role and stores a schedule (cron or a short description), timezone, status (enabled or paused), an optional external platform id, and the last run time and result. The server stores this; it does not run the schedule.',
+        'Create a routine (omit id) or update one (id + rev). A routine belongs to a role and stores a schedule (cron or a short description), timezone, status (enabled or paused), optional external platform id, last run time/status/result, next_run_at, optional project/for_agent/timeout_seconds/retries, and a run history. Updating last_run_at appends a run. The server stores this; it does not run the schedule.',
       inputSchema: z.object({
         id: id.optional(),
         rev: rev.optional(),
@@ -427,13 +427,21 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         status: z.enum(ROUTINE_STATUSES).optional(),
         external_id: z.string().max(200).nullable().optional().describe('Id of this routine on an external platform, if any.'),
         last_run_at: z.string().max(100).nullable().optional().describe('ISO 8601 time of the last run, or null to clear.'),
-        last_run_result: z.string().max(LIMITS.shortText).optional(),
-        claimed_role: z.string().max(200).optional(), agent: agentArg,
+        last_run_result: z.string().max(LIMITS.shortText).optional().describe('Short log or summary of the last run.'),
+        last_run_status: z.enum(['ok', 'failed']).nullable().optional().describe('Structured result of the last run (ok or failed), or null to clear.'),
+        next_run_at: z.string().max(100).nullable().optional().describe('ISO 8601 time of the next planned run, or null to clear.'),
+        project: z.string().max(200).nullable().optional().describe('Optional project slug or id, or null to clear.'),
+        for_agent: z.string().max(200).nullable().optional().describe('Optional agent slug or id this routine is for (returned as agent on get), or null to clear. Distinct from agent, which names the caller.'),
+        timeout_seconds: z.number().int().positive().max(86_400).nullable().optional().describe('Optional run timeout in seconds (1–86400), or null to clear.'),
+        retries: z.number().int().min(0).max(100).nullable().optional().describe('Optional retry count (0–100), or null to clear.'),
+        claimed_role: z.string().max(200).optional(),
+        agent: agentArg,
         idempotency_key: idem.optional(),
       }),
       annotations: WRITE,
     },
-    writeWrap(claimed, ({ claimed_role: _c, ...input }, actor) => saveRoutine(db, actor, input)),
+    writeWrap(claimed, ({ claimed_role: _c, agent: _acting, for_agent, ...input }, actor) =>
+      saveRoutine(db, actor, { ...input, agent: for_agent })),
   );
 
   register(
