@@ -185,7 +185,7 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
       const facts = page.locator('.task-detail-facts');
       const tabs = page.getByRole('navigation', { name: 'Task view' });
       const actions = page.locator('.task-detail-actions');
-      await expect(facts.locator('dt')).toHaveText(['Status', 'Role', 'Claimed by', 'Project', 'Priority', 'Created', 'Updated']);
+      await expect(facts.locator('dt')).toHaveText(['Status', 'Role', 'Claimed by', 'Project', 'Priority', 'Progress', 'Created', 'Updated']);
       await expect(facts.getByRole('link', { name: '@engineering' })).toHaveAttribute('href', '/roles/engineering');
       await expect(facts.getByText('Assignee', { exact: true })).toHaveCount(0);
       await expect(facts.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/projects/dashboard');
@@ -207,6 +207,7 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
         })).toBeGreaterThanOrEqual(4.5);
       }
       await expect(tabs.getByRole('link', { name: 'Details', exact: true })).toHaveAttribute('aria-current', 'page');
+      await expect(tabs.getByRole('link', { name: /^Checklist/ })).toBeVisible();
       for (const target of await tabs.getByRole('link').or(actions.getByRole('button')).or(actions.getByRole('link')).all()) {
         expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44);
       }
@@ -226,7 +227,9 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
       await expect(page.getByText('Bea · Sample platform as @engineering')).toBeVisible();
       await expect(page.locator('dd').filter({ hasText: /by you/ })).toBeVisible();
       await expect(page.getByText(/^Waits for:/)).toContainText('2 more');
+      await tabs.getByRole('link', { name: /^Checklist/ }).click();
       await expect(page.getByText('2 more subtasks')).toBeVisible();
+      await page.goto(server.base + '/tasks/' + focus.id);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
       await owner.json('/api/owner/archive', { json: { type: 'task', id: focus.id } });

@@ -183,8 +183,9 @@ test('migration 26 keeps version rows and review references, restores triggers a
       at,
     );
 
-    assert.equal(runAppMigrations(db), 1);
+    assert.equal(runAppMigrations(db), 2);
     assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 26')!.name, 'task-versions');
+    assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 27')!.name, 'task-short-number-reviewer-owner');
 
     const after = all<{ id: number; entity_type: string; entity_id: string; number: number; body: string }>(
       db,

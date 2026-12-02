@@ -180,7 +180,7 @@ export function buildExport(db: DB, memberId: string): { zip: Uint8Array; manife
   }
   for (const p of tables.project as unknown as ProjectRow[]) {
     files[unique(`projects/${safeName(p.slug, p.id)}.md`)] = strToU8(
-      frontMatter({ type: 'project', id: p.id, slug: p.slug, name: p.name, focus: p.focus, state: p.state, repos: JSON.parse(p.repos || '[]'), owner_role: p.owner_role_id ? (slugOf.get(p.owner_role_id) ?? p.owner_role_id) : null, archived_at: p.archived_at, updated_at: p.updated_at }) +
+      frontMatter({ type: 'project', id: p.id, slug: p.slug, name: p.name, key: p.key, focus: p.focus, state: p.state, repos: JSON.parse(p.repos || '[]'), owner_role: p.owner_role_id ? (slugOf.get(p.owner_role_id) ?? p.owner_role_id) : null, archived_at: p.archived_at, updated_at: p.updated_at }) +
         currentBody(db, p.current_version),
     );
   }
@@ -212,6 +212,9 @@ export function buildExport(db: DB, memberId: string): { zip: Uint8Array; manife
         priority: t.priority,
         role: t.role_id ? (slugOf.get(t.role_id) ?? t.role_id) : null,
         project: t.project_id ? (slugOf.get(t.project_id) ?? t.project_id) : null,
+        number: t.number,
+        reviewer: t.reviewer_role_id ? (slugOf.get(t.reviewer_role_id) ?? t.reviewer_role_id) : null,
+        for_owner: t.for_owner === 1 || undefined,
         parent: t.parent_id,
         depends_on: deps.filter((d) => d.task_id === t.id).map((d) => d.depends_on_id),
         due_date: t.due_date,

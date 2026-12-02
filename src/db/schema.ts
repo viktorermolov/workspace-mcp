@@ -965,4 +965,50 @@ END;
 ALTER TABLE task ADD COLUMN current_version INTEGER;
 `,
   },
+  {
+    id: 27,
+    name: 'task-short-number-reviewer-owner',
+    run(db) {
+      db.exec(`
+ALTER TABLE project ADD COLUMN key TEXT;
+ALTER TABLE project ADD COLUMN task_seq INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE task ADD COLUMN number INTEGER;
+ALTER TABLE task ADD COLUMN reviewer_role_id TEXT REFERENCES role(id);
+ALTER TABLE task ADD COLUMN for_owner INTEGER NOT NULL DEFAULT 0 CHECK (for_owner IN (0, 1));
+CREATE UNIQUE INDEX IF NOT EXISTS project_member_key ON project (member_id, key) WHERE key IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS task_project_number ON task (project_id, number) WHERE project_id IS NOT NULL AND number IS NOT NULL;
+`);
+      const projects = db.prepare('SELECT id, member_id, slug FROM project').all() as { id: string; member_id: string; slug: string }[];
+      const used = new Map<string, Set<string>>();
+      const takeKey = (memberId: string, slug: string): string => {
+        const base = (slug.replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 4) || 'PRJ').padEnd(2, 'X').slice(0, 4);
+        const set = used.get(memberId) ?? new Set<string>();
+        used.set(memberId, set);
+        let key = base;
+        let n = 2;
+        while (set.has(key)) {
+          const suffix = String(n++);
+          key = `${base.slice(0, Math.max(1, 4 - suffix.length))}${suffix}`;
+        }
+        set.add(key);
+        return key;
+      };
+      const setKey = db.prepare('UPDATE project SET key = ? WHERE id = ?');
+      for (const p of projects) setKey.run(takeKey(p.member_id, p.slug), p.id);
+      const setSeq = db.prepare('UPDATE project SET task_seq = ? WHERE id = ?');
+      const setNumber = db.prepare('UPDATE task SET number = ? WHERE id = ?');
+      for (const p of projects) {
+        const tasks = db.prepare(
+          'SELECT id FROM task WHERE project_id = ? ORDER BY created_at, id',
+        ).all(p.id) as { id: string }[];
+        let seq = 0;
+        for (const t of tasks) {
+          seq += 1;
+          setNumber.run(seq, t.id);
+        }
+        setSeq.run(seq, p.id);
+      }
+      return [];
+    },
+  },
 ];
