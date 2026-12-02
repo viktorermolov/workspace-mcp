@@ -1,6 +1,7 @@
 import { auditEntryCanRollback } from '../domain/audit-rollback.ts';
 import { all, get, type DB } from '../db/db.ts';
 import { editedWhoseLabel } from '../domain/access.ts';
+import { agentListActivity } from '../domain/agents.ts';
 import { actorLabel, parseEvent, type VersionedType } from '../domain/core.ts';
 import { listRoles, roleLinks, type RoleRow } from '../domain/entities.ts';
 import { taskSummary, type TaskRow } from '../domain/tasks.ts';
@@ -144,6 +145,7 @@ export function mapView(db: DB, memberId: string) {
     rolesByAgent.set(a.id, [...(rolesByAgent.get(a.id) ?? []), { slug: ar.slug, name: ar.name }]);
     agentsByRole.set(ar.role_id, [...(agentsByRole.get(ar.role_id) ?? []), { slug: a.slug, name: a.name, platform: a.platform }]);
   }
+  const agentActivity = agentListActivity(db, memberId, agentRows.map((a) => a.slug));
   const platforms = all<{ client_id: string; name: string; last_activity_at: string | null }>(
     db,
     'SELECT client_id, name, last_activity_at FROM connection WHERE member_id = ? AND revoked_at IS NULL ORDER BY name',
@@ -152,7 +154,17 @@ export function mapView(db: DB, memberId: string) {
     id: c.client_id,
     name: c.name,
     last_activity_at: c.last_activity_at,
-    agents: agentRows.filter((a) => a.client_id === c.client_id).map((a) => ({ slug: a.slug, name: a.name, archived: !!a.archived_at, roles: rolesByAgent.get(a.id) ?? [] })),
+    agents: agentRows.filter((a) => a.client_id === c.client_id).map((a) => {
+      const extra = agentActivity.get(a.slug)!;
+      return {
+        slug: a.slug,
+        name: a.name,
+        archived: !!a.archived_at,
+        roles: rolesByAgent.get(a.id) ?? [],
+        last_activity_at: extra.last_activity_at,
+        current_tasks: extra.current_tasks,
+      };
+    }),
   }));
 
   const nodes = roles.map((r) => {

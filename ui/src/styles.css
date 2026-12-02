@@ -517,6 +517,35 @@ code.big {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+.platform-agent-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+.platform-agent-block .platform-roles {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.agent-list-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.agent-current-tasks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.agent-current-tasks li {
+  padding: 0;
+  border: 0;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
 .platform-roles {
   display: flex;
   gap: 6px;
