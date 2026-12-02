@@ -96,8 +96,13 @@ test('Overview progress, routine links and shared workspace page headers', async
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(phone ? 375 : 1280);
     }
     const metrics = page.getByRole('navigation', { name: 'Workspace totals' });
-    const agentGlyph = metrics.getByRole('link', { name: /^Agents/ }).locator('svg');
+    const agentsTile = metrics.getByRole('link', { name: /^Agents/ });
+    const agentGlyph = agentsTile.locator('svg');
     const routineTile = page.getByRole('link', { name: 'Active 1' });
+    await expect(agentsTile).toHaveAttribute('href', '/agents');
+    await expect(metrics.getByRole('link', { name: /^Projects/ })).toHaveAttribute('href', '/projects');
+    await expect(metrics.getByRole('link', { name: /^Open tasks/ })).toHaveAttribute('href', '/tasks');
+    await expect(metrics.getByRole('link', { name: /^Routines/ })).toHaveAttribute('href', '/routines');
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
     await expect(agentGlyph).toHaveCSS('background-color', 'rgb(233, 239, 255)');
     await expect(routineTile).toHaveCSS('color', 'rgb(22, 100, 59)');
@@ -107,6 +112,13 @@ test('Overview progress, routine links and shared workspace page headers', async
     await expect(routineTile).toHaveCSS('color', 'rgb(121, 215, 169)');
     if (!phone) await expect(bar).toBeInViewport();
     await expect(page.getByRole('link', { name: /^Errors/ })).toHaveCount(0);
+
+    await agentsTile.click();
+    await expect(page).toHaveURL(/\/agents$/);
+    await expect(page.getByRole('heading', { name: 'Agents & roles', exact: true, level: 1 })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Roster view' }).getByRole('link', { name: /^Agents/ })).toHaveAttribute('aria-current', 'page');
+    await page.goBack();
+    await expect(page.getByRole('navigation', { name: 'Workspace totals' })).toBeVisible();
 
     const routineList = page.getByRole('region', { name: 'Routine list' });
     const activeRow = routineList.getByRole('link', { name: /Active routine example/ });
