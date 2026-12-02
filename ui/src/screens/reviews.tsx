@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, enc, post } from '../api.ts';
 import { navigate, useLocation } from '../router.ts';
 import { Alert, Badge, Button, Empty, Field, Loading, Page, Time, useData } from '../ui.tsx';
@@ -38,6 +38,7 @@ export interface ReviewComment {
   id: string;
   target_type: 'rules' | 'role' | 'project' | 'document' | 'routine';
   target_id: string;
+  target_title?: string | null;
   field: string;
   body: string;
   quote: string;
@@ -75,10 +76,29 @@ const statusTone: Record<ReviewStatus, 'accent' | 'warn' | 'ok'> = { open: 'acce
 export function CommentCard({
   c,
   onChanged,
+  compact = false,
 }: {
   c: ReviewComment;
   onChanged: () => void;
+  compact?: boolean;
 }) {
+  const [editing, setEditing] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  const panel = useRef<HTMLParagraphElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const elm = panel.current;
+    if (!compact || expanded || !elm) return;
+    const update = () => setClipped(elm.scrollHeight > elm.clientHeight + 1);
+    const observer = new ResizeObserver(update);
+    observer.observe(elm);
+    update();
+    return () => observer.disconnect();
+  }, [compact, c.body, expanded]);
+  useEffect(() => {
+    if (compact && editing) input.current?.focus();
+  }, [compact, editing]);
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -90,6 +110,7 @@ export function CommentCard({
       if (body.trim()) await post(`/reviews/${enc(c.id)}/reply`, { body, rev: c.rev, expected_status: c.status });
       else await post(`/reviews/${enc(c.id)}/status`, { status, rev: c.rev, expected_status: c.status });
       setBody('');
+      setEditing(false);
       onChanged();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -102,6 +123,7 @@ export function CommentCard({
     setError(null);
     try {
       await post(`/reviews/${enc(c.id)}/status`, { status, rev: c.rev, expected_status: c.status });
+      if (compact) setEditing(false);
       onChanged();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -112,7 +134,10 @@ export function CommentCard({
   const lines = c.anchor_line_start && c.anchor_line_end ? `${c.anchor_line_start}–${c.anchor_line_end}` : c.line_start && c.line_end ? `${c.line_start}–${c.line_end}` : null;
   const ver = c.version;
   return (
-    <article class={`review-card status-${c.status}`} id={c.id}>
+    <article class={`review-card status-${c.status}${compact ? ' review-compact' : ''}`} id={c.id}>
+      {compact && <a class="review-target" href={readHref(c.target_type, c.target_id, c.anchor_version && c.anchor_version !== ver ? c.anchor_version : undefined)}>
+        {c.target_title || `Open ${c.target_type}`}
+      </a>}
       <header>
         <Badge tone={statusTone[c.status]}>{c.status}</Badge>
         {c.anchor_state === 'outdated' && <Badge tone="danger">outdated</Badge>}
@@ -122,8 +147,8 @@ export function CommentCard({
           {c.responsible_role ? ` · @${c.responsible_role}` : ''}
         </span>
       </header>
-      {c.quote && <blockquote class="review-quote">{c.quote}</blockquote>}
-      <p>
+      {c.quote && (!compact || expanded) && <blockquote class="review-quote">{c.quote}</blockquote>}
+      {!compact && <p>
         {ver ? (
           <a href={readHref(c.target_type, c.target_id, ver)}>
             v{ver}
@@ -140,8 +165,11 @@ export function CommentCard({
         <a href={readHref(c.target_type, c.target_id, c.anchor_version && c.anchor_version !== ver ? c.anchor_version : undefined)}>
           Open {c.target_type}
         </a>
-      </p>
-      <p class="review-body">{c.body}</p>
+      </p>}
+      <p ref={panel} id={`review-body-${c.id}`} class={`review-body${compact && !expanded ? ' review-truncated' : ''}`}>{c.body}</p>
+      {compact && (clipped || c.quote || expanded) && <Button kind="quiet" class="review-show" type="button"
+        aria-controls={`review-body-${c.id}`} aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>{expanded ? 'Show less' : 'Show more'}</Button>}
+      {compact && expanded && ver && <a href={readHref(c.target_type, c.target_id, ver)}>Version {ver}{lines ? `, lines ${lines}` : ''}</a>}
       {c.replies?.map((r) => (
         <div key={r.id} class="review-reply">
           <span class="muted small">
@@ -151,7 +179,21 @@ export function CommentCard({
         </div>
       ))}
       {error && <Alert kind="error">{error}</Alert>}
-      {c.status !== 'resolved' && (
+      {compact && c.status !== 'resolved' && (
+        <>
+          <div class="review-pair">
+            <Button kind="primary" aria-expanded={editing} aria-controls={editing ? `review-reply-${c.id}` : undefined} busy={busy}
+              onClick={() => setEditing((value) => !value)}>{editing ? 'Hide reply' : 'Reply'}</Button>
+            <Button busy={busy} onClick={() => void resolve('resolved')}>Resolve</Button>
+          </div>
+          {editing && <form class="review-reply-form" id={`review-reply-${c.id}`} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+            <Field label="Reply"><textarea ref={input} value={body} onInput={(e) => setBody(e.currentTarget.value)} rows={3} /></Field>
+            <div class="row"><Button kind="primary" type="submit" busy={busy} disabled={!body.trim()}>Send reply</Button></div>
+          </form>}
+          {c.status === 'answered' && <Button kind="quiet" busy={busy} onClick={() => void resolve('open')}>Reopen</Button>}
+        </>
+      )}
+      {!compact && c.status !== 'resolved' && (
         <form
           class="review-reply-form"
           onSubmit={(e) => {

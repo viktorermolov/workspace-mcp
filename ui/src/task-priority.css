@@ -1,0 +1,30 @@
+:root {
+  --priority-urgent-bg: #f8d8de;
+  --priority-urgent-ink: #8d1c38;
+  --priority-high-bg: #ffe5e5;
+  --priority-high-ink: #942d24;
+  --priority-low-bg: #e4efff;
+  --priority-low-ink: #204878;
+}
+:root[data-theme='dark'] {
+  --priority-urgent-bg: #4a2032;
+  --priority-urgent-ink: #ffb7ca;
+  --priority-high-bg: #472624;
+  --priority-high-ink: #ffb9ae;
+  --priority-low-bg: #1e3551;
+  --priority-low-ink: #b5d8ff;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --priority-urgent-bg: #4a2032;
+    --priority-urgent-ink: #ffb7ca;
+    --priority-high-bg: #472624;
+    --priority-high-ink: #ffb9ae;
+    --priority-low-bg: #1e3551;
+    --priority-low-ink: #b5d8ff;
+  }
+}
+.task-priority { font-size: .75rem; font-weight: 700; text-transform: capitalize; border-radius: 999px; padding: .1rem .55rem; white-space: nowrap; }
+.priority-urgent { background: var(--priority-urgent-bg); color: var(--priority-urgent-ink); }
+.priority-high { background: var(--priority-high-bg); color: var(--priority-high-ink); }
+.priority-low { background: var(--priority-low-bg); color: var(--priority-low-ink); }

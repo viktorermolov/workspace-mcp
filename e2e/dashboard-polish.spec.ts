@@ -114,7 +114,7 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
       ['Check the sample export', 'blocked'], ['Review dashboard copy', 'in_review'], ['Publish build notes', 'done'],
       ['Remove duplicate draft', 'cancelled']] as const) {
       await owner.json('/api/owner/tasks', { json: { title: name, project: 'atlas', role: 'operator', status,
-        ...(status === 'blocked' ? { blocking_reason: 'Waiting for the test export' } : {}) } });
+        ...(status === 'blocked' ? { blocking_reason: 'Waiting for the test export', priority: 'high' } : {}) } });
     }
     const actor = { kind: 'owner' as const, memberId };
     createReviewComment(server.svc.db, actor, { target_type: 'role', target_id: roleId, field: 'instruction', body: 'Confirm the release checklist.' });
@@ -163,20 +163,25 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
         await expect(page.getByRole('heading', { name: heading, exact: true, level: 1 })).toBeVisible();
         if (screen === 'kanban') {
           await page.getByRole('button', { name: 'Kanban', exact: true }).click();
-          if (phone) {
-            await page.getByRole('group', { name: 'Kanban statuses' }).getByRole('button', { name: /^blocked 1$/i }).click();
-          }
+          const switcher = page.getByRole('group', { name: 'Kanban statuses' });
+          if (await switcher.isVisible()) await switcher.getByRole('button', { name: /^blocked /i }).click();
           await expect(page.getByRole('region', { name: 'blocked', exact: true }).locator('.status-pill')).toBeVisible();
-          await assertContrast('.task-board-lane[aria-label="blocked"] .status-pill', 'body');
+          const blocked = '.task-board-lane[aria-label="blocked"]';
+          await assertContrast(`${blocked} .status-pill`, 'body');
+          await assertContrast(`${blocked} .task-board-lane-count`, blocked);
+          await assertContrast(`${blocked} .task-board-card-meta`, `${blocked} .task-board-card`);
+          await assertContrast(`${blocked} .task-priority`, `${blocked} .task-board-card`);
+          await assertContrast(`${blocked} .task-board-move`, `${blocked} .task-board-card`);
           if (phone) await expect(page.getByRole('combobox', { name: 'Status', exact: true })).toHaveCSS('font-size', '16px');
         }
         if (screen === 'routines') {
           await expect(page.locator('.routine-status .status-pill:visible svg[aria-hidden="true"]').first()).toBeVisible();
           await assertContrast('.routine-status .badge-ok:visible', 'body');
           await assertContrast('.routine-status .badge-warn:visible', 'body');
-          await assertContrast('.routine-layout .btn-primary', 'body');
+          await assertContrast('.routine-filters .segment[aria-pressed=true]', 'body');
+          await assertContrast('.page-actions .btn-primary', 'body');
         }
-        if (screen === 'approvals') await assertContrast('.approvals-tabs a[aria-current]', 'body');
+        if (screen === 'approvals') await assertContrast('.approvals-tabs .segment[aria-current=page]', 'body');
         const nav = phone ? '.tabbar' : '.sidebar';
         await assertContrast('body', 'body');
         await assertContrast(`${nav} a.on`, nav);
@@ -185,7 +190,8 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
         await expect(page.locator(`${nav} a.on`)).toHaveCSS('background-color', light ? 'rgb(91, 63, 214)' : 'rgb(92, 63, 223)');
         await expect(page.locator(`${nav} a.on`)).toHaveCSS('color', 'rgb(255, 255, 255)');
         if (light && screen === 'routines') {
-          await expect(page.locator('.routine-layout .btn-primary').first()).toHaveCSS('background-color', 'rgb(91, 63, 214)');
+          await expect(page.locator('.routine-filters .segment[aria-pressed=true]').first()).toHaveCSS('background-color', 'rgb(91, 63, 214)');
+          await expect(page.locator('.page-actions .btn-primary').first()).toHaveCSS('background-color', 'rgb(91, 63, 214)');
           await expect(page.locator('.routine-status .badge-ok:visible').first()).toHaveCSS('color', 'rgb(22, 100, 59)');
         }
         await checkWidth();

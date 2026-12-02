@@ -39,6 +39,7 @@ test('owner routines: list, filters, details, create/edit, pause/resume, comment
     await expect(page.getByRole('heading', { name: 'Synthetic queue check' })).toBeVisible();
     await page.getByRole('button', { name: 'Pause', exact: true }).click();
     await expect.poll(async () => (await get()).status).toBe('paused');
+    if (info.project.name === 'desktop') await expect(page.getByRole('button', { name: 'Paused', exact: true })).toHaveAccessibleDescription('1 item');
     await page.getByRole('button', { name: 'Resume', exact: true }).click();
     await expect.poll(async () => (await get()).status).toBe('enabled');
 
@@ -74,6 +75,7 @@ test('owner routines: list, filters, details, create/edit, pause/resume, comment
       expect(ratios).toHaveLength(2);
       for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
     }
+    await expect(page.getByRole('button', { name: 'Paused', exact: true })).toHaveAccessibleDescription('1 item');
     await counts.getByRole('link', { name: 'Paused 1' }).click();
     await expect(page).toHaveURL(/\/routines\?status=paused$/);
     await expect(counts.getByRole('link', { name: 'Active 1' })).toBeVisible();
