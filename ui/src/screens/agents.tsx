@@ -36,7 +36,7 @@ export function AgentsAndRolesScreen() {
     </nav>
     {rolesTab ? <RolesList workload={workload} /> : <Loading loading={agents.loading} error={agents.error}>
       {agents.data && (!agents.data.agents.length ? <Empty>
-        No agents yet. Agents appear once a platform is connected. Connect one under <a href="/connections">Platforms</a>.
+        No agents yet. They appear once a platform is connected; connect one under <a href="/connections">Platforms</a>.
       </Empty> :
         <div class="agent-roster">
           <div class="agent-roster-columns" aria-hidden="true"><span>Agent</span><span>Roles</span><span>Workload</span><span>Platform</span></div>

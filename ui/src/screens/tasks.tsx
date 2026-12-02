@@ -16,7 +16,7 @@ export const PRIORITIES = ['low', 'normal', 'high', 'urgent'];
 const OPEN_AND_IN_PROGRESS = ['open', 'in_progress'];
 const EMPTY_UNFILTERED =
   'No tasks yet. Tasks you or a connected agent create appear here. Use New task, or ask a connected agent to add one.';
-const EMPTY_FILTERED = 'No tasks match these filters.';
+const EMPTY_FILTERED = 'No tasks match these filters. Change or clear the filters, or use New task.';
 
 interface TaskSummary {
   id: string;

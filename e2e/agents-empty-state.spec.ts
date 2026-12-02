@@ -2,8 +2,9 @@ import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
-/** First sentence of the /agents empty state (#367). */
-const AGENTS_EMPTY_LEAD = 'No agents yet.';
+/** Exact /agents empty state copy (#386). */
+const AGENTS_EMPTY =
+  'No agents yet. They appear once a platform is connected; connect one under Platforms.';
 
 async function setTheme(page: Page, theme: 'light' | 'dark') {
   await page.evaluate((value) => {
@@ -25,9 +26,9 @@ test('/agents empty state explains platforms and links to /connections', async (
       await setTheme(page, theme);
       await page.reload();
 
-      const empty = page.locator('.empty').filter({ hasText: AGENTS_EMPTY_LEAD });
+      const empty = page.locator('.empty').filter({ hasText: AGENTS_EMPTY });
       await expect(empty).toBeVisible();
-      await expect(empty).toContainText(AGENTS_EMPTY_LEAD);
+      await expect(empty).toHaveText(AGENTS_EMPTY);
       await expect(empty.getByRole('link', { name: 'Platforms' })).toHaveAttribute('href', '/connections');
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 

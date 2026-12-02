@@ -52,7 +52,8 @@ export function overviewCounts(db: DB, memberId: string) {
   return {
     totals: {
       projects: projectTotal, roles: roleTotal, agents: agentTotal,
-      open_tasks: statuses.open + statuses.in_progress + statuses.blocked + statuses.in_review,
+      // Match /tasks default view: open + in_progress only (#386).
+      open_tasks: statuses.open + statuses.in_progress,
       routines: routines.enabled + routines.paused,
     },
     statuses,
