@@ -172,7 +172,12 @@ export function ConnectionsScreen() {
     >
       {me.data && (
         <Card class={welcome ? 'notice' : ''}>
-          {welcome && <p>Your workspace is ready. Add it to an AI platform as a custom connector (remote MCP server) with this address:</p>}
+          {welcome && (
+            <p>
+              Step 2 of setup: connect your first AI platform. Add it as a custom connector (remote MCP server) with this address. When you want the home
+              dashboard, open <a href="/">Overview</a>.
+            </p>
+          )}
           {!welcome && <p class="muted small">Address to give an AI platform (custom connector, remote MCP server):</p>}
           <div class="row">
             <code class="wrap big">{me.data.mcp_url}</code>
