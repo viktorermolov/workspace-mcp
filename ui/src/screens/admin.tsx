@@ -2,12 +2,14 @@ import { agentRoleLabel } from '../agent-role-label.ts';
 import { AgentListMeta } from '../agent-list-meta.tsx';
 import { useEffect, useState } from 'preact/hooks';
 import { api, del, enc, post, request } from '../api.ts';
+import { formatLogTime, groupLogByDay } from '../log-days.ts';
 import { registerPasskey, signOut } from '../passkey.ts';
 import { navigate } from '../router.ts';
 import { afterDelay } from '../timers.ts';
 import { Alert, Badge, Button, Card, Empty, Field, Loading, Page, Time, useAction, useData } from '../ui.tsx';
 import { entityHref } from './content.tsx';
 import { useWorkload, WorkloadCounts } from './workload.tsx';
+import './log.css';
 
 function Copy({ text, label = 'Copy' }: { text: string; label?: string }) {
   const [done, setDone] = useState(false);
@@ -900,6 +902,64 @@ interface LogRow {
   audit?: { before?: Record<string, unknown>; after?: Record<string, unknown>; irreversible?: boolean };
 }
 
+function LogSkeleton() {
+  return (
+    <div class="log-skeleton" role="status" aria-label="Loading log">
+      {[1, 2, 3, 4, 5, 6].map((n) => (
+        <div key={n} class="log-skeleton-row" aria-hidden="true">
+          <span class="log-skeleton-time" />
+          <span class="log-skeleton-node" />
+          <div class="log-skeleton-lines">
+            <span />
+            <span />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LogEventRow({
+  r,
+  busy,
+  onRollback,
+}: {
+  r: LogRow;
+  busy: boolean;
+  onRollback: (id: number) => void;
+}) {
+  const href = entityHref(r.entity_type, r.entity_id);
+  const author = r.actor_kind === 'owner' ? 'you' : (r.connection_name ?? r.actor_kind ?? 'system');
+  return (
+    <li class="log-event">
+      <time class="log-time" dateTime={r.at} title={new Date(r.at).toLocaleString()}>
+        {formatLogTime(r.at)}
+      </time>
+      <div class="log-rail" aria-hidden="true">
+        <span class="log-node" aria-hidden="true" />
+      </div>
+      <div class="log-body">
+        <div class="log-main">{href ? <a href={href}>{r.summary}</a> : r.summary}</div>
+        <div class="log-meta small muted">
+          {author}{r.actor_kind !== 'owner' && r.agent ? `: ${r.agent}` : ''}
+          {r.claimed_role ? ` as @${r.claimed_role}` : ''}
+          {r.owner_role && r.owner_role !== r.claimed_role ? ` · item of @${r.owner_role}` : ''}
+          {r.entity_type ? ` · ${r.entity_type.replaceAll('_', ' ')}` : ''}
+          {' · '}<code>{r.action}</code>
+        </div>
+        {r.audit && <details class="small">
+          <summary>Recorded change</summary>
+          {r.audit.before && <div>Before: <code>{JSON.stringify(r.audit.before)}</code></div>}
+          {r.audit.after && <div>After: <code>{JSON.stringify(r.audit.after)}</code></div>}
+          {r.audit.irreversible && <div>This event cannot be undone.</div>}
+        </details>}
+        {r.reverts_event_id && <div class="small muted">Compensates event #{r.reverts_event_id}</div>}
+        {r.rollback_supported && <Button kind="quiet" busy={busy} onClick={() => onRollback(r.id)}>Restore earlier values</Button>}
+      </div>
+    </li>
+  );
+}
+
 export function LogScreen() {
   const q = new URLSearchParams(location.search);
   const et = q.get('entity_type');
@@ -926,6 +986,12 @@ export function LogScreen() {
   };
   const first = useData(() => load(null), [et, eid, eventType, actorKind]);
   useEffect(() => {
+    setPages([]);
+    setCursor(null);
+    setMore(false);
+    setArchivedThrough(undefined);
+  }, [et, eid, eventType, actorKind]);
+  useEffect(() => {
     const r = first.data;
     if (!r) return;
     setPages([r.rows]);
@@ -941,7 +1007,16 @@ export function LogScreen() {
       setCursor(r.next);
       setMore(r.more);
     });
+  const rollback = (id: number) => {
+    if (!confirm(`Restore the earlier values from event #${id}? This appends a new event.`)) return;
+    void act.run(async () => {
+      await post(`/log/${id}/rollback`);
+      await first.reload();
+    });
+  };
   const rows = pages.flat();
+  const days = groupLogByDay(rows);
+  const showSkeleton = first.loading && !rows.length && !first.error;
   return (
     <Page title={filtered ? 'History of one item' : 'Log'} back={filtered ? entityHref(et!, eid) ?? undefined : undefined}>
       <p class="muted">
@@ -954,60 +1029,51 @@ export function LogScreen() {
           <a href="/log">Show the whole log</a>
         </p>
       )}
-      {!filtered && <div class="filters">
-        <select aria-label="Audit event category" disabled={act.busy} value={eventType} onChange={(e) => setEventType(e.currentTarget.value)}>
+      {!filtered && <div class="filters log-filters">
+        <select aria-label="Audit event category" disabled={act.busy || first.loading} value={eventType} onChange={(e) => setEventType(e.currentTarget.value)}>
           <option value="">All event categories</option>
           {['agent', 'audit', 'backup', 'connection', 'document', 'oauth', 'passkey', 'project', 'role', 'routine', 'rules', 'session', 'settings', 'task', 'webhook', 'webhook_delivery'].map((type) =>
             <option key={type} value={type}>{type.replaceAll('_', ' ')}</option>
           )}
         </select>
-        <select aria-label="Audit actor" disabled={act.busy} value={actorKind} onChange={(e) => setActorKind(e.currentTarget.value)}>
+        <select aria-label="Audit actor" disabled={act.busy || first.loading} value={actorKind} onChange={(e) => setActorKind(e.currentTarget.value)}>
           <option value="">All actors</option>
           <option value="owner">Owner</option>
           <option value="agent">Agent</option>
           <option value="system">Service</option>
         </select>
       </div>}
-      <Loading error={first.error} loading={first.loading}>
-        {archivedThrough && <Alert kind="info">Some events through #{archivedThrough} were archived by the server operator.</Alert>}
-        {!rows.length && <Empty>Nothing recorded yet.</Empty>}
-        <ul class="log">
-          {rows.map((r) => {
-            const href = entityHref(r.entity_type, r.entity_id);
-            const author = r.actor_kind === 'owner' ? 'you' : (r.connection_name ?? r.actor_kind ?? 'system');
-            return (
-              <li key={r.id}>
-                <div class="log-main">{href ? <a href={href}>{r.summary}</a> : r.summary}</div>
-                <div class="small muted">
-                  <Time at={r.at} /> · {author}{r.actor_kind !== 'owner' && r.agent ? `: ${r.agent}` : ''}
-                  {r.claimed_role ? ` as @${r.claimed_role}` : ''}
-                  {r.owner_role && r.owner_role !== r.claimed_role ? ` · item of @${r.owner_role}` : ''} · <code>{r.action}</code>
-                </div>
-                {r.audit && <details class="small">
-                  <summary>Recorded change</summary>
-                  {r.audit.before && <div>Before: <code>{JSON.stringify(r.audit.before)}</code></div>}
-                  {r.audit.after && <div>After: <code>{JSON.stringify(r.audit.after)}</code></div>}
-                  {r.audit.irreversible && <div>This event cannot be undone.</div>}
-                </details>}
-                {r.reverts_event_id && <div class="small muted">Compensates event #{r.reverts_event_id}</div>}
-                {r.rollback_supported && <Button kind="quiet" busy={act.busy} onClick={() => {
-                  if (!confirm(`Restore the earlier values from event #${r.id}? This appends a new event.`)) return;
-                  void act.run(async () => {
-                    await post(`/log/${r.id}/rollback`);
-                    await first.reload();
-                  });
-                }}>Restore earlier values</Button>}
-              </li>
-            );
-          })}
-        </ul>
-        {act.error && <Alert>{act.error}</Alert>}
-        {more && (
-          <Button onClick={loadMore} busy={act.busy}>
-            Show older
-          </Button>
-        )}
-      </Loading>
+      {first.error && (
+        <>
+          <Alert kind="error">{first.error}</Alert>
+          <div class="log-error-actions">
+            <Button busy={first.loading} onClick={first.reload}>Try again</Button>
+          </div>
+        </>
+      )}
+      {showSkeleton && <LogSkeleton />}
+      {!first.error && !showSkeleton && (
+        <>
+          {archivedThrough && <Alert kind="info">Some events through #{archivedThrough} were archived by the server operator.</Alert>}
+          {!rows.length && <Empty>Nothing recorded yet.</Empty>}
+          {days.map((day) => (
+            <section key={day.key} class="log-day">
+              <h2>{day.heading}</h2>
+              <ul class="log">
+                {day.events.map((r) => (
+                  <LogEventRow key={r.id} r={r} busy={act.busy} onRollback={rollback} />
+                ))}
+              </ul>
+            </section>
+          ))}
+          {act.error && <Alert>{act.error}</Alert>}
+          {more && (
+            <Button class="log-more" onClick={loadMore} busy={act.busy}>
+              Show older
+            </Button>
+          )}
+        </>
+      )}
     </Page>
   );
 }
