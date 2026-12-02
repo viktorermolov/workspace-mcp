@@ -225,6 +225,9 @@ code.big {
   text-decoration: none;
   min-height: 56px;
 }
+.tabbar a > span {
+  white-space: nowrap;
+}
 .tabbar a.on {
   color: var(--tab-active-text);
   background: var(--nav-active-bg);

@@ -17,6 +17,7 @@ import { SearchScreen, SearchShortcut } from './screens/search.tsx';
 import { TaskScreen, TasksScreen } from './screens/tasks.tsx';
 import { Alert, Button } from './ui.tsx';
 import { SHELL_ICON } from './shell-icons.ts';
+import { CHANGES, DESKTOP_NAV, isNavActive, MORE, MOBILE_TABS, withinPath } from './workspace-nav.ts';
 import './styles.css';
 
 applyTheme(getTheme());
@@ -62,16 +63,6 @@ const ROUTES: Route[] = [
   ['/more', () => <MoreScreen />],
 ];
 
-type Destination = { href: string; label: string; icon: string; also?: string[] };
-const OVERVIEW: Destination = { href: '/', label: 'Overview', icon: WORKSPACE_NAV_ICONS.overview };
-const TASKS: Destination = { href: '/tasks', label: 'Tasks', icon: WORKSPACE_NAV_ICONS.tasks };
-const ROUTINES: Destination = { href: '/routines', label: 'Routines', icon: WORKSPACE_NAV_ICONS.routines };
-const CHANGES: Destination = { href: '/changes', label: 'Changes', icon: WORKSPACE_NAV_ICONS.changes, also: ['/reviews'] };
-const PROJECTS: Destination = { href: '/projects', label: 'Projects', icon: WORKSPACE_NAV_ICONS.projects, also: ['/documents', '/history'] };
-const MORE: Destination = { href: '/more', label: 'More', icon: WORKSPACE_NAV_ICONS.more,
-  also: ['/map', '/projects', '/documents', '/history', '/roles', '/agents', '/rules', '/read', '/github', '/log', '/connections', '/webhooks', '/data', '/passkeys'] };
-const TABS = [OVERVIEW, TASKS, ROUTINES, CHANGES, MORE];
-const DESKTOP = [OVERVIEW, TASKS, PROJECTS, ROUTINES, CHANGES];
 const GROUPS = [
   ['Content', [['/agents', 'Agents & roles', WORKSPACE_NAV_ICONS.roles], ['/rules', 'Working rules', SHELL_ICON.rules],
     ['/read', 'Reading', SHELL_ICON.reading]]],
@@ -80,14 +71,8 @@ const GROUPS = [
     ['/data', 'Export and backups', SHELL_ICON.data], ['/passkeys', 'Passkeys', SHELL_ICON.passkeys]]],
 ] as const;
 
-function within(path: string, href: string): boolean {
-  return path === href || (href !== '/' && path.startsWith(`${href}/`));
-}
 function groupActive(path: string, href: string): boolean {
-  return within(path, href) || (href === '/agents' && within(path, '/roles'));
-}
-function isActive(path: string, t: Destination): boolean {
-  return within(path, t.href) || !!t.also?.some((href) => within(path, href));
+  return withinPath(path, href) || (href === '/agents' && withinPath(path, '/roles'));
 }
 
 function OwnerAvatar({ name }: { name: string }) {
@@ -175,8 +160,8 @@ function Shell({ path }: { path: string }) {
           </svg> Workspace
         </a>
         <div class="sidebar-links">
-          {DESKTOP.map((t) => (
-            <a key={t.href} href={t.href} class={isActive(path, t) ? 'on' : ''} aria-current={isActive(path, t) ? 'page' : undefined} aria-description={t.href === CHANGES.href ? pendingDescription : undefined}>
+          {DESKTOP_NAV.map((t) => (
+            <a key={t.href} href={t.href} class={isNavActive(path, t) ? 'on' : ''} aria-current={isNavActive(path, t) ? 'page' : undefined} aria-description={t.href === CHANGES.href ? pendingDescription : undefined}>
               <Icon d={t.icon} /> {t.label}
               {t.href === CHANGES.href && badge}
             </a>
@@ -191,7 +176,7 @@ function Shell({ path }: { path: string }) {
               ))}
             </div>
           ))}
-          <a href="/more" class={within(path, '/more') || within(path, '/map') ? 'on' : ''} aria-current={path === '/more' ? 'page' : undefined}>
+          <a href="/more" class={withinPath(path, '/more') ? 'on' : ''} aria-current={path === '/more' ? 'page' : undefined}>
             <Icon d={MORE.icon} /> More
           </a>
         </div>
@@ -223,8 +208,8 @@ function Shell({ path }: { path: string }) {
         )}
       </main>
       <nav class="tabbar" aria-label="Main">
-        {TABS.map((t) => (
-          <a key={t.href} href={t.href} class={isActive(path, t) ? 'on' : ''} aria-current={isActive(path, t) ? 'page' : undefined} aria-description={t.href === CHANGES.href ? pendingDescription : undefined}>
+        {MOBILE_TABS.map((t) => (
+          <a key={t.href} href={t.href} class={isNavActive(path, t) ? 'on' : ''} aria-current={isNavActive(path, t) ? 'page' : undefined} aria-description={t.href === CHANGES.href ? pendingDescription : undefined}>
             <Icon d={t.icon} />
             <span>{t.label}</span>
             {t.href === CHANGES.href && badge}

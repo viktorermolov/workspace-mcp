@@ -1689,9 +1689,9 @@ export function MoreScreen() {
   const [theme, setTheme] = useState(getTheme());
   const act = useAction();
   const links: [string, string, string][] = [
+    ['/routines', 'Routines', 'Recurring processes and automation'],
     ['/rules', 'Working rules', 'Shared by every role'],
     ['/read', 'Reading', 'Rendered rules, instructions and documents'],
-    ['/map', 'Map', 'Roles and how they work together'],
     ['/agents', 'Agents & roles', 'Who does what'],
     ['/projects', 'Projects and documents', 'Descriptions, specs, notes'],
     ['/github', 'GitHub issues', 'Read-only mirror'],

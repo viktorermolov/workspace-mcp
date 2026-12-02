@@ -130,7 +130,7 @@ function Graph({ data }: { data: MapData }) {
 export function MapScreen() {
   const { data, error, loading } = useData(() => api<MapData>('/map'));
   return (
-    <Page title="Map">
+    <Page title="Team map">
       <Loading error={error} loading={loading}>
         {data && !data.roles.length && (
           <Empty>
