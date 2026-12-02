@@ -63,6 +63,10 @@ test('first-time setup registers the owner passkey', async () => {
   await expect(page.getByRole('heading', { name: 'Workspace is ready' })).toBeVisible();
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page).toHaveURL(/\/connections\?welcome=1/);
+  await expect(page.getByRole('heading', { name: 'Platforms' })).toBeVisible();
+  const welcome = page.locator('.notice');
+  await expect(welcome.getByText(/Step 2 of setup/)).toBeVisible();
+  await expect(welcome.getByRole('link', { name: 'Overview', exact: true })).toHaveAttribute('href', '/');
   await expect(page.getByText(`${server.base}/mcp`, { exact: true })).toBeVisible();
   const creds = await cdp.send('WebAuthn.getCredentials', { authenticatorId });
   expect(creds.credentials).toHaveLength(1);
