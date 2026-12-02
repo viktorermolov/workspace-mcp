@@ -1081,6 +1081,8 @@ export function purge(db: DB, actor: Actor, type: ArchivableType, ref: string) {
         )!;
         if (used.n > 0) throw invalid('the project still has tasks or documents; delete or move them first');
         run(db, 'UPDATE github_repo SET project_id = NULL WHERE project_id = ?', id);
+        // Routines may optionally reference a project; clear the binding so purge is not blocked by FK.
+        run(db, 'UPDATE routine SET project_id = NULL WHERE project_id = ?', id);
         run(db, 'DELETE FROM checkpoint WHERE project_id = ?', id);
         purgeReviewData(db, 'project', id);
         run(db, "DELETE FROM version WHERE entity_type = 'project' AND entity_id = ?", id);

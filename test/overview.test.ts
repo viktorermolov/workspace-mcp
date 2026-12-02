@@ -46,8 +46,8 @@ test('owner overview counts current work and attention from the existing domain 
     errors: 0,
     upcoming: 0,
     recent_runs: [
-      { id: routine.id, name: 'Daily build', last_run_at: lastRun, last_run_status: null },
-      { id: paused.id, name: 'Paused', last_run_at: pausedRun, last_run_status: null },
+      { id: routine.id, name: 'Daily build', last_run_at: lastRun, last_run_status: 'ok' },
+      { id: paused.id, name: 'Paused', last_run_at: pausedRun, last_run_status: 'ok' },
     ],
     upcoming_runs: [],
   });

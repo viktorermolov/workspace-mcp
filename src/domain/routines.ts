@@ -12,7 +12,7 @@ export type RoutineRunStatus = (typeof ROUTINE_RUN_STATUSES)[number];
 /** Runs returned on get / owner detail. Older runs stay in the table until prune. */
 export const ROUTINE_RUN_VIEW_LIMIT = 20;
 /** Soft cap per routine; prune after each append. */
-const ROUTINE_RUN_KEEP = 100;
+export const ROUTINE_RUN_KEEP = 100;
 const MAX_TIMEOUT_SECONDS = 86_400;
 const MAX_RETRIES = 100;
 
@@ -364,7 +364,10 @@ export function saveRoutine(db: DB, actor: Actor, input: SaveRoutineInput) {
         const id = newId('rtn');
         const at = now();
         const lastRunAt = input.last_run_at ?? null;
-        const lastRunStatus = input.last_run_status === undefined ? null : input.last_run_status;
+        // A new last_run_at without an explicit status records the run as ok (not a previous status).
+        const lastRunStatus = lastRunAt
+          ? (input.last_run_status ?? 'ok')
+          : (input.last_run_status === undefined ? null : input.last_run_status);
         const lastRunResult = input.last_run_result ?? '';
         run(
           db,
@@ -394,7 +397,7 @@ export function saveRoutine(db: DB, actor: Actor, input: SaveRoutineInput) {
           at,
         );
         if (lastRunAt) {
-          appendRoutineRun(db, actor.memberId, id, lastRunAt, lastRunStatus ?? 'ok', lastRunResult);
+          appendRoutineRun(db, actor.memberId, id, lastRunAt, lastRunStatus as RoutineRunStatus, lastRunResult);
         }
         const row = requireRoutine(db, actor.memberId, id);
         indexRoutine(db, row);
@@ -484,13 +487,26 @@ export function saveRoutine(db: DB, actor: Actor, input: SaveRoutineInput) {
       setText('last_run_result', row.last_run_result, input.last_run_result);
       nextLastRunResult = input.last_run_result;
     }
-    if (input.last_run_status !== undefined && input.last_run_status !== row.last_run_status) {
+    // last_run_status alone updates the summary field; history rows are written only when last_run_at changes.
+    const statusProvided = input.last_run_status !== undefined;
+    const statusForNewRunMissing = lastRunAtChanged && (!statusProvided || input.last_run_status === null);
+    if (statusProvided && !statusForNewRunMissing && input.last_run_status !== row.last_run_status) {
+      const statusValue = input.last_run_status ?? null;
       sets.push('last_run_status = ?');
-      vals.push(input.last_run_status);
+      vals.push(statusValue);
       changed.push('last_run_status');
       before.last_run_status = row.last_run_status;
-      after.last_run_status = input.last_run_status;
-      nextLastRunStatus = input.last_run_status;
+      after.last_run_status = statusValue;
+      nextLastRunStatus = statusValue;
+    }
+    // A new last_run_at without an explicit status must not reuse a previous failed/ok value.
+    if (statusForNewRunMissing && nextLastRunStatus !== 'ok') {
+      sets.push('last_run_status = ?');
+      vals.push('ok');
+      changed.push('last_run_status');
+      before.last_run_status = row.last_run_status;
+      after.last_run_status = 'ok';
+      nextLastRunStatus = 'ok';
     }
     if (input.next_run_at !== undefined && input.next_run_at !== row.next_run_at) {
       sets.push('next_run_at = ?');
