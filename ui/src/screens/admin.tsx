@@ -1,4 +1,5 @@
 import { agentRoleLabel } from '../agent-role-label.ts';
+import { AgentListMeta } from '../agent-list-meta.tsx';
 import { useEffect, useState } from 'preact/hooks';
 import { api, del, enc, post, request } from '../api.ts';
 import { registerPasskey, signOut } from '../passkey.ts';
@@ -459,6 +460,8 @@ interface Agent {
   rev: number;
   platform: { id: string; name: string; active: boolean } | null;
   roles: { id: string; slug: string; name: string; archived: boolean; usable: boolean }[];
+  last_activity_at: string | null;
+  current_tasks: { id: string; title: string }[];
 }
 
 /**
@@ -585,6 +588,7 @@ function AgentList({ connection, agents, workspaceRoles, onChanged, workload }: 
                 </a>{' '}
                 <span class="muted small">@{a.slug}</span> {a.archived && <Badge>Archived</Badge>}
                 <div class="row"><WorkloadCounts value={workload.data?.agents[a.id]} error={workload.error} loading={workload.loading} /></div>
+                <AgentListMeta last_activity_at={a.last_activity_at} current_tasks={a.current_tasks} />
                 <div class="row">{a.roles.length
                     ? a.roles.map((r) => <Badge key={r.id} tone={r.usable ? 'neutral' : 'warn'}>{agentRoleLabel(r)}</Badge>)
                     : <span class="muted small">no roles yet</span>}</div>
@@ -1718,6 +1722,7 @@ export function MoreScreen() {
   const act = useAction();
   const links: [string, string, string][] = [
     ['/routines', 'Routines', 'Recurring processes and automation'],
+    ['/documents', 'Documents & rules', 'Working rules, role instructions and documents'],
     ['/rules', 'Working rules', 'Shared by every role'],
     ['/read', 'Reading', 'Rendered rules, instructions and documents'],
     ['/agents', 'Agents & roles', 'Who does what'],

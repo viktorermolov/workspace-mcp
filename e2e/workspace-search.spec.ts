@@ -111,7 +111,7 @@ async function verifyShell(page: Page, base: string, phone: boolean) {
       await mobileSearch.click();
     } else {
       const groupLinks = sidebar.locator('.sidebar-links').getByRole('link');
-      await expect(groupLinks).toHaveCount(16);
+      await expect(groupLinks).toHaveCount(17);
       for (const link of await groupLinks.all()) {
         await expect(link).toHaveAccessibleName(/\S/);
         await expect(link.locator('svg')).toHaveAttribute('aria-hidden', 'true');

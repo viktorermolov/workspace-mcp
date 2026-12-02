@@ -6,6 +6,7 @@ import { match, navigate, onLinkClick, useLocation } from './router.ts';
 import { applyTheme, ConnectionsScreen, DataScreen, getTheme, GitHubScreen, LogScreen, MoreScreen, PasskeysScreen, WebhooksScreen } from './screens/admin.tsx';
 import { ConsentScreen, LoginScreen, SetupScreen } from './screens/auth.tsx';
 import { DocumentScreen, HistoryScreen, ProjectDocumentsScreen, ProjectScreen, ProjectsScreen, RoleScreen, RulesScreen } from './screens/content.tsx';
+import { DocumentsHubScreen } from './screens/documents.tsx';
 import { ReadIndex, ReadItem } from './screens/read.tsx';
 import { ApprovalsScreen, LegacyReviewsRedirect } from './screens/approvals.tsx';
 import { AgentActivityScreen, AgentScreen, AgentTasksScreen } from './screens/agent.tsx';
@@ -34,6 +35,7 @@ const ROUTES: Route[] = [
   ['/projects', () => <ProjectsScreen />],
   ['/projects/:id/documents', (p) => <ProjectDocumentsScreen key={p.id} id={p.id!} />],
   ['/projects/:id', (p) => <ProjectScreen key={p.id} id={p.id!} />],
+  ['/documents', () => <DocumentsHubScreen />],
   ['/documents/:id', (p) => <DocumentScreen key={p.id} id={p.id!} />],
   ['/agents', () => <AgentsAndRolesScreen />],
   ['/roles', () => <AgentsAndRolesScreen />],
@@ -64,8 +66,8 @@ const ROUTES: Route[] = [
 ];
 
 const GROUPS = [
-  ['Content', [['/agents', 'Agents & roles', WORKSPACE_NAV_ICONS.roles], ['/rules', 'Working rules', SHELL_ICON.rules],
-    ['/read', 'Reading', SHELL_ICON.reading]]],
+  ['Content', [['/agents', 'Agents & roles', WORKSPACE_NAV_ICONS.roles], ['/documents', 'Documents & rules', WORKSPACE_NAV_ICONS.documents],
+    ['/rules', 'Working rules', SHELL_ICON.rules], ['/read', 'Reading', SHELL_ICON.reading]]],
   ['Settings', [['/github', 'GitHub issues', SHELL_ICON.issues], ['/connections', 'Platforms', SHELL_ICON.platforms],
     ['/webhooks', 'Webhooks', SHELL_ICON.webhooks], ['/log', 'Log', SHELL_ICON.log],
     ['/data', 'Export and backups', SHELL_ICON.data], ['/passkeys', 'Passkeys', SHELL_ICON.passkeys]]],

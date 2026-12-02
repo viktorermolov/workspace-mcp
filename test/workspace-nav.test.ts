@@ -6,6 +6,7 @@ import {
   isNavActive,
   MOBILE_TABS,
   MORE,
+  PROJECTS,
   TEAM_MAP,
   withinPath,
 } from '../ui/src/workspace-nav.ts';
@@ -51,5 +52,11 @@ describe('workspace navigation', () => {
     assert.equal(isNavActive('/routines', MORE), true);
     assert.equal(isNavActive('/routines/abc', MORE), true);
     assert.equal(withinPath('/map', '/more'), false);
+  });
+
+  it('keeps Projects inactive on the Documents & rules hub', () => {
+    assert.equal(isNavActive('/documents', PROJECTS), false);
+    assert.equal(isNavActive('/documents', MORE), true);
+    assert.equal(isNavActive('/documents/doc_1', MORE), true);
   });
 });

@@ -29,6 +29,44 @@ export const MAX_AGENT_ROLES = 50;
 export const DEFAULT_AGENT_CAPACITY = 3;
 /** Upper bound for `capacity`. */
 export const MAX_AGENT_CAPACITY = 1000;
+/** How many in-progress tasks Platforms and Map show under each agent (#291). */
+export const AGENT_LIST_CURRENT_TASKS = 3;
+
+export type AgentCurrentTask = { id: string; title: string };
+export type AgentListActivity = { last_activity_at: string | null; current_tasks: AgentCurrentTask[] };
+
+/**
+ * Last recorded activity and current in-progress tasks for agent list rows, derived from `event`
+ * and `task` (no new table). Activity is max(`event.at`) where `event.agent` matches the slug;
+ * current tasks are `in_progress` rows claimed by that agent (`claimed_agent`), newest first.
+ */
+export function agentListActivity(db: DB, memberId: string, slugs: string[]): Map<string, AgentListActivity> {
+  const out = new Map(slugs.map((slug) => [slug, { last_activity_at: null as string | null, current_tasks: [] as AgentCurrentTask[] }]));
+  if (!slugs.length) return out;
+  const placeholders = slugs.map(() => '?').join(',');
+  for (const row of all<{ agent: string; at: string }>(
+    db,
+    `SELECT agent, max(at) AS at FROM event WHERE member_id = ? AND agent IN (${placeholders}) GROUP BY agent`,
+    memberId,
+    ...slugs,
+  )) {
+    const cur = out.get(row.agent);
+    if (cur) cur.last_activity_at = row.at;
+  }
+  for (const row of all<{ claimed_agent: string; id: string; title: string }>(
+    db,
+    `SELECT claimed_agent, id, title FROM task
+     WHERE member_id = ? AND archived_at IS NULL AND status = 'in_progress' AND claimed_agent IN (${placeholders})
+     ORDER BY updated_at DESC, id DESC`,
+    memberId,
+    ...slugs,
+  )) {
+    const cur = out.get(row.claimed_agent);
+    if (!cur || cur.current_tasks.length >= AGENT_LIST_CURRENT_TASKS) continue;
+    cur.current_tasks.push({ id: row.id, title: row.title });
+  }
+  return out;
+}
 
 export function findAgent(db: DB, memberId: string, ref: string): AgentRow | undefined {
   return get<AgentRow>(db, 'SELECT * FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)', memberId, ref, ref);
@@ -86,7 +124,12 @@ function parseCapacity(value: unknown): number {
 }
 
 export function listAgents(db: DB, memberId: string) {
-  return all<AgentRow>(db, 'SELECT * FROM agent WHERE member_id = ? ORDER BY name, slug', memberId).map((a) => agentView(db, a));
+  const rows = all<AgentRow>(db, 'SELECT * FROM agent WHERE member_id = ? ORDER BY name, slug', memberId);
+  const activity = agentListActivity(db, memberId, rows.map((a) => a.slug));
+  return rows.map((a) => {
+    const extra = activity.get(a.slug)!;
+    return { ...agentView(db, a), last_activity_at: extra.last_activity_at, current_tasks: extra.current_tasks };
+  });
 }
 
 /** The compact list `start` returns: who runs where and which roles they may take. Revoked platforms are left out. */
