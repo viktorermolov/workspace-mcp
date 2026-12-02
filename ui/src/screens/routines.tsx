@@ -102,13 +102,13 @@ function RoutineForm({ initial, roles, projects, agents, busy, onSave }: {
   const [status, setStatus] = useState<RoutineStatus>(initial?.status ?? 'enabled');
   const [project, setProject] = useState(initial?.project ?? '');
   const [agent, setAgent] = useState(initial?.agent ?? '');
-  const [timeout, setTimeout] = useState(initial?.timeout_seconds != null ? String(initial.timeout_seconds) : '');
+  const [timeoutSeconds, setTimeoutSeconds] = useState(initial?.timeout_seconds != null ? String(initial.timeout_seconds) : '');
   const [retries, setRetries] = useState(initial?.retries != null ? String(initial.retries) : '');
   const [nextRun, setNextRun] = useState(initial?.next_run_at ?? '');
   const field = (setter: (value: string) => void) => (e: Event) => setter((e.currentTarget as HTMLInputElement).value);
   const save = (e: Event) => {
     e.preventDefault();
-    const timeoutValue = timeout.trim() === '' ? null : Number(timeout);
+    const timeoutValue = timeoutSeconds.trim() === '' ? null : Number(timeoutSeconds);
     const retriesValue = retries.trim() === '' ? null : Number(retries);
     onSave({
       name: name.trim(),
@@ -159,7 +159,7 @@ function RoutineForm({ initial, roles, projects, agents, busy, onSave }: {
           {agents.map((a) => <option key={a.slug} value={a.slug}>{a.name}</option>)}
         </select>
       </Field>
-      <Field label="Timeout (seconds)"><input inputMode="numeric" value={timeout} onInput={field(setTimeout)} placeholder="Optional" /></Field>
+      <Field label="Timeout (seconds)"><input inputMode="numeric" value={timeoutSeconds} onInput={field(setTimeoutSeconds)} placeholder="Optional" /></Field>
       <Field label="Retries"><input inputMode="numeric" value={retries} onInput={field(setRetries)} placeholder="Optional" /></Field>
       <div class="row"><Button type="submit" kind="primary" busy={busy}>{initial ? 'Save routine' : 'Create routine'}</Button></div>
     </form>
