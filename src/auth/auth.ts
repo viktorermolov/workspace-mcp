@@ -13,6 +13,7 @@ import { recordEvent } from '../domain/core.ts';
 import { ownerMember } from '../domain/entities.ts';
 import { errMessage, log } from '../util/log.ts';
 import { recordDiag } from './diagnostics.ts';
+import { createMemoryRateLimitStorage } from './rate-limit-storage.ts';
 import { completeRegistration, resolveRegistrationUser } from './setup.ts';
 
 export const AUTH_BASE_PATH = '/api/auth';
@@ -75,7 +76,8 @@ export function createAuth({ config, db, cimdFetch }: AuthDeps) {
     },
     rateLimit: {
       enabled: true,
-      storage: 'memory',
+      // Per-instance store: better-auth's default memory backend is process-global.
+      customStorage: createMemoryRateLimitStorage(),
       window: 60,
       max: 120,
       customRules: {
