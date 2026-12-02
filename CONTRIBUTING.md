@@ -118,7 +118,7 @@ Use the issue forms when they apply. A documentation issue must include a `file:
 ### When work is taken
 
 - `priority: critical` — immediately, and it goes into a fast release
-- `priority: normal` — in the next planned release (every 1–2 weeks)
+- `priority: normal` — Goes into the scope of an upcoming release
 - `priority: low` — when possible
 
 ### Closing an issue
