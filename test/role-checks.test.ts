@@ -71,6 +71,7 @@ describe('role checks on writes', () => {
         [22, 'role-bindings'],
         [23, 'connection-role-observation-facts'],
         [24, 'closed-task-inbox-notices'],
+        [25, 'task-github-issue-link'],
       ],
     );
   });

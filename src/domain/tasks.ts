@@ -23,6 +23,9 @@ export interface TaskRow {
   due_date: string | null;
   result: string;
   blocking_reason: string;
+  github_issue_repo: string | null;
+  github_issue_number: number | null;
+  github_issue_url: string | null;
   claimed_by: string | null;
   claimed_role: string | null;
   /** The one agent this task is addressed to, besides its role (null: any agent with the role). */
@@ -64,6 +67,27 @@ export function taskSummary(db: DB, t: TaskRow) {
   };
 }
 
+export interface GithubIssueLink {
+  repo: string | null;
+  number: number | null;
+  url: string | null;
+}
+
+/** The structured issue the agent recorded. Description text is never copied into it. */
+export function taskIssueLink(t: Pick<TaskRow, 'github_issue_repo' | 'github_issue_number' | 'github_issue_url'>): GithubIssueLink | null {
+  if (!t.github_issue_repo && t.github_issue_number == null && !t.github_issue_url) return null;
+  return { repo: t.github_issue_repo, number: t.github_issue_number, url: t.github_issue_url };
+}
+
+/** Compact task row for start and search: the board facts plus blocker and issue link. */
+export function taskListFacts(db: DB, t: TaskRow) {
+  return {
+    ...taskSummary(db, t),
+    blocking_reason: t.blocking_reason,
+    github_issue: taskIssueLink(t),
+  };
+}
+
 export function taskView(db: DB, t: TaskRow, opts: { comments?: boolean; commentsBefore?: string } = {}) {
   const deps = all<{ depends_on_id: string; title: string; status: string }>(
     db,
@@ -78,6 +102,7 @@ export function taskView(db: DB, t: TaskRow, opts: { comments?: boolean; comment
     description: t.description,
     result: t.result,
     blocking_reason: t.blocking_reason,
+    github_issue: taskIssueLink(t),
     claimed_by: t.claimed_by ? { connection: conn ?? t.claimed_by, role: t.claimed_role, ...(t.claimed_agent ? { agent: t.claimed_agent } : {}) } : null,
     created_by: t.created_by_kind === 'owner' ? 'owner' : { role: t.created_by_role },
     depends_on: deps.slice(0, 100).map((d) => ({ id: d.depends_on_id, title: d.title, status: d.status })),
@@ -166,7 +191,7 @@ function assertNoDependencyCycle(db: DB, taskId: string, dependsOn: string): voi
 }
 
 export function indexTask(db: DB, t: TaskRow): void {
-  indexEntity(db, t.member_id, 'task', t.id, t.title, `${t.description}\n${t.result}\n${t.blocking_reason}`);
+  indexEntity(db, t.member_id, 'task', t.id, t.title, `${t.description}\n${t.result}\n${t.blocking_reason}\n${t.github_issue_url ?? ''}`);
 }
 
 function validDate(d: string | null | undefined): void {
@@ -194,7 +219,45 @@ export interface SaveTaskInput {
   due_date?: string | null;
   result?: string;
   blocking_reason?: string;
+  /** Replaces the structured issue link. Null clears it. Omitted leaves it unchanged. */
+  github_issue?: { repo?: string | null; number?: number | null; url?: string | null } | null;
   idempotency_key?: string;
+}
+
+const GITHUB_ISSUE_PATH = /^\/([^/]+)\/([^/]+)\/issues\/(\d+)\/?$/;
+
+/** Accepts the link the agent set. Does not read GitHub or the task description. */
+export function normalizeGithubIssue(input: SaveTaskInput['github_issue']): GithubIssueLink | undefined {
+  if (input === undefined) return undefined;
+  if (input === null) return { repo: null, number: null, url: null };
+  let repo = input.repo?.trim() ? input.repo.trim() : null;
+  let number = input.number ?? null;
+  let url = input.url?.trim() ? input.url.trim() : null;
+  if (repo && !/^[\w.-]+\/[\w.-]+$/.test(repo)) throw invalid('github_issue.repo must be owner/name');
+  if (number != null && (!Number.isSafeInteger(number) || number < 1)) throw invalid('github_issue.number must be a positive integer');
+  if (url) {
+    checkLen('github_issue.url', url, LIMITS.shortText);
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      throw invalid('github_issue.url must be an http(s) URL');
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw invalid('github_issue.url must be an http(s) URL');
+    const host = parsed.hostname === 'www.github.com' ? 'github.com' : parsed.hostname;
+    const match = host === 'github.com' ? GITHUB_ISSUE_PATH.exec(parsed.pathname) : null;
+    if (match) {
+      const fromUrl = { repo: `${match[1]}/${match[2]}`, number: Number(match[3]) };
+      if (repo && repo !== fromUrl.repo) throw invalid('github_issue.repo does not match the issue URL');
+      if (number != null && number !== fromUrl.number) throw invalid('github_issue.number does not match the issue URL');
+      repo ??= fromUrl.repo;
+      number ??= fromUrl.number;
+      url = `https://github.com/${fromUrl.repo}/issues/${fromUrl.number}`;
+    }
+  }
+  if (!url && repo && number != null) url = `https://github.com/${repo}/issues/${number}`;
+  if (!repo && number == null && !url) return { repo: null, number: null, url: null };
+  return { repo, number, url };
 }
 
 function emitDependentsUnblocked(db: DB, actor: Actor, finishedId: string): void {
@@ -219,6 +282,7 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
   checkLen('description', input.description, LIMITS.text);
   checkLen('result', input.result, LIMITS.text);
   checkLen('blocking_reason', input.blocking_reason, LIMITS.shortText);
+  const issue = normalizeGithubIssue(input.github_issue);
   validDate(input.due_date);
   if (input.status && !TASK_STATUSES.includes(input.status)) throw invalid(`status must be one of ${TASK_STATUSES.join(', ')}`);
   if (input.priority && !PRIORITIES.includes(input.priority)) throw invalid(`priority must be one of ${PRIORITIES.join(', ')}`);
@@ -245,8 +309,9 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
         run(
           db,
           `INSERT INTO task (id, member_id, title, description, status, role_id, project_id, agent_id, parent_id, priority, due_date, result, blocking_reason,
+             github_issue_repo, github_issue_number, github_issue_url,
              created_by_kind, created_by_connection, created_by_role, rev, created_at, updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
           id,
           actor.memberId,
           input.title.trim(),
@@ -260,6 +325,9 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
           input.due_date ?? null,
           input.result ?? '',
           input.blocking_reason ?? '',
+          issue?.repo ?? null,
+          issue?.number ?? null,
+          issue?.url ?? null,
           actor.kind,
           actor.connectionId ?? null,
           actor.role ?? null,
@@ -287,7 +355,7 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
 
     const t = requireTask(db, actor.memberId, input.id);
     // A coordinator role may change who a task is addressed to on any task, and only that (#148).
-    const others = [input.title, input.description, input.status, input.role, input.project, input.parent_id, input.depends_on, input.priority, input.due_date, input.result, input.blocking_reason];
+    const others = [input.title, input.description, input.status, input.role, input.project, input.parent_id, input.depends_on, input.priority, input.due_date, input.result, input.blocking_reason, input.github_issue];
     const routingOnly = input.for_agent !== undefined && others.every((v) => v === undefined);
     if (!(routingOnly && actorRoutesTasks(db, actor))) assertCanEdit(db, actor, t.role_id, { what: 'task' });
     checkRev('task', t.id, t.rev, input.rev);
@@ -344,6 +412,11 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
     setField('due_date', input.due_date);
     setField('result', input.result);
     setField('blocking_reason', input.blocking_reason);
+    if (issue) {
+      setField('github_issue_repo', issue.repo);
+      setField('github_issue_number', issue.number);
+      setField('github_issue_url', issue.url);
+    }
     const newStatus = input.status ?? t.status;
     if (newStatus === 'blocked' && !(input.blocking_reason ?? t.blocking_reason)) throw invalid('blocking_reason is required when status is blocked');
     const addressChanged = agentId !== undefined && agentId !== t.agent_id;

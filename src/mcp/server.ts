@@ -505,7 +505,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     'save_task',
     {
       title: 'Create or update a task',
-      description: 'Create (omit id) or update (id + rev) a task: status, role, project, parent, dependencies, priority, due date, result, blocking reason. Use claim_task to take an open task.',
+      description: 'Create (omit id) or update (id + rev) a task: status, role, project, parent, dependencies, priority, due date, result, blocking reason, and an optional GitHub issue link. The link is not copied from the description. Use claim_task to take an open task. This does not write to GitHub.',
       inputSchema: z.object({
         id: id.optional(),
         rev: rev.optional(),
@@ -521,6 +521,11 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
         result: z.string().max(LIMITS.text).optional(),
         blocking_reason: z.string().max(LIMITS.shortText).optional(),
+        github_issue: z.object({
+          repo: z.string().max(200).nullable().optional().describe('owner/name. Filled from a github.com issue URL when omitted.'),
+          number: z.number().int().positive().nullable().optional(),
+          url: z.string().max(LIMITS.shortText).nullable().optional().describe('Issue URL the agent sets. A github.com /issues/N URL also supplies repo and number.'),
+        }).strict().nullable().optional().describe('Structured GitHub issue link. Null clears it. Omitted leaves it unchanged. Not inferred from description, and nothing is written to GitHub.'),
         claimed_role: z.string().max(200).optional(), agent: agentArg,
         idempotency_key: idem.optional(),
       }),
