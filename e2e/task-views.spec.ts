@@ -13,7 +13,7 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
     const emptyCopy = 'No tasks yet. Tasks you or a connected agent create appear here. Use New task, or ask a connected agent to add one.';
     await page.goto(server.base + '/tasks');
     await expect(page.getByText(emptyCopy)).toBeVisible();
-    await expect(page.getByText('No tasks match these filters.')).toHaveCount(0);
+    await expect(page.getByText('No tasks match these filters. Change or clear the filters, or use New task.')).toHaveCount(0);
     const listStatus = page.getByRole('combobox', { name: 'Status', exact: true });
     await expect(listStatus.locator('option[value="active"]')).toHaveText('Open and in progress (0)');
     if (!desktop) expect((await listStatus.boundingBox())!.width).toBeGreaterThanOrEqual(300);
@@ -40,7 +40,7 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
     );
     await expect(page.getByText(emptyCopy)).toHaveCount(0);
     await listStatus.selectOption('cancelled');
-    await expect(page.getByText('No tasks match these filters.')).toBeVisible();
+    await expect(page.getByText('No tasks match these filters. Change or clear the filters, or use New task.')).toBeVisible();
     // Clear the status query so Kanban still defaults to all statuses.
     await page.goto(server.base + '/tasks');
     await expect(listStatus.locator('option[value="active"]')).toHaveText(
@@ -315,7 +315,7 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
       await expect(page.getByRole('link', { name: /Task of archived role/ })).toHaveCount(0);
       await agents.selectOption({ label: 'Ben' });
       await expect(capWarning).toHaveCount(0);
-      await expect(page.getByText('No tasks match these filters.')).toBeVisible();
+      await expect(page.getByText('No tasks match these filters. Change or clear the filters, or use New task.')).toBeVisible();
     });
     await test.step('mobile list action clears the last row and priority is readable in both themes', async () => {
       const project = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Mobile list project', slug: 'mobile-list' } });

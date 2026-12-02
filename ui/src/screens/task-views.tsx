@@ -162,7 +162,7 @@ export function DependencyGraph({ tasks, edges, selectedId, selectTask }: {
     return { graph, before, after };
   }, [tasks, edges]);
   const current = graph.graph.get(selectedId) ?? tasks.find((task) => graph.before.has(task.id) || graph.after.has(task.id)) ?? tasks[0];
-  if (!current) return <Empty>No tasks match these filters.</Empty>;
+  if (!current) return <Empty>No tasks match these filters. Change or clear the filters, or use New task.</Empty>;
   const sides = (key: string, title: string, nodes: GraphNode[]) => (
     <section class={`task-graph-side task-graph-${key}`} aria-label={title}>
       <h2>{title}</h2>
