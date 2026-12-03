@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { QA_CONTEXT, isReleasePR, qaPass } from '../scripts/release-qa.ts';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 const sha = 'a'.repeat(40);
 const other = 'b'.repeat(40);
@@ -86,4 +89,14 @@ esac
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('notify workflow uses pull_request and checks out the base SHA, never pull_request_target', () => {
+  const workflow = readFileSync(join(root, '.github', 'workflows', 'release-qa.yml'), 'utf8');
+  assert.match(workflow, /^on:\n {2}pull_request:\n {4}branches: \[master\]$/m);
+  assert.match(workflow, /types: \[opened, reopened, ready_for_review\]/);
+  assert.doesNotMatch(workflow, /^ {2}pull_request_target:/m);
+  assert.match(workflow, /ref: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
+  assert.match(workflow, /persist-credentials: false/);
+  assert.match(workflow, /run: node scripts\/release-qa\.ts notify "\$PR" "\$ACTION"/);
 });
