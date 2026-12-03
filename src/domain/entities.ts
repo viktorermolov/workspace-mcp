@@ -1112,6 +1112,8 @@ export function purge(db: DB, actor: Actor, type: ArchivableType, ref: string) {
         run(db, 'UPDATE github_repo SET default_role_id = NULL WHERE default_role_id = ?', id);
         run(db, 'DELETE FROM github_repo_assigner WHERE role_id = ?', id);
         run(db, 'UPDATE project SET owner_role_id = NULL WHERE owner_role_id = ?', id);
+        // Tasks may name this role as reviewer; clear the binding so purge is not blocked by FK.
+        run(db, 'UPDATE task SET reviewer_role_id = NULL WHERE reviewer_role_id = ?', id);
         purgeReviewData(db, 'role', id);
         run(db, "DELETE FROM version WHERE entity_type = 'role' AND entity_id = ?", id);
         run(db, 'DELETE FROM role WHERE id = ?', id);

@@ -205,6 +205,39 @@ describe('task short number, reviewer, progress, checklist-as-subtasks, and Mine
     );
   });
 
+  it('clears task.reviewer_role_id when a reviewer-only role is purged (#394)', async () => {
+    const doomed = await owner.json<{ id: string }>('/api/owner/roles', {
+      json: { name: 'Doomed Reviewer', slug: 'doomed-qa' },
+    });
+    const task = await call<Task>(agent, 'save_task', {
+      title: 'Owned by builder, reviewed by doomed-qa',
+      role: 'builder',
+      reviewer: 'doomed-qa',
+      claimed_role: 'builder',
+      agent: 'ada',
+    });
+    assert.equal(task.reviewer, 'doomed-qa');
+    assert.equal(
+      get<{ reviewer_role_id: string | null }>(env.svc.db, 'SELECT reviewer_role_id FROM task WHERE id = ?', task.id)!
+        .reviewer_role_id,
+      doomed.id,
+    );
+
+    await owner.json('/api/owner/archive', { json: { type: 'role', id: doomed.id } });
+    const purged = await owner.json<{ deleted: boolean }>('/api/owner/purge', {
+      json: { type: 'role', id: doomed.id },
+    });
+    assert.equal(purged.deleted, true);
+    assert.equal(
+      get<{ reviewer_role_id: string | null }>(env.svc.db, 'SELECT reviewer_role_id FROM task WHERE id = ?', task.id)!
+        .reviewer_role_id,
+      null,
+    );
+    const after = await call<Task>(agent, 'get', { type: 'task', id: task.id });
+    assert.equal(after.reviewer, null);
+    assert.deepEqual(all(env.svc.db, 'PRAGMA foreign_key_check'), []);
+  });
+
   it('denies reviewer and for_owner edits from a role that cannot edit the task', async () => {
     await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'enforce', override: true } });
     try {
