@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows [Kee
 
 Unreleased changes are recorded as fragments in `changelog.d/` and assembled into a version section at release.
 
+## [0.13.0] - 2026-12-03
+
+### Added
+
+- Routines store last-run status (ok/failed), next run time, optional project/agent/timeout/retries, and a run history; Overview and Routines show Errors and Upcoming when those counts are non-zero. (#293)
+- Tasks get a short project number (`#CS-12`), an optional reviewer role, owner Mine flag, and progress from subtasks (checklist = subtasks). (#294)
+- Agents have a capacity (default 3), a derived status (`active` / `partially_busy`), and load % (`in_progress / capacity`) on the owner API, MCP, agent list and agent page. (#295)
+- Documents & rules hub at `/documents` lists working rules, role instructions and documents with All / Documents / Rules / Instructions filters and an include-archived option. (#357)
+
+### Changed
+
+- The activity log at `/log` is a day-grouped vertical timeline with category and actor filters; Approvals at `/changes` is unchanged. (#358)
+- Primary navigation restores Team map: desktop sidebar order Overview / Tasks / Projects / Team map / Routines / Changes, and mobile tabs Overview / Tasks / Team map / Changes / More (with Routines first under More). (#377)
+
+### Fixed
+
+- Owners can find and restore archived routines and see their external IDs in the routine details.
+- Platforms and Map show each agent's last activity and up to three current in-progress tasks. Agents with no recorded activity show "no activity yet".
+- Approvals Reviews empty states (Waiting and other filters) and Overview “Needs your attention” at zero counts explain how the owner starts a review from a document in Projects and documents (`/projects`), and that agents can only reply.
+- Passkey registration rate limits are kept per auth instance, so in-process tests no longer share one process-wide budget and trip `429 Too many requests` after about ten owner registrations.
+- `/tasks` shows a true empty-state message when there are no tasks, counts only open and in-progress under "Open and in progress (N)", and keeps that label readable at 375 px. (#366)
+- `/agents` empty state explains that agents appear once a platform is connected, and links to Platforms (`/connections`). (#367)
+- `/tasks` filtered empty and `/agents` empty states give a next step; Overview “Open tasks” counts only open and in-progress tasks, matching the `/tasks` default view. (#386)
+- Permanently deleting a role clears `task.reviewer_role_id` references, so purge no longer fails with a foreign-key error when the role was only a task reviewer. (#394)
+- Dark theme Upcoming routine tiles use `--accent-ink` so text contrast meets WCAG AA (was 2.14:1 on `--accent-soft`). (#397)
+
 ## [0.12.1] - 2026-12-02
 
 ### Fixed
