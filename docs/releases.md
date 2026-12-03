@@ -90,7 +90,7 @@ it does not list a public remote or submit the package to any directory.
 
 The release PR review and permission to merge are separate from permission to publish. The
 workflow requires a successful commit status with context `workspace-mcp/release-qa` before
-building, before tagging the image, and again before creating the git tag and GitHub Release.
+building, before tagging the image, and again before creating the draft GitHub Release.
 A green CI run is not a PASS. QA does not write that status. QA's GitHub app can read statuses
 and posts the verdict as a pull request comment. A workflow on the default branch reads that
 comment and writes the status with the workflow token.
@@ -151,7 +151,7 @@ same head or merge commit records failure, and the latest status in the context 
    A failure, or a success on any other SHA, does not dispatch either.
 3. The dispatched release run, and any re-run, authorizes `GITHUB_SHA`, the master head.
    Re-run it on that commit if a release started before the status existed.
-   Do not merge other PRs until the release is published. A later commit with a different tree
+   Do not merge other PRs until the release workflow has created the draft Release. A later commit with a different tree
    requires its own PASS comment.
 
 ### Expedited hotfix QA
