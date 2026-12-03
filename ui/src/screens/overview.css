@@ -107,7 +107,7 @@
 
 .overview-routine-tiles {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
   gap: .55rem;
 }
 .overview-routine-tiles a {
@@ -125,6 +125,8 @@
 .overview-routine-tiles strong { font-variant-numeric: tabular-nums; font-size: 1.2rem; }
 .overview-routine-active { color: var(--success-ink, var(--overview-success-ink)); background: var(--success-soft); }
 .overview-routine-paused { color: var(--warn); background: var(--warn-soft); }
+.overview-routine-errors { color: var(--danger); background: var(--danger-soft, color-mix(in srgb, var(--danger) 14%, transparent)); }
+.overview-routine-upcoming { color: var(--accent-ink); background: var(--accent-soft); }
 .overview-tool .overview-chevron { display: none; }
 .overview-chevron { color: var(--muted); font-size: 1.25rem; line-height: 1; }
 

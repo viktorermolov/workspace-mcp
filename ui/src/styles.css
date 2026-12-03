@@ -225,6 +225,9 @@ code.big {
   text-decoration: none;
   min-height: 56px;
 }
+.tabbar a > span {
+  white-space: nowrap;
+}
 .tabbar a.on {
   color: var(--tab-active-text);
   background: var(--nav-active-bg);
@@ -512,6 +515,35 @@ code.big {
 }
 .platform-agent {
   font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.platform-agent-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+.platform-agent-block .platform-roles {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.agent-list-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.agent-current-tasks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.agent-current-tasks li {
+  padding: 0;
+  border: 0;
+  font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
 .platform-roles {
@@ -1022,9 +1054,8 @@ fieldset .row select {
   min-width: 0;
 }
 
-/* ---------- changes and log ---------- */
-.changes,
-.log {
+/* ---------- changes ---------- */
+.changes {
   list-style: none;
   padding: 0;
   margin: 8px 0;
@@ -1084,21 +1115,6 @@ fieldset .row select {
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
-}
-.log li {
-  border-bottom: 1px solid var(--border);
-  padding: 10px 0;
-}
-.log-main {
-  overflow-wrap: anywhere;
-}
-.log details > summary {
-  min-height: 44px;
-  padding-block: 12px;
-  cursor: pointer;
-}
-.log details code {
-  overflow-wrap: anywhere;
 }
 .table-wrap {
   overflow-x: auto;

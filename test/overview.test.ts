@@ -19,6 +19,8 @@ test('owner overview counts current work and attention from the existing domain 
   const role = await create('roles', { name: 'Development', slug: 'development', instruction: 'Ship.' });
   const project = await create('projects', { name: 'Atlas', slug: 'atlas' });
   await create('tasks', { title: 'Open', project: project.id });
+  await create('tasks', { title: 'In progress', project: project.id, status: 'in_progress' });
+  await create('tasks', { title: 'Blocked', project: project.id, status: 'blocked', blocking_reason: 'Waiting on design.' });
   await create('tasks', { title: 'Review', project: project.id, status: 'in_review' });
   await create('tasks', { title: 'Done', project: project.id, status: 'done' });
   await create('tasks', { title: 'Cancelled', project: project.id, status: 'cancelled' });
@@ -37,13 +39,21 @@ test('owner overview counts current work and attention from the existing domain 
   const { member_id: memberId } = await browser.json('/api/owner/me');
   tx(env.svc.db, () => recordEvent(env.svc.db, { kind: 'system', memberId }, 'system', null, 'test.completed', 'Sample system change'));
   const view = await browser.json(endpoint);
+  // Open tasks tile matches /tasks default (open + in_progress); blocked and in_review do not count (#386).
   assert.deepEqual(view.totals, { projects: 1, roles: 1, agents: 0, open_tasks: 2, routines: 2 });
-  assert.deepEqual(view.statuses, { open: 1, in_progress: 0, blocked: 0, in_review: 1, done: 1, cancelled: 1 });
-  assert.deepEqual(view.projects, [{ id: project.id, name: 'Atlas', open: 2, done: 1 }]);
-  assert.deepEqual(view.routines, { enabled: 1, paused: 1, recent_runs: [
-    { id: routine.id, name: 'Daily build', last_run_at: lastRun },
-    { id: paused.id, name: 'Paused', last_run_at: pausedRun },
-  ] });
+  assert.deepEqual(view.statuses, { open: 1, in_progress: 1, blocked: 1, in_review: 1, done: 1, cancelled: 1 });
+  assert.deepEqual(view.projects, [{ id: project.id, name: 'Atlas', open: 4, done: 1 }]);
+  assert.deepEqual(view.routines, {
+    enabled: 1,
+    paused: 1,
+    errors: 0,
+    upcoming: 0,
+    recent_runs: [
+      { id: routine.id, name: 'Daily build', last_run_at: lastRun, last_run_status: 'ok' },
+      { id: paused.id, name: 'Paused', last_run_at: pausedRun, last_run_status: 'ok' },
+    ],
+    upcoming_runs: [],
+  });
   const counts = await browser.json('/api/owner/reviews/counts');
   const changes = await browser.json('/api/owner/changes');
   assert.equal(view.attention.reviews, counts.open + counts.answered);

@@ -9,6 +9,15 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
   const server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
   try {
     const owner = (await registerOwner(server)).browser;
+    await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
+    const emptyCopy = 'No tasks yet. Tasks you or a connected agent create appear here. Use New task, or ask a connected agent to add one.';
+    await page.goto(server.base + '/tasks');
+    await expect(page.getByText(emptyCopy)).toBeVisible();
+    await expect(page.getByText('No tasks match these filters. Change or clear the filters, or use New task.')).toHaveCount(0);
+    const listStatus = page.getByRole('combobox', { name: 'Status', exact: true });
+    await expect(listStatus.locator('option[value="active"]')).toHaveText('Open and in progress (0)');
+    if (!desktop) expect((await listStatus.boundingBox())!.width).toBeGreaterThanOrEqual(300);
+
     await owner.json('/api/owner/roles', { json: { name: 'Design', slug: 'design' } });
     const engineering = await owner.json<{ id: string; slug: string }>('/api/owner/roles', { json: { name: 'Engineering', slug: 'engineering' } });
     const create = (json: Record<string, unknown>) => owner.json<{ id: string; rev: number }>('/api/owner/tasks', { json });
@@ -23,9 +32,20 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
       for (let i = 0; i < 55; i++) await create({ title: `Synthetic open task ${i + 1}`, role: 'engineering' });
       await create({ title: 'Blocked demo task', role: 'engineering', status: 'blocked', blocking_reason: 'Waiting for a sample.' });
     }
-    await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
 
     await page.goto(server.base + '/tasks');
+    // Default "Open and in progress" counts only open + in_progress (#366).
+    await expect(listStatus.locator('option[value="active"]')).toHaveText(
+      desktop ? 'Open and in progress (5)' : 'Open and in progress (57)',
+    );
+    await expect(page.getByText(emptyCopy)).toHaveCount(0);
+    await listStatus.selectOption('cancelled');
+    await expect(page.getByText('No tasks match these filters. Change or clear the filters, or use New task.')).toBeVisible();
+    // Clear the status query so Kanban still defaults to all statuses.
+    await page.goto(server.base + '/tasks');
+    await expect(listStatus.locator('option[value="active"]')).toHaveText(
+      desktop ? 'Open and in progress (5)' : 'Open and in progress (57)',
+    );
     await page.getByRole('button', { name: 'Kanban', exact: true }).click();
     await expect(page).toHaveURL(/view=kanban/);
     const lanes = page.getByRole('region', { name: 'Kanban board' });
@@ -185,7 +205,7 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
       const facts = page.locator('.task-detail-facts');
       const tabs = page.getByRole('navigation', { name: 'Task view' });
       const actions = page.locator('.task-detail-actions');
-      await expect(facts.locator('dt')).toHaveText(['Status', 'Role', 'Claimed by', 'Project', 'Priority', 'Created', 'Updated']);
+      await expect(facts.locator('dt')).toHaveText(['Status', 'Role', 'Claimed by', 'Project', 'Priority', 'Progress', 'Created', 'Updated']);
       await expect(facts.getByRole('link', { name: '@engineering' })).toHaveAttribute('href', '/roles/engineering');
       await expect(facts.getByText('Assignee', { exact: true })).toHaveCount(0);
       await expect(facts.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/projects/dashboard');
@@ -207,6 +227,7 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
         })).toBeGreaterThanOrEqual(4.5);
       }
       await expect(tabs.getByRole('link', { name: 'Details', exact: true })).toHaveAttribute('aria-current', 'page');
+      await expect(tabs.getByRole('link', { name: /^Checklist/ })).toBeVisible();
       for (const target of await tabs.getByRole('link').or(actions.getByRole('button')).or(actions.getByRole('link')).all()) {
         expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44);
       }
@@ -226,7 +247,9 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
       await expect(page.getByText('Bea · Sample platform as @engineering')).toBeVisible();
       await expect(page.locator('dd').filter({ hasText: /by you/ })).toBeVisible();
       await expect(page.getByText(/^Waits for:/)).toContainText('2 more');
+      await tabs.getByRole('link', { name: /^Checklist/ }).click();
       await expect(page.getByText('2 more subtasks')).toBeVisible();
+      await page.goto(server.base + '/tasks/' + focus.id);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
       await owner.json('/api/owner/archive', { json: { type: 'task', id: focus.id } });
@@ -292,7 +315,7 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
       await expect(page.getByRole('link', { name: /Task of archived role/ })).toHaveCount(0);
       await agents.selectOption({ label: 'Ben' });
       await expect(capWarning).toHaveCount(0);
-      await expect(page.getByText('No tasks match these filters.')).toBeVisible();
+      await expect(page.getByText('No tasks match these filters. Change or clear the filters, or use New task.')).toBeVisible();
     });
     await test.step('mobile list action clears the last row and priority is readable in both themes', async () => {
       const project = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Mobile list project', slug: 'mobile-list' } });

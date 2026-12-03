@@ -1,0 +1,189 @@
+/* Activity log timeline (#358). Day-grouped rail; no per-type icons. */
+
+.log-filters select {
+  min-height: 44px;
+  font-size: 16px;
+}
+
+.log-day {
+  margin: 0 0 16px;
+}
+
+.log-day > h2 {
+  margin: 16px 0 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.log-day:first-of-type > h2 {
+  margin-top: 0;
+}
+
+.log {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.log-event {
+  display: grid;
+  grid-template-columns: 3.25rem 1.25rem minmax(0, 1fr);
+  column-gap: 0.55rem;
+  align-items: start;
+  padding: 10px 0;
+  border-bottom: none;
+}
+
+@media (min-width: 640px) {
+  .log-event {
+    grid-template-columns: 4rem 1.25rem minmax(0, 1fr);
+  }
+}
+
+.log-time {
+  width: 3.25rem;
+  flex: none;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum';
+  color: var(--muted);
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+@media (min-width: 640px) {
+  .log-time {
+    width: 4rem;
+  }
+}
+
+.log-rail {
+  position: relative;
+  width: 1.25rem;
+  min-height: 1.25rem;
+  justify-self: center;
+}
+
+.log-node {
+  position: absolute;
+  top: 0.2rem;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent-ink);
+  box-shadow: 0 0 0 2px var(--bg);
+  transform: translateX(-50%);
+  z-index: 1;
+}
+
+/* Continuous rail within a day: connect this node to the next, not above first or below last. */
+.log-event:not(:last-child) .log-rail::after {
+  content: '';
+  position: absolute;
+  top: calc(0.2rem + 5px);
+  bottom: -10px;
+  left: 50%;
+  width: 2px;
+  background: var(--border);
+  transform: translateX(-50%);
+}
+
+.log-body {
+  min-width: 0;
+}
+
+.log-main {
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+  line-height: 1.35;
+}
+
+.log-main a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent-ink);
+  overflow-wrap: anywhere;
+}
+
+.log-meta {
+  margin-top: 0.15rem;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.log details > summary {
+  min-height: 44px;
+  padding-block: 12px;
+  cursor: pointer;
+}
+
+.log details code {
+  overflow-wrap: anywhere;
+}
+
+.log-more {
+  width: 100%;
+  margin-top: 0.75rem;
+}
+
+@media (min-width: 640px) {
+  .log-more {
+    width: auto;
+  }
+}
+
+.log-skeleton {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.5rem 0 1rem;
+}
+
+.log-skeleton-row {
+  display: grid;
+  grid-template-columns: 3rem 1.25rem minmax(0, 1fr);
+  column-gap: 0.55rem;
+  align-items: start;
+}
+
+.log-skeleton-row > span {
+  display: block;
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+
+.log-skeleton-time {
+  height: 0.875rem;
+  width: 3rem;
+  margin-top: 0.25rem;
+}
+
+.log-skeleton-node {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin: 0.25rem auto 0;
+  justify-self: center;
+}
+
+.log-skeleton-lines {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.log-skeleton-lines > span:first-child {
+  height: 1rem;
+  width: 72%;
+}
+
+.log-skeleton-lines > span:last-child {
+  height: 0.75rem;
+  width: 48%;
+}
+
+.log-error-actions {
+  margin-top: 0.75rem;
+}

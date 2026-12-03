@@ -93,7 +93,7 @@ test('Approvals preserves legacy review links and owner decisions across separat
     await expect(card).toHaveCount(0);
     await expect(segments.getByRole('link', { name: 'Waiting', exact: true })).toHaveAccessibleDescription('0 items');
 
-    await expect(page.getByText('Nothing needs a decision.')).toBeVisible();
+    await expect(page.getByText('Nothing is waiting for your decision.')).toBeVisible();
     await expect(changeSummary).toHaveCount(0);
     await changesTab.click();
     await expect(page.getByRole('heading', { name: 'Unreviewed changes' })).toBeVisible();
@@ -101,7 +101,7 @@ test('Approvals preserves legacy review links and owner decisions across separat
     await page.getByRole('button', { name: 'Mark all reviewed' }).click();
     await expect(page.getByText('Nothing new since your last review.')).toBeVisible();
     await reviewsTab.click();
-    await expect(page.getByText('Nothing needs a decision.')).toBeVisible();
+    await expect(page.getByText('Nothing is waiting for your decision.')).toBeVisible();
 
 
     await test.step('compact cards fit, actions are paired, and long comments can be expanded', async () => {

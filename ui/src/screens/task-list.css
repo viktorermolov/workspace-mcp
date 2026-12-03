@@ -14,7 +14,10 @@
 .task-state.state-blocked i { background: var(--warn); }
 .task-state.state-in_review i { background: var(--accent-ink, var(--accent)); }
 .task-list-fab.btn { display: none; }
+/* Status is first in .filters; keep "Open and in progress (N)" readable (#366). */
+.filters > select:first-of-type { flex: 1 1 14rem; min-width: min(100%, 14rem); }
 @media (max-width: 899px) {
+  .filters > select:first-of-type { flex: 1 1 100%; }
   .task-list-entry .task-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .task-new-desktop-only.btn { display: none; }
   .task-list-fab.btn {

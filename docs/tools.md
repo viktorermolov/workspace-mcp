@@ -50,6 +50,7 @@ Task statuses: `open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled
 | `archive` | write, idempotent | Archive or restore an item. |
 | `versions` | read | Version list, one version, or a line-by-line comparison. |
 | `rollback` | write | Restore an earlier version as a new version. |
+| `rollback_event` | write | Compensate a supported audit event without rewriting history. |
 | `checkpoint` | write | Record what was done, where work stopped, what is next. |
 | `set_issue_role` | write | Set or clear the local role label on a mirrored GitHub issue. |
 | `changes` | read | The change log, by cursor. |
@@ -112,9 +113,12 @@ Like `changes`, a page ends with `has_more` and `next_cursor`: while `has_more` 
 
 `summary` needs no arguments. It returns exact workspace totals and task counts by status,
 the same capped project and recent-run previews as the dashboard, open/answered review counts,
-and `workload.roles` / `workload.agents` keyed by slug. Missing workload keys mean zero.
-Open work follows the addressee; in-progress work follows the recorded claimant, or the
-addressee when no claimant is recorded. Archived tasks and routines are excluded.
+and `workload.roles` / `workload.agents` keyed by slug. Missing role workload keys mean zero.
+Every agent in the registry visibility set has a workload entry: `open`, `in_progress`,
+`capacity`, `status` (`active` when no in-progress work, `partially_busy` when any), and
+`load_pct` (`round(in_progress / capacity * 100)`). Open work follows the addressee;
+in-progress work follows the recorded claimant, or the addressee when no claimant is recorded.
+Archived tasks and routines are excluded.
 Agent totals and workload use active registry visibility, matching `search` with `types: ["agent"]`;
 optionally pass your confirmed coordinator `claimed_role` and `agent` for coordinator visibility.
 The tool is read-only, records no events, and never returns owner attention or connection details.
@@ -135,7 +139,9 @@ The instruction is versioned. Edits to instructions are highlighted to the owner
 
 ### `save_agent`
 
-Input: `id` and `rev` (omit `id` to create; both required to update), `name`, `slug` (optional on create; cannot be changed later), `platform` (an approved, non-revoked platform of this workspace; the connection id; required on create; an update is also refused if the agent's current platform is revoked), `roles` (optional; a full list of role slugs or ids, which replaces the agent's roles; omit on an update to leave them unchanged), `claimed_role`, `agent`, `idempotency_key` (required on create: a retry with the same key returns the same agent and does not create a duplicate).
+Input: `id` and `rev` (omit `id` to create; both required to update), `name`, `slug` (optional on create; cannot be changed later), `platform` (an approved, non-revoked platform of this workspace; the connection id; required on create; an update is also refused if the agent's current platform is revoked), `roles` (optional; a full list of role slugs or ids, which replaces the agent's roles; omit on an update to leave them unchanged), `capacity` (optional; integer 1–1000; how many in-progress tasks count as 100% load; defaults to 3 on create), `claimed_role`, `agent`, `idempotency_key` (required on create: a retry with the same key returns the same agent and does not create a duplicate).
+
+`get` with `type: "agent"` also returns `capacity`, `status`, `load_pct`, `open` and `in_progress` using the same rules as `summary` workload.
 
 Only a role marked as allowed to edit any item (the coordinator) may call this, or the owner in the dashboard. The coordinator check applies in warning mode as well as once enforcement is on: the claimed role must be on this connection's confirmed allow-list, and a named agent must be allowed to take it; otherwise the call is refused and nothing is written. Roles must be confirmed for that platform. A coordinator can change `routes_tasks` assignments but cannot add or remove `edit_any` assignments or move an agent holding `edit_any` to another platform. There are no separate `assign_role` or `remove_role` tools.
 
@@ -163,13 +169,13 @@ There is no MCP tool that deletes an agent. Permanent delete stays owner-only in
 
 ### `save_routine`
 
-Input: `id` and `rev` (for updates), `name`, `role` (owning role, slug or id; required on create), `schedule` (cron or a short description; required on create), `timezone` (IANA name such as `America/Los_Angeles`; defaults to `UTC` on create), `status` (`enabled` or `paused`; defaults to `enabled` on create), `external_id` (id of this routine on an external platform, or `null` to clear), `last_run_at` (ISO 8601 time of the last run, or `null` to clear), `last_run_result`, `claimed_role`, `idempotency_key`.
+Input: `id` and `rev` (for updates), `name`, `role` (owning role, slug or id; required on create), `schedule` (cron or a short description; required on create), `timezone` (IANA name such as `America/Los_Angeles`; defaults to `UTC` on create), `status` (`enabled` or `paused`; defaults to `enabled` on create), `external_id` (id of this routine on an external platform, or `null` to clear), `last_run_at` (ISO 8601 time of the last run, or `null` to clear), `last_run_result` (short log), `last_run_status` (`ok` or `failed`, or `null` to clear), `next_run_at` (ISO 8601 next planned run, or `null` to clear), `project` (optional slug or id, or `null` to clear), `for_agent` (optional agent slug or id this routine is for; returned as `agent` on `get`, or `null` to clear; distinct from `agent`, which names the caller), `timeout_seconds` (1–86400, or `null` to clear), `retries` (0–100, or `null` to clear), `claimed_role`, `agent`, `idempotency_key`.
 
-The server stores the routine; it does not run the schedule. `start` returns every routine in `data.routines`, and the given role's routines in `data.role_routines`. `get` with `type: "routine"` returns one routine. `search` with `types: ["routine"]` is the paginated global list.
+The server stores the routine; it does not run the schedule. Setting or changing `last_run_at` appends a row to the routine's run history (time, status, short log). `get` with `type: "routine"` returns `runs` (newest first, capped). `start` returns every routine in `data.routines`, and the given role's routines in `data.role_routines`. `search` with `types: ["routine"]` is the paginated global list.
 
 ### `save_project`
 
-Input: `id`, `rev`, `name`, `slug`, `description` (versioned), `focus` (current focus), `state` (where work stopped), `repos` (repository URLs or `owner/name`), `owner_role` (optional slug or id of the owning role, or `null` to leave the project shared), `note`, `claimed_role`, `idempotency_key`.
+Input: `id`, `rev`, `name`, `slug`, `key` (optional 2–5 uppercase letters or digits for task short numbers; derived from the slug when omitted), `description` (versioned), `focus` (current focus), `state` (where work stopped), `repos` (repository URLs or `owner/name`), `owner_role` (optional slug or id of the owning role, or `null` to leave the project shared), `note`, `claimed_role`, `idempotency_key`.
 
 ### `save_document`
 
@@ -185,7 +191,9 @@ Omit `id` and `slug` to update the default working rules, same as before: this r
 
 ### `save_task`
 
-Input: `id`, `rev`, `title`, `description`, `status`, `role` (or `null` to clear), `project` (or `null`), `for_agent` (the slug of the one agent the task is addressed to, which must be able to take the task's role, or `"*"` for any agent with the role; a role the owner marked as allowed to address tasks to agents may change it on a task of any role, in a call that changes nothing else), `parent_id` (or `null`), `depends_on` (replaces the list), `priority`, `due_date` (`YYYY-MM-DD` or `null`), `result`, `blocking_reason`, `github_issue` (or `null` to clear), `claimed_role`, `idempotency_key`.
+Input: `id`, `rev`, `title`, `description`, `status`, `role` (or `null` to clear), `project` (or `null`), `for_agent` (the slug of the one agent the task is addressed to, which must be able to take the task's role, or `"*"` for any agent with the role; a role the owner marked as allowed to address tasks to agents may change it on a task of any role, in a call that changes nothing else), `reviewer` (role slug or id, or `null` to clear), `for_owner` (boolean: when true the task appears in the owner Mine filter), `parent_id` (or `null`), `depends_on` (replaces the list), `priority`, `due_date` (`YYYY-MM-DD` or `null`), `result`, `blocking_reason`, `github_issue` (or `null` to clear), `claimed_role`, `idempotency_key`.
+
+A task created with a project receives the next sequential `number` for that project. `get` and list rows include `number`, `short_id` (for example `#CS-12`), `reviewer`, `for_owner`, and `progress` (percent of subtasks with status `done`, or `null` when there are no subtasks). The Checklist tab in the owner UI is the subtask list; there is no separate checklist entity.
 
 `github_issue` is optional: `{ repo, number, url }`. `repo` is `owner/name`. A `https://github.com/owner/name/issues/N` URL fills `repo` and `number` when they are omitted. `repo` and `number` without a URL become `https://github.com/<repo>/issues/<number>`. Pass `null` to clear the link. Leave it out to keep the current link. The field is not copied from `description` or any other text, and `save_task` does not write to GitHub. `get` returns `github_issue: null` when it was never set. `start` open-task rows and `search` task rows include `priority`, `blocking_reason`, and `github_issue` (`null` when unset).
 

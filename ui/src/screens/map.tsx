@@ -1,3 +1,4 @@
+import { AgentListMeta } from '../agent-list-meta.tsx';
 import { api, enc } from '../api.ts';
 import { type ArcInput, arcsFor, indentFor, isTestRole, layoutTree } from '../map-layout.ts';
 import { Badge, Empty, Loading, Page, Time, useData } from '../ui.tsx';
@@ -24,7 +25,14 @@ interface MapPlatform {
   id: string;
   name: string;
   last_activity_at: string | null;
-  agents: { slug: string; name: string; archived: boolean; roles: { slug: string; name: string }[] }[];
+  agents: {
+    slug: string;
+    name: string;
+    archived: boolean;
+    roles: { slug: string; name: string }[];
+    last_activity_at: string | null;
+    current_tasks: { id: string; title: string }[];
+  }[];
 }
 interface MapData {
   roles: MapRole[];
@@ -130,7 +138,7 @@ function Graph({ data }: { data: MapData }) {
 export function MapScreen() {
   const { data, error, loading } = useData(() => api<MapData>('/map'));
   return (
-    <Page title="Map">
+    <Page title="Team map">
       <Loading error={error} loading={loading}>
         {data && !data.roles.length && (
           <Empty>
@@ -159,17 +167,20 @@ export function MapScreen() {
                         <ul class="plain platform-agents">
                           {p.agents.map((a) => (
                             <li key={a.slug}>
-                              <a class="platform-agent" href={`/agents/${enc(a.slug)}`}>
-                                {a.name}
-                              </a>
-                              {a.archived ? <Badge>Archived</Badge> : <span class="platform-roles">
-                                {a.roles.length === 0 && <span class="small muted">no roles yet</span>}
-                                {a.roles.map((r) => (
-                                  <a key={r.slug} class="chip" href={`/roles/${enc(r.slug)}`}>
-                                    {r.name}
-                                  </a>
-                                ))}
-                              </span>}
+                              <div class="platform-agent-block">
+                                <a class="platform-agent" href={`/agents/${enc(a.slug)}`}>
+                                  {a.name}
+                                </a>
+                                {a.archived ? <Badge>Archived</Badge> : <span class="platform-roles">
+                                  {a.roles.length === 0 && <span class="small muted">no roles yet</span>}
+                                  {a.roles.map((r) => (
+                                    <a key={r.slug} class="chip" href={`/roles/${enc(r.slug)}`}>
+                                      {r.name}
+                                    </a>
+                                  ))}
+                                </span>}
+                                <AgentListMeta last_activity_at={a.last_activity_at} current_tasks={a.current_tasks} />
+                              </div>
                             </li>
                           ))}
                         </ul>

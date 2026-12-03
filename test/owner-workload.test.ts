@@ -39,6 +39,9 @@ test('owner workload counts exact status and actual task ownership, independentl
   assert.equal((await browser.json(`/api/owner/agents/${ada.slug}`)).tasks_for_agent.length, 50);
   assert.deepEqual(await browser.json(endpoint), {
     roles: { [dev.id]: { open: 52, in_progress: 2 }, [ops.id]: { open: 0, in_progress: 1 } },
-    agents: { [ada.id]: { open: 51, in_progress: 2 }, [bea.id]: { open: 0, in_progress: 1 } },
+    agents: {
+      [ada.id]: { open: 51, in_progress: 2, capacity: 3, status: 'partially_busy', load_pct: 67 },
+      [bea.id]: { open: 0, in_progress: 1, capacity: 3, status: 'partially_busy', load_pct: 33 },
+    },
   });
 });

@@ -806,7 +806,7 @@ export function DocumentScreen({ id }: { id: string }) {
   const choices = useData(() => api<{ roles: { slug: string; name: string }[]; projects: { slug: string; name: string }[] }>('/choices'));
   const [editing, setEditing] = useState(isNew);
   const d = doc.data;
-  const back = d?.attached_to.type === 'project' && d.attached_to.id ? `/projects/${enc(d.attached_to.id)}` : '/projects';
+  const back = d?.attached_to.type === 'project' && d.attached_to.id ? `/projects/${enc(d.attached_to.id)}` : '/documents';
   return (
     <Page
       title={isNew ? 'New document' : (d?.title ?? 'Document')}
@@ -831,7 +831,7 @@ export function DocumentScreen({ id }: { id: string }) {
             </p>
             <Markdown text={d.body} />
             <div class="row">
-              <ArchiveControls type="document" id={d.id} archived={d.archived} onDone={doc.reload} onDeleted={() => navigate('/projects')} />
+              <ArchiveControls type="document" id={d.id} archived={d.archived} onDone={doc.reload} onDeleted={() => navigate('/documents')} />
             </div>
           </>
         )}

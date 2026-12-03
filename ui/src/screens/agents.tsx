@@ -9,6 +9,7 @@ interface AgentItem {
   id: string;
   slug: string;
   name: string;
+  capacity: number;
   archived: boolean;
   platform: { name: string; active: boolean } | null;
   roles: { id: string; name: string; archived: boolean; usable: boolean }[];
@@ -34,7 +35,9 @@ export function AgentsAndRolesScreen() {
       </a>
     </nav>
     {rolesTab ? <RolesList workload={workload} /> : <Loading loading={agents.loading} error={agents.error}>
-      {agents.data && (!agents.data.agents.length ? <Empty>No agents yet.</Empty> :
+      {agents.data && (!agents.data.agents.length ? <Empty>
+        No agents yet. They appear once a platform is connected; connect one under <a href="/connections">Platforms</a>.
+      </Empty> :
         <div class="agent-roster">
           <div class="agent-roster-columns" aria-hidden="true"><span>Agent</span><span>Roles</span><span>Workload</span><span>Platform</span></div>
           <ul class="plain agent-roster-list" aria-label="Agents">

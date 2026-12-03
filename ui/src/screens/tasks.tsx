@@ -12,7 +12,11 @@ import { Alert, ArchiveControls, Badge, Button, Card, Empty, Field, label, Loadi
 
 export const STATUSES = ['open', 'in_progress', 'blocked', 'in_review', 'done', 'cancelled'];
 export const PRIORITIES = ['low', 'normal', 'high', 'urgent'];
-const OPEN = ['open', 'in_progress', 'blocked', 'in_review'];
+/** Default list filter and its count: open + in_progress only (#366). */
+const OPEN_AND_IN_PROGRESS = ['open', 'in_progress'];
+const EMPTY_UNFILTERED =
+  'No tasks yet. Tasks you or a connected agent create appear here. Use New task, or ask a connected agent to add one.';
+const EMPTY_FILTERED = 'No tasks match these filters. Change or clear the filters, or use New task.';
 
 interface TaskSummary {
   id: string;
@@ -23,6 +27,11 @@ interface TaskSummary {
   project: string | null;
   parent_id: string | null;
   for_agent: string | null;
+  reviewer: string | null;
+  for_owner: boolean;
+  number: number | null;
+  short_id: string | null;
+  progress: number | null;
   due_date: string | null;
   rev: number;
   updated_at: string;
@@ -73,11 +82,14 @@ function TaskRow({ t, depth, deps, agentName, projectName }: { t: TaskSummary; d
         <TaskPriority level={t.priority} />
         <span class="task-meta task-list-details">
           <span class="task-list-line">
+            {t.short_id && <><span class="muted">{t.short_id}</span> <span aria-hidden="true">·</span></>}
             {t.project && <>{projectName ?? t.project} <span aria-hidden="true">·</span></>}
             <span class={`task-state state-${t.status}`}><i aria-hidden="true" />{label(t.status)}</span>
+            {t.progress != null && <span class="muted">{t.progress}%</span>}
           </span>
           {t.role && <span>@{t.role}</span>}
           <span>{t.for_agent ? `for ${agentName ?? t.for_agent}` : 'No agent assigned'}</span>
+          {t.reviewer && <span>reviewer @{t.reviewer}</span>}
           {t.due_date && <span>due {t.due_date}</span>}
           {t.archived && <Badge>archived</Badge>}
         </span>
@@ -143,11 +155,13 @@ export function TasksScreen() {
   const [status, setStatus] = useState(q.get('status') ?? '');
   const selectedStatus = status || (mode === 'list' ? 'active' : 'all');
   const [archived, setArchived] = useState(q.get('archived') === '1');
+  const [mine, setMine] = useState(q.get('mine') === '1');
   const choices = useChoices();
   const totals = useData(() => api<{ statuses: Record<string, number> }>('/overview'));
+  const mineTotals = useData(() => api<Tree>('/tasks?mine=1'), []);
   const countSuffix = (statuses: string[]) => {
     const counts = totals.data?.statuses;
-    if (!counts || archived || role || project || agent) return '';
+    if (!counts || archived || role || project || agent || mine) return '';
     return ` (${statuses.reduce((sum, item) => sum + (counts[item] ?? 0), 0)})`;
   };
   const tree = useData(() => {
@@ -155,11 +169,20 @@ export function TasksScreen() {
     if (project) p.set('project', project);
     if (role) p.set('role', role);
     if (agent) p.set('agent', agent);
-    const st = selectedStatus === 'active' ? OPEN : selectedStatus === 'all' ? [] : [selectedStatus];
+    const st = selectedStatus === 'active' ? OPEN_AND_IN_PROGRESS : selectedStatus === 'all' ? [] : [selectedStatus];
     for (const s of st) p.append('status', s);
     if (archived) p.set('archived', '1');
+    if (mine) p.set('mine', '1');
     return api<Tree>(`/tasks?${p}`);
-  }, [project, role, agent, selectedStatus, archived]);
+  }, [project, role, agent, selectedStatus, archived, mine]);
+
+  const emptyListMessage = () => {
+    if (project || role || agent || archived) return EMPTY_FILTERED;
+    const counts = totals.data?.statuses;
+    if (!counts) return EMPTY_UNFILTERED;
+    const any = STATUSES.some((s) => (counts[s] ?? 0) > 0);
+    return any ? EMPTY_FILTERED : EMPTY_UNFILTERED;
+  };
 
   const setFilter = (k: string, v: string, set: (v: string) => void) => {
     set(v);
@@ -214,9 +237,21 @@ export function TasksScreen() {
           label: title, selected: mode === key, onSelect: () => setFilter('view', key === 'list' ? '' : key, () => setMode(key)),
         }))
       } />
+      {mode === 'list' && <Segments className="task-scope-switch" label="Task scope" items={[
+        {
+          label: `All${totals.data && !archived && !role && !project && !agent ? ` ${Object.values(totals.data.statuses).reduce((a, b) => a + b, 0)}` : ''}`,
+          selected: !mine,
+          onSelect: () => setFilter('mine', '', (v) => setMine(v === '1')),
+        },
+        {
+          label: `Mine${mineTotals.data ? ` ${mineTotals.data.tasks.length}` : ''}`,
+          selected: mine,
+          onSelect: () => setFilter('mine', '1', (v) => setMine(v === '1')),
+        },
+      ]} />}
       <div class="filters">
         <select aria-label="Status" value={selectedStatus} onChange={(e) => setFilter('status', (e.target as HTMLSelectElement).value, setStatus)}>
-          <option value="active">Open and in progress{countSuffix(OPEN)}</option>
+          <option value="active">Open and in progress{countSuffix(OPEN_AND_IN_PROGRESS)}</option>
           <option value="all">All statuses{countSuffix(STATUSES)}</option>
           {STATUSES.map((s) => (
             <option key={s} value={s}>
@@ -271,7 +306,7 @@ export function TasksScreen() {
                 ))}
               </ul>
             ) : (
-              <Empty>No tasks match these filters.</Empty>
+              <Empty>{emptyListMessage()}</Empty>
             ))}
             {mode === 'list' && view.issues.length > 0 && (
               <>
@@ -326,6 +361,7 @@ interface TaskComment {
 export function TaskScreen({ id }: { id: string }) {
   const isNew = id === 'new';
   const q = new URLSearchParams(location.search);
+  const tab = q.get('tab') === 'checklist' ? 'checklist' : 'details';
   const task = useData(() => (isNew ? Promise.resolve(null) : api<TaskFull>(`/entity/task/${enc(id)}`)), [id]);
   const choices = useChoices();
   const all = useData(() => api<Tree>('/tasks?archived=0'));
@@ -340,7 +376,7 @@ export function TaskScreen({ id }: { id: string }) {
         <ArchiveControls type="task" id={t.id} archived={t.archived} onDone={task.reload} onDeleted={() => navigate(lastListUrl)} />
       </div> : undefined}>
       <Loading error={task.error} loading={task.loading}>
-        {t && !editing && <TaskDetails task={t} agents={choices.data?.agents ?? []}
+        {t && !editing && <TaskDetails task={t} agents={choices.data?.agents ?? []} tab={tab}
           projectName={choices.data?.projects.find((p) => p.slug === t.project)?.name} />}
         {(isNew || (t && editing)) && (
           <TaskForm
@@ -361,7 +397,7 @@ export function TaskScreen({ id }: { id: string }) {
             </Button>
           </div>
         )}
-        {t && <TaskComments key={`${t.id}-${t.comments_total}`} task={t} onChange={task.reload} />}
+        {t && tab === 'details' && <TaskComments key={`${t.id}-${t.comments_total}`} task={t} onChange={task.reload} />}
       </Loading>
     </Page>
   );
@@ -400,6 +436,8 @@ function TaskForm({
     priority: task?.priority ?? 'normal',
     role: task?.role ?? '',
     for_agent: task?.for_agent ?? '',
+    reviewer: task?.reviewer ?? '',
+    for_owner: task?.for_owner ?? false,
     project: task?.project ?? defaults.project,
     parent_id: task?.parent_id ?? defaults.parent_id,
     due_date: task?.due_date ?? '',
@@ -420,6 +458,8 @@ function TaskForm({
         priority: f.priority,
         role: f.role || null,
         for_agent: f.for_agent || null,
+        reviewer: f.reviewer || null,
+        for_owner: f.for_owner,
         project: f.project || null,
         parent_id: f.parent_id || null,
         due_date: f.due_date || null,
@@ -492,6 +532,16 @@ function TaskForm({
             ))}
           </select>
         </Field>
+        <Field label="Reviewer">
+          <select value={f.reviewer} onChange={set('reviewer')}>
+            <option value="">no reviewer</option>
+            {roles.map((r) => (
+              <option key={r.slug} value={r.slug}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+        </Field>
         <Field label="Due date">
           <input type="date" value={f.due_date} onInput={set('due_date')} />
         </Field>
@@ -506,6 +556,10 @@ function TaskForm({
           </select>
         </Field>
       </div>
+      <label class="check">
+        <input type="checkbox" checked={f.for_owner} onChange={(e) => setF({ ...f, for_owner: (e.target as HTMLInputElement).checked })} />
+        {' '}For me (Mine)
+      </label>
       {f.status === 'blocked' && (
         <Field label="Why it is blocked">
           <input value={f.blocking_reason} onInput={set('blocking_reason')} />
@@ -561,6 +615,7 @@ const DETAIL_ICONS = {
   project: 'M2 4h5l2 2h5v7H2Z',
   priority: 'M3 14V3h8l-2 3 2 3H3',
   date: 'M3 4h10v9H3Zm0 3h10M5 2v4m6-4v4',
+  progress: 'M2 8h12M2 8a6 6 0 1 0 12 0',
 } as const;
 
 function TaskFact({ label: title, icon, children }: { label: string; icon: keyof typeof DETAIL_ICONS; children: ComponentChildren }) {
@@ -572,7 +627,7 @@ function TaskFact({ label: title, icon, children }: { label: string; icon: keyof
   </div>;
 }
 
-function TaskDetails({ task: t, agents, projectName }: { task: TaskFull; agents: AgentChoice[]; projectName?: string }) {
+function TaskDetails({ task: t, agents, projectName, tab }: { task: TaskFull; agents: AgentChoice[]; projectName?: string; tab: 'details' | 'checklist' }) {
   const deps = t.depends_on.filter((d): d is TaskRelation => typeof d !== 'string');
   const claimant = t.claimed_by;
   const agentName = claimant?.agent ? agents.find((a) => a.slug === claimant.agent)?.name ?? claimant.agent : null;
@@ -580,54 +635,79 @@ function TaskDetails({ task: t, agents, projectName }: { task: TaskFull; agents:
   const authorRole = t.created_by && t.created_by !== 'owner' ? t.created_by.role : null;
   const project = t.project && <a href={`/projects/${enc(t.project)}`}>{projectName ?? t.project}</a>;
   const priority = label(t.priority);
+  const checklistCount = t.subtasks.length + (t.more_subtasks ?? 0);
   return <div class="task-view task-detail">
     <div class="task-detail-summary">
-      <p class="small muted">{project && <>{project} · </>}<code>{t.id}</code></p>
+      <p class="small muted">
+        {project && <>{project} · </>}
+        {t.short_id ? <strong>{t.short_id}</strong> : null}
+        {t.short_id ? ' · ' : null}
+        <code>{t.id}</code>
+      </p>
       <Badge tone={t.priority === 'urgent' || t.priority === 'high' ? 'warn' : 'neutral'}>{priority}</Badge>
+      {t.for_owner && <Badge>Mine</Badge>}
       {t.archived && <Badge>Archived</Badge>}
     </div>
     <nav class="task-detail-tabs" aria-label="Task view">
-      <a aria-current="page" href={`/tasks/${enc(t.id)}`}>Details</a>
+      <a aria-current={tab === 'details' ? 'page' : undefined} href={`/tasks/${enc(t.id)}`}>Details</a>
+      <a aria-current={tab === 'checklist' ? 'page' : undefined} href={`/tasks/${enc(t.id)}?tab=checklist`}>Checklist{checklistCount ? ` ${checklistCount}` : ''}</a>
       <a href={`/log?entity_type=task&entity_id=${enc(t.id)}`}>History</a>
     </nav>
-    <Card>
-      <dl class="task-detail-facts">
-        <TaskFact label="Status" icon="status"><TaskStatusPill status={t.status} /></TaskFact>
-        {t.role && <TaskFact label="Role" icon="role"><a href={`/roles/${enc(t.role)}`}>@{t.role}</a></TaskFact>}
-        {t.for_agent && <TaskFact label="Assignee" icon="role">
-          <a href={`/agents/${enc(t.for_agent)}`}>{agents.find((a) => a.slug === t.for_agent)?.name ?? t.for_agent}</a>
-        </TaskFact>}
-        {claimant && (claimantName || claimant.role) && <TaskFact label="Claimed by" icon="role">
-          {claimantName}{claimant.role ? `${claimantName ? ' as ' : ''}@${claimant.role}` : ''}
-        </TaskFact>}
-        {project && <TaskFact label="Project" icon="project">{project}</TaskFact>}
-        <TaskFact label="Priority" icon="priority">{priority}</TaskFact>
-        <TaskFact label="Created" icon="date">
-          <Time at={t.created_at} />{t.created_by === 'owner' ? ' by you' : authorRole ? ` by @${authorRole}` : ''}
-        </TaskFact>
-        <TaskFact label="Updated" icon="date"><Time at={t.updated_at} /></TaskFact>
-        {t.due_date && <TaskFact label="Due" icon="date"><time dateTime={t.due_date}>{t.due_date}</time></TaskFact>}
-      </dl>
-    </Card>
-    {t.status === 'blocked' && t.blocking_reason && <Alert kind="warn">Blocked: {t.blocking_reason}</Alert>}
-    <Card>
-      <h2>Description</h2>
-      {t.description ? <Markdown text={t.description} /> : <Empty>No description.</Empty>}
-    </Card>
-    {t.result && <Card><h2>Result</h2><Markdown text={t.result} /></Card>}
-    {(t.parent_task || deps.length || t.dependents?.length || t.subtasks.length || t.more_dependencies || t.more_dependents || t.more_subtasks) ? <Card>
-      <h2>Related tasks</h2>
-      {t.parent_task && <p class="small">Parent: <a href={`/tasks/${enc(t.parent_task.id)}`}>{t.parent_task.title}</a></p>}
-      <TaskRelations labelText="Waits for" tasks={deps} more={t.more_dependencies} />
-      <TaskRelations labelText="Blocks" tasks={t.dependents ?? []} more={t.more_dependents} />
-      {(t.subtasks.length > 0 || !!t.more_subtasks) && <>
-        <h3>Subtasks</h3>
-        <ul class="plain">
-          {t.subtasks.map((s) => <li key={s.id}><a href={`/tasks/${enc(s.id)}`}>{s.title}</a> <TaskStatusPill status={s.status} /></li>)}
+    {tab === 'checklist' ? <Card>
+      <h2>Checklist</h2>
+      <p class="muted small">Checklist items are the task's subtasks.</p>
+      {(t.subtasks.length > 0 || !!t.more_subtasks) ? <>
+        <ul class="task-checklist">
+          {t.subtasks.map((s) => (
+            <li key={s.id} class={s.status === 'done' ? 'is-done' : undefined}>
+              <span aria-hidden="true" class="task-checklist-mark">{s.status === 'done' ? '✓' : '○'}</span>
+              <a href={`/tasks/${enc(s.id)}`}>{s.title}</a>
+              <TaskStatusPill status={s.status} />
+            </li>
+          ))}
         </ul>
         {!!t.more_subtasks && <p class="muted small">{t.more_subtasks} more subtasks</p>}
-      </>}
-    </Card> : null}
+      </> : <Empty>No checklist items yet. Add a subtask.</Empty>}
+    </Card> : <>
+      <Card>
+        <dl class="task-detail-facts">
+          <TaskFact label="Status" icon="status"><TaskStatusPill status={t.status} /></TaskFact>
+          {t.role && <TaskFact label="Role" icon="role"><a href={`/roles/${enc(t.role)}`}>@{t.role}</a></TaskFact>}
+          {t.for_agent && <TaskFact label="Assignee" icon="role">
+            <a href={`/agents/${enc(t.for_agent)}`}>{agents.find((a) => a.slug === t.for_agent)?.name ?? t.for_agent}</a>
+          </TaskFact>}
+          {t.reviewer && <TaskFact label="Reviewer" icon="role"><a href={`/roles/${enc(t.reviewer)}`}>@{t.reviewer}</a></TaskFact>}
+          {claimant && (claimantName || claimant.role) && <TaskFact label="Claimed by" icon="role">
+            {claimantName}{claimant.role ? `${claimantName ? ' as ' : ''}@${claimant.role}` : ''}
+          </TaskFact>}
+          {project && <TaskFact label="Project" icon="project">{project}</TaskFact>}
+          <TaskFact label="Priority" icon="priority">{priority}</TaskFact>
+          {t.progress != null && <TaskFact label="Progress" icon="progress">
+            <span class="task-progress">
+              <progress aria-label="Subtask progress" value={t.progress} max={100} />
+              <span>{t.progress}%</span>
+            </span>
+          </TaskFact>}
+          <TaskFact label="Created" icon="date">
+            <Time at={t.created_at} />{t.created_by === 'owner' ? ' by you' : authorRole ? ` by @${authorRole}` : ''}
+          </TaskFact>
+          <TaskFact label="Updated" icon="date"><Time at={t.updated_at} /></TaskFact>
+          {t.due_date && <TaskFact label="Due" icon="date"><time dateTime={t.due_date}>{t.due_date}</time></TaskFact>}
+        </dl>
+      </Card>
+      {t.status === 'blocked' && t.blocking_reason && <Alert kind="warn">Blocked: {t.blocking_reason}</Alert>}
+      <Card>
+        <h2>Description</h2>
+        {t.description ? <Markdown text={t.description} /> : <Empty>No description.</Empty>}
+      </Card>
+      {t.result && <Card><h2>Result</h2><Markdown text={t.result} /></Card>}
+      {(t.parent_task || deps.length || t.dependents?.length || t.more_dependencies || t.more_dependents) ? <Card>
+        <h2>Related tasks</h2>
+        {t.parent_task && <p class="small">Parent: <a href={`/tasks/${enc(t.parent_task.id)}`}>{t.parent_task.title}</a></p>}
+        <TaskRelations labelText="Waits for" tasks={deps} more={t.more_dependencies} />
+        <TaskRelations labelText="Blocks" tasks={t.dependents ?? []} more={t.more_dependents} />
+      </Card> : null}
+    </>}
   </div>;
 }
 

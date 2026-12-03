@@ -4,7 +4,7 @@
 .routine-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
 .routine-kpis {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
   gap: .65rem;
   margin-bottom: .85rem;
 }
@@ -22,7 +22,12 @@
 .routine-kpi svg { flex: none; }
 .routine-kpi-enabled { color: var(--success-ink, var(--routine-success-ink)); background: var(--success-soft); }
 .routine-kpi-paused { color: var(--warn); background: var(--warn-soft); }
+.routine-kpi-errors { color: var(--danger); background: var(--danger-soft, color-mix(in srgb, var(--danger) 14%, transparent)); }
+.routine-kpi-upcoming { color: var(--accent-ink); background: var(--accent-soft); }
 .routine-kpi:hover, .routine-kpi[aria-current] { border-color: currentColor; text-decoration: none; }
+.routine-runs { list-style: none; padding: 0; margin: .75rem 0; display: grid; gap: .65rem; }
+.routine-run-head { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
+.routine-next-inline { font-size: .8rem; }
 .routine-row {
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr) auto;

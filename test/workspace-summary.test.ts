@@ -54,12 +54,18 @@ test('MCP summary matches owner aggregates without owner markers, connection fie
     reviews: { open: reviewCounts.open, answered: reviewCounts.answered },
     workload: {
       roles: { [dev.slug]: ownerWorkload.roles[dev.id] },
-      agents: { [ada.slug]: ownerWorkload.agents[ada.id], [bea.slug]: ownerWorkload.agents[bea.id] },
+      agents: {
+        [ada.slug]: ownerWorkload.agents[ada.id],
+        [bea.slug]: ownerWorkload.agents[bea.id],
+        [hidden.slug]: ownerWorkload.agents[hidden.id],
+      },
     },
   });
   assert.equal(summary.statuses.open, LIMITS.listMax + 1);
   assert.equal(summary.routines.enabled, 1);
-  assert.deepEqual(summary.workload.agents[bea.slug], { open: 0, in_progress: 1 });
+  assert.deepEqual(summary.workload.agents[bea.slug], {
+    open: 0, in_progress: 1, capacity: 3, status: 'partially_busy', load_pct: 33,
+  });
 
   await task('Assigned to inactive platform', hidden.slug);
   await create(`connections/${encodeURIComponent(inactive)}/revoke`, {});

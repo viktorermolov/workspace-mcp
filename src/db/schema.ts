@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { repairReauthDuplicateConnections } from './repair-reauth-duplicates.ts';
 import { repairEmptyActiveDuplicates } from './repair-empty-active-duplicates.ts';
+import { backfillTaskShortNumbers } from './task-short-numbers.ts';
 
 /**
  * Application schema migrations. Each entry runs once, in order, inside a transaction.
@@ -963,6 +964,56 @@ BEGIN
 END;
 
 ALTER TABLE task ADD COLUMN current_version INTEGER;
+`,
+  },
+  {
+    id: 27,
+    name: 'task-short-number-reviewer-owner',
+    run(db) {
+      db.exec(`
+ALTER TABLE project ADD COLUMN key TEXT;
+ALTER TABLE project ADD COLUMN task_seq INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE task ADD COLUMN number INTEGER;
+ALTER TABLE task ADD COLUMN reviewer_role_id TEXT REFERENCES role(id);
+ALTER TABLE task ADD COLUMN for_owner INTEGER NOT NULL DEFAULT 0 CHECK (for_owner IN (0, 1));
+CREATE UNIQUE INDEX IF NOT EXISTS project_member_key ON project (member_id, key) WHERE key IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS task_project_number ON task (project_id, number) WHERE project_id IS NOT NULL AND number IS NOT NULL;
+`);
+      backfillTaskShortNumbers(db);
+      return [];
+    },
+  },
+  {
+    id: 28,
+    name: 'routine-run-fields',
+    sql: `
+ALTER TABLE routine ADD COLUMN last_run_status TEXT CHECK (last_run_status IS NULL OR last_run_status IN ('ok','failed'));
+ALTER TABLE routine ADD COLUMN next_run_at TEXT;
+ALTER TABLE routine ADD COLUMN project_id TEXT REFERENCES project(id);
+ALTER TABLE routine ADD COLUMN agent_id TEXT REFERENCES agent(id);
+ALTER TABLE routine ADD COLUMN timeout_seconds INTEGER CHECK (timeout_seconds IS NULL OR timeout_seconds > 0);
+ALTER TABLE routine ADD COLUMN retries INTEGER CHECK (retries IS NULL OR retries >= 0);
+CREATE INDEX routine_last_run_status ON routine (member_id, last_run_status) WHERE archived_at IS NULL AND last_run_status IS NOT NULL;
+CREATE INDEX routine_next_run ON routine (member_id, next_run_at) WHERE archived_at IS NULL AND next_run_at IS NOT NULL;
+
+CREATE TABLE routine_run (
+  id TEXT PRIMARY KEY,
+  member_id TEXT NOT NULL REFERENCES member(id),
+  routine_id TEXT NOT NULL REFERENCES routine(id),
+  ran_at TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('ok','failed')),
+  log TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX routine_run_routine ON routine_run (routine_id, ran_at DESC, id DESC);
+`,
+  },
+  // #295: concurrent-task capacity so agent load % and busy status can be derived.
+  {
+    id: 29,
+    name: 'agent-capacity',
+    sql: `
+ALTER TABLE agent ADD COLUMN capacity INTEGER NOT NULL DEFAULT 3 CHECK (capacity >= 1 AND capacity <= 1000);
 `,
   },
 ];

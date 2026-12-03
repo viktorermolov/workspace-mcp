@@ -84,6 +84,7 @@ const HEADER_SUBTITLE = {
   overview: 'Your workspace at a glance',
   tasks: 'One list of tasks across projects',
   projects: 'Projects and their documents',
+  documents: 'Working rules, role instructions and documents',
   routines: 'Recurring processes and automation',
   changes: 'Reviews and changes that need your input',
   roles: 'Browse workspace agents and roles',

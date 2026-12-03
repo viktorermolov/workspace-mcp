@@ -19,6 +19,8 @@ export interface TaskRow {
   role_id: string | null;
   project_id: string | null;
   parent_id: string | null;
+  /** Per-project sequential number; with the project key forms short_id (#CS-12). */
+  number: number | null;
   priority: Priority;
   due_date: string | null;
   result: string;
@@ -31,6 +33,9 @@ export interface TaskRow {
   /** The one agent this task is addressed to, besides its role (null: any agent with the role). */
   agent_id: string | null;
   claimed_agent: string | null;
+  reviewer_role_id: string | null;
+  /** Owner dashboard "Mine" filter: task is for the workspace owner. */
+  for_owner: number;
   created_by_kind: string;
   created_by_connection: string | null;
   created_by_role: string | null;
@@ -51,6 +56,23 @@ function slugOf(db: DB, table: 'role' | 'project' | 'agent', id: string | null):
   return get<{ slug: string }>(db, `SELECT slug FROM ${table} WHERE id = ?`, id)?.slug ?? null;
 }
 
+export function taskShortId(db: DB, t: TaskRow): string | null {
+  if (t.number == null || !t.project_id) return null;
+  const key = get<{ key: string | null }>(db, 'SELECT key FROM project WHERE id = ?', t.project_id)?.key;
+  return key ? `#${key}-${t.number}` : null;
+}
+
+/** Progress from subtasks: done / total as a percentage, or null when there are none. */
+export function taskProgress(db: DB, parentId: string): number | null {
+  const row = get<{ total: number; done: number }>(
+    db,
+    `SELECT count(*) AS total, count(*) FILTER (WHERE status = 'done') AS done FROM task WHERE parent_id = ?`,
+    parentId,
+  );
+  if (!row || row.total === 0) return null;
+  return Math.round((row.done / row.total) * 100);
+}
+
 export function taskSummary(db: DB, t: TaskRow) {
   return {
     id: t.id,
@@ -60,6 +82,11 @@ export function taskSummary(db: DB, t: TaskRow) {
     role: slugOf(db, 'role', t.role_id),
     project: slugOf(db, 'project', t.project_id),
     for_agent: slugOf(db, 'agent', t.agent_id),
+    reviewer: slugOf(db, 'role', t.reviewer_role_id),
+    for_owner: t.for_owner === 1,
+    number: t.number,
+    short_id: taskShortId(db, t),
+    progress: taskProgress(db, t.id),
     parent_id: t.parent_id,
     due_date: t.due_date,
     rev: t.rev,
@@ -100,6 +127,8 @@ export function taskVersionText(db: DB, t: TaskRow): string {
     line('project', slugOf(db, 'project', t.project_id) ?? ''),
     line('role', slugOf(db, 'role', t.role_id) ?? ''),
     line('for_agent', slugOf(db, 'agent', t.agent_id) ?? ''),
+    line('reviewer', slugOf(db, 'role', t.reviewer_role_id) ?? ''),
+    line('for_owner', t.for_owner === 1 ? 'true' : 'false'),
     line('blocking_reason', t.blocking_reason),
     line('github_issue', issue),
     'description:',
@@ -246,6 +275,10 @@ export interface SaveTaskInput {
    * none unaddressed (#181).
    */
   for_agent?: string | null;
+  /** Role slug that reviews the task (shown when status is in_review). Null clears it. */
+  reviewer?: string | null;
+  /** When true, the task appears in the owner's Mine filter. */
+  for_owner?: boolean;
   parent_id?: string | null;
   depends_on?: string[];
   priority?: Priority;
@@ -255,6 +288,14 @@ export interface SaveTaskInput {
   /** Replaces the structured issue link. Null clears it. Omitted leaves it unchanged. */
   github_issue?: { repo?: string | null; number?: number | null; url?: string | null } | null;
   idempotency_key?: string;
+}
+
+/** Allocates the next per-project task number and bumps project.task_seq. */
+function allocateTaskNumber(db: DB, projectId: string): number {
+  run(db, 'UPDATE project SET task_seq = task_seq + 1 WHERE id = ?', projectId);
+  const seq = get<{ task_seq: number }>(db, 'SELECT task_seq FROM project WHERE id = ?', projectId)?.task_seq;
+  if (seq == null) throw notFound('project', projectId);
+  return seq;
 }
 
 const GITHUB_ISSUE_PATH = /^\/([^/]+)\/([^/]+)\/issues\/(\d+)\/?$/;
@@ -323,6 +364,8 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
   return tx(db, () => {
     const roleId = input.role === undefined ? undefined : input.role === null ? null : requireRole(db, actor.memberId, input.role).id;
     const projectId = input.project === undefined ? undefined : input.project === null ? null : requireProject(db, actor.memberId, input.project).id;
+    const reviewerRoleId = input.reviewer === undefined ? undefined : input.reviewer === null ? null : requireRole(db, actor.memberId, input.reviewer).id;
+    const forOwner = input.for_owner === undefined ? undefined : input.for_owner ? 1 : 0;
     if (input.parent_id) requireTask(db, actor.memberId, input.parent_id);
     for (const dep of input.depends_on ?? []) requireTask(db, actor.memberId, dep);
     const anyAgent = input.for_agent?.trim() === ANY_AGENT;
@@ -339,12 +382,13 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
         if (status === 'blocked' && !input.blocking_reason) throw invalid('blocking_reason is required when status is blocked');
         const id = newId('task');
         const at = now();
+        const number = projectId ? allocateTaskNumber(db, projectId) : null;
         run(
           db,
-          `INSERT INTO task (id, member_id, title, description, status, role_id, project_id, agent_id, parent_id, priority, due_date, result, blocking_reason,
-             github_issue_repo, github_issue_number, github_issue_url,
+          `INSERT INTO task (id, member_id, title, description, status, role_id, project_id, number, agent_id, parent_id, priority, due_date, result, blocking_reason,
+             github_issue_repo, github_issue_number, github_issue_url, reviewer_role_id, for_owner,
              created_by_kind, created_by_connection, created_by_role, rev, created_at, updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
           id,
           actor.memberId,
           input.title.trim(),
@@ -352,6 +396,7 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
           status,
           roleId ?? null,
           projectId ?? null,
+          number,
           agentId ?? null,
           input.parent_id ?? null,
           input.priority ?? 'normal',
@@ -361,6 +406,8 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
           issue?.repo ?? null,
           issue?.number ?? null,
           issue?.url ?? null,
+          reviewerRoleId ?? null,
+          forOwner ?? 0,
           actor.kind,
           actor.connectionId ?? null,
           actor.role ?? null,
@@ -390,7 +437,7 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
 
     const t = requireTask(db, actor.memberId, input.id);
     // A coordinator role may change who a task is addressed to on any task, and only that (#148).
-    const others = [input.title, input.description, input.status, input.role, input.project, input.parent_id, input.depends_on, input.priority, input.due_date, input.result, input.blocking_reason, input.github_issue];
+    const others = [input.title, input.description, input.status, input.role, input.project, input.parent_id, input.depends_on, input.priority, input.due_date, input.result, input.blocking_reason, input.github_issue, input.reviewer, input.for_owner];
     const routingOnly = input.for_agent !== undefined && others.every((v) => v === undefined);
     if (!(routingOnly && actorRoutesTasks(db, actor))) assertCanEdit(db, actor, t.role_id, { what: 'task' });
     checkRev('task', t.id, t.rev, input.rev);
@@ -432,8 +479,14 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
     setField('description', input.description);
     setField('status', input.status);
     setField('role_id', roleId);
-    setField('project_id', projectId);
+    if (projectId !== undefined && projectId !== t.project_id) {
+      setField('project_id', projectId);
+      if (projectId) setField('number', allocateTaskNumber(db, projectId));
+      else setField('number', null);
+    }
     setField('agent_id', agentId);
+    setField('reviewer_role_id', reviewerRoleId);
+    setField('for_owner', forOwner);
     {
       const nextAgent = agentId === undefined ? t.agent_id : agentId;
       const nextRole = roleId === undefined ? t.role_id : roleId;

@@ -303,7 +303,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Create or update an agent',
       description:
-        'Create an agent (omit id) or update one (id + rev). Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. slug is optional on create and cannot be changed later. platform must be an approved, non-revoked platform of this workspace; an update is also refused if the agent\'s current platform is revoked. roles is the full list of role slugs or ids and replaces the agent\'s roles; omit it on an update to leave the list unchanged. Roles must be confirmed for the platform. Only the owner can assign, remove, or move an agent holding edit_any. Create requires idempotency_key: a retry with the same key returns the same agent and does not create a duplicate.',
+        'Create an agent (omit id) or update one (id + rev). Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. slug is optional on create and cannot be changed later. platform must be an approved, non-revoked platform of this workspace; an update is also refused if the agent\'s current platform is revoked. roles is the full list of role slugs or ids and replaces the agent\'s roles; omit it on an update to leave the list unchanged. Roles must be confirmed for the platform. capacity is how many in-progress tasks count as 100% load (default 3 on create; status is active when none are in progress, partially_busy when any are). Only the owner can assign, remove, or move an agent holding edit_any. Create requires idempotency_key: a retry with the same key returns the same agent and does not create a duplicate.',
       inputSchema: z.object({
         id: id.optional(),
         rev: rev.optional(),
@@ -311,6 +311,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         slug: z.string().max(100).optional().describe('Optional on create; lowercase letters, digits and dashes. Cannot be changed later.'),
         platform: z.string().max(200).optional().describe('The platform (connection id) the agent runs on. Required on create; must be approved and not revoked.'),
         roles: z.array(z.string().min(1).max(200)).max(50).optional().describe('Full list of role slugs or ids. Replaces the agent\'s roles. Omit on an update to leave them unchanged.'),
+        capacity: z.number().int().min(1).max(1000).optional().describe('Concurrent in-progress tasks that count as 100% load. Defaults to 3 on create.'),
         claimed_role: z.string().max(200).optional().describe('Your own role, for the log. Required on writes once the owner turns on enforcement. Must be a role with edit_any.'),
         agent: agentArg,
         idempotency_key: idem.optional().describe('Required on create. A retry with the same key returns the same agent and does not create a duplicate.'),
@@ -416,7 +417,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Create or update a routine',
       description:
-        'Create a routine (omit id) or update one (id + rev). A routine belongs to a role and stores a schedule (cron or a short description), timezone, status (enabled or paused), an optional external platform id, and the last run time and result. The server stores this; it does not run the schedule.',
+        'Create a routine (omit id) or update one (id + rev). A routine belongs to a role and stores a schedule (cron or a short description), timezone, status (enabled or paused), optional external platform id, last run time/status/result, next_run_at, optional project/for_agent/timeout_seconds/retries, and a run history. Updating last_run_at appends a run. The server stores this; it does not run the schedule.',
       inputSchema: z.object({
         id: id.optional(),
         rev: rev.optional(),
@@ -427,13 +428,21 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         status: z.enum(ROUTINE_STATUSES).optional(),
         external_id: z.string().max(200).nullable().optional().describe('Id of this routine on an external platform, if any.'),
         last_run_at: z.string().max(100).nullable().optional().describe('ISO 8601 time of the last run, or null to clear.'),
-        last_run_result: z.string().max(LIMITS.shortText).optional(),
-        claimed_role: z.string().max(200).optional(), agent: agentArg,
+        last_run_result: z.string().max(LIMITS.shortText).optional().describe('Short log or summary of the last run.'),
+        last_run_status: z.enum(['ok', 'failed']).nullable().optional().describe('Structured result of the last run (ok or failed), or null to clear.'),
+        next_run_at: z.string().max(100).nullable().optional().describe('ISO 8601 time of the next planned run, or null to clear.'),
+        project: z.string().max(200).nullable().optional().describe('Optional project slug or id, or null to clear.'),
+        for_agent: z.string().max(200).nullable().optional().describe('Optional agent slug or id this routine is for (returned as agent on get), or null to clear. Distinct from agent, which names the caller.'),
+        timeout_seconds: z.number().int().positive().max(86_400).nullable().optional().describe('Optional run timeout in seconds (1–86400), or null to clear.'),
+        retries: z.number().int().min(0).max(100).nullable().optional().describe('Optional retry count (0–100), or null to clear.'),
+        claimed_role: z.string().max(200).optional(),
+        agent: agentArg,
         idempotency_key: idem.optional(),
       }),
       annotations: WRITE,
     },
-    writeWrap(claimed, ({ claimed_role: _c, ...input }, actor) => saveRoutine(db, actor, input)),
+    writeWrap(claimed, ({ claimed_role: _c, agent: _acting, for_agent, ...input }, actor) =>
+      saveRoutine(db, actor, { ...input, agent: for_agent })),
   );
 
   register(
@@ -446,6 +455,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         rev: rev.optional(),
         name: z.string().max(LIMITS.title).optional(),
         slug: z.string().max(100).optional(),
+        key: z.string().max(5).optional().describe('Short uppercase key for task numbers (#CS-12). 2–5 letters or digits; derived from the slug when omitted.'),
         description: z.string().max(LIMITS.document).optional(),
         focus: z.string().max(LIMITS.shortText).optional(),
         state: z.string().max(LIMITS.text).optional(),
@@ -506,7 +516,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     'save_task',
     {
       title: 'Create or update a task',
-      description: 'Create (omit id) or update (id + rev) a task: status, role, project, parent, dependencies, priority, due date, result, blocking reason, and an optional GitHub issue link. The link is not copied from the description. Use claim_task to take an open task. This does not write to GitHub.',
+      description: 'Create (omit id) or update (id + rev) a task: status, role, project, parent, dependencies, priority, due date, result, blocking reason, reviewer, owner Mine flag, and an optional GitHub issue link. Tasks in a project get a short number (#KEY-N). Progress is computed from subtask statuses (checklist = subtasks). The link is not copied from the description. Use claim_task to take an open task. This does not write to GitHub.',
       inputSchema: z.object({
         id: id.optional(),
         rev: rev.optional(),
@@ -516,6 +526,8 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         role: z.string().max(200).nullable().optional().describe('Role slug or id the task belongs to.'),
         project: z.string().max(200).nullable().optional(),
         for_agent: z.string().max(200).nullable().optional().describe('Agent slug the task is addressed to (it must be able to take the task\'s role), or "*" for any agent with the role. Leave it out for a role with one agent (the task goes to that agent) or none; a role with several agents needs it.'),
+        reviewer: z.string().max(200).nullable().optional().describe('Role slug or id that reviews the task, or null to clear.'),
+        for_owner: z.boolean().optional().describe('When true, the task appears in the owner Mine filter.'),
         parent_id: id.nullable().optional(),
         depends_on: z.array(id).max(50).optional().describe('Replaces the dependency list.'),
         priority: z.enum(PRIORITIES).optional(),
