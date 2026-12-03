@@ -5,9 +5,18 @@ FROM node:26-bookworm-slim AS build
 WORKDIR /src
 COPY package.json package-lock.json ./
 # The optional build secret `extra_ca` adds a CA certificate for builds behind a TLS-inspecting proxy.
+# npm fetch-* config plus a short shell retry absorbs registry.npmjs.org idle timeouts (EIDLETIMEOUT).
 RUN --mount=type=secret,id=extra_ca,required=false \
     if [ -f /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
-    npm ci --no-audit --no-fund
+    npm config set fetch-retries 5 && \
+    npm config set fetch-retry-mintimeout 20000 && \
+    npm config set fetch-retry-maxtimeout 120000 && \
+    npm config set fetch-timeout 300000 && \
+    for attempt in 1 2 3; do \
+      npm ci --no-audit --no-fund && break; \
+      if [ "$attempt" -eq 3 ]; then exit 1; fi; \
+      sleep "$( [ "$attempt" -eq 1 ] && echo 10 || echo 30 )"; \
+    done
 COPY ui ./ui
 RUN npm run build:ui
 
@@ -16,7 +25,15 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN --mount=type=secret,id=extra_ca,required=false \
     if [ -f /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
-    npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+    npm config set fetch-retries 5 && \
+    npm config set fetch-retry-mintimeout 20000 && \
+    npm config set fetch-retry-maxtimeout 120000 && \
+    npm config set fetch-timeout 300000 && \
+    for attempt in 1 2 3; do \
+      npm ci --omit=dev --no-audit --no-fund && break; \
+      if [ "$attempt" -eq 3 ]; then exit 1; fi; \
+      sleep "$( [ "$attempt" -eq 1 ] && echo 10 || echo 30 )"; \
+    done && npm cache clean --force
 
 FROM node:26-bookworm-slim
 LABEL org.opencontainers.image.title="workspace-mcp" \
