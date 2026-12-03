@@ -50,6 +50,7 @@ Task statuses: `open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled
 | `archive` | write, idempotent | Archive or restore an item. |
 | `versions` | read | Version list, one version, or a line-by-line comparison. |
 | `rollback` | write | Restore an earlier version as a new version. |
+| `rollback_event` | write | Compensate a supported audit event without rewriting history. |
 | `checkpoint` | write | Record what was done, where work stopped, what is next. |
 | `set_issue_role` | write | Set or clear the local role label on a mirrored GitHub issue. |
 | `changes` | read | The change log, by cursor. |

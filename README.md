@@ -12,7 +12,7 @@ The service stores, shows and notifies. It does not run agents, assign work, set
 - Open source under the [GNU Affero General Public License v3.0](LICENSE). No paid features today; self-hosting stays free. No telemetry, no external services or accounts.
 - One Docker container with SQLite. Runs on a Raspberry Pi 4.
 
-> **Status:** 0.11.0. Versions follow Semantic Versioning: a patch is a fix, a minor adds functionality, and before 1.0 a breaking change is also a minor; 1.0.0 is only by the owner's decision; see [Versions and compatibility](#versions-and-compatibility). The owner confirmed on 30 Nov 2026 that Claude, ChatGPT, Hermes, Grok, Muse AI, Manus, and Gemini were verified live end to end through Workspace. See [CHANGELOG.md](CHANGELOG.md).
+> **Status:** 0.13.0. Versions follow Semantic Versioning: a patch is a fix, a minor adds functionality, and before 1.0 a breaking change is also a minor; 1.0.0 is only by the owner's decision; see [Versions and compatibility](#versions-and-compatibility). The owner confirmed on 30 Nov 2026 that Claude, ChatGPT, Hermes, Grok, Muse AI, Manus, and Gemini were verified live end to end through Workspace. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Hosted early access
 
