@@ -534,10 +534,13 @@ test('an agent is added under its platform and has a page of its own, reachable 
   const block = page.locator('.platform').filter({ hasText: 'Agent on my phone' });
   await expect(block.getByRole('link', { name: 'Writer' })).toBeVisible();
   await block.getByRole('link', { name: 'Ada' }).click();
-  await expect(page).toHaveURL(/\/agents\/ada$/);
+  await expect(page).toHaveURL(/\/agents\/ada\?from=map$/);
   await expect(page.getByRole('heading', { name: 'Ada', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/map');
   await expect(page.getByText('Runs on')).toContainText('Agent on my phone');
   await expect(page.locator('.chip').filter({ hasText: 'Writer' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Instructions', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Documents', exact: true })).toBeVisible();
   await expect(page.getByText('No open task is addressed to this agent.')).toBeVisible();
   const over = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth));
   expect(over).toBe(0);
