@@ -91,16 +91,35 @@ describe('agent detail instructions and documents (#385)', () => {
     assert.equal(projectDoc.attached_to.name, 'Atlas');
   });
 
-  it('lists no documents for an agent with none that apply', async () => {
+  it('includes role-scoped documents only when the agent holds that role', async () => {
     await confirmRoles(owner, platformId, ['builder', 'reviewer']);
-    const empty = await owner.json<{ slug: string }>('/api/owner/agents', {
+    const reviewerOnly = await owner.json<{ slug: string }>('/api/owner/agents', {
       json: { name: 'Idle Bot', platform: platformId, roles: ['reviewer'] },
     });
-    // Drop the stray role document so reviewer has none; workspace docs still apply.
-    const page = await owner.json<{ documents: { title: string; attached_to: { type: string } }[] }>(`/api/owner/agents/${empty.slug}`);
+    const page = await owner.json<{ documents: { title: string; attached_to: { type: string } }[] }>(
+      `/api/owner/agents/${reviewerOnly.slug}`,
+    );
+    // Workspace docs still apply; builder role docs do not; reviewer role docs do.
     assert.ok(page.documents.some((d) => d.attached_to.type === 'workspace'));
     assert.equal(page.documents.some((d) => d.title === 'Other role doc'), true);
     assert.equal(page.documents.some((d) => d.title === 'Role playbook'), false);
+  });
+
+  it('lists no documents for an agent when none apply', async () => {
+    const emptyEnv = await startService();
+    try {
+      const emptyOwner = (await registerOwner(emptyEnv)).browser;
+      await connectAgent(emptyEnv, emptyOwner, 'EmptyDocs');
+      const list = await emptyOwner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
+      const emptyPlatform = list.connections.find((c) => c.name === 'EmptyDocs')!.client_id;
+      const agent = await emptyOwner.json<{ slug: string }>('/api/owner/agents', {
+        json: { name: 'Bare Agent', platform: emptyPlatform, roles: [] },
+      });
+      const page = await emptyOwner.json<{ documents: unknown[] }>(`/api/owner/agents/${agent.slug}`);
+      assert.deepEqual(page.documents, []);
+    } finally {
+      await emptyEnv.close();
+    }
   });
 
   it('groups documents by attachment scope for the detail accordion', () => {

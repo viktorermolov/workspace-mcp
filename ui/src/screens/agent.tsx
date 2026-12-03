@@ -119,7 +119,7 @@ function InstructionsSection({ instructions }: { instructions: AgentOverview['in
             ) : (
               <>
                 <a class="agent-accordion-title" href="/read/rules" onClick={(e) => e.stopPropagation()}>Working rules</a>
-                <span class="small muted"> · version {rules!.version}</span>
+                <span class="small muted"> · version {rules!.version} · <Time at={rules!.updated_at} /></span>
               </>
             )}
           </summary>
@@ -142,7 +142,7 @@ function InstructionsSection({ instructions }: { instructions: AgentOverview['in
                 ) : (
                   <>
                     <a class="agent-accordion-title" href={`/read/role/${enc(r.id)}`} onClick={(e) => e.stopPropagation()}>{r.name} instruction</a>
-                    <span class="small muted"> · version {r.instruction_version}</span>
+                    <span class="small muted"> · version {r.instruction_version} · <Time at={r.updated_at} /></span>
                   </>
                 )}
               </summary>

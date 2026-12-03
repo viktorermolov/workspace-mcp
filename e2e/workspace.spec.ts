@@ -530,6 +530,14 @@ test('an agent is added under its platform and has a page of its own, reachable 
   await platform.getByRole('button', { name: 'Add agent' }).click();
   await expect(platform.getByRole('link', { name: 'Ada' })).toBeVisible();
 
+  await page.goto('/agents');
+  await page.getByRole('link', { name: 'Ada', exact: true }).click();
+  await expect(page).toHaveURL(/\/agents\/ada$/);
+  await expect(page.locator('a.back')).toHaveAttribute('href', '/agents');
+  await expect(page.getByRole('heading', { name: 'Instructions', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Documents/ })).toBeVisible();
+  await expect(page.getByText('No documents apply to this agent yet.')).toBeVisible();
+
   await page.goto('/map');
   const block = page.locator('.platform').filter({ hasText: 'Agent on my phone' });
   await expect(block.getByRole('link', { name: 'Writer' })).toBeVisible();
