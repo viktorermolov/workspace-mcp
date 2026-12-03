@@ -45,6 +45,8 @@ test('roles and agents show real workload in their existing owner screens', asyn
       await page.getByRole('link', { name: 'Bea', exact: true }).click();
       await expect(detail).toContainText('0 open');
       await expect(detail).toContainText('1 in progress');
+      await expect(detail).toContainText('Partially busy');
+      await expect(detail).toContainText('33% load');
       await expect(page.locator('.agent-view .list').getByRole('link', { name: /Check the build pipeline/ })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
       await page.screenshot({ path: info.outputPath('agent-workload.png') });
@@ -61,6 +63,11 @@ test('roles and agents show real workload in their existing owner screens', asyn
         await expect(adaRow).toContainText('Example platform');
         await expect(adaRow).toContainText('Development');
         await expect(adaRow).toContainText('1 open');
+        await expect(adaRow).toContainText('Active');
+        await expect(adaRow).toContainText('0% load');
+        const beaRow = page.getByRole('list', { name: 'Agents', exact: true }).getByRole('link', { name: /Bea/ });
+        await expect(beaRow).toContainText('Partially busy');
+        await expect(beaRow).toContainText('33% load');
         expect((await adaRow.boundingBox())?.height).toBeGreaterThanOrEqual(44);
         for (const theme of ['light', 'dark', 'system']) {
           await page.emulateMedia({ colorScheme: theme === 'light' ? 'light' : 'dark' });
@@ -79,7 +86,8 @@ test('roles and agents show real workload in their existing owner screens', asyn
             const values = [luminance(style.color), luminance(background)];
             return (Math.max(...values) + .05) / (Math.min(...values) + .05);
           }));
-          expect(contrasts).toHaveLength(4);
+          // Role + platform Active + workload Active status, plus the selected Agents tab and its count.
+          expect(contrasts).toHaveLength(5);
           for (const contrast of contrasts) expect(contrast).toBeGreaterThanOrEqual(4.5);
         }
         await expect(page.locator('.agent-roster-columns')).toHaveCSS('display', phone ? 'none' : 'grid');

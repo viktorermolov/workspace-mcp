@@ -303,7 +303,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Create or update an agent',
       description:
-        'Create an agent (omit id) or update one (id + rev). Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. slug is optional on create and cannot be changed later. platform must be an approved, non-revoked platform of this workspace; an update is also refused if the agent\'s current platform is revoked. roles is the full list of role slugs or ids and replaces the agent\'s roles; omit it on an update to leave the list unchanged. Roles must be confirmed for the platform. Only the owner can assign, remove, or move an agent holding edit_any. Create requires idempotency_key: a retry with the same key returns the same agent and does not create a duplicate.',
+        'Create an agent (omit id) or update one (id + rev). Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. slug is optional on create and cannot be changed later. platform must be an approved, non-revoked platform of this workspace; an update is also refused if the agent\'s current platform is revoked. roles is the full list of role slugs or ids and replaces the agent\'s roles; omit it on an update to leave the list unchanged. Roles must be confirmed for the platform. capacity is how many in-progress tasks count as 100% load (default 3 on create; status is active when none are in progress, partially_busy when any are). Only the owner can assign, remove, or move an agent holding edit_any. Create requires idempotency_key: a retry with the same key returns the same agent and does not create a duplicate.',
       inputSchema: z.object({
         id: id.optional(),
         rev: rev.optional(),
@@ -311,6 +311,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         slug: z.string().max(100).optional().describe('Optional on create; lowercase letters, digits and dashes. Cannot be changed later.'),
         platform: z.string().max(200).optional().describe('The platform (connection id) the agent runs on. Required on create; must be approved and not revoked.'),
         roles: z.array(z.string().min(1).max(200)).max(50).optional().describe('Full list of role slugs or ids. Replaces the agent\'s roles. Omit on an update to leave them unchanged.'),
+        capacity: z.number().int().min(1).max(1000).optional().describe('Concurrent in-progress tasks that count as 100% load. Defaults to 3 on create.'),
         claimed_role: z.string().max(200).optional().describe('Your own role, for the log. Required on writes once the owner turns on enforcement. Must be a role with edit_any.'),
         agent: agentArg,
         idempotency_key: idem.optional().describe('Required on create. A retry with the same key returns the same agent and does not create a duplicate.'),

@@ -1008,4 +1008,12 @@ CREATE TABLE routine_run (
 CREATE INDEX routine_run_routine ON routine_run (routine_id, ran_at DESC, id DESC);
 `,
   },
+  // #295: concurrent-task capacity so agent load % and busy status can be derived.
+  {
+    id: 29,
+    name: 'agent-capacity',
+    sql: `
+ALTER TABLE agent ADD COLUMN capacity INTEGER NOT NULL DEFAULT 3 CHECK (capacity >= 1 AND capacity <= 1000);
+`,
+  },
 ];

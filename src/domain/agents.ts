@@ -16,6 +16,8 @@ export interface AgentRow {
   client_id: string | null;
   slug: string;
   name: string;
+  /** Concurrent in-progress tasks that count as 100% load (#295). */
+  capacity: number;
   rev: number;
   created_at: string;
   updated_at: string;
@@ -23,6 +25,10 @@ export interface AgentRow {
 }
 
 export const MAX_AGENT_ROLES = 50;
+/** Concurrent in-progress tasks that count as 100% load when capacity is unset (#295). */
+export const DEFAULT_AGENT_CAPACITY = 3;
+/** Upper bound for `capacity`. */
+export const MAX_AGENT_CAPACITY = 1000;
 /** How many in-progress tasks Platforms and Map show under each agent (#291). */
 export const AGENT_LIST_CURRENT_TASKS = 3;
 
@@ -86,6 +92,7 @@ export function agentView(db: DB, a: AgentRow) {
     id: a.id,
     slug: a.slug,
     name: a.name,
+    capacity: a.capacity,
     platform: a.client_id ? { id: a.client_id, name: c?.name ?? a.client_id, active: !!c && !c.revoked_at } : null,
     // usable: the role is also on the platform's confirmed list, so the agent can really act as it.
     roles: agentRoles(db, a.id).map((r) => ({ id: r.id, slug: r.slug, name: r.name, archived: !!r.archived_at, usable: agentMayTake(db, a.id, r.id) })),
@@ -96,7 +103,7 @@ export function agentView(db: DB, a: AgentRow) {
   };
 }
 
-/** Name, platform, roles and whether the agent is active or archived, for the event log. */
+/** Name, platform, roles, capacity and whether the agent is active or archived, for the event log. */
 function agentSnapshot(db: DB, a: AgentRow) {
   const v = agentView(db, a);
   return {
@@ -104,8 +111,16 @@ function agentSnapshot(db: DB, a: AgentRow) {
     platform: v.platform?.name ?? null,
     platform_id: v.platform?.id ?? null,
     roles: v.roles.map((r) => r.slug),
+    capacity: v.capacity,
     state: v.archived ? 'archived' : 'active',
   };
+}
+
+function parseCapacity(value: unknown): number {
+  if (!Number.isSafeInteger(value) || (value as number) < 1 || (value as number) > MAX_AGENT_CAPACITY) {
+    throw invalid(`capacity must be an integer from 1 to ${MAX_AGENT_CAPACITY}`);
+  }
+  return value as number;
 }
 
 export function listAgents(db: DB, memberId: string) {
@@ -147,6 +162,8 @@ export interface SaveAgentInput {
   platform?: string;
   /** Role slugs or ids. Replaces the list. */
   roles?: string[];
+  /** Concurrent in-progress tasks that count as 100% load. Defaults to 3 on create. */
+  capacity?: number;
   /** Required on create over MCP; optional for the owner in the dashboard. */
   idempotency_key?: string;
 }
@@ -253,6 +270,7 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
   checkLen('name', input.name, LIMITS.title);
   if (input.slug !== undefined && !/^[a-z0-9][a-z0-9-]{0,59}$/.test(input.slug)) throw invalid('slug must be lowercase letters, digits and dashes (max 60)');
   if (input.roles !== undefined && !Array.isArray(input.roles)) throw invalid('roles must be a list of role slugs or ids');
+  const capacityOnCreate = input.capacity !== undefined ? parseCapacity(input.capacity) : DEFAULT_AGENT_CAPACITY;
   return tx(db, () => {
     if (!input.id) {
       if (actor.kind !== 'owner' && !input.idempotency_key?.trim()) throw invalid('idempotency_key is required to create an agent');
@@ -269,7 +287,7 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
         const sideEffects = endSoleAgent(db, actor, platform.client_id);
         const id = newId('agt');
         const at = now();
-        run(db, 'INSERT INTO agent (id, member_id, client_id, slug, name, rev, created_at, updated_at) VALUES (?,?,?,?,?,1,?,?)', id, actor.memberId, platform.client_id, slug, input.name.trim(), at, at);
+        run(db, 'INSERT INTO agent (id, member_id, client_id, slug, name, capacity, rev, created_at, updated_at) VALUES (?,?,?,?,?,?,1,?,?)', id, actor.memberId, platform.client_id, slug, input.name.trim(), capacityOnCreate, at, at);
         setRoles(db, id, roles);
         const created = requireAgent(db, actor.memberId, id);
         const after = agentSnapshot(db, created);
@@ -277,7 +295,8 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
           slug,
           platform: platform.name,
           roles: roles.map((r) => r.slug),
-          before: { name: null, platform: null, roles: [], state: 'none' },
+          capacity: capacityOnCreate,
+          before: { name: null, platform: null, roles: [], capacity: null, state: 'none' },
           after, ...(sideEffects.length ? { platform_side_effects: sideEffects } : {}),
         });
         return agentView(db, created);
@@ -294,6 +313,14 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
       sets.push('name = ?');
       vals.push(input.name.trim());
       changed.push('name');
+    }
+    if (input.capacity !== undefined) {
+      const capacity = parseCapacity(input.capacity);
+      if (capacity !== a.capacity) {
+        sets.push('capacity = ?');
+        vals.push(capacity);
+        changed.push('capacity');
+      }
     }
     if (input.slug !== undefined && input.slug !== a.slug) {
       throw invalid(`an agent's slug cannot be changed: its history, checkpoints and claims are recorded under "${a.slug}". Change the name, or remove the agent and add a new one`);

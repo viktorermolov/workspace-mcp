@@ -9,6 +9,7 @@ interface AgentItem {
   id: string;
   slug: string;
   name: string;
+  capacity: number;
   archived: boolean;
   platform: { name: string; active: boolean } | null;
   roles: { id: string; name: string; archived: boolean; usable: boolean }[];
