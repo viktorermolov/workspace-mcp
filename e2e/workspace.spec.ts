@@ -537,7 +537,8 @@ test('an agent is added under its platform and has a page of its own, reachable 
   await expect(page.locator('a.back')).toHaveAttribute('href', '/agents');
   await expect(page.getByRole('heading', { name: 'Instructions', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: /^Documents/ })).toBeVisible();
-  await expect(page.getByText('No documents apply to this agent yet.')).toBeVisible();
+  // Earlier serial tests create a workspace document ("Style guide"), which applies to every agent.
+  await expect(page.getByText('Style guide')).toBeVisible();
 
   await page.goto('/map');
   const block = page.locator('.platform').filter({ hasText: 'Agent on my phone' });
