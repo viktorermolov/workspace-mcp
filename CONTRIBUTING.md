@@ -60,7 +60,7 @@ For dashboard UI changes, attach fresh screenshots from a synthetic workspace fo
 ## Pull requests
 
 - Branch from `master` and open a pull request. Every change goes through a pull request; `master` is never pushed to directly.
-- Every pull request must include `Closes #N` in its description, except pull requests whose title starts with `process: ` and that change only docs/process allowlist paths (`*.md`, `docs/**`, `.github/**`). A pull request without an issue is not accepted unless it is such a `process: ` pull request. Open the issue first, then the pull request.
+- Every pull request must include `Closes #N` in its description, except pull requests whose title starts with `process: ` and that change only docs/process allowlist paths (`*.md`, `docs/**`, and non-executable `.github` files — not `.github/workflows/**` or gate/checker scripts). A pull request without an issue is not accepted unless it is such a `process: ` pull request. Open the issue first, then the pull request.
 - Describe what changes for a user, and how you tested it.
 - A pull request is merged when CI is green and it has been reviewed. See [Releasing](#releasing) for the extra requirement on a release pull request, and for when nothing else may merge.
 
