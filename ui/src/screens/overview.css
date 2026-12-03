@@ -126,7 +126,7 @@
 .overview-routine-active { color: var(--success-ink, var(--overview-success-ink)); background: var(--success-soft); }
 .overview-routine-paused { color: var(--warn); background: var(--warn-soft); }
 .overview-routine-errors { color: var(--danger); background: var(--danger-soft, color-mix(in srgb, var(--danger) 14%, transparent)); }
-.overview-routine-upcoming { color: var(--accent); background: var(--accent-soft); }
+.overview-routine-upcoming { color: var(--accent-ink); background: var(--accent-soft); }
 .overview-tool .overview-chevron { display: none; }
 .overview-chevron { color: var(--muted); font-size: 1.25rem; line-height: 1; }
 
