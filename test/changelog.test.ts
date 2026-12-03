@@ -9,6 +9,7 @@ import {
   assembleRelease,
   checkChanges,
   hasOptOutMarker,
+  isNewNonEmptyVersionSection,
   parseFragmentName,
   parseNameStatus,
   renderSection,
@@ -60,6 +61,7 @@ function tempRepo() {
   git(dir, ['init', '-b', 'master']);
   mkdirSync(join(dir, 'src'));
   writeFileSync(join(dir, 'CHANGELOG.md'), BASE);
+  writeFileSync(join(dir, 'package.json'), `${JSON.stringify({ name: 'changelog-fixture', version: '0.1.0' }, null, 2)}\n`);
   writeFileSync(join(dir, 'src', 'app.ts'), 'export const value = 1;\n');
   git(dir, ['add', '.']);
   git(dir, ['commit', '-m', 'base']);
@@ -131,6 +133,102 @@ describe('changelog fragments', () => {
       touched: ['src/old.ts', 'src/new.ts'], added: [], fragmentBody: read, optOut: false,
     }).ok, false);
     assert.equal(checkChanges({ touched: ['src/app.ts'], added: [], fragmentBody: read, optOut: true }).ok, true);
+  });
+
+  it('accepts a release cut that newly adds a non-empty package-version section', () => {
+    const baseChangelog = `# Changelog
+
+## [Unreleased]
+
+## [0.1.0] - 2026-01-01
+
+### Added
+
+- Old.
+`;
+    const headWithBullets = `# Changelog
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-03
+
+### Added
+
+- Release notes. (#99)
+
+## [0.1.0] - 2026-01-01
+
+### Added
+
+- Old.
+`;
+    const headEmptySection = `# Changelog
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-03
+
+## [0.1.0] - 2026-01-01
+
+### Added
+
+- Old.
+`;
+    const headWrongVersion = `# Changelog
+
+## [Unreleased]
+
+## [0.3.0] - 2026-12-03
+
+### Added
+
+- Wrong version. (#99)
+
+## [0.1.0] - 2026-01-01
+
+### Added
+
+- Old.
+`;
+    const none = () => undefined;
+    assert.equal(isNewNonEmptyVersionSection('0.2.0', headWithBullets, baseChangelog), true);
+    assert.equal(checkChanges({
+      touched: ['src/app.ts', 'CHANGELOG.md'],
+      added: [],
+      fragmentBody: none,
+      optOut: false,
+      packageVersion: '0.2.0',
+      headChangelog: headWithBullets,
+      baseChangelog,
+    }).ok, true, 'release cut with non-empty ## [package version] passes');
+    assert.equal(checkChanges({
+      touched: ['src/app.ts', 'CHANGELOG.md'],
+      added: [],
+      fragmentBody: none,
+      optOut: false,
+      packageVersion: '0.2.0',
+      headChangelog: headEmptySection,
+      baseChangelog,
+    }).ok, false, 'section header present but empty fails');
+    assert.equal(checkChanges({
+      touched: ['src/app.ts', 'CHANGELOG.md'],
+      added: [],
+      fragmentBody: none,
+      optOut: false,
+      packageVersion: '0.2.0',
+      headChangelog: headWrongVersion,
+      baseChangelog,
+    }).ok, false, 'section for a version different from package.json fails');
+    assert.equal(checkChanges({
+      touched: ['src/app.ts', 'CHANGELOG.md'],
+      added: [],
+      fragmentBody: none,
+      optOut: false,
+      packageVersion: '0.1.0',
+      headChangelog: baseChangelog,
+      baseChangelog,
+    }).ok, false, 'section already present at base does not count');
+    assert.equal(isNewNonEmptyVersionSection('0.1.0', baseChangelog, baseChangelog), false);
   });
 
   it('recognises the opt-out only as its own line', () => {
@@ -246,6 +344,26 @@ describe('changelog fragments', () => {
       git(dir, ['commit', '-m', 'add fragment']);
       const allowed = run(dir, ['check', '--base', base]);
       assert.equal(allowed.status, 0, allowed.stderr);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('passes the src check for a release cut that assembles the package version section', () => {
+    const dir = tempRepo();
+    try {
+      const base = git(dir, ['rev-parse', 'HEAD']).trim();
+      mkdirSync(join(dir, 'changelog.d'));
+      writeFileSync(join(dir, 'changelog.d', '9.added.md'), '- Assembled for release. (#9)\n');
+      writeFileSync(join(dir, 'package.json'), `${JSON.stringify({ name: 'changelog-fixture', version: '0.2.0' }, null, 2)}\n`);
+      writeFileSync(join(dir, 'src', 'app.ts'), 'export const value = 2;\n');
+      const assembled = run(dir, ['assemble', '0.2.0', '2026-12-03']);
+      assert.equal(assembled.status, 0, assembled.stderr);
+      git(dir, ['add', '.']);
+      git(dir, ['commit', '-m', 'release cut']);
+      const allowed = run(dir, ['check', '--base', base]);
+      assert.equal(allowed.status, 0, allowed.stderr);
+      assert.match(readFileSync(join(dir, 'CHANGELOG.md'), 'utf8'), /## \[0\.2\.0\] - 2026-12-03/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
