@@ -1367,6 +1367,15 @@ table.diag tr.bad td {
 .md h3 {
   font-size: 1.15rem;
 }
+.md h4 {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+.md h5,
+.md h6 {
+  font-size: 1rem;
+  font-weight: 600;
+}
 .md blockquote {
   margin-left: 0;
   padding: 0.2em 0 0.2em 0.9em;
