@@ -1,0 +1,95 @@
+.agent-accordions,
+.agent-doc-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.agent-doc-group-heading {
+  margin: 0 0 6px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.agent-doc-list {
+  margin: 0;
+}
+
+.agent-doc-list > li {
+  padding: 0;
+}
+
+.agent-accordion {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.agent-accordion > summary {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 12px 14px;
+  cursor: pointer;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.agent-accordion > summary::-webkit-details-marker {
+  display: none;
+}
+
+.agent-accordion > summary::before {
+  content: '';
+  float: right;
+  width: 0.45em;
+  height: 0.45em;
+  margin-top: 0.45em;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+
+.agent-accordion[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.agent-accordion > summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.agent-accordion-title {
+  color: var(--accent-ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.agent-accordion-title:hover {
+  text-decoration: underline;
+}
+
+.agent-doc-title {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.agent-doc-meta {
+  display: block;
+}
+
+.agent-accordion-body {
+  padding: 0 14px 14px;
+  max-height: min(70dvh, calc(100dvh - 12rem));
+  overflow-y: auto;
+  min-width: 0;
+}
+
+.agent-doc-open-title {
+  margin: 0 0 0.35rem;
+  font-size: 1.05rem;
+}
