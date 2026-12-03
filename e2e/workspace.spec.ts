@@ -531,7 +531,8 @@ test('an agent is added under its platform and has a page of its own, reachable 
   await expect(platform.getByRole('link', { name: 'Ada' })).toBeVisible();
 
   await page.goto('/agents');
-  await page.getByRole('link', { name: 'Ada', exact: true }).click();
+  // Roster row accessible name includes @slug / roles / platform; match the row link, not exact "Ada".
+  await page.getByRole('list', { name: 'Agents' }).locator('a.agent-roster-row').filter({ hasText: 'Ada' }).click();
   await expect(page).toHaveURL(/\/agents\/ada$/);
   await expect(page.locator('a.back')).toHaveAttribute('href', '/agents');
   await expect(page.getByRole('heading', { name: 'Instructions', exact: true })).toBeVisible();
