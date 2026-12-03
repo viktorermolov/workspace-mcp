@@ -36,7 +36,10 @@ jobs:
               ;;
           esac
 
-          git fetch --no-tags origin "$BASE_REF" "$BASE_SHA" "$HEAD_SHA"
+          # Checkout already fetched origin refs (fetch-depth: 0). Do not git fetch
+          # again: persist-credentials is off, and private repos would fail auth.
+          git rev-parse --verify "${BASE_SHA}^{commit}" >/dev/null
+          git rev-parse --verify "${HEAD_SHA}^{commit}" >/dev/null
 
           CHECKER_RELPATH=".github/process-paths-allowlist.sh"
           CHECKER_TMP="${RUNNER_TEMP}/process-paths-allowlist.sh"
