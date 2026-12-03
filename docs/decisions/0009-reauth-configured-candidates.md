@@ -14,7 +14,7 @@ The question is which platforms count as matches for (c), and what happens to an
 
 ## Decision
 
-Approved by Арина on 27 November 2026 at 10:44 AM PT (America/Los_Angeles), recorded on issue #178.
+Approved by the maintainer on 27 November 2026 at 10:44 AM PT (America/Los_Angeles), recorded on issue #178.
 
 Only **configured** platforms count as matching candidates for automatic continuation. A platform is configured when it has at least one agent or an owner-confirmed role allow-list. Conditions (a), (b), (d), (e) and (f) in 0007 are unchanged. Name is never sufficient on its own.
 

@@ -15,7 +15,7 @@ Issue: https://github.com/viktorermolov/workspace-mcp/issues/49
 
 ## Decision
 
-Approved by Арина on 26 November 2026 at 9:49 AM PT (America/Los_Angeles), recorded on the issue:
+Approved by the maintainer on 26 November 2026 at 9:49 AM PT (America/Los_Angeles), recorded on the issue:
 
 1. `start` returns the global working rules, and when a project is given also that project's rules. Project rules supplement the global rules; they do not replace them.
 2. There is no separate "active" test set. Testing goes through a `[TEST]` project (attach a set to that project and pass it to `start`).

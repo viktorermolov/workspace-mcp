@@ -14,7 +14,7 @@ The package version is 0.x. The README said that while the version is below 1.0,
 
 ## Decision
 
-The first form of this decision (option 2) was recorded on 27 November 2026. It was amended by Арина on 27 November 2026 at 11:42 AM PT (America/Los_Angeles), recorded on issue #181.
+The first form of this decision (option 2) was recorded on 27 November 2026. It was amended by the maintainer on 27 November 2026 at 11:42 AM PT (America/Los_Angeles), recorded on issue #181.
 
 Versions follow [Semantic Versioning](https://semver.org/) with this meaning while the version is 0.x:
 
