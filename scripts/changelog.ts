@@ -8,7 +8,8 @@
  * `check` diffs the pull request (merge-base of <sha> and HEAD) and fails when that diff
  * changes src/ without adding a fragment. A pull request body line `Changelog: skip`
  * (or the same line in --body-file) opts out. In GitHub Actions the body is read from
- * GITHUB_EVENT_PATH.
+ * GITHUB_EVENT_PATH. A release cut that adds a non-empty `## [<package.json version>]`
+ * section to CHANGELOG.md (absent at the base) also passes without a fragment.
  */
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -88,15 +89,48 @@ export function checkChanges(input: {
   added: readonly string[];
   fragmentBody: (path: string) => string | undefined;
   optOut: boolean;
+  packageVersion?: string;
+  headChangelog?: string;
+  baseChangelog?: string;
 }): CheckResult {
   if (!input.touched.some(touchesSrc) || input.optOut) return { ok: true };
   const valid = input.added.some((path) => isFragmentPath(path) && fragmentHasBullet(input.fragmentBody(path) ?? ''));
-  return valid ? { ok: true } : { ok: false, message: SRC_WITHOUT_FRAGMENT };
+  if (valid) return { ok: true };
+  if (
+    input.packageVersion &&
+    input.headChangelog !== undefined &&
+    input.baseChangelog !== undefined &&
+    isNewNonEmptyVersionSection(input.packageVersion, input.headChangelog, input.baseChangelog)
+  ) {
+    return { ok: true };
+  }
+  return { ok: false, message: SRC_WITHOUT_FRAGMENT };
 }
 
 function fragmentHasBullet(body: string): boolean {
   if (/^#{1,6}[ \t]/m.test(body)) return false;
   return body.split(/\r?\n/).some((line) => /^- \S/.test(line));
+}
+
+function versionHeadingPattern(version: string): RegExp {
+  const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^## \\[${escaped}\\](?:[ \\t]|$)`);
+}
+
+/** True when head adds a `## [version]` section with at least one bullet that base does not already have. */
+export function isNewNonEmptyVersionSection(
+  version: string,
+  headChangelog: string,
+  baseChangelog: string,
+): boolean {
+  if (!version) return false;
+  const heading = versionHeadingPattern(version);
+  if (baseChangelog.split(/\r?\n/).some((line) => heading.test(line))) return false;
+  const lines = headChangelog.split(/\r?\n/);
+  const start = lines.findIndex((line) => heading.test(line));
+  if (start < 0) return false;
+  const end = lines.findIndex((line, index) => index > start && /^## /.test(line));
+  return lines.slice(start + 1, end < 0 ? lines.length : end).some((line) => /^- \S/.test(line));
 }
 
 export function normalizeVersion(version: string): string {
@@ -209,6 +243,24 @@ function gitChanges(base: string): { touched: string[]; added: string[] } {
   return parseNameStatus(output.toString('utf8').split('\0').filter((part) => part !== ''));
 }
 
+function gitFileAt(base: string, path: string): string {
+  try {
+    return execFileSync('git', ['show', `${base}:${path}`], {
+      maxBuffer: 32 * 1024 * 1024,
+    }).toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
+function readPackageVersion(): string {
+  const pkg = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')) as { version?: unknown };
+  if (typeof pkg.version !== 'string' || pkg.version === '') {
+    throw new Error('package.json has no version');
+  }
+  return pkg.version;
+}
+
 function eventOptsOut(): boolean {
   const path = process.env.GITHUB_EVENT_PATH;
   if (!path) return false;
@@ -255,10 +307,19 @@ function checkCommand(argv: string[]): number {
   if (!/^[0-9a-f]{40}$/.test(base)) throw new Error('Expected --base with a full commit SHA.');
   const { touched, added } = gitChanges(base);
   const optOut = bodyFile ? hasOptOutMarker(readFileSync(bodyFile, 'utf8')) : eventOptsOut();
+  let headChangelog = '';
+  try {
+    headChangelog = readFileSync(join(process.cwd(), 'CHANGELOG.md'), 'utf8');
+  } catch {
+    headChangelog = '';
+  }
   const result = checkChanges({
     touched,
     added,
     optOut,
+    packageVersion: readPackageVersion(),
+    headChangelog,
+    baseChangelog: gitFileAt(base, 'CHANGELOG.md'),
     fragmentBody: (path) => {
       if (!isFragmentPath(path)) return undefined;
       try {
