@@ -13,7 +13,8 @@ name: release
 #            platforms, SBOM and provenance, signs it with cosign (keyless) and verifies the signature
 #            (bound to this workflow on master and to this commit); only then tags it vX.Y.Z and X.Y.Z,
 #            and `latest` only when this is the highest version
-#   release  creates the git tag vX.Y.Z on this commit and the GitHub Release with the notes from CHANGELOG.md
+#   release  creates a DRAFT GitHub Release for this commit with the notes from CHANGELOG.md; the git tag vX.Y.Z
+#            is created on this commit when the draft is published by hand (after the deploy)
 # Nothing is tagged, in git or in the registry, until every check has passed and the image is signed.
 on:
   push:
@@ -35,7 +36,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: read
+      contents: write # read-only use: only users with push access can list draft Releases, and the guard must see the draft
       packages: read
       statuses: read
     outputs:
@@ -69,6 +70,11 @@ jobs:
             --jq '.[] | "\(.tagName) \(.isDraft)"')"
           if grep -qxF "${TAG} false" <<<"$RELEASES"; then
             skip "${TAG} is already released; nothing to do. A published version is never rebuilt."
+          fi
+          # The last job leaves a draft Release (published by hand), so a draft means this version is fully built,
+          # signed and tagged in the registry: later pushes must not try to release it again.
+          if grep -qxF "${TAG} true" <<<"$RELEASES"; then
+            skip "${TAG} is built and waits as a draft Release to be published by hand; nothing to do. A built version is never rebuilt."
           fi
           # From here on package.json names an unreleased version, so this commit is meant to be its release,
           # and anything inconsistent stops it loudly instead of skipping it.
@@ -344,8 +350,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # The git tag is created here, on this commit, together with the Release. If it appeared meanwhile,
-          # it must be on this commit.
+          # The Release is created as a DRAFT here; the git tag is created on this commit only when the draft is
+          # published by hand. If the tag appeared meanwhile, it must be on this commit.
           # matching-refs answers 200 with a list, so an API error fails this step instead of reading as "no tag".
           REFS="$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/${TAG}" --jq '.[].ref')"
           if grep -qxF "refs/tags/${TAG}" <<<"$REFS"; then
@@ -370,7 +376,12 @@ jobs:
             echo
             echo "Digest: \`${DIGEST}\`"
           } > "$NOTES"
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" \
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --title "$TAG" \
             --notes-file "$NOTES" --latest="$LATEST"
-          [ "$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TAG}" --jq .sha)" = "$GITHUB_SHA" ] \
-            || { echo "::error::the tag ${TAG} was not created on ${GITHUB_SHA}"; exit 1; }
+          # A draft has no git tag yet: check the draft itself.
+          DRAFT="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish \
+            --jq '"\(.isDraft) \(.targetCommitish)"')"
+          [ "$DRAFT" = "true ${GITHUB_SHA}" ] \
+            || { echo "::error::the draft Release ${TAG} is '${DRAFT}', expected 'true ${GITHUB_SHA}'"; exit 1; }
+          echo "### ${TAG} (draft, publish by hand)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Publish it with Set as the latest release = ${LATEST}." >> "$GITHUB_STEP_SUMMARY"
