@@ -28,8 +28,10 @@ failure, and the latest status wins. The status has no creator allow-list: the Q
 release bots in this project share one login, so an allow-list would add setup without
 separating their access.
 
-The trusted base workflow detects release metadata without executing PR-head code and
-notifies the repository owner account. The [final product decision](https://github.com/viktorermolov/workspace-mcp/issues/197#issuecomment-7262344836)
+The notify workflow runs on `pull_request` (not `pull_request_target`, which public
+repositories block by default since 2026-12-02), checks out the base SHA so it never
+executes PR-head code, detects release metadata, and notifies the repository owner
+account. The [final product decision](https://github.com/viktorermolov/workspace-mcp/issues/197#issuecomment-7262344836)
 and the [binding QA decision](https://github.com/viktorermolov/workspace-mcp/issues/197#issuecomment-7262347951) require QA PASS before
 every release, including hotfixes. A release PR titled `Hotfix:`
 requests expedited QA: verification of the fix plus a smoke test of the affected area in
