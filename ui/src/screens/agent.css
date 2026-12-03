@@ -12,8 +12,10 @@
   color: var(--muted);
 }
 
-.agent-doc-list {
+.list.agent-doc-list {
   margin: 0;
+  /* Keep the focus ring on accordion summaries visible (`.list` clips otherwise). */
+  overflow: visible;
 }
 
 .agent-doc-list > li {
@@ -24,6 +26,13 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
+}
+
+/* Document rows sit inside the shared `.list` card; do not nest a second card. */
+.agent-doc-list .agent-doc-accordion {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .agent-accordion > summary {

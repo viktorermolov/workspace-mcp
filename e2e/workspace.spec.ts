@@ -530,6 +530,16 @@ test('an agent is added under its platform and has a page of its own, reachable 
   await platform.getByRole('button', { name: 'Add agent' }).click();
   await expect(platform.getByRole('link', { name: 'Ada' })).toBeVisible();
 
+  await page.goto('/agents');
+  // Roster row accessible name includes @slug / roles / platform; match the row link, not exact "Ada".
+  await page.getByRole('list', { name: 'Agents' }).locator('a.agent-roster-row').filter({ hasText: 'Ada' }).click();
+  await expect(page).toHaveURL(/\/agents\/ada$/);
+  await expect(page.locator('a.back')).toHaveAttribute('href', '/agents');
+  await expect(page.getByRole('heading', { name: 'Instructions', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Documents (1)', exact: true })).toBeVisible();
+  // Earlier serial tests create a workspace document ("Style guide"), which applies to every agent.
+  await expect(page.locator('.agent-doc-title', { hasText: 'Style guide' })).toBeVisible();
+
   await page.goto('/map');
   const block = page.locator('.platform').filter({ hasText: 'Agent on my phone' });
   await expect(block.getByRole('link', { name: 'Writer' })).toBeVisible();
