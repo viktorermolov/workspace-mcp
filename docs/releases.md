@@ -88,20 +88,45 @@ it does not list a public remote or submit the package to any directory.
 
 ## Release QA
 
-The merge gate for every pull request, including a release pull request, is QA PASS at the head SHA plus green CI. A green CI run alone is not a PASS. QA records the verdict on the pull request for that head SHA.
+The merge gate for every pull request, including a release pull request, is QA PASS at the head SHA plus green CI. A green CI run alone is not a PASS. QA records the verdict as a pull request comment. A workflow on the default branch reads that comment and writes the commit status. QA does not write that status by hand.
 
-After merge, the release workflow publishes from `master` as described above. A PASS on the master tip starts the release workflow only when `package.json` names a 0.x version. Version 1.0.0 and every later version, including a prerelease such as `1.0.0-rc.1`, are never auto-started. A bot may trigger that dispatch only after the owner's explicit yes, relayed by the coordinator. The owner does not have to start it.
+The comment workflow accepts one shape only:
+
+- the comment event is `created` (a later edit does not count);
+- `comment.user.login` is `viktorermolov`;
+- `updated_at` is still equal to `created_at`;
+- the comment is on a pull request (`issue.pull_request` is present), not a plain issue;
+- the body starts with `## QA PASS @ ` or `## QA FAIL @ ` and the full 40-character lowercase SHA;
+- that SHA is the pull request's current head, or its merge commit after the pull request is merged.
+  The workflow reads the pull request with the workflow token and compares the SHA to `head.sha`
+  and `merge_commit_sha`.
+
+A comment on a plain issue, or a SHA that is an older head or any other commit, writes nothing.
+Any other author or any other text writes nothing. A later `## QA FAIL @ ` comment for the
+same head or merge commit records failure.
+
+After merge, the release workflow publishes from `master`. A success recorded for the commit that is the tip of `master` dispatches the release workflow on `master` only when `package.json` on that commit names a 0.x version. Version 1.0.0 and every later version, including a prerelease such as `1.0.0-rc.1`, are never auto-started: the status is still recorded, and the log says a manual release dispatch is required. A bot may trigger that dispatch only after the owner's explicit yes, relayed by the coordinator. The owner does not have to start it. A failure, or a success on any other SHA, does not dispatch either.
 
 1. Open the release pull request with the version and changelog edits in place, or open it as a draft and mark it ready after the edits.
-2. Follow the [merging rules](../CONTRIBUTING.md#releasing). QA reviews the pull request and records QA PASS at the head SHA plus green CI before merge.
-3. Do not merge other pull requests until the release workflow has created the draft Release. A later commit with a different tree requires its own PASS.
+2. Follow the [merging rules](../CONTRIBUTING.md#releasing). QA reviews the pull request and posts a new comment on that pull request. Do not edit it, and do not write the commit status by hand. The body starts with one of these lines. The SHA must be that pull request's current head, or its merge commit once the pull request is merged:
+
+   ```text
+   ## QA PASS @ <40-character SHA>
+   ```
+
+   ```text
+   ## QA FAIL @ <40-character SHA>
+   ```
+
+3. Do not merge other pull requests until the release workflow has created the draft Release. A later commit with a different tree requires its own PASS comment.
 
 ### Expedited hotfix QA
 
 Prefix the release PR title with `Hotfix:` and identify the fix and affected area in its
 description. In the QA handoff, include the exact release SHA and the steps to verify the
 fix and smoke-test the affected area. QA runs those focused checks instead of the full
-manual QA run, then records QA PASS at the head SHA plus green CI. The release workflow's automated checks still run normally. The title is a
+manual QA run, then posts the same `## QA PASS @ <40-character SHA>` comment on that
+pull request, naming its head or merge commit, before publication. The release workflow's automated checks still run normally. The title is a
 routing signal, not a way to skip the gate; a manual workflow run does not bypass it.
 
 ### Release incidents
