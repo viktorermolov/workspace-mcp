@@ -1,4 +1,4 @@
-Fixes #
+Closes #
 
 ## What changed
 

@@ -4,6 +4,9 @@ labels: ["early-access", "enhancement", "priority: low"]
 body:
   - type: markdown
     attributes:
+      value: "An issue is a reproducible bug, a new feature, or an enhancement fixable in code or docs; it closes when its PR merges to master; anything else is not an issue."
+  - type: markdown
+    attributes:
       value: |
         Nothing is for sale yet. We're considering a managed option and want to hear whether you would use it.
   - type: textarea
