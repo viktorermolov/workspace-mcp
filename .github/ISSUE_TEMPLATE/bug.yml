@@ -2,6 +2,9 @@ name: Bug
 description: Something isn't working
 labels: ["bug", "priority: normal"]
 body:
+  - type: markdown
+    attributes:
+      value: "An issue is a reproducible bug, a new feature, or an enhancement fixable in code or docs; it closes when its PR merges to master; anything else is not an issue."
   - type: textarea
     id: whats-wrong
     attributes:
