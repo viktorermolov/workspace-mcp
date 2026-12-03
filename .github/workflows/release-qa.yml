@@ -1,7 +1,7 @@
 name: Release QA notifications
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [master]
     types: [opened, reopened, ready_for_review]
 
@@ -20,7 +20,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      # A privileged base-branch workflow. Never check out or execute a PR head.
+      # Same-repo pull_request keeps write access for the handoff comment. Check out
+      # the base SHA only so this job never executes PR-head code. Do not switch back
+      # to pull_request_target: public repos block that event unless an Actions policy
+      # allows it (GitHub default since 2026-12-02).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.sha }}
