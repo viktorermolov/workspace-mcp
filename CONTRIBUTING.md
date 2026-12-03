@@ -60,7 +60,7 @@ For dashboard UI changes, attach fresh screenshots from a synthetic workspace fo
 ## Pull requests
 
 - Branch from `master` and open a pull request. Every change goes through a pull request; `master` is never pushed to directly.
-- Every pull request must include `Fixes #N` in its description. A pull request without an issue is not accepted. Open the issue first, then the pull request.
+- Every pull request must include `Closes #N` in its description. A pull request without an issue is not accepted. Open the issue first, then the pull request.
 - Describe what changes for a user, and how you tested it.
 - A pull request is merged when CI is green and it has been reviewed. See [Releasing](#releasing) for the extra requirement on a release pull request, and for when nothing else may merge.
 
@@ -98,7 +98,7 @@ See [release QA](docs/releases.md#release-qa) for the comment and for releases
 published outside the workflow. For an expedited hotfix check, prefix the release PR title with
 `Hotfix:` and name the affected area; the same comment and pre-publication PASS still apply.
 
-A release pull request is one that changes the version in `package.json` or `package-lock.json`, or that adds a `## [X.Y.Z]` section to `CHANGELOG.md`. It is merged after Dev Guardian's PASS, QA PASS, green CI, Designer's review when the release changes the UI, and the product manager's conclusion, all on the exact head SHA. Every other pull request is merged after Dev Guardian's PASS and green CI.
+A release pull request is one that changes the version in `package.json` or `package-lock.json`, or that adds a `## [X.Y.Z]` section to `CHANGELOG.md`. It is merged after QA PASS, green CI, Designer's review when the release changes the UI, and Product's conclusion, all on the exact head SHA. Every other pull request is merged after QA PASS and green CI.
 
 1. In a release pull request, set `version` in `package.json` (and `package-lock.json`) to `X.Y.Z`, [update the matching registry metadata](docs/releases.md#directory-package-metadata), and run `npm run changelog:assemble -- X.Y.Z YYYY-MM-DD` so `CHANGELOG.md` gains a `## [X.Y.Z] - YYYY-MM-DD` section from `changelog.d/`. For the first release, also update the pre-release wording in `README.md` (status), `SECURITY.md`, `docs/deployment.md` (published images) and `docs/runbook-raspberry-pi.md`. Merge it only under the rule above. That merge does not itself publish the release: the release is cut from the first `master` push that the release workflow processes while `package.json` names that unreleased version and `CHANGELOG.md` has a section for it.
 2. After the first release only: GitHub creates the container package as private. Make it public in the package settings (Package settings → Change visibility), so `docker pull` works without signing in.
@@ -131,4 +131,3 @@ Use the issue forms when they apply. A documentation issue must include a `file:
 This repository is public. Do not disclose details of a security issue until a fix exists. A public issue, if any, should have only a general title and a note that the details were sent separately. Send the details privately to Арина or Viktor, outside the public issue.
 
 By contributing, you agree that your contributions are licensed under the project's license, the [GNU Affero General Public License v3.0 only](LICENSE).
-
