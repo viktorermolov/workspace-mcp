@@ -1,6 +1,7 @@
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
 import { addWarning, agentMayTake, assertCanManageAgents, assertMayChangeSoleAgent, isRoleAllowedForConnection, roleByRef, soleAgent } from './access.ts';
-import { checkLen, checkRev, DomainError, idempotent, invalid, LIMITS, newId, notFound, recordEvent, slugify, type Actor } from './core.ts';
+import { checkLen, checkRev, currentBody, DomainError, idempotent, invalid, LIMITS, newId, notFound, recordEvent, slugify, type Actor } from './core.ts';
+import { documentView, findRules, type DocumentRow, type RoleRow } from './entities.ts';
 
 /**
  * An agent is a named bot on one platform (an approved connection) with the roles it may take. After a zip
@@ -457,6 +458,116 @@ export function agentSelf(db: DB, memberId: string, ref: string) {
 }
 
 /**
+ * Working rules plus each assigned role's instruction — what `start` sends this agent, as separate
+ * sources for the owner detail page (#385).
+ */
+export function agentInstructionSources(db: DB, memberId: string, agentId: string) {
+  const rules = findRules(db, memberId);
+  const working_rules = rules
+    ? {
+        id: rules.id,
+        slug: rules.slug,
+        text: currentBody(db, rules.current_version),
+        version: rules.current_version
+          ? (get<{ number: number }>(db, 'SELECT number FROM version WHERE id = ?', rules.current_version)?.number ?? 0)
+          : 0,
+        updated_at: rules.updated_at,
+      }
+    : null;
+  const roles = all<RoleRow>(
+    db,
+    `SELECT r.* FROM agent_role ar JOIN role r ON r.id = ar.role_id WHERE ar.agent_id = ? ORDER BY r.name, r.slug`,
+    agentId,
+  ).map((r) => ({
+    id: r.id,
+    slug: r.slug,
+    name: r.name,
+    instruction: currentBody(db, r.current_version),
+    instruction_version: r.current_version
+      ? (get<{ number: number }>(db, 'SELECT number FROM version WHERE id = ?', r.current_version)?.number ?? 0)
+      : 0,
+    updated_at: r.updated_at,
+  }));
+  return { working_rules, roles };
+}
+
+/**
+ * Documents that apply to an agent: workspace-wide, attached to one of its roles, or attached to a
+ * project it works in (role binding or an open/closed non-archived task it is addressed to or claimed).
+ */
+export function agentApplicableDocuments(db: DB, memberId: string, agent: AgentRow) {
+  const roleIds = all<{ role_id: string }>(db, 'SELECT role_id FROM agent_role WHERE agent_id = ?', agent.id).map((r) => r.role_id);
+  const projectIds = new Set<string>();
+  if (roleIds.length) {
+    const placeholders = roleIds.map(() => '?').join(',');
+    for (const row of all<{ project_id: string }>(
+      db,
+      `SELECT project_id FROM role_binding WHERE role_id IN (${placeholders}) AND project_id IS NOT NULL`,
+      ...roleIds,
+    )) {
+      projectIds.add(row.project_id);
+    }
+  }
+  for (const row of all<{ project_id: string }>(
+    db,
+    `SELECT DISTINCT project_id FROM task
+     WHERE member_id = ? AND archived_at IS NULL AND project_id IS NOT NULL
+       AND (agent_id = ? OR claimed_agent = ?)`,
+    memberId,
+    agent.id,
+    agent.slug,
+  )) {
+    projectIds.add(row.project_id);
+  }
+
+  const clauses = ["(d.scope_type = 'workspace')"];
+  const args: string[] = [memberId];
+  if (roleIds.length) {
+    clauses.push(`(d.scope_type = 'role' AND d.scope_id IN (${roleIds.map(() => '?').join(',')}))`);
+    args.push(...roleIds);
+  }
+  if (projectIds.size) {
+    const ids = [...projectIds];
+    clauses.push(`(d.scope_type = 'project' AND d.scope_id IN (${ids.map(() => '?').join(',')}))`);
+    args.push(...ids);
+  }
+
+  const rows = all<DocumentRow>(
+    db,
+    `SELECT d.* FROM document d WHERE d.member_id = ? AND (${clauses.join(' OR ')})
+     ORDER BY d.updated_at DESC, d.id DESC`,
+    ...args,
+  );
+  return rows.map((d) => {
+    const view = documentView(db, d, true);
+    const scope = view.attached_to;
+    let attached_to: { type: 'workspace' } | { type: 'role' | 'project'; id: string; slug: string; name: string };
+    if (scope.type === 'workspace') {
+      attached_to = { type: 'workspace' };
+    } else {
+      const id = scope.id!;
+      const slug = scope.slug ?? id;
+      const scopeType: 'role' | 'project' = scope.type === 'role' ? 'role' : 'project';
+      const name =
+        scopeType === 'role'
+          ? (get<{ name: string }>(db, 'SELECT name FROM role WHERE id = ?', id)?.name ?? slug)
+          : (get<{ name: string }>(db, 'SELECT name FROM project WHERE id = ?', id)?.name ?? slug);
+      attached_to = { type: scopeType, id, slug, name };
+    }
+    return {
+      id: view.id,
+      title: view.title,
+      kind: view.kind,
+      body: (view.body as string | undefined) ?? '',
+      version: view.version,
+      archived: view.archived,
+      updated_at: view.updated_at,
+      attached_to,
+    };
+  });
+}
+
+/**
  * Everything the owner wants to see about one agent on its page: the record, the open tasks addressed
  * to it or claimed by it, its last checkpoint and what it changed most recently. Read-only.
  */
@@ -487,5 +598,13 @@ export function agentOverview(db: DB, memberId: string, ref: string, includeHist
     memberId,
     a.slug,
   ) : [];
-  return { ...agentView(db, a), tasks_for_agent: addressed, tasks_claimed: claimed, last_checkpoint: checkpoint ?? null, recent };
+  return {
+    ...agentView(db, a),
+    instructions: agentInstructionSources(db, memberId, a.id),
+    documents: agentApplicableDocuments(db, memberId, a),
+    tasks_for_agent: addressed,
+    tasks_claimed: claimed,
+    last_checkpoint: checkpoint ?? null,
+    recent,
+  };
 }
