@@ -134,7 +134,7 @@ jobs:
               "Add a line such as `Closes #123`, `Fixes #123`, or `Resolves #123`, using an issue number that already exists in this repository (not a pull request). Forms such as Closed, Fixed, and Resolved are also accepted, and you may write `Closes owner/repo#123` when owner/repo is this repository.",
               "",
               "Dependabot pull requests may skip this check by adding the `no-issue` label (only when the author is dependabot[bot]).",
-              "Pull requests whose title starts with `process: ` skip this check only when every changed file matches the docs/process allowlist (*.md, docs/**, and non-executable .github files; not workflows or gate/checker scripts).",
+              "Pull requests whose title starts with `process: ` skip this check only when every changed file matches the docs/process allowlist (*.md, docs/**, .github/** including workflows and gate/checker scripts). Any product/runtime/source file still requires Closes #N.",
             ];
             if (!body.trim()) {
               lines.splice(1, 0, "The pull request body is empty.");
