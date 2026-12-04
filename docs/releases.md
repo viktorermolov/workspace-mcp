@@ -1,6 +1,6 @@
 # Releases and the stable line
 
-This page is the release policy for operators who want a supported line that receives only security and bug-fix patches. Version numbering itself is in [0008](decisions/0008-semver.md) and in [Versions and compatibility](../README.md#versions-and-compatibility). How a release is cut is described in [CONTRIBUTING.md](../CONTRIBUTING.md#releasing). Published image tags are listed in [deployment.md](deployment.md#published-images). The decision and the options considered are in [0012](decisions/0012-stable-release-line.md).
+This page is the release policy for operators who want a supported line that receives only security and bug-fix patches. Version numbering itself is in [0008](decisions/0008-semver.md) and in [Versions and compatibility](../README.md#versions-and-compatibility). How a release is cut is described in [AGENTS.md](../AGENTS.md#releases). Published image tags are listed in [deployment.md](deployment.md#published-images). The decision and the options considered are in [0012](decisions/0012-stable-release-line.md).
 
 ## The stable line
 
@@ -10,12 +10,12 @@ The stable line is **0.10.x**, starting at [`v0.10.0`](https://github.com/viktor
 
 - One designated stable line at a time.
 - That line receives only security and bug-fix patches: versions 0.10.1, 0.10.2, and so on. No new functionality and no breaking changes are released on it.
-- New functionality, and before 1.0 any breaking change, goes to a later minor (0.11.0 or higher), or to 1.0.0 only by the owner's explicit decision ([0008](decisions/0008-semver.md)). Those changes are not backported onto the stable line.
+- New functionality, and before 1.0 any breaking change, goes to a later minor (0.11.0 or higher), or to 1.0.0 only after release approval ([0008](decisions/0008-semver.md)). Those changes are not backported onto the stable line.
 - 1.0.0 is not this designation.
 
 ## Support window
 
-The 0.10.x line is supported (patches only) from the moment `v0.10.0` is released until the product owner designates a later stable line, together with that later line's release. There is no fixed calendar period and no parallel support of two lines.
+The 0.10.x line is supported (patches only) from the moment `v0.10.0` is released until a later stable line is designated after release approval, together with that later line's release. There is no fixed calendar period and no parallel support of two lines.
 
 There is no grace period on this designation: **0.9.x and earlier are unsupported** and receive no further patches. A grace period will be introduced with the first external operator.
 
@@ -35,7 +35,7 @@ If you already run a build from `master` that includes the 0.10.0 changes, pin 0
 
 ## How patches are released
 
-A patch for the stable line is a normal release of version 0.10.Z (git tag `v0.10.Z`, image tags `0.10.Z` and `v0.10.Z`), following the process in [CONTRIBUTING.md](../CONTRIBUTING.md#releasing). Releases are cut only from `master` (`release.yml` and CONTRIBUTING.md).
+A patch for the stable line is a normal release of version 0.10.Z (git tag `v0.10.Z`, image tags `0.10.Z` and `v0.10.Z`), following the process in [AGENTS.md](../AGENTS.md#releases). Releases are cut only from `master` (`release.yml` and AGENTS.md).
 
 While `master` does not contain work destined for a later minor, a 0.10.x patch is released from `master`.
 
@@ -68,7 +68,7 @@ See [Published images](deployment.md#published-images) for how to set `WORKSPACE
 
 ## Upgrade path off the line
 
-When the product owner designates a later stable line, together with that line's release:
+When a later stable line is designated after release approval, together with that line's release:
 
 1. Make a consistent local backup.
 2. Read the new line's changelog section and Upgrade notes, and those of any intermediate releases you have not applied.
@@ -88,52 +88,30 @@ it does not list a public remote or submit the package to any directory.
 
 ## Release QA
 
-The merge gate for every pull request, including a release pull request, is QA PASS at the head SHA plus green CI. A green CI run alone is not a PASS. QA records the verdict as a pull request comment. A workflow on the default branch reads that comment and writes the commit status. QA does not write that status by hand.
+The merge gate for every pull request, including a release pull request, is QA PASS at the head SHA plus green CI. A green CI run alone is not a PASS. QA posts only the one-line comment "QA review passed" on the pull request. Never write the commit status by hand. The [merging rules](../AGENTS.md#merge-gate) and [release steps](../AGENTS.md#releases) are in AGENTS.md.
 
-The comment workflow accepts one shape only:
+A workflow on the default branch records the commit status from that verdict. It does not treat a comment on a plain issue as a verdict, and it may compare a SHA to the pull request's current head or merge commit. Do not post comments that start with `## QA PASS @` or `## QA FAIL @`.
 
-- the comment event is `created` (a later edit does not count);
-- `comment.user.login` is `viktorermolov`;
-- `updated_at` is still equal to `created_at`;
-- the comment is on a pull request (`issue.pull_request` is present), not a plain issue;
-- the body starts with `## QA PASS @ ` or `## QA FAIL @ ` and the full 40-character lowercase SHA;
-- that SHA is the pull request's current head, or its merge commit after the pull request is merged.
-  The workflow reads the pull request with the workflow token and compares the SHA to `head.sha`
-  and `merge_commit_sha`.
-
-A comment on a plain issue, or a SHA that is an older head or any other commit, writes nothing.
-Any other author or any other text writes nothing. A later `## QA FAIL @ ` comment for the
-same head or merge commit records failure.
-
-After merge, the release workflow publishes from `master`. A success recorded for the commit that is the tip of `master` dispatches the release workflow on `master` only when `package.json` on that commit names a 0.x version. Version 1.0.0 and every later version, including a prerelease such as `1.0.0-rc.1`, are never auto-started: the status is still recorded, and the log says a manual release dispatch is required. A bot may trigger that dispatch only after the owner's explicit yes, relayed by the coordinator. The owner does not have to start it. A failure, or a success on any other SHA, does not dispatch either.
+After merge, the release workflow publishes from `master`. A success recorded for the commit that is the tip of `master` dispatches the release workflow on `master` only when `package.json` on that commit names a 0.x version. Version 1.0.0 and every later version, including a prerelease such as `1.0.0-rc.1`, are never auto-started: the status is still recorded, and the log says a manual release dispatch is required. Dispatching `release.yml` for those versions requires release approval first. A failure, or a success on any other SHA, does not dispatch either.
 
 1. Open the release pull request with the version and changelog edits in place, or open it as a draft and mark it ready after the edits.
-2. Follow the [merging rules](../CONTRIBUTING.md#releasing). QA reviews the pull request and posts a new comment on that pull request. Do not edit it, and do not write the commit status by hand. The body starts with one of these lines. The SHA must be that pull request's current head, or its merge commit once the pull request is merged:
-
-   ```text
-   ## QA PASS @ <40-character SHA>
-   ```
-
-   ```text
-   ## QA FAIL @ <40-character SHA>
-   ```
-
-3. Do not merge other pull requests until the release workflow has created the draft Release. A later commit with a different tree requires its own PASS comment.
+2. Follow the [merging rules](../AGENTS.md#merge-gate). QA reviews the pull request and posts only the one-line comment "QA review passed". Do not edit that comment, and do not write the commit status by hand.
+3. Do not merge other pull requests until the release workflow has created the draft Release. A later commit with a different tree requires its own PASS at the new head SHA.
 
 ### Expedited hotfix QA
 
 Prefix the release PR title with `Hotfix:` and identify the fix and affected area in its
 description. In the QA handoff, include the exact release SHA and the steps to verify the
 fix and smoke-test the affected area. QA runs those focused checks instead of the full
-manual QA run, then posts the same `## QA PASS @ <40-character SHA>` comment on that
-pull request, naming its head or merge commit, before publication. The release workflow's automated checks still run normally. The title is a
+manual QA run, then posts the same one-line comment "QA review passed" on that
+pull request before publication. The release workflow's automated checks still run normally. The title is a
 routing signal, not a way to skip the gate; a manual workflow run does not bypass it.
 
 ### Release incidents
 
 If an artifact is published outside the workflow without a QA PASS for its exact commit:
 
-1. Pause rollout and notify the owner and QA. Record version, commit, image digest, observed
+1. Pause rollout and notify QA. Record version, commit, image digest, observed
    publication time, reason and impact in a tracked issue without secrets.
 2. QA verifies the commit and records the result and disposition in the incident. A late
    approval is remedial evidence, not retroactive authorization.
