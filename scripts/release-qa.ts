@@ -71,46 +71,45 @@ export function qaShaOnPull(namedSha: string, pull: QaPullBinding | null): boole
   return pull.mergeCommitSha !== null && namedSha === pull.mergeCommitSha;
 }
 
-/** Timeline events that can move a pull request head. */
-export interface QaHeadTimelineEvent {
-  event?: string;
+/** A workflow run used as a server-side anchor that the PR head existed before the comment. */
+export interface QaWorkflowRun {
   created_at?: string;
-  sha?: string;
-  committer?: { date?: string };
-  author?: { date?: string };
+  event?: string;
+  head_sha?: string;
+  head_branch?: string;
+  pull_requests?: Array<{ number?: number }>;
 }
 
-function headEventDate(event: QaHeadTimelineEvent): string | undefined {
-  if (event.event === 'committed') return event.committer?.date ?? event.author?.date ?? event.created_at;
-  if (event.event === 'head_ref_force_pushed' || event.event === 'head_ref_deleted' || event.event === 'head_ref_restored') {
-    return event.created_at;
-  }
-  return undefined;
+export interface QaHeadAnchorPull {
+  number: string;
+  headRef?: string;
 }
 
 /**
- * The current head SHA, if it was already the head when the comment was created.
- * A later committed or head-ref event, a head commit date after the comment, or
- * any missing timestamp means the head cannot be proven and this returns null.
+ * The current head SHA, if a pull_request workflow run on that SHA is already
+ * known to GitHub before the comment (server created_at). Otherwise null.
  */
 export function qaHeadAtCommentTime(
   currentHead: string,
   createdAt: string,
-  headCommitDate: string | undefined,
-  events: readonly QaHeadTimelineEvent[],
+  runs: readonly QaWorkflowRun[],
+  pull: QaHeadAnchorPull,
 ): string | null {
   if (!shaPattern.test(currentHead)) return null;
   const commented = Date.parse(createdAt);
-  const committed = Date.parse(headCommitDate ?? '');
-  if (!Number.isFinite(commented) || !Number.isFinite(committed) || committed > commented) return null;
-  for (const event of events) {
-    if (event.event !== 'committed' && event.event !== 'head_ref_force_pushed' && event.event !== 'head_ref_deleted' && event.event !== 'head_ref_restored') {
-      continue;
-    }
-    const at = Date.parse(headEventDate(event) ?? '');
-    if (!Number.isFinite(at) || at > commented) return null;
+  if (!Number.isFinite(commented)) return null;
+  const pullNumber = pull.number;
+  const headRef = pull.headRef ?? '';
+  for (const run of runs) {
+    if (run.event !== undefined && run.event !== 'pull_request') continue;
+    if (run.head_sha !== currentHead) continue;
+    const at = Date.parse(run.created_at ?? '');
+    if (!Number.isFinite(at) || at >= commented) continue;
+    const onThisPull = (run.pull_requests ?? []).some((pr) => String(pr.number) === pullNumber)
+      || (headRef !== '' && run.head_branch === headRef);
+    if (onThisPull) return currentHead;
   }
-  return currentHead;
+  return null;
 }
 
 const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
@@ -192,25 +191,35 @@ function commentOnce(issue: number, marker: string, message: string): void {
   }
 }
 
-function pullBinding(number: string): QaPullBinding {
-  const pull = gh<{ head?: { sha?: string }; merge_commit_sha?: string | null }>([`${repoPath()}/pulls/${number}`]);
+function pullBinding(number: string): QaPullBinding & { headRef: string } {
+  const pull = gh<{ head?: { sha?: string; ref?: string }; merge_commit_sha?: string | null }>([`${repoPath()}/pulls/${number}`]);
   const headSha = pull.head?.sha ?? '';
   if (!shaPattern.test(headSha)) throw new Error(`Pull request ${number} has no head SHA.`);
   const merge = pull.merge_commit_sha ?? '';
-  return { headSha, mergeCommitSha: shaPattern.test(merge) ? merge : null };
+  return { headSha, mergeCommitSha: shaPattern.test(merge) ? merge : null, headRef: pull.head?.ref ?? '' };
 }
 
-function qaHeadAtCommentTimeFromGithub(number: string, headSha: string, createdAt: string): string | null {
-  let commitDate: string | undefined;
-  let events: QaHeadTimelineEvent[];
+function listPullRequestRuns(headSha: string): QaWorkflowRun[] {
+  const pages = gh<Array<{ workflow_runs?: QaWorkflowRun[] }>>([
+    '--paginate',
+    '--slurp',
+    `${repoPath()}/actions/runs?event=pull_request&head_sha=${requireSha(headSha)}&per_page=100`,
+  ]);
+  if (!Array.isArray(pages)) throw new Error('Invalid workflow runs response.');
+  return pages.flatMap((page) => {
+    if (!page || !Array.isArray(page.workflow_runs)) throw new Error('Invalid workflow runs response.');
+    return page.workflow_runs;
+  });
+}
+
+function qaHeadAtCommentTimeFromGithub(number: string, pull: QaPullBinding & { headRef: string }, createdAt: string): string | null {
+  let runs: QaWorkflowRun[];
   try {
-    const commit = gh<{ commit?: { committer?: { date?: string }; author?: { date?: string } } }>([`${repoPath()}/commits/${requireSha(headSha)}`]);
-    commitDate = commit.commit?.committer?.date ?? commit.commit?.author?.date;
-    events = list<QaHeadTimelineEvent>(`${repoPath()}/issues/${number}/timeline?per_page=100`);
+    runs = listPullRequestRuns(pull.headSha);
   } catch {
     return null;
   }
-  return qaHeadAtCommentTime(headSha, createdAt, commitDate, events);
+  return qaHeadAtCommentTime(pull.headSha, createdAt, runs, { number, headRef: pull.headRef });
 }
 
 function recordComment(): void {
@@ -235,7 +244,7 @@ function recordComment(): void {
     return;
   }
   const pull = pullBinding(number);
-  const sha = verdict.sha ?? qaHeadAtCommentTimeFromGithub(number, pull.headSha, process.env.QA_COMMENT_CREATED ?? '');
+  const sha = verdict.sha ?? qaHeadAtCommentTimeFromGithub(number, pull, process.env.QA_COMMENT_CREATED ?? '');
   if (!sha) {
     console.log('QA comment is not bound to a proven head SHA at comment time; no release status written.');
     return;
@@ -326,7 +335,7 @@ function command(args: string[]): void {
       const repo = process.env.GITHUB_REPOSITORY!;
       const owner = repo.split('/')[0];
       commentOnce(Number(a), `<!-- workspace-mcp-release-review:${b} -->`,
-        `@${owner}: this release PR needs QA. Review the PR, then post a new comment on it whose body is exactly \`QA review passed\`. Do not edit that comment. The release QA workflow records the status on the pull request's head SHA as of that comment, and only if it is still the current head; that PASS authorizes the squash commit only when its tree is identical. See [release QA](https://github.com/${repo}/blob/master/docs/releases.md#release-qa).`);
+        `@${owner}: this release PR needs QA. Review the PR, then post a new comment on it whose body is exactly \`QA review passed\`. Do not edit that comment. The release QA workflow records the status on the pull request's current head SHA only when a pull_request workflow run for that SHA already existed at comment time; that PASS authorizes the squash commit only when its tree is identical. See [release QA](https://github.com/${repo}/blob/master/docs/releases.md#release-qa).`);
       break;
     }
     case 'record':
