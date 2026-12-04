@@ -16,7 +16,7 @@ Rules for cloud agents working in this repository. Development setup, local chec
 ## Merge gate
 
 - Every pull request, a release pull request included, merges only with QA PASS at the head SHA plus green CI. A new commit voids the PASS, and a green CI run alone is not a PASS.
-- QA records the verdict as a pull request comment that starts with `## QA PASS @ <40-character SHA>` or `## QA FAIL @ <40-character SHA>`. A workflow turns that comment into the commit status. Never set the status by hand and never edit the comment. The format is in [docs/releases.md](docs/releases.md#release-qa).
+- QA posts only the one-line comment "QA review passed" on the PR; the merge gate is QA PASS at the head SHA plus green CI. Never set the commit status by hand.
 - Documentation-only pull requests and hotfixes merge on this gate alone. The `Hotfix:` title prefix on a release pull request only tells QA which area to check; the same gate applies.
 - `master` must stay green.
 

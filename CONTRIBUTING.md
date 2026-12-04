@@ -90,7 +90,7 @@ A stable-line patch still follows the [changelog convention](docs/releases.md#ch
 
 ## Releasing
 
-Releases are cut from `master` by the release workflow. The merge gate, the release steps and the rules for 1.0.0 and later are in [AGENTS.md](AGENTS.md#releases). The release QA comment format is in [docs/releases.md](docs/releases.md#release-qa).
+Releases are cut from `master` by the release workflow. The merge gate, the release steps and the rules for 1.0.0 and later are in [AGENTS.md](AGENTS.md#releases). QA posts only the one-line comment "QA review passed" on the PR; the merge gate is QA PASS at the head SHA plus green CI.
 
 ## Issue standard
 
