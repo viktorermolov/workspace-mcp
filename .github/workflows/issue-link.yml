@@ -13,7 +13,54 @@ jobs:
   issue-link:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide whether a process title may skip the issue link
+        id: process_skip
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          case "$PR_TITLE" in
+            "process: "*) ;;
+            *)
+              echo "PR title does not start with process: ; issue link still required."
+              exit 0
+              ;;
+          esac
+
+          # Checkout already fetched origin refs (fetch-depth: 0). Do not git fetch
+          # again: persist-credentials is off, and private repos would fail auth.
+          git rev-parse --verify "${BASE_SHA}^{commit}" >/dev/null
+          git rev-parse --verify "${HEAD_SHA}^{commit}" >/dev/null
+
+          CHECKER_RELPATH=".github/process-paths-allowlist.sh"
+          CHECKER_TMP="${RUNNER_TEMP}/process-paths-allowlist.sh"
+          if git show "origin/${BASE_REF}:${CHECKER_RELPATH}" > "$CHECKER_TMP" 2>/dev/null; then
+            echo "Using process-path allowlist checker from base origin/${BASE_REF}."
+          else
+            cp "$CHECKER_RELPATH" "$CHECKER_TMP"
+            echo "Base tree lacks ${CHECKER_RELPATH}; using the pull request copy."
+          fi
+          chmod +x "$CHECKER_TMP"
+
+          if git diff --name-only --no-renames "${BASE_SHA}...${HEAD_SHA}" | "$CHECKER_TMP"; then
+            echo "All changed files match the docs/process allowlist; process: title may skip the issue-link check."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Changed files are outside the docs/process allowlist; Closes #N is still required."
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Require an existing issue link in the PR body
+        if: steps.process_skip.outputs.skip != 'true'
         uses: actions/github-script@v7
         with:
           script: |
@@ -87,6 +134,7 @@ jobs:
               "Add a line such as `Closes #123`, `Fixes #123`, or `Resolves #123`, using an issue number that already exists in this repository (not a pull request). Forms such as Closed, Fixed, and Resolved are also accepted, and you may write `Closes owner/repo#123` when owner/repo is this repository.",
               "",
               "Dependabot pull requests may skip this check by adding the `no-issue` label (only when the author is dependabot[bot]).",
+              "Pull requests whose title starts with `process: ` skip this check only when every changed file matches the docs/process allowlist (*.md, docs/**, .github/** including workflows and gate/checker scripts). Any product/runtime/source file still requires Closes #N.",
             ];
             if (!body.trim()) {
               lines.splice(1, 0, "The pull request body is empty.");

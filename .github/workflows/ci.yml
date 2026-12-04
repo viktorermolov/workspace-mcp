@@ -45,8 +45,11 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node scripts/test-coverage.ts --check-base "$BASE_SHA"
       - run: npm ci
+      - name: Process-paths allowlist self-test
+        run: bash .github/process-paths-allowlist.test.sh
       - run: npm run typecheck
       - run: npm test
+
       - run: npm run test:coverage
       - name: Save the server coverage report
         if: always()

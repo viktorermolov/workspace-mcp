@@ -16,7 +16,7 @@ The service knew a connection and a role. The owner runs agents on several platf
 
 ## Decision
 
-Option 3, approved by Viktor on 26 November 2026.
+Option 3, approved by the maintainer on 26 November 2026.
 
 - **Platform** is the existing connection. Only the wording in the interface changes.
 - **Agent**: `id`, `slug` (unique per workspace), `name`, the connection it runs on, and a list of roles it may take. Only the owner creates, changes or removes agents; MCP can read them and cannot change them.
@@ -36,7 +36,7 @@ The agent is the thing the owner names, watches and talks to, and the role is wh
 
 ## How this was reached
 
-This section is for a reviewer who was not in the discussion. It records the path, including the proposals that were dropped, so the implementation can be checked against the reasoning. The discussion was between Viktor and Claude on 26 November 2026, after Viktor asked for a review of the project's design, code and decisions and said he was not satisfied with the design.
+This section is for a reviewer who was not in the discussion. It records the path, including the proposals that were dropped, so the implementation can be checked against the reasoning. The discussion was between the maintainer and Claude on 26 November 2026, after the maintainer asked for a review of the project's design, code and decisions and said he was not satisfied with the design.
 
 ### What the review found
 
@@ -49,29 +49,29 @@ The code was judged sound: one transaction per change with its log entry and ver
 
 ### Proposals that were withdrawn, and why
 
-Claude first read the product as a store for agents with a secondary web interface, and proposed three things that Viktor corrected:
+Claude first read the product as a store for agents with a secondary web interface, and proposed three things that the maintainer corrected:
 
-1. *"The main user is the agent; the web interface is for rare checks."* Wrong. Viktor uses the web interface as the one place to see every agent's instruction, tasks and routines across platforms, because the platforms themselves make this hard to view. The interface is a primary part of the product.
-2. *"Owner comments with re-anchoring were not worth building."* Wrong for the same reason: comments are how Viktor steers agents. He wants them on instructions, tasks and routines. Today they cover versioned text only; tasks have a separate, simpler comment and routines have none (step 3 below closes this).
+1. *"The main user is the agent; the web interface is for rare checks."* Wrong. The owner uses the web interface as the one place to see every agent's instruction, tasks and routines across platforms, because the platforms themselves make this hard to view. The interface is a primary part of the product.
+2. *"Owner comments with re-anchoring were not worth building."* Wrong for the same reason: comments are how the owner steers agents. The owner wants them on instructions, tasks and routines. Today they cover versioned text only; tasks have a separate, simpler comment and routines have none (step 3 below closes this).
 3. *"Go back to a role being only a label and drop the checks."* Withdrawn once the real setup was clear: one platform (Grok) runs several agents, so a list of who may act as what on a platform has a real use.
 
 Then two models of the role were tried and rejected before the final one:
 
-4. *"A role is an agent on a platform, so a role has one current platform."* Rejected by Viktor's next example: "developer" can be taken by an agent on Grok and by an agent on Claude, a coordinator may give a task to either, and a single agent on another platform may take "developer" for one task and "marketer" for the next. A role is therefore a function with an instruction, and the many-to-many link between platforms and roles was right.
-5. *"Keep two records and write the agent's name into the role name."* This is what the live workspace did ("<agent> — coordinator"). Viktor's statement that settled it: the agent is one thing on one platform, and coordinator is its role. Two records cannot express that without one of them being wrong, so the agent became a third record.
+4. *"A role is an agent on a platform, so a role has one current platform."* Rejected by the maintainer's next example: "developer" can be taken by an agent on Grok and by an agent on Claude, a coordinator may give a task to either, and a single agent on another platform may take "developer" for one task and "marketer" for the next. A role is therefore a function with an instruction, and the many-to-many link between platforms and roles was right.
+5. *"Keep two records and write the agent's name into the role name."* This is what the live workspace did ("<agent> — coordinator"). The maintainer's statement that settled it: the agent is one thing on one platform, and coordinator is its role. Two records cannot express that without one of them being wrong, so the agent became a third record.
 
 ### Choices inside the decision
 
 - **No per-agent keys.** Already considered and dropped in [0002](0002-role-checks-on-writes.md). The server can verify only the platform; the agent's name and role are checked against the owner's lists. This protects against mix-ups, which is the actual problem, and stays simple.
 - **Agents are kept by the owner only.** They say who may act as what, so they sit with connections and enforcement, outside MCP.
 - **Step 1 changes no check.** The data moves first (migration 8 creates agents from the roles the owner confirmed for each connection), so an upgrade cannot lock out a working bot. The checks follow in step 2, and calls that do not name an agent keep working with a warning.
-- **Nothing to re-enter.** Viktor asked for the change to be carried out without manual work, so the migration fills agents in, named after their role; renaming them is optional. After review (#138) it uses only owner-confirmed roles: a role a connection merely claimed in a call must not become a grant, so a connection with no confirmed list gets no agent and the owner adds it by hand.
+- **Nothing to re-enter.** The maintainer asked for the change to be carried out without manual work, so the migration fills agents in, named after their role; renaming them is optional. After review (#138) it uses only owner-confirmed roles: a role a connection merely claimed in a call must not become a grant, so a connection with no confirmed list gets no agent and the owner adds it by hand.
 - **Agents in a zip export (changed after review, #146).** First they were left out, because they point at a connection and connections are never exported; a task then lost its addressee. Now an agent is exported with its roles and without its platform, and after an import the owner attaches it to a platform again. An agent with no platform can do nothing.
 - **The interface work comes last** (step 4), because what the map and the pages show depends on agents existing.
 
 ### How the work is carried out
 
-Viktor asked Claude to implement all four steps from start to finish and said that for this work the pull requests are merged by Claude on green CI, without waiting for Dev Guardian's PASS; he will send the Grok team to review everything afterwards. This is his exception for this piece of work, not a change to [CONTRIBUTING](../../CONTRIBUTING.md). Releases are not part of the exception: no release pull request is opened, and changes stay under `[Unreleased]` until Viktor says yes.
+The maintainer asked Claude to implement all four steps from start to finish and said that for this work the pull requests are merged by Claude on green CI, without waiting for Dev Guardian's PASS; the maintainer will send the Grok team to review everything afterwards. This is an exception for this piece of work, not a change to [CONTRIBUTING](../../CONTRIBUTING.md). Releases are not part of the exception: no release pull request is opened, and changes stay under `[Unreleased]` until release approval.
 
 ### What a reviewer should check
 
@@ -82,7 +82,7 @@ Viktor asked Claude to implement all four steps from start to finish and said th
 
 ## What was delivered
 
-All four steps are on `master` under `[Unreleased]`. Nothing has been released; the release is Viktor's decision.
+All four steps are on `master` under `[Unreleased]`. Nothing has been released; the release awaits release approval.
 
 | Step | What | Issue | Pull request |
 | --- | --- | --- | --- |
@@ -107,7 +107,7 @@ A defect reported from the live instance during this work was fixed on the way: 
 - **Owner comments on tasks did not become review comments.** A task already has a comment thread the owner can write in, so a second kind of comment on the same page would have been the duplication this work set out to remove. Instead `start` tells the role which of its tasks have an unanswered owner comment. Routines had no comments at all, so they did get review comments (whole item, no line range, nothing to re-anchor).
 - **The reporting tree was kept.** It had just been redesigned (#103) and its browser tests hold. The duplication on the Map was removed from the other side: the second copy of every role (the card grid) is gone, and what only those cards showed moved to the role page.
 - **`start` was trimmed less than first proposed.** Archived roles are still listed, by slug only, because an earlier decision relies on agents seeing that a slug is taken. Events are not filtered by relevance, only stripped of empty fields; filtering would change what "changes since your previous start" means and is left for a separate decision.
-- **Two lists, one rule (changed after review, #140).** As first delivered, a named agent was checked only against its own roles on writes, while `start` accepted either list, so the owner's confirmation of a platform's list stopped mattering for named agents. Viktor chose: the platform's confirmed list is the ceiling, and an agent's list only narrows it. An agent can be given only roles confirmed for its platform, a role taken off the platform is taken off its agents, and `start`, writes and task addressing use the same check. A call that names no agent is checked against the platform's list, as before. The alternative, keeping only the agent list, was rejected because every bot would then have to name itself once enforcement is on, including on platforms with one agent.
+- **Two lists, one rule (changed after review, #140).** As first delivered, a named agent was checked only against its own roles on writes, while `start` accepted either list, so the owner's confirmation of a platform's list stopped mattering for named agents. The maintainer chose: the platform's confirmed list is the ceiling, and an agent's list only narrows it. An agent can be given only roles confirmed for its platform, a role taken off the platform is taken off its agents, and `start`, writes and task addressing use the same check. A call that names no agent is checked against the platform's list, as before. The alternative, keeping only the agent list, was rejected because every bot would then have to name itself once enforcement is on, including on platforms with one agent.
 
 ### Existing tests that changed
 
@@ -119,7 +119,7 @@ No test was removed or skipped.
 
 ### After the first review
 
-Grok reviewed the merged work (#138–#141). Viktor decided to fix everything before a release, and chose the two open design points himself.
+Grok reviewed the merged work (#138–#141). The maintainer decided to fix everything before a release, and chose the two open design points.
 
 | What | Issue | Pull request |
 | --- | --- | --- |

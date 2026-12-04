@@ -60,7 +60,7 @@ For dashboard UI changes, attach fresh screenshots from a synthetic workspace fo
 ## Pull requests
 
 - Branch from `master` and open a pull request. Every change goes through a pull request; `master` is never pushed to directly.
-- Every pull request must include `Closes #N` in its description. A pull request without an issue is not accepted. Open the issue first, then the pull request.
+- Every pull request must include `Closes #N` in its description, except pull requests whose title starts with `process: ` and that change only non-product paths (`*.md`, `docs/**`, and `.github/**`, including workflows and gate/checker scripts). Any product/runtime/source file still requires `Closes #N`. A pull request without an issue is not accepted unless it is such a `process: ` pull request. Open the issue first, then the pull request.
 - Describe what changes for a user, and how you tested it.
 - A pull request is merged when CI is green and it has been reviewed. See [Releasing](#releasing) for the extra requirement on a release pull request, and for when nothing else may merge.
 
@@ -111,7 +111,7 @@ Tags matching `v*` are protected by a [repository ruleset](https://github.com/vi
 
 An issue is a reproducible bug, a new feature, or an enhancement fixable in code or docs; it closes when its PR merges to master; anything else is not an issue.
 
-Every issue gets exactly two labels: one type (`bug`, `enhancement`, `documentation`, `question`, or `security`) and one priority (`priority: critical`, `priority: normal`, or `priority: low`). The `priority: ` prefix is required. When an issue is waiting on a decision from Арина or Viktor, also add `needs-decision` or `blocked`. Those status labels are in addition to the two main labels, not instead of them. Do not add other labels to new issues.
+Every issue gets exactly two labels: one type (`bug`, `enhancement`, `documentation`, `question`, or `security`) and one priority (`priority: critical`, `priority: normal`, or `priority: low`). The `priority: ` prefix is required. When an issue is waiting on a maintainer decision, also add `needs-decision` or `blocked`. Those status labels are in addition to the two main labels, not instead of them. Do not add other labels to new issues.
 
 Use the issue forms when they apply. A documentation issue must include a `file:line` reference (for example `README.md:12`).
 
@@ -128,6 +128,6 @@ Use the issue forms when they apply. A documentation issue must include a `file:
 
 ### Security issues
 
-This repository is public. Do not disclose details of a security issue until a fix exists. A public issue, if any, should have only a general title and a note that the details were sent separately. Send the details privately to Арина or Viktor, outside the public issue.
+This repository is public. Do not disclose details of a security issue until a fix exists. A public issue, if any, should have only a general title and a note that the details were sent separately. Send the details privately to the maintainer, outside the public issue.
 
 By contributing, you agree that your contributions are licensed under the project's license, the [GNU Affero General Public License v3.0 only](LICENSE).

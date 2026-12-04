@@ -6,7 +6,7 @@
 
 ## Context
 
-The GitHub issues section showed "no role" for mirrored issues such as #55, #58, #69 and #70. The only way to set the local role label was the selector in the owner's web interface. MCP had no tool for it. The owner asked (26 November 2026, 11:15 PT, via Арина) why no one was assigned.
+The GitHub issues section showed "no role" for mirrored issues such as #55, #58, #69 and #70. The only way to set the local role label was the selector in the owner's web interface. MCP had no tool for it. The owner asked (26 November 2026, 11:15 PT, via the maintainer) why no one was assigned.
 
 After 0.2.0 (#47 / #61), every agent write must name `claimed_role`. In enforce mode the role must exist, not be archived, and be on the connection's confirmed allow-list; in warning mode (the default after an upgrade) the write still succeeds with a warning. `edit_any` lets a role edit items that belong to others. The role on a mirrored issue is a label, not an owning role: `assertCanEdit` against `github_issue.role_id` would let anyone change an unlabelled issue, and would stop a role such as Dev Guardian from assigning Builder without `edit_any`.
 

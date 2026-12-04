@@ -13,7 +13,7 @@ The approved plan is in [comment 7200656585](https://github.com/viktorermolov/wo
 ## Options
 
 1. **Reading and comments in one pull request, with a new comment API and a third-party Markdown renderer.** Fast to ship as a single change, but it would mix a UI-only change with a migration, and a third-party renderer is harder to constrain (time, URL schemes, HTML).
-2. **Two pull requests, both under [Unreleased], with a small in-house Markdown parser that emits only interface elements, and comments in the second pull request.** Chosen. The version stays at 0.2.0; 0.3.0 is a later release pull request that merges only after Viktor's "yes".
+2. **Two pull requests, both under [Unreleased], with a small in-house Markdown parser that emits only interface elements, and comments in the second pull request.** Chosen. The version stays at 0.2.0; 0.3.0 is a later release pull request that merges only after release approval.
 3. **Comments only, leaving reading as `<pre>`.** Rejected: the owner asked to read rendered Markdown, and comments need block-level line ranges on a rendered page.
 
 ## Decision
@@ -41,7 +41,7 @@ Option 2. The eight review points and the answers to the nine open questions are
 6. Dropped as a separate question: history of `setup_notes` is required by point 2.
 7. `start` shows 10 comments plus a count, inside the existing compression ladder.
 8. Yes, `review.commented`, as in point 8.
-9. Two pull requests under `[Unreleased]`, with no version change. 0.3.0 is a separate release pull request that merges only after Viktor's "yes".
+9. Two pull requests under `[Unreleased]`, with no version change. 0.3.0 is a separate release pull request that merges only after release approval.
 
 ### Re-anchoring budget (clarifications)
 
