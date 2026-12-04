@@ -90,7 +90,7 @@ it does not list a public remote or submit the package to any directory.
 
 The merge gate for every pull request, including a release pull request, is QA PASS at the head SHA plus green CI. A green CI run alone is not a PASS. QA posts only the one-line comment "QA review passed" on the pull request. Never write the commit status by hand. The [merging rules](../AGENTS.md#merge-gate) and [release steps](../AGENTS.md#releases) are in AGENTS.md.
 
-A workflow on the default branch records the commit status from that verdict. It does not treat a comment on a plain issue as a verdict, and it may compare a SHA to the pull request's current head or merge commit. Do not post comments that start with `## QA PASS @` or `## QA FAIL @`.
+A workflow on the default branch records the commit status from that verdict onto the pull request's current head SHA. It does not treat a comment on a plain issue as a verdict. A later "QA review failed" comment records failure on the current head. A new commit needs a new PASS; the previous status stays on the old SHA. The older `## QA PASS @` / `## QA FAIL @` form, naming the current head or merge commit, is still accepted.
 
 After merge, the release workflow publishes from `master`. A success recorded for the commit that is the tip of `master` dispatches the release workflow on `master` only when `package.json` on that commit names a 0.x version. Version 1.0.0 and every later version, including a prerelease such as `1.0.0-rc.1`, are never auto-started: the status is still recorded, and the log says a manual release dispatch is required. Dispatching `release.yml` for those versions requires release approval first. A failure, or a success on any other SHA, does not dispatch either.
 
