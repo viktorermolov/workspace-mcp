@@ -20,13 +20,17 @@ jobs:
       github.event.action == 'created' &&
       github.event.comment.user.login == 'viktorermolov' &&
       (startsWith(github.event.comment.body, '## QA PASS @ ') ||
-       startsWith(github.event.comment.body, '## QA FAIL @ '))
+       startsWith(github.event.comment.body, '## QA FAIL @ ') ||
+       github.event.comment.body == 'QA review passed' ||
+       github.event.comment.body == join(fromJSON('["QA review passed","\n"]'), '') ||
+       github.event.comment.body == join(fromJSON('["QA review passed","\r\n"]'), ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
       statuses: write
+      # write includes read, used to list pull_request runs as the comment-time head anchor
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

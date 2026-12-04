@@ -40,13 +40,18 @@ export interface QaVerdictComment {
 }
 
 /**
- * A new, unedited comment from the QA login whose body starts with
- * `## QA PASS @ <sha>` or `## QA FAIL @ <sha>`. Anything else is not a verdict.
+ * A new, unedited comment from the QA login. The preferred verdict is a body
+ * that is exactly `QA review passed` after trim; `sha` is then null and the
+ * recorder binds the success status to the pull request's current head. The
+ * older `## QA PASS @ <sha>` / `## QA FAIL @ <sha>` form is still a verdict.
+ * Anything else is not.
  */
-export function qaCommentStatus(comment: QaVerdictComment): { sha: string; state: 'success' | 'failure' } | null {
+export function qaCommentStatus(comment: QaVerdictComment): { sha: string | null; state: 'success' | 'failure' } | null {
   if (comment.action !== 'created') return null;
   if (comment.login !== QA_LOGIN) return null;
   if (!comment.createdAt || comment.createdAt !== comment.updatedAt) return null;
+  const trimmed = comment.body.trim();
+  if (trimmed === 'QA review passed') return { sha: null, state: 'success' };
   const match = verdictHeader.exec(comment.body);
   if (!match) return null;
   const kind = match[1];
@@ -64,6 +69,47 @@ export function qaShaOnPull(namedSha: string, pull: QaPullBinding | null): boole
   if (!pull || !shaPattern.test(namedSha)) return false;
   if (namedSha === pull.headSha) return true;
   return pull.mergeCommitSha !== null && namedSha === pull.mergeCommitSha;
+}
+
+/** A workflow run used as a server-side anchor that the PR head existed before the comment. */
+export interface QaWorkflowRun {
+  created_at?: string;
+  event?: string;
+  head_sha?: string;
+  head_branch?: string;
+  pull_requests?: Array<{ number?: number }>;
+}
+
+export interface QaHeadAnchorPull {
+  number: string;
+  headRef?: string;
+}
+
+/**
+ * The current head SHA, if a pull_request workflow run on that SHA is already
+ * known to GitHub before the comment (server created_at). Otherwise null.
+ */
+export function qaHeadAtCommentTime(
+  currentHead: string,
+  createdAt: string,
+  runs: readonly QaWorkflowRun[],
+  pull: QaHeadAnchorPull,
+): string | null {
+  if (!shaPattern.test(currentHead)) return null;
+  const commented = Date.parse(createdAt);
+  if (!Number.isFinite(commented)) return null;
+  const pullNumber = pull.number;
+  const headRef = pull.headRef ?? '';
+  for (const run of runs) {
+    if (run.event !== undefined && run.event !== 'pull_request') continue;
+    if (run.head_sha !== currentHead) continue;
+    const at = Date.parse(run.created_at ?? '');
+    if (!Number.isFinite(at) || at >= commented) continue;
+    const onThisPull = (run.pull_requests ?? []).some((pr) => String(pr.number) === pullNumber)
+      || (headRef !== '' && run.head_branch === headRef);
+    if (onThisPull) return currentHead;
+  }
+  return null;
 }
 
 const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
@@ -145,12 +191,35 @@ function commentOnce(issue: number, marker: string, message: string): void {
   }
 }
 
-function pullBinding(number: string): QaPullBinding {
-  const pull = gh<{ head?: { sha?: string }; merge_commit_sha?: string | null }>([`${repoPath()}/pulls/${number}`]);
+function pullBinding(number: string): QaPullBinding & { headRef: string } {
+  const pull = gh<{ head?: { sha?: string; ref?: string }; merge_commit_sha?: string | null }>([`${repoPath()}/pulls/${number}`]);
   const headSha = pull.head?.sha ?? '';
   if (!shaPattern.test(headSha)) throw new Error(`Pull request ${number} has no head SHA.`);
   const merge = pull.merge_commit_sha ?? '';
-  return { headSha, mergeCommitSha: shaPattern.test(merge) ? merge : null };
+  return { headSha, mergeCommitSha: shaPattern.test(merge) ? merge : null, headRef: pull.head?.ref ?? '' };
+}
+
+function listPullRequestRuns(headSha: string): QaWorkflowRun[] {
+  const pages = gh<Array<{ workflow_runs?: QaWorkflowRun[] }>>([
+    '--paginate',
+    '--slurp',
+    `${repoPath()}/actions/runs?event=pull_request&head_sha=${requireSha(headSha)}&per_page=100`,
+  ]);
+  if (!Array.isArray(pages)) throw new Error('Invalid workflow runs response.');
+  return pages.flatMap((page) => {
+    if (!page || !Array.isArray(page.workflow_runs)) throw new Error('Invalid workflow runs response.');
+    return page.workflow_runs;
+  });
+}
+
+function qaHeadAtCommentTimeFromGithub(number: string, pull: QaPullBinding & { headRef: string }, createdAt: string): string | null {
+  let runs: QaWorkflowRun[];
+  try {
+    runs = listPullRequestRuns(pull.headSha);
+  } catch {
+    return null;
+  }
+  return qaHeadAtCommentTime(pull.headSha, createdAt, runs, { number, headRef: pull.headRef });
 }
 
 function recordComment(): void {
@@ -175,25 +244,30 @@ function recordComment(): void {
     return;
   }
   const pull = pullBinding(number);
-  if (!qaShaOnPull(verdict.sha, pull)) {
+  const sha = verdict.sha ?? qaHeadAtCommentTimeFromGithub(number, pull, process.env.QA_COMMENT_CREATED ?? '');
+  if (!sha) {
+    console.log('QA comment is not bound to a proven head SHA at comment time; no release status written.');
+    return;
+  }
+  if (!qaShaOnPull(sha, pull)) {
     const merge = pull.mergeCommitSha ?? 'none';
-    console.log(`QA comment names ${verdict.sha}, which is not the head (${pull.headSha}) or merge commit (${merge}) of pull request ${number}; no release status written.`);
+    console.log(`QA comment names ${sha}, which is not the head (${pull.headSha}) or merge commit (${merge}) of pull request ${number}; no release status written.`);
     return;
   }
   const description = verdict.state === 'success' ? 'QA PASS on this release commit' : 'QA FAIL on this release commit';
-  write('POST', `${repoPath()}/statuses/${verdict.sha}`, { context: QA_CONTEXT, state: verdict.state, description });
-  console.log(`Recorded ${QA_CONTEXT} ${verdict.state} for ${verdict.sha}.`);
-  if (verdict.state !== 'success' || masterTip() !== verdict.sha) return;
-  const version = packageVersion(verdict.sha);
+  write('POST', `${repoPath()}/statuses/${sha}`, { context: QA_CONTEXT, state: verdict.state, description });
+  console.log(`Recorded ${QA_CONTEXT} ${verdict.state} for ${sha}.`);
+  if (verdict.state !== 'success' || masterTip() !== sha) return;
+  const version = packageVersion(sha);
   if (!autoDispatchRelease(version)) {
-    console.log(`Release not dispatched for ${verdict.sha}: package.json version ${version} is 1.0.0 or newer and is published only by a manual release dispatch.`);
+    console.log(`Release not dispatched for ${sha}: package.json version ${version} is 1.0.0 or newer and is published only by a manual release dispatch.`);
     return;
   }
   execFileSync('gh', ['api', '--method', 'POST', `${repoPath()}/actions/workflows/release.yml/dispatches`, '--input', '-'], {
     input: JSON.stringify({ ref: 'master' }),
     encoding: 'utf8',
   });
-  console.log(`Dispatched release.yml on master ${verdict.sha}.`);
+  console.log(`Dispatched release.yml on master ${sha}.`);
 }
 
 function packageVersion(sha: string): string {
@@ -261,7 +335,7 @@ function command(args: string[]): void {
       const repo = process.env.GITHUB_REPOSITORY!;
       const owner = repo.split('/')[0];
       commentOnce(Number(a), `<!-- workspace-mcp-release-review:${b} -->`,
-        `@${owner}: this release PR needs QA. Review the PR, then post a new comment on it that starts with \`## QA PASS @ \` and that pull request's head SHA, or its merge commit SHA after it is merged. Do not edit that comment. The release QA workflow records the status; that PASS authorizes the squash commit only when its tree is identical. See [release QA](https://github.com/${repo}/blob/master/docs/releases.md#release-qa).`);
+        `@${owner}: this release PR needs QA. Review the PR, then post a new comment on it whose body is exactly \`QA review passed\`. Do not edit that comment. The release QA workflow records the status on the pull request's current head SHA only when a pull_request workflow run for that SHA already existed at comment time; that PASS authorizes the squash commit only when its tree is identical. See [release QA](https://github.com/${repo}/blob/master/docs/releases.md#release-qa).`);
       break;
     }
     case 'record':

@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { QA_CONTEXT, QA_LOGIN, autoDispatchRelease, qaCommentStatus, qaShaOnPull, type QaVerdictComment } from '../scripts/release-qa.ts';
+import { QA_CONTEXT, QA_LOGIN, autoDispatchRelease, qaCommentStatus, qaHeadAtCommentTime, qaShaOnPull, type QaVerdictComment } from '../scripts/release-qa.ts';
 import { Buffer } from 'node:buffer';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -44,6 +44,18 @@ test('a QA verdict is an unedited comment from the QA login with the exact heade
   assert.deepEqual(qaCommentStatus(comment({ body: `## QA PASS @ ${sha} trailing` })), { sha, state: 'success' });
   const failAfterPass = qaCommentStatus(comment({ body: `## QA FAIL @ ${sha}\n\nSupersedes the PASS.\n` }));
   assert.deepEqual(failAfterPass, { sha, state: 'failure' }, 'FAIL after PASS');
+  assert.deepEqual(qaCommentStatus(comment({ body: 'QA review passed' })), { sha: null, state: 'success' }, 'one-line pass');
+  assert.deepEqual(qaCommentStatus(comment({ body: '  QA review passed\n' })), { sha: null, state: 'success' }, 'one-line pass after trim');
+  assert.equal(qaCommentStatus(comment({ body: 'QA review failed' })), null, 'one-line fail is not a verdict');
+  assert.equal(qaCommentStatus(comment({ body: '\nQA review failed\n' })), null, 'trimmed one-line fail is not a verdict');
+  assert.equal(qaCommentStatus(comment({ body: 'qa review passed' })), null, 'one-line pass is case-sensitive');
+  assert.equal(qaCommentStatus(comment({ body: 'QA Review Passed' })), null, 'one-line pass title case');
+  assert.equal(qaCommentStatus(comment({ body: 'QA review passed.' })), null, 'one-line pass with extra punctuation');
+  assert.equal(qaCommentStatus(comment({ body: 'QA review passed\nLooks good.' })), null, 'one-line pass with extra text');
+  assert.equal(qaCommentStatus(comment({ body: 'Note\nQA review passed' })), null, 'one-line pass is not the whole body');
+  assert.equal(qaCommentStatus(comment({ body: 'QA review passed', login: 'someone-else' })), null, 'one-line pass wrong author');
+  assert.equal(qaCommentStatus(comment({ body: 'QA review passed', action: 'edited' })), null, 'one-line pass edited action');
+  assert.equal(qaCommentStatus(comment({ body: 'QA review passed', updatedAt: '2026-11-30T20:00:00Z' })), null, 'one-line pass edited comment');
 });
 
 test('a verdict SHA is only the pull request head or its merge commit', () => {
@@ -56,6 +68,47 @@ test('a verdict SHA is only the pull request head or its merge commit', () => {
   assert.equal(qaShaOnPull(older, open), false, 'older head');
   assert.equal(qaShaOnPull(master, merged), false, 'other SHA');
   assert.equal(qaShaOnPull(sha, null), false, 'plain issue');
+});
+
+test('qaHeadAtCommentTime requires a pull_request workflow run created before the comment', () => {
+  const earlier = '2026-11-30T19:50:00Z';
+  const later = '2026-11-30T19:55:00Z';
+  const pull = { number: '324', headRef: 'fix/example' };
+  const onPull = { created_at: earlier, event: 'pull_request' as const, head_sha: sha, head_branch: 'fix/example', pull_requests: [{ number: 324 }] };
+  assert.equal(qaHeadAtCommentTime(sha, when, [onPull], pull), sha, 'run before the comment on this PR');
+  assert.equal(
+    qaHeadAtCommentTime(sha, when, [{ created_at: earlier, event: 'pull_request', head_sha: sha, head_branch: 'fix/example' }], pull),
+    sha,
+    'head_branch matches when pull_requests is missing',
+  );
+  assert.equal(qaHeadAtCommentTime(sha, when, [], pull), null, 'no runs');
+  assert.equal(
+    qaHeadAtCommentTime(sha, when, [{ ...onPull, created_at: later }], pull),
+    null,
+    'run created after the comment',
+  );
+  assert.equal(
+    qaHeadAtCommentTime(sha, when, [{ ...onPull, created_at: when }], pull),
+    null,
+    'run created at the comment time is not strictly earlier',
+  );
+  assert.equal(
+    qaHeadAtCommentTime(sha, when, [{ ...onPull, head_sha: merge }], pull),
+    null,
+    'run is for a different head',
+  );
+  assert.equal(
+    qaHeadAtCommentTime(sha, when, [{ ...onPull, pull_requests: [{ number: 1 }], head_branch: 'other' }], pull),
+    null,
+    'run is for a different pull request',
+  );
+  assert.equal(
+    qaHeadAtCommentTime(sha, when, [{ ...onPull, created_at: undefined }], pull),
+    null,
+    'run without created_at cannot be proven',
+  );
+  assert.equal(qaHeadAtCommentTime(sha, '', [onPull], pull), null, 'missing comment time');
+  assert.equal(qaHeadAtCommentTime('not-a-sha', when, [onPull], pull), null, 'invalid head SHA');
 });
 
 test('automatic release dispatch allows 0.x and refuses 1.0.0 and later', () => {
@@ -78,14 +131,21 @@ set -eu
 printf '%s\\n' "$*" >> "$GH_WRITES"
 case "$*" in
   *"--method POST"*) cat >> "$GH_WRITES"; printf '%s\\n' '{}' ;;
+  *"/actions/runs"*)
+    if [ "\${GH_RUNS_FAIL:-}" = 1 ]; then exit 2; fi
+    printf '%s\\n' "$GH_RUNS"
+    ;;
   *"/pulls/"*) printf '%s\\n' "$GH_PULL" ;;
   *"/commits/master"*) printf '%s\\n' "$GH_MASTER" ;;
   *) exit 2 ;;
 esac
 `, { mode: 0o755 });
-    const openPull = JSON.stringify({ head: { sha }, merge_commit_sha: null });
-    const mergedPull = JSON.stringify({ head: { sha }, merge_commit_sha: merge, merged: true });
+    const openPull = JSON.stringify({ head: { sha, ref: 'fix/example' }, merge_commit_sha: null });
+    const mergedPull = JSON.stringify({ head: { sha, ref: 'fix/example' }, merge_commit_sha: merge, merged: true });
     const otherTip = JSON.stringify({ sha: older });
+    const earlier = '2026-11-30T19:50:00Z';
+    const later = '2026-11-30T19:55:00Z';
+    const stableRuns = JSON.stringify([{ workflow_runs: [{ created_at: earlier, event: 'pull_request', head_sha: sha, head_branch: 'fix/example', pull_requests: [{ number: 324 }] }] }]);
     const posts = () => (readFileSync(writes, 'utf8').match(/--method POST/g) ?? []).length;
     const run = (overrides: Partial<QaVerdictComment>, pull = openPull, issue: { number?: string; pullUrl?: string } = {}) => {
       const verdict = comment(overrides);
@@ -104,6 +164,7 @@ esac
           QA_COMMENT_NUMBER: issue.number ?? '324',
           QA_COMMENT_PULL_URL: issue.pullUrl ?? 'https://api.github.com/repos/example/workspace-mcp/pulls/324',
           GH_MASTER: otherTip,
+          GH_RUNS: stableRuns,
         },
       });
     };
@@ -119,6 +180,10 @@ esac
     assert.equal(merged.status, 0, merged.stderr);
     assert.match(merged.stdout, new RegExp(`Recorded ${QA_CONTEXT} success for ${merge}`), 'merge commit of a merged pull request');
     assert.doesNotMatch(merged.stdout, /Dispatched/);
+    const oneLine = run({ body: 'QA review passed' });
+    assert.equal(oneLine.status, 0, oneLine.stderr);
+    assert.match(oneLine.stdout, new RegExp(`Recorded ${QA_CONTEXT} success for ${sha}`), 'happy path: a run created before the comment on this head');
+    assert.doesNotMatch(oneLine.stdout, /Dispatched/);
     const posted = readFileSync(writes, 'utf8');
     assert.match(posted, new RegExp(`repos/example/workspace-mcp/statuses/${sha}`));
     assert.match(posted, new RegExp(`repos/example/workspace-mcp/statuses/${merge}`));
@@ -145,12 +210,48 @@ esac
       { updatedAt: '2026-11-30T20:01:00Z' },
       { body: `## QA PASS @ ${'d'.repeat(39)}` },
       { body: `## LGTM @ ${sha}` },
+      { body: 'QA review passed.' },
+      { body: 'qa review passed' },
+      { body: 'QA review failed' },
+      { body: '  QA review failed\n' },
     ]) {
       const result = run(ignored);
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /no release status written/);
     }
     assert.equal(posts(), before, 'rejected comments do not write a status');
+    const recordOneLine = (env: Record<string, string>) => spawnSync(process.execPath, ['scripts/release-qa.ts', 'record'], {
+      encoding: 'utf8',
+      env: {
+        PATH: `${dir}:${process.env.PATH}`,
+        GITHUB_REPOSITORY: 'example/workspace-mcp',
+        GH_WRITES: writes,
+        GH_PULL: JSON.stringify({ head: { sha: merge, ref: 'fix/example' }, merge_commit_sha: null }),
+        GH_MASTER: otherTip,
+        QA_COMMENT_ACTION: 'created',
+        QA_COMMENT_LOGIN: QA_LOGIN,
+        QA_COMMENT_BODY: 'QA review passed',
+        QA_COMMENT_CREATED: when,
+        QA_COMMENT_UPDATED: when,
+        QA_COMMENT_NUMBER: '324',
+        QA_COMMENT_PULL_URL: 'https://api.github.com/repos/example/workspace-mcp/pulls/324',
+        ...env,
+      },
+    });
+    writeFileSync(writes, '');
+    const fastForward = recordOneLine({
+      GH_RUNS: JSON.stringify([{ workflow_runs: [{ created_at: later, event: 'pull_request', head_sha: merge, head_branch: 'fix/example', pull_requests: [{ number: 324 }] }] }]),
+    });
+    assert.equal(fastForward.status, 0, fastForward.stderr);
+    assert.match(fastForward.stdout, /not bound to a proven head SHA at comment time/);
+    assert.match(fastForward.stdout, /no release status written/);
+    assert.equal((readFileSync(writes, 'utf8').match(/--method POST/g) ?? []).length, 0, 'a later fast-forward with no run before the comment writes no status');
+    writeFileSync(writes, '');
+    const apiFailed = recordOneLine({ GH_RUNS_FAIL: '1', GH_RUNS: '' });
+    assert.equal(apiFailed.status, 0, apiFailed.stderr);
+    assert.match(apiFailed.stdout, /not bound to a proven head SHA at comment time/);
+    assert.match(apiFailed.stdout, /no release status written/);
+    assert.equal((readFileSync(writes, 'utf8').match(/--method POST/g) ?? []).length, 0, 'an Actions API failure writes no status');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -165,6 +266,7 @@ set -eu
 printf '%s\\n' "$*" >> "$GH_WRITES"
 case "$*" in
   *"--method POST"*) cat >> "$GH_WRITES"; printf '%s\\n' '{}' ;;
+  *"/actions/runs"*) printf '%s\\n' "$GH_RUNS" ;;
   *"/pulls/"*) printf '%s\\n' "$GH_PULL" ;;
   *"/commits/master"*) printf '%s\\n' "$GH_MASTER" ;;
   *"/contents/package.json"*) printf '%s\\n' "$GH_PACKAGE" ;;
@@ -193,6 +295,7 @@ esac
           QA_COMMENT_UPDATED: when,
           QA_COMMENT_NUMBER: '324',
           QA_COMMENT_PULL_URL: 'https://api.github.com/repos/example/workspace-mcp/pulls/324',
+          GH_RUNS: JSON.stringify([{ workflow_runs: [{ created_at: '2026-11-30T19:50:00Z', event: 'pull_request', head_sha: (pull as { head?: { sha?: string } }).head?.sha ?? tip, head_branch: 'fix/example', pull_requests: [{ number: 324 }] }] }]),
         },
       });
     };
@@ -202,6 +305,11 @@ esac
     const tipPosted = readFileSync(writes, 'utf8');
     assert.match(tipPosted, /actions\/workflows\/release\.yml\/dispatches/);
     assert.match(tipPosted, /"ref":"master"/);
+
+    const tipOneLine = run('QA review passed', { head: { sha }, merge_commit_sha: null }, sha);
+    assert.equal(tipOneLine.status, 0, tipOneLine.stderr);
+    assert.match(tipOneLine.stdout, new RegExp(`Dispatched release.yml on master ${sha}`), 'one-line pass on the master tip');
+    assert.match(readFileSync(writes, 'utf8'), /actions\/workflows\/release\.yml\/dispatches/);
 
     const tipFail = run(`## QA FAIL @ ${sha}\n`, { head: { sha }, merge_commit_sha: null }, sha);
     assert.equal(tipFail.status, 0, tipFail.stderr);
@@ -249,6 +357,12 @@ test('the comment workflow records a status from the default branch and docs do 
   assert.match(workflow, /github\.event\.comment\.user\.login == 'viktorermolov'/);
   assert.match(workflow, /startsWith\(github\.event\.comment\.body, '## QA PASS @ '\)/);
   assert.match(workflow, /startsWith\(github\.event\.comment\.body, '## QA FAIL @ '\)/);
+  assert.match(workflow, /github\.event\.comment\.body == 'QA review passed'/);
+  assert.match(workflow, /join\(fromJSON\('\["QA review passed","\\n"\]'\), ''\)/);
+  assert.match(workflow, /join\(fromJSON\('\["QA review passed","\\r\\n"\]'\), ''\)/);
+  assert.doesNotMatch(workflow, /startsWith\(github\.event\.comment\.body, 'QA review passed'\)/);
+  assert.doesNotMatch(workflow, /contains\(github\.event\.comment\.body, 'QA review passed'\)/);
+  assert.doesNotMatch(workflow, /QA review failed/);
   assert.match(workflow, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);
   assert.match(workflow, /QA_COMMENT_BODY: \$\{\{ github\.event\.comment\.body \}\}/);
   assert.match(workflow, /QA_COMMENT_NUMBER: \$\{\{ github\.event\.issue\.number \}\}/);
@@ -266,7 +380,13 @@ test('the comment workflow records a status from the default branch and docs do 
     assert.doesNotMatch(text, /gh api --method POST/);
     assert.doesNotMatch(text, /statuses\/\$SHA/);
   }
+  const script = readFileSync(join(root, 'scripts', 'release-qa.ts'), 'utf8');
+  assert.match(script, /actions\/runs\?event=pull_request&head_sha=/);
+  assert.doesNotMatch(script, /timeline\?per_page/);
   const releases = readFileSync(join(root, 'docs', 'releases.md'), 'utf8');
+  assert.match(releases, /QA review passed/);
+  assert.match(releases, /current head SHA/);
+  assert.match(releases, /workflow run/);
   assert.match(releases, /## QA PASS @/);
   assert.match(releases, /## QA FAIL @/);
   assert.match(releases, /plain issue/);
