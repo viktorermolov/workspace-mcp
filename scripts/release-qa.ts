@@ -41,10 +41,10 @@ export interface QaVerdictComment {
 
 /**
  * A new, unedited comment from the QA login. The preferred verdict is a body
- * that is exactly `QA review passed` or `QA review failed` after trim; `sha` is
- * then null and the recorder binds the status to the pull request's current
- * head. The older `## QA PASS @ <sha>` / `## QA FAIL @ <sha>` form is still a
- * verdict. Anything else is not.
+ * that is exactly `QA review passed` after trim; `sha` is then null and the
+ * recorder binds the success status to the pull request's current head. The
+ * older `## QA PASS @ <sha>` / `## QA FAIL @ <sha>` form is still a verdict.
+ * Anything else is not.
  */
 export function qaCommentStatus(comment: QaVerdictComment): { sha: string | null; state: 'success' | 'failure' } | null {
   if (comment.action !== 'created') return null;
@@ -52,7 +52,6 @@ export function qaCommentStatus(comment: QaVerdictComment): { sha: string | null
   if (!comment.createdAt || comment.createdAt !== comment.updatedAt) return null;
   const trimmed = comment.body.trim();
   if (trimmed === 'QA review passed') return { sha: null, state: 'success' };
-  if (trimmed === 'QA review failed') return { sha: null, state: 'failure' };
   const match = verdictHeader.exec(comment.body);
   if (!match) return null;
   const kind = match[1];
@@ -70,6 +69,48 @@ export function qaShaOnPull(namedSha: string, pull: QaPullBinding | null): boole
   if (!pull || !shaPattern.test(namedSha)) return false;
   if (namedSha === pull.headSha) return true;
   return pull.mergeCommitSha !== null && namedSha === pull.mergeCommitSha;
+}
+
+/** Timeline events that can move a pull request head. */
+export interface QaHeadTimelineEvent {
+  event?: string;
+  created_at?: string;
+  sha?: string;
+  committer?: { date?: string };
+  author?: { date?: string };
+}
+
+function headEventDate(event: QaHeadTimelineEvent): string | undefined {
+  if (event.event === 'committed') return event.committer?.date ?? event.author?.date ?? event.created_at;
+  if (event.event === 'head_ref_force_pushed' || event.event === 'head_ref_deleted' || event.event === 'head_ref_restored') {
+    return event.created_at;
+  }
+  return undefined;
+}
+
+/**
+ * The current head SHA, if it was already the head when the comment was created.
+ * A later committed or head-ref event, a head commit date after the comment, or
+ * any missing timestamp means the head cannot be proven and this returns null.
+ */
+export function qaHeadAtCommentTime(
+  currentHead: string,
+  createdAt: string,
+  headCommitDate: string | undefined,
+  events: readonly QaHeadTimelineEvent[],
+): string | null {
+  if (!shaPattern.test(currentHead)) return null;
+  const commented = Date.parse(createdAt);
+  const committed = Date.parse(headCommitDate ?? '');
+  if (!Number.isFinite(commented) || !Number.isFinite(committed) || committed > commented) return null;
+  for (const event of events) {
+    if (event.event !== 'committed' && event.event !== 'head_ref_force_pushed' && event.event !== 'head_ref_deleted' && event.event !== 'head_ref_restored') {
+      continue;
+    }
+    const at = Date.parse(headEventDate(event) ?? '');
+    if (!Number.isFinite(at) || at > commented) return null;
+  }
+  return currentHead;
 }
 
 const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
@@ -159,6 +200,19 @@ function pullBinding(number: string): QaPullBinding {
   return { headSha, mergeCommitSha: shaPattern.test(merge) ? merge : null };
 }
 
+function qaHeadAtCommentTimeFromGithub(number: string, headSha: string, createdAt: string): string | null {
+  let commitDate: string | undefined;
+  let events: QaHeadTimelineEvent[];
+  try {
+    const commit = gh<{ commit?: { committer?: { date?: string }; author?: { date?: string } } }>([`${repoPath()}/commits/${requireSha(headSha)}`]);
+    commitDate = commit.commit?.committer?.date ?? commit.commit?.author?.date;
+    events = list<QaHeadTimelineEvent>(`${repoPath()}/issues/${number}/timeline?per_page=100`);
+  } catch {
+    return null;
+  }
+  return qaHeadAtCommentTime(headSha, createdAt, commitDate, events);
+}
+
 function recordComment(): void {
   const verdict = qaCommentStatus({
     action: process.env.QA_COMMENT_ACTION ?? '',
@@ -181,7 +235,11 @@ function recordComment(): void {
     return;
   }
   const pull = pullBinding(number);
-  const sha = verdict.sha ?? pull.headSha;
+  const sha = verdict.sha ?? qaHeadAtCommentTimeFromGithub(number, pull.headSha, process.env.QA_COMMENT_CREATED ?? '');
+  if (!sha) {
+    console.log('QA comment is not bound to a proven head SHA at comment time; no release status written.');
+    return;
+  }
   if (!qaShaOnPull(sha, pull)) {
     const merge = pull.mergeCommitSha ?? 'none';
     console.log(`QA comment names ${sha}, which is not the head (${pull.headSha}) or merge commit (${merge}) of pull request ${number}; no release status written.`);
@@ -268,7 +326,7 @@ function command(args: string[]): void {
       const repo = process.env.GITHUB_REPOSITORY!;
       const owner = repo.split('/')[0];
       commentOnce(Number(a), `<!-- workspace-mcp-release-review:${b} -->`,
-        `@${owner}: this release PR needs QA. Review the PR, then post a new comment on it whose body is exactly \`QA review passed\`. Do not edit that comment. The release QA workflow records the status on the pull request's current head SHA; that PASS authorizes the squash commit only when its tree is identical. See [release QA](https://github.com/${repo}/blob/master/docs/releases.md#release-qa).`);
+        `@${owner}: this release PR needs QA. Review the PR, then post a new comment on it whose body is exactly \`QA review passed\`. Do not edit that comment. The release QA workflow records the status on the pull request's head SHA as of that comment, and only if it is still the current head; that PASS authorizes the squash commit only when its tree is identical. See [release QA](https://github.com/${repo}/blob/master/docs/releases.md#release-qa).`);
       break;
     }
     case 'record':
