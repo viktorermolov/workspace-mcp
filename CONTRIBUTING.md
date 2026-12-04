@@ -59,10 +59,8 @@ For dashboard UI changes, attach fresh screenshots from a synthetic workspace fo
 
 ## Pull requests
 
-- Branch from `master` and open a pull request. Every change goes through a pull request; `master` is never pushed to directly.
-- Every pull request must include `Closes #N` in its description. A pull request without an issue is not accepted. Open the issue first, then the pull request.
-- Describe what changes for a user, and how you tested it.
-- A pull request is merged when it has QA PASS at the head SHA plus green CI. See [Releasing](#releasing) for when nothing else may merge.
+- Open an issue first, then a pull request from a branch off `master`, with `Closes #N` in its description. Describe what changes for a user and how you tested it.
+- The rules for branches, merging and releases are in [AGENTS.md](AGENTS.md).
 
 ## Changelog fragments
 
@@ -92,20 +90,7 @@ A stable-line patch still follows the [changelog convention](docs/releases.md#ch
 
 ## Releasing
 
-Releases are made only from `master`, with no tag to push by hand. A pull request, including a release pull request, is merged when it has QA PASS at the head SHA plus green CI. After merge, publication follows the release workflow on `master`. A PASS on the master tip starts the release workflow only when `package.json` names a 0.x version. 1.0.0 and any later version, including a prerelease, are never auto-started. For those versions a bot may dispatch `release.yml` manually only after the owner's explicit yes, relayed by the coordinator; the owner does not have to start that dispatch.
-See [release QA](docs/releases.md#release-qa). For an expedited hotfix check, prefix the release PR title with
-`Hotfix:` and name the affected area; the same merge gate still applies.
-
-A release pull request is one that changes the version in `package.json` or `package-lock.json`, or that adds a `## [X.Y.Z]` section to `CHANGELOG.md`. It is merged when it has QA PASS at the head SHA plus green CI. Every other pull request is merged under the same gate.
-
-1. In a release pull request, set `version` in `package.json` (and `package-lock.json`) to `X.Y.Z`, [update the matching registry metadata](docs/releases.md#directory-package-metadata), and run `npm run changelog:assemble -- X.Y.Z YYYY-MM-DD` so `CHANGELOG.md` gains a `## [X.Y.Z] - YYYY-MM-DD` section from `changelog.d/`. For the first release, also update the pre-release wording in `README.md` (status), `SECURITY.md`, `docs/deployment.md` (published images) and `docs/runbook-raspberry-pi.md`. Merge it only under the rule above. That merge does not itself publish the release: the release is cut from the first `master` push that the release workflow processes while `package.json` names that unreleased version and `CHANGELOG.md` has a section for it.
-2. After the first release only: GitHub creates the container package as private. Make it public in the package settings (Package settings → Change visibility), so `docker pull` works without signing in.
-
-While `master` holds an unreleased version (the version in `package.json` has a `## [X.Y.Z]` changelog section and no GitHub Release yet (a draft counts as built)), do not merge any other pull request into `master`, documentation included, until the draft Release exists. Otherwise the release is cut from a later, unrelated commit.
-
-On every push to `master`, the release workflow checks whether the version in `package.json` is released yet; if it is, it does nothing. If not, that commit is the release: it requires a non-empty `CHANGELOG.md` section for that version (a missing one fails the run rather than skipping the release), `package-lock.json` to match and the version to be absent from the registry and from git tags elsewhere, requires QA PASS at the head SHA plus green CI, runs the full CI on that commit, builds and tests the images, signs them, then tags them, and creates the GitHub Release from the changelog section as a draft; publishing the draft by hand creates the git tag `vX.Y.Z` on that commit. A draft Release counts as built: later pushes to `master` skip that version. If a release fails before its images are tagged, fix the cause and merge again, or run the workflow manually on `master` (Actions → release → Run workflow); if it fails after that, re-run its failed jobs, which finishes the same signed image. `latest` moves only when the new version is the highest. A released version is never rebuilt or republished: to fix one, release a new version.
-
-Tags matching `v*` are protected by a [repository ruleset](https://github.com/viktorermolov/workspace-mcp/rules/28173546): they can be created, but they cannot be moved or deleted.
+Releases are cut from `master` by the release workflow. The merge gate, the release steps and the rules for 1.0.0 and later are in [AGENTS.md](AGENTS.md#releases). The release QA comment format is in [docs/releases.md](docs/releases.md#release-qa).
 
 ## Issue standard
 
