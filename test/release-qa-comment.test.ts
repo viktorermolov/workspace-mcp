@@ -44,6 +44,18 @@ test('a QA verdict is an unedited comment from the QA login with the exact heade
   assert.deepEqual(qaCommentStatus(comment({ body: `## QA PASS @ ${sha} trailing` })), { sha, state: 'success' });
   const failAfterPass = qaCommentStatus(comment({ body: `## QA FAIL @ ${sha}\n\nSupersedes the PASS.\n` }));
   assert.deepEqual(failAfterPass, { sha, state: 'failure' }, 'FAIL after PASS');
+  assert.deepEqual(qaCommentStatus(comment({ body: 'QA review passed' })), { sha: null, state: 'success' }, 'one-line pass');
+  assert.deepEqual(qaCommentStatus(comment({ body: 'QA review failed' })), { sha: null, state: 'failure' }, 'one-line fail');
+  assert.deepEqual(qaCommentStatus(comment({ body: '  QA review passed\n' })), { sha: null, state: 'success' }, 'one-line pass after trim');
+  assert.deepEqual(qaCommentStatus(comment({ body: '\nQA review failed\n' })), { sha: null, state: 'failure' }, 'one-line fail after trim');
+  assert.equal(qaCommentStatus(comment({ body: 'qa review passed' })), null, 'one-line pass is case-sensitive');
+  assert.equal(qaCommentStatus(comment({ body: 'QA Review Passed' })), null, 'one-line pass title case');
+  assert.equal(qaCommentStatus(comment({ body: 'QA review passed.' })), null, 'one-line pass with extra punctuation');
+  assert.equal(qaCommentStatus(comment({ body: 'QA review passed\nLooks good.' })), null, 'one-line pass with extra text');
+  assert.equal(qaCommentStatus(comment({ body: 'Note\nQA review passed' })), null, 'one-line pass is not the whole body');
+  assert.equal(qaCommentStatus(comment({ body: 'QA review passed', login: 'someone-else' })), null, 'one-line pass wrong author');
+  assert.equal(qaCommentStatus(comment({ body: 'QA review passed', action: 'edited' })), null, 'one-line pass edited action');
+  assert.equal(qaCommentStatus(comment({ body: 'QA review passed', updatedAt: '2026-11-30T20:00:00Z' })), null, 'one-line pass edited comment');
 });
 
 test('a verdict SHA is only the pull request head or its merge commit', () => {
@@ -119,6 +131,13 @@ esac
     assert.equal(merged.status, 0, merged.stderr);
     assert.match(merged.stdout, new RegExp(`Recorded ${QA_CONTEXT} success for ${merge}`), 'merge commit of a merged pull request');
     assert.doesNotMatch(merged.stdout, /Dispatched/);
+    const oneLine = run({ body: 'QA review passed' });
+    assert.equal(oneLine.status, 0, oneLine.stderr);
+    assert.match(oneLine.stdout, new RegExp(`Recorded ${QA_CONTEXT} success for ${sha}`), 'one-line pass binds to current head');
+    assert.doesNotMatch(oneLine.stdout, /Dispatched/);
+    const oneLineFail = run({ body: '  QA review failed\n' });
+    assert.equal(oneLineFail.status, 0, oneLineFail.stderr);
+    assert.match(oneLineFail.stdout, new RegExp(`Recorded ${QA_CONTEXT} failure for ${sha}`), 'one-line fail binds to current head');
     const posted = readFileSync(writes, 'utf8');
     assert.match(posted, new RegExp(`repos/example/workspace-mcp/statuses/${sha}`));
     assert.match(posted, new RegExp(`repos/example/workspace-mcp/statuses/${merge}`));
@@ -145,6 +164,8 @@ esac
       { updatedAt: '2026-11-30T20:01:00Z' },
       { body: `## QA PASS @ ${'d'.repeat(39)}` },
       { body: `## LGTM @ ${sha}` },
+      { body: 'QA review passed.' },
+      { body: 'qa review passed' },
     ]) {
       const result = run(ignored);
       assert.equal(result.status, 0, result.stderr);
@@ -203,6 +224,11 @@ esac
     assert.match(tipPosted, /actions\/workflows\/release\.yml\/dispatches/);
     assert.match(tipPosted, /"ref":"master"/);
 
+    const tipOneLine = run('QA review passed', { head: { sha }, merge_commit_sha: null }, sha);
+    assert.equal(tipOneLine.status, 0, tipOneLine.stderr);
+    assert.match(tipOneLine.stdout, new RegExp(`Dispatched release.yml on master ${sha}`), 'one-line pass on the master tip');
+    assert.match(readFileSync(writes, 'utf8'), /actions\/workflows\/release\.yml\/dispatches/);
+
     const tipFail = run(`## QA FAIL @ ${sha}\n`, { head: { sha }, merge_commit_sha: null }, sha);
     assert.equal(tipFail.status, 0, tipFail.stderr);
     assert.match(tipFail.stdout, /Recorded .* failure/);
@@ -249,6 +275,8 @@ test('the comment workflow records a status from the default branch and docs do 
   assert.match(workflow, /github\.event\.comment\.user\.login == 'viktorermolov'/);
   assert.match(workflow, /startsWith\(github\.event\.comment\.body, '## QA PASS @ '\)/);
   assert.match(workflow, /startsWith\(github\.event\.comment\.body, '## QA FAIL @ '\)/);
+  assert.match(workflow, /startsWith\(github\.event\.comment\.body, 'QA review passed'\)/);
+  assert.match(workflow, /startsWith\(github\.event\.comment\.body, 'QA review failed'\)/);
   assert.match(workflow, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);
   assert.match(workflow, /QA_COMMENT_BODY: \$\{\{ github\.event\.comment\.body \}\}/);
   assert.match(workflow, /QA_COMMENT_NUMBER: \$\{\{ github\.event\.issue\.number \}\}/);
@@ -267,6 +295,8 @@ test('the comment workflow records a status from the default branch and docs do 
     assert.doesNotMatch(text, /statuses\/\$SHA/);
   }
   const releases = readFileSync(join(root, 'docs', 'releases.md'), 'utf8');
+  assert.match(releases, /QA review passed/);
+  assert.match(releases, /current head SHA/);
   assert.match(releases, /## QA PASS @/);
   assert.match(releases, /## QA FAIL @/);
   assert.match(releases, /plain issue/);

@@ -40,13 +40,19 @@ export interface QaVerdictComment {
 }
 
 /**
- * A new, unedited comment from the QA login whose body starts with
- * `## QA PASS @ <sha>` or `## QA FAIL @ <sha>`. Anything else is not a verdict.
+ * A new, unedited comment from the QA login. The preferred verdict is a body
+ * that is exactly `QA review passed` or `QA review failed` after trim; `sha` is
+ * then null and the recorder binds the status to the pull request's current
+ * head. The older `## QA PASS @ <sha>` / `## QA FAIL @ <sha>` form is still a
+ * verdict. Anything else is not.
  */
-export function qaCommentStatus(comment: QaVerdictComment): { sha: string; state: 'success' | 'failure' } | null {
+export function qaCommentStatus(comment: QaVerdictComment): { sha: string | null; state: 'success' | 'failure' } | null {
   if (comment.action !== 'created') return null;
   if (comment.login !== QA_LOGIN) return null;
   if (!comment.createdAt || comment.createdAt !== comment.updatedAt) return null;
+  const trimmed = comment.body.trim();
+  if (trimmed === 'QA review passed') return { sha: null, state: 'success' };
+  if (trimmed === 'QA review failed') return { sha: null, state: 'failure' };
   const match = verdictHeader.exec(comment.body);
   if (!match) return null;
   const kind = match[1];
@@ -175,25 +181,26 @@ function recordComment(): void {
     return;
   }
   const pull = pullBinding(number);
-  if (!qaShaOnPull(verdict.sha, pull)) {
+  const sha = verdict.sha ?? pull.headSha;
+  if (!qaShaOnPull(sha, pull)) {
     const merge = pull.mergeCommitSha ?? 'none';
-    console.log(`QA comment names ${verdict.sha}, which is not the head (${pull.headSha}) or merge commit (${merge}) of pull request ${number}; no release status written.`);
+    console.log(`QA comment names ${sha}, which is not the head (${pull.headSha}) or merge commit (${merge}) of pull request ${number}; no release status written.`);
     return;
   }
   const description = verdict.state === 'success' ? 'QA PASS on this release commit' : 'QA FAIL on this release commit';
-  write('POST', `${repoPath()}/statuses/${verdict.sha}`, { context: QA_CONTEXT, state: verdict.state, description });
-  console.log(`Recorded ${QA_CONTEXT} ${verdict.state} for ${verdict.sha}.`);
-  if (verdict.state !== 'success' || masterTip() !== verdict.sha) return;
-  const version = packageVersion(verdict.sha);
+  write('POST', `${repoPath()}/statuses/${sha}`, { context: QA_CONTEXT, state: verdict.state, description });
+  console.log(`Recorded ${QA_CONTEXT} ${verdict.state} for ${sha}.`);
+  if (verdict.state !== 'success' || masterTip() !== sha) return;
+  const version = packageVersion(sha);
   if (!autoDispatchRelease(version)) {
-    console.log(`Release not dispatched for ${verdict.sha}: package.json version ${version} is 1.0.0 or newer and is published only by a manual release dispatch.`);
+    console.log(`Release not dispatched for ${sha}: package.json version ${version} is 1.0.0 or newer and is published only by a manual release dispatch.`);
     return;
   }
   execFileSync('gh', ['api', '--method', 'POST', `${repoPath()}/actions/workflows/release.yml/dispatches`, '--input', '-'], {
     input: JSON.stringify({ ref: 'master' }),
     encoding: 'utf8',
   });
-  console.log(`Dispatched release.yml on master ${verdict.sha}.`);
+  console.log(`Dispatched release.yml on master ${sha}.`);
 }
 
 function packageVersion(sha: string): string {
@@ -261,7 +268,7 @@ function command(args: string[]): void {
       const repo = process.env.GITHUB_REPOSITORY!;
       const owner = repo.split('/')[0];
       commentOnce(Number(a), `<!-- workspace-mcp-release-review:${b} -->`,
-        `@${owner}: this release PR needs QA. Review the PR, then post a new comment on it that starts with \`## QA PASS @ \` and that pull request's head SHA, or its merge commit SHA after it is merged. Do not edit that comment. The release QA workflow records the status; that PASS authorizes the squash commit only when its tree is identical. See [release QA](https://github.com/${repo}/blob/master/docs/releases.md#release-qa).`);
+        `@${owner}: this release PR needs QA. Review the PR, then post a new comment on it whose body is exactly \`QA review passed\`. Do not edit that comment. The release QA workflow records the status on the pull request's current head SHA; that PASS authorizes the squash commit only when its tree is identical. See [release QA](https://github.com/${repo}/blob/master/docs/releases.md#release-qa).`);
       break;
     }
     case 'record':

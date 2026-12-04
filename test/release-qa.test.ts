@@ -85,7 +85,10 @@ esac
       env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: 'example/workspace-mcp', GH_WRITES: writes },
     });
     assert.equal(result.status, 0, result.stderr);
-    assert.match(readFileSync(writes, 'utf8'), /@example: this release PR needs QA/);
+    const posted = readFileSync(writes, 'utf8');
+    assert.match(posted, /@example: this release PR needs QA/);
+    assert.match(posted, new RegExp('whose body is exactly `QA review passed`'));
+    assert.doesNotMatch(posted, /## QA PASS @/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

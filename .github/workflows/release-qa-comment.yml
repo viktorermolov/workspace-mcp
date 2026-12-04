@@ -20,7 +20,9 @@ jobs:
       github.event.action == 'created' &&
       github.event.comment.user.login == 'viktorermolov' &&
       (startsWith(github.event.comment.body, '## QA PASS @ ') ||
-       startsWith(github.event.comment.body, '## QA FAIL @ '))
+       startsWith(github.event.comment.body, '## QA FAIL @ ') ||
+       startsWith(github.event.comment.body, 'QA review passed') ||
+       startsWith(github.event.comment.body, 'QA review failed'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
