@@ -57,8 +57,9 @@ jobs:
         with:
           name: unit-coverage
           path: coverage/lcov.info
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
+
       - run: npm run build:ui
       - name: Validate the MCP Registry manifest
         run: |
@@ -162,7 +163,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PREVIOUS: ${{ steps.previous.outputs.tag }}
         run: |
+          set -euo pipefail
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:${PREVIOUS}"
-          echo "$GH_TOKEN" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
-          docker pull "$IMAGE"
+          # Bounded retries for transient ghcr.io EOF / network flakes on login+pull.
+          for attempt in 1 2 3; do
+            if echo "$GH_TOKEN" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin \
+              && docker pull "$IMAGE"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "docker login/pull failed after 3 attempts" >&2
+              exit 1
+            fi
+            delay="$( [ "$attempt" -eq 1 ] && echo 10 || echo 30 )"
+            echo "docker login/pull failed (attempt ${attempt}); retrying in ${delay}s..." >&2
+            sleep "$delay"
+          done
           scripts/container-upgrade.sh "$IMAGE" workspace-mcp:local

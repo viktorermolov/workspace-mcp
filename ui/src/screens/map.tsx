@@ -168,7 +168,7 @@ export function MapScreen() {
                           {p.agents.map((a) => (
                             <li key={a.slug}>
                               <div class="platform-agent-block">
-                                <a class="platform-agent" href={`/agents/${enc(a.slug)}`}>
+                                <a class="platform-agent" href={`/agents/${enc(a.slug)}?from=map`}>
                                   {a.name}
                                 </a>
                                 {a.archived ? <Badge>Archived</Badge> : <span class="platform-roles">
