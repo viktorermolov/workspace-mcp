@@ -60,7 +60,7 @@ For dashboard UI changes, attach fresh screenshots from a synthetic workspace fo
 ## Pull requests
 
 - Branch from `master` and open a pull request. Every change goes through a pull request; `master` is never pushed to directly.
-- Every pull request must include `Closes #N` in its description, except pull requests whose title starts with `process: ` and that change only non-product paths (`*.md`, `docs/**`, and `.github/**`, including workflows and gate/checker scripts). Any product/runtime/source file still requires `Closes #N`. A pull request without an issue is not accepted unless it is such a `process: ` pull request. Open the issue first, then the pull request.
+- Every pull request must include `Closes #N` in its description. A pull request without an issue is not accepted. Open the issue first, then the pull request.
 - Describe what changes for a user, and how you tested it.
 - A pull request is merged when it has QA PASS at the head SHA plus green CI. See [Releasing](#releasing) for when nothing else may merge.
 
