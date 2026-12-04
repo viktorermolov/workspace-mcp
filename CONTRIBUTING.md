@@ -36,7 +36,7 @@ docker build -t workspace-mcp:local . && scripts/container-smoke.sh workspace-mc
 
 CI measures the server's `src/**/*.ts` with Node's unit/integration tests, including source files no test loads. The UI-only Markdown test suite still runs uninstrumented in the required regular test pass, so instrumentation cannot affect its wall-clock checks. That suite and Playwright browser tests are not counted in server coverage. The test job prints line, branch and function coverage, and saves an LCOV artifact for comparison with pull requests.
 
-The minimum lives in [`.github/coverage.json`](.github/coverage.json): QA Engineer sets the three percentages, and CI fails below any configured minimum. Increases require QA Engineer's explicit acceptance recorded on the pull request. CI rejects a decrease against the pull request's base commit and rejects a missing or disabled minimum.
+The minimum lives in [`.github/coverage.json`](.github/coverage.json): QA sets the three percentages, and CI fails below any configured minimum. Increases require QA's explicit acceptance recorded on the pull request. CI rejects a decrease against the pull request's base commit and rejects a missing or disabled minimum.
 
 The **tests-changed** pull-request label is informational and is not a required check. After PR CI runs, it flags deletions or edits in existing tests, newly introduced skip/only/fixme markers, or a drop in line, branch or function coverage against the PR base. New test files alone are not flagged. The job posts no comments. It removes the label when a later run finds none of those conditions; if the matching coverage reports are unavailable (for example, before the first baseline run or after artifact expiry), it can flag test changes but does not clear a potentially valid coverage label.
 
@@ -62,7 +62,7 @@ For dashboard UI changes, attach fresh screenshots from a synthetic workspace fo
 - Branch from `master` and open a pull request. Every change goes through a pull request; `master` is never pushed to directly.
 - Every pull request must include `Closes #N` in its description, except pull requests whose title starts with `process: ` and that change only non-product paths (`*.md`, `docs/**`, and `.github/**`, including workflows and gate/checker scripts). Any product/runtime/source file still requires `Closes #N`. A pull request without an issue is not accepted unless it is such a `process: ` pull request. Open the issue first, then the pull request.
 - Describe what changes for a user, and how you tested it.
-- A pull request is merged when CI is green and it has been reviewed. See [Releasing](#releasing) for the extra requirement on a release pull request, and for when nothing else may merge.
+- A pull request is merged when it has QA PASS at the head SHA plus green CI. See [Releasing](#releasing) for when nothing else may merge.
 
 ## Changelog fragments
 
