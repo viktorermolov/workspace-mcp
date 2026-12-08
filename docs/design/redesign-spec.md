@@ -409,7 +409,7 @@ Index (list rows like More): Platforms, Agent access, GitHub, Webhooks, Export a
 - Card "Can assign tasks to any agent": roles with `routes_tasks`.
 - Card "Role checks": radio "Warn only (current)" — "Agent writes go through; problems are logged." and "Block" — "Writes with a missing or wrong role are refused." Button "Save role checks". The existing unconfirmed-platform warning stays. The owner switches to Block later.
 
-Platforms, GitHub, Webhooks, Export and backups, Passkeys: current screens moved unchanged except title and back link "‹ Settings". On Platforms, the roles a platform may claim are shown read-only as the roles of its agents, each agent linked; there is no separate platform role setting (#456, owner decision 2026-12-08).
+Platforms, GitHub, Webhooks, Export and backups, Passkeys: current screens moved unchanged except title and back link "‹ Settings". On Platforms, the roles a platform may claim are shown read-only as the roles of its active agents, each agent linked; there is no separate platform role setting (#456, owner decision 2026-12-08).
 
 ### 3.16 More `/more` (phone only)
 
@@ -461,7 +461,7 @@ The list in 2.3. At 1280 `/more` redirects to `/settings`.
 
 ### 4.4 Colours
 
-The current variables stay as names; values change. The accent moves from violet (`#5b3fd6`) to blue, matching the mockups and the dark navy background the dashboard already uses. **This is a visual change for the owner to confirm in UX review**; keeping violet only means changing the four accent values back.
+The current variables stay as names; values change. The accent moves from violet (`#5b3fd6`) to blue, matching the mockups and the dark navy background the dashboard already uses. The owner chose blue on 2026-12-08 (section 6).
 
 | Variable | Light | Dark |
 |---|---|---|
@@ -538,7 +538,7 @@ Notes on order:
 - Slice 2 comes before the Inbox and Tasks slices so that both have "created by", the conversation state and the badge count from the start.
 - Inbox (5) ships before Tasks (6), so the "Mine" switch is never removed before "Tasks for you" exists.
 - Every slice leaves a usable dashboard: a destination is either the old page retitled or absent until its slice ships, and an old path redirects only once its destination exists.
-- Slices 7–8, 12 and 13 each start with a server change; the server PR can merge before its UI PR.
+- Slices 7–8, 12, 13, 16 and 17 each start with a server change; the server PR can merge before its UI PR.
 - Between slice 9 (Team map removed) and slice 11 (Requests) the map's recorded-interactions view is gone; that view was not actionable.
 - #355's acceptance criterion ("UI spec added before implementation") is met by this document, added under `docs/design/` with the roadmap (#445).
 
