@@ -1,6 +1,6 @@
 # Workspace MCP owner dashboard: redesign spec
 
-Status: designer draft for #440, UX-reviewed 2026-12-08 (must-fix changes applied, listed at the end; review in `ux-review.md`). The recommendations in section 6 are the working defaults until the owner decides otherwise. Next steps: implementation slice by slice (section 5), then a UX check of the built result. Order and progress: [`docs/roadmap.md`](../roadmap.md).
+Status: designer draft for #440, UX-reviewed 2026-12-08 (must-fix changes applied, listed at the end; review in `ux-review.md`). The owner decided the open points on 2026-12-08 (section 6); the spec below follows those decisions. Next steps: implementation slice by slice (section 5), then a UX check of the built result. Order and progress: [`docs/roadmap.md`](../roadmap.md).
 
 Basis: the current code at `master` 75eee25 (`ui/src`, `src/web`, `src/domain`, `src/db/schema.ts`), issues #439–#444, #355, #365, #368–#370, #290, and the owner's mockups in the owner's design folder (8 images, not in the repository). The mockups show intent. Their revenue, KPI, ROI, trend and percentage figures are illustrative and are not used. Finance and KPI are out of scope.
 
@@ -16,7 +16,7 @@ Marking used below:
 1. **One place for each job.** "What needs me" is Inbox. "How is each project doing" is Projects. "What are agents doing" is Team. "My personal matters" is Personal. Home summarises all four and links into them.
 2. **No view modes.** No Kanban, no dependency graph, no List/Board switch, no tab switch between two halves of a page. A page is one scrolling column of sections in a fixed order. Where a list is long, it has **filters with plain names** ("Status", "Project", "Agent", "Show archived"). Filters never change the layout, only what is shown.
 3. **Label = page title.** Every nav item, tile and link opens a page whose `h1` is exactly that label (#365).
-4. **Phone first for reading, desktop for editing.** The owner checks status on the phone and edits on the desktop. Every status, count and comment box works at 375. Long forms are allowed to be desktop-friendly but must still work on the phone.
+4. **Phone first, for reading and for editing.** The owner works mostly from the phone, editing included. Every status, count, comment box and form works at 375: a form's errors show next to the field and again just above its Save button, so they are visible where the owner taps; a form with unsaved input asks before the owner leaves it. Desktop gets more columns, not more functions.
 5. **Say who and when.** Every item that an agent changed says which agent (name and platform) and how long ago. Agents are "Ada (Grok)", not a connection id.
 6. **Only real numbers.** Counts come from the server. No trends, deltas or percentages that the server does not compute. Progress is `done / (open + done)` as today.
 7. **Calm by default, loud only when needed.** Colour carries state (blocked, failing, waiting for you). Everything else is neutral.
@@ -86,7 +86,7 @@ Top bar (inside the content area, 56 px): search field "Search tasks, projects, 
 Bottom tab bar, 5 items, 64 px plus safe area, always visible at the viewport bottom:
 
 ```
-Home | Inbox (badge) | Projects | Tasks | More
+Home | Inbox (badge) | Projects | Team | More
 ```
 
 Top header per page, 52 px: page title on the left, search icon on the right (opens `/search`). Detail pages show "‹ {parent}" instead of the title row and keep the search icon.
@@ -95,14 +95,14 @@ More (`/more`) is a plain list, each row with icon, label and one-line descripti
 
 | Label | Description |
 |---|---|
-| Team | Agents, their platforms and roles |
+| Tasks | Every task, with plain filters |
 | Personal | Personal matters your assistant handles |
 | Routines | Scheduled work and its last runs |
 | Documents | Working rules, role instructions and documents |
 | Activity | Everything that changed, and who did it |
 | Settings | Platforms, agent access, backups, sign-in |
 
-Why these four tabs: on the phone the owner checks what is waiting (Inbox), where projects stand (Projects) and work items (Tasks). Team and Personal are one tap away from Home cards as well as from More. **Open decision for the owner:** if Personal is used daily, swap it with Tasks in the tab bar. The design works either way.
+Why these four tabs: on the phone the owner checks what is waiting (Inbox), where projects stand (Projects) and edits agents and roles (Team), which is the editing done most often. Tasks is the first row of More, and every task is also one tap away from Inbox, Home and its project. Personal is reached from Home and More. (Owner decision, 2026-12-08.)
 
 ### 2.4 What was removed or merged, and why
 
@@ -317,7 +317,8 @@ Empty: Agents "No agents yet. They appear once a platform is connected." link "P
 ### 3.8 Agent `/agents/:slug`
 
 Content in order:
-1. Header: "‹ Team", name, platform, status pill (Active / Archived / Platform revoked). Actions: "Archive agent" (confirm) or "Restore agent"; "Edit" (name, roles, capacity). [exists, archive from the dashboard is #439]
+1. Header: "‹ Team", name, platform, status pill (Active / Archived / Platform revoked). Actions: "Archive agent" (confirm) or "Restore agent"; "Edit" (name, short name, roles, capacity). [exists, archive from the dashboard is #439]
+   Short name: shown as "@slug" before save and checked as it is typed (format, taken, archived agent: offer "Restore"). It can be changed while role checks are "Warn only"; under "Block" the field is read-only with the line "Short names are fixed while role checks block." [new API #457]
 2. **Now**: current tasks (claimed, in progress) and last checkpoint (Done / Stopped at / Next). [exists]
 3. **Requests**: "Asked by this agent" and "Asked of this agent", open only. [new API #444]
 4. **Roles** it takes, each linking to the role's documentation. [exists]
@@ -408,7 +409,7 @@ Index (list rows like More): Platforms, Agent access, GitHub, Webhooks, Export a
 - Card "Can assign tasks to any agent": roles with `routes_tasks`.
 - Card "Role checks": radio "Warn only (current)" — "Agent writes go through; problems are logged." and "Block" — "Writes with a missing or wrong role are refused." Button "Save role checks". The existing unconfirmed-platform warning stays. The owner switches to Block later.
 
-Platforms, GitHub, Webhooks, Export and backups, Passkeys: current screens moved unchanged except title and back link "‹ Settings".
+Platforms, GitHub, Webhooks, Export and backups, Passkeys: current screens moved unchanged except title and back link "‹ Settings". On Platforms, the roles a platform may claim are shown read-only as the roles of its active agents, each agent linked; there is no separate platform role setting (#456, owner decision 2026-12-08).
 
 ### 3.16 More `/more` (phone only)
 
@@ -460,7 +461,7 @@ The list in 2.3. At 1280 `/more` redirects to `/settings`.
 
 ### 4.4 Colours
 
-The current variables stay as names; values change. The accent moves from violet (`#5b3fd6`) to blue, matching the mockups and the dark navy background the dashboard already uses. **This is a visual change for the owner to confirm in UX review**; keeping violet only means changing the four accent values back.
+The current variables stay as names; values change. The accent moves from violet (`#5b3fd6`) to blue, matching the mockups and the dark navy background the dashboard already uses. The owner chose blue on 2026-12-08 (section 6).
 
 | Variable | Light | Dark |
 |---|---|---|
@@ -509,7 +510,7 @@ Both themes: the theme follows the system by default; Settings › Appearance ov
 
 ## 5. Implementation slices
 
-In order of value to the owner. Each slice is one PR, except that slices 12 and 13 may split into a server PR and a UI PR. A slice's PR closes the issue in its last column only when the slice finishes that issue; a slice that does part of an issue refers to it (issues #446–#449 were filed for slices that had none). Every UI slice updates e2e (several specs assert today's labels: `team-map-nav`, `task-views`, `approvals*`, `overview`, `workspace`) and attaches screenshots of every affected screen at 375 and 1280, light and dark. Every slice "Refs #440"; the last one closes it.
+In order of value to the owner. Each slice is one PR, except that slices 12, 13, 16 and 17 may split into a server PR and a UI PR. A slice's PR closes the issue in its last column only when the slice finishes that issue; a slice that does part of an issue refers to it (issues #446–#449 were filed for slices that had none). Every UI slice updates e2e (several specs assert today's labels: `team-map-nav`, `task-views`, `approvals*`, `overview`, `workspace`) and attaches screenshots of every affected screen at 375 and 1280, light and dark. Every slice "Refs #440"; the last one closes it.
 
 | # | Slice | What changes | Closes |
 |---|---|---|---|
@@ -528,24 +529,30 @@ In order of value to the owner. Each slice is one PR, except that slices 12 and 
 | 13 | Personal | Server: `project.kind` (`work`/`personal`), `save_project` accepts it, lists apply the Personal scope rule; UI: `/personal` page and nav item, Home card, "Personal" tags in Inbox, Routines and Search, "Set up Personal". | #442 |
 | 14 | Search | Projects and Routines groups, "Show archived" with tags. | #290 |
 | 15 | Routines and Activity cleanup | Routines: one chip row instead of KPI tiles + segments, schedule in words; Activity: Who/What/Project filters, day groups. | #449 |
-| 16 | UX check of the built result | Walk every flow at 375 and 1280 in both themes against this spec; fix small gaps; file issues for larger ones. | #440 |
+| 16 | Platform roles from agents | Server and UI: a platform's roles are derived from its active agents' roles; Platforms shows them read-only; backwards compatible (#456). | #456 |
+| 17 | Agent short name | Server and UI: change an agent's short name while role checks are "Warn only", locked under "Block"; history stays attached (#457). | #457 |
+| 18 | UX check of the built result | Walk every flow at 375 and 1280 in both themes against this spec; fix small gaps; file issues for larger ones. | #440 |
 
 Notes on order:
 - Slice 1 is server-only and independent; it gives the orchestrator the rights the owner asked for first, so it goes first and can run in parallel with slices 2 and 3.
 - Slice 2 comes before the Inbox and Tasks slices so that both have "created by", the conversation state and the badge count from the start.
 - Inbox (5) ships before Tasks (6), so the "Mine" switch is never removed before "Tasks for you" exists.
 - Every slice leaves a usable dashboard: a destination is either the old page retitled or absent until its slice ships, and an old path redirects only once its destination exists.
-- Slices 7–8, 12 and 13 each start with a server change; the server PR can merge before its UI PR.
+- Slices 7–8, 12, 13, 16 and 17 each start with a server change; the server PR can merge before its UI PR.
 - Between slice 9 (Team map removed) and slice 11 (Requests) the map's recorded-interactions view is gone; that view was not actionable.
 - #355's acceptance criterion ("UI spec added before implementation") is met by this document, added under `docs/design/` with the roadmap (#445).
 
-## 6. Open points for the owner (UX review)
+## 6. Owner decisions (2026-12-08)
 
-1. Phone tab bar: Tasks or Personal as the fourth tab (2.3). UX review recommends: Tasks until slice 13, then Personal; Tasks becomes the first row of More.
-2. Inbox badge excludes ordinary changes (2.5). UX review recommends: agree; the badge equals the Needs you group.
-3. Accent colour: blue (proposed, matches mockups) or keep violet (4.4). UX review recommends: blue.
-4. Team map graph is removed; its information moves to Team and Requests (2.4). UX review recommends: agree.
-5. Personal as a project marker (`kind`) rather than a separate model (3.12). UX review recommends: agree; the owner should know that the marker does not hide personal items from connected agents over MCP.
+1. Interface language: English.
+2. Phone tab bar: Team is the fourth tab; Tasks is the first row of More (2.3).
+3. Inbox badge excludes ordinary changes (2.5): agreed.
+4. Accent colour: blue (4.4).
+5. Team map graph is removed; its information moves to Team and Requests (2.4): agreed.
+6. Personal as a project marker (`kind`) (3.12): agreed; the marker does not hide personal items from connected agents over MCP.
+7. Agent short name: editable while role checks are "Warn only", locked under "Block" (3.8, slice 17).
+8. Platform roles: derived from the roles of the platform's agents; no separate setting (3.15, slice 16).
+9. Editing happens on the phone as much as on the desktop (principle 4).
 
 ## UX review changes
 
