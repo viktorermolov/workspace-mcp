@@ -59,7 +59,7 @@ docker compose run --rm workspace cli restore /data/restore-source.sqlite
 
 A restore refuses files that fail the integrity check. If the backup comes from an older release, the service applies the newer migrations when it starts (after making a `pre-migration` backup).
 
-Every offline command (`backup`, `restore`, `verify`, `export`, `import`) needs the service stopped. While it runs, they print `The database is in use. Stop the service first…` and change nothing. `setup-code` and `recovery-code` are the exception: they ask the running service for the code (`docker compose exec workspace cli setup-code`) and need no stop.
+Every offline command (`backup`, `backups`, `restore`, `verify`, `export`, `import`, `audit-prune`) needs the service stopped. While it runs, they print `The database is in use. Stop the service first…` and change nothing. `setup-code` and `recovery-code` are the exception: they ask the running service for the code (`docker compose exec workspace cli setup-code`) and need no stop.
 
 ### Undoing an upgrade
 

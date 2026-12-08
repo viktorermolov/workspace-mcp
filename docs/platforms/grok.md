@@ -19,7 +19,7 @@ Checked on 25 November 2026.
 - An open-source MCP server project documents that Grok's custom connectors register by **dynamic client registration** with the callback `https://grok.com/connectors-oauth-exchange-code/`, and that a server which rejected that redirect URI failed at `POST /register` before any sign-in page appeared ([mailindex-mcp pull request 8](https://github.com/alexanderkrauck/mailindex-mcp/pull/8), merged 31 October 2026). The same callback appears in a client metadata document quoted on the Cursor forum.
 - A vendor guide also lists dynamic registration for Grok and warns that its callback may differ by surface ([QuickOAuth](https://quickoauth.com/guides/claude-chatgpt-grok-differences/)).
 
-**Conclusion.** Grok is expected to use dynamic client registration with the callback `https://grok.com/connectors-oauth-exchange-code/`. Workspace MCP accepts dynamic registration from any client with an `https` callback, including this one with or without the trailing slash (covered by the test suite). If Grok asks you to supply client credentials, use the manual setup below with the callback Grok shows.
+**Conclusion.** Grok registers by dynamic client registration with the callback `https://grok.com/connectors-oauth-exchange-code/`, as seen on the live connection (decision 0007). Workspace MCP accepts dynamic registration from any client with an `https` callback, including this one with or without the trailing slash (covered by the test suite). If Grok asks you to supply client credentials, use the manual setup below with the callback Grok shows.
 
 ## Steps
 

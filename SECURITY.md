@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest release is supported. Until 1.0, security fixes go into the latest release and `master` only.
+Security fixes go into the latest release and `master`. The designated stable line, 0.10.x ([docs/releases.md](docs/releases.md)), also receives security patches while they can be released from `master`; today `master` has moved past 0.10.x, so only the latest release (0.14.x) receives fixes.
 
 ## Reporting a vulnerability
 

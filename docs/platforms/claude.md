@@ -2,7 +2,7 @@
 
 Claude (claude.ai on the web, Claude Desktop, the mobile apps) connects to Workspace MCP as a **custom connector**. You need the MCP address of your workspace, `https://<your address>/mcp`, shown on the **Platforms** screen.
 
-Checked against Claude's documentation on 25 November 2026: [custom connectors](https://claude.com/docs/connectors/custom), [authentication for connectors](https://claude.com/docs/connectors/building/authentication) and the help article [Get started with custom connectors](https://support.claude.com/en/articles/11175166). A real connection from Claude is the final check and is done by the owner after deployment.
+Checked against Claude's documentation on 25 November 2026: [custom connectors](https://claude.com/docs/connectors/custom), [authentication for connectors](https://claude.com/docs/connectors/building/authentication) and the help article [Get started with custom connectors](https://support.claude.com/en/articles/11175166). A live connection from Claude was verified on 30 November 2026.
 
 ## How it connects
 

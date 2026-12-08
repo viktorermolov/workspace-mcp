@@ -83,7 +83,7 @@ This repository is public. Do not disclose details of a security issue until a f
 ## Pull requests and branches
 
 - Every change goes through a pull request from a branch off `master`. Never push to `master` directly and never force-push.
-- Open the issue first. Every pull request description must contain `Closes #N`, where `#N` is an existing issue in this repository (not a pull request). The `issue-link` check fails otherwise. Only Dependabot pull requests that carry the `no-issue` label skip it.
+- Open the issue first. Every pull request description must contain `Closes #N` (or `Fixes #N` / `Resolves #N`), where `#N` is an existing issue in this repository (not a pull request). The `issue-link` check fails otherwise. Only Dependabot pull requests that carry the `no-issue` label skip it.
 - For a larger change, open an issue first so the approach can be agreed before work starts.
 - Describe what changes for a user and how you tested it. Use the pull request template.
 - A pull request that changes `src/` adds a fragment under `changelog.d/` or states `Changelog: skip` in its description (see [Changelog fragments](#changelog-fragments)). Do not edit the `## [Unreleased]` section of `CHANGELOG.md` in a feature pull request.

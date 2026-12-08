@@ -1,6 +1,6 @@
 # Connecting any other platform
 
-There is a page for [Claude](claude.md), [ChatGPT](chatgpt.md) and [Grok](grok.md). Any other platform or agent that speaks MCP over Streamable HTTP with OAuth connects the same way. This page says what such a client needs, without steps for a particular product: those change, and none has been checked here.
+There is a page for [Claude](claude.md), [ChatGPT](chatgpt.md) and [Grok](grok.md). Any other platform or agent that speaks MCP over Streamable HTTP with OAuth connects the same way. This page says what such a client needs, without steps for a particular product: those change. Hermes, Muse AI, Manus and Gemini were verified live on 30 November 2026 (see the README).
 
 ## What the client needs
 

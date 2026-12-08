@@ -2,7 +2,7 @@
 
 The server already tells every connected client to call `start` first. On most platforms that is enough. If a platform lets you add standing instructions (Claude project instructions or a skill, ChatGPT custom instructions or a project, a Grok project or system prompt), paste the text below there as well, so every new chat uses the workspace without being reminded.
 
-Replace `<agent>` with the agent's short name from the **Platforms** screen (for example `arina`). The name is what identifies the bot: `start` returns the roles it may take with their instructions, its open tasks and its last checkpoint, and the log, checkpoints and task claims show which bot acted.
+Replace `<agent>` with the agent's short name from the **Platforms** screen (for example `developer-bot`). The name is what identifies the bot: `start` returns the roles it may take with their instructions, its open tasks and its last checkpoint, and the log, checkpoints and task claims show which bot acted.
 
 If you have not added agents to the platform, use the second text instead and replace `<role>` with the role the bot should take (for example `development` or `assistant`).
 
