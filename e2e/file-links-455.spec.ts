@@ -44,17 +44,30 @@ test('Google Drive file links on a task, a comment and a document (#455)', async
     await expect(page.getByRole('link', { name: DECK.title })).toHaveAttribute('href', DECK.url);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
-    await page.goto(`${server.base}/documents/${docId}`);
-    await expect(page.getByRole('link', { name: DECK.title })).toHaveAttribute('href', DECK.url);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    for (const url of [`/documents/${docId}`, `/read/document/${docId}`]) {
+      await page.goto(`${server.base}${url}`);
+      const deck = page.getByRole('link', { name: DECK.title });
+      await expect(deck).toHaveAttribute('href', DECK.url);
+      await expect(deck).toHaveAttribute('target', '_blank');
+      await expect(deck).toHaveAttribute('rel', 'noopener noreferrer');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
 
     // Optional screenshots for review: CI sets SCREENSHOT_DIR outside the repository and uploads it.
     const shots = process.env.SCREENSHOT_DIR;
     if (shots) {
       mkdirSync(shots, { recursive: true });
-      for (const [name, url] of [['task', `/tasks/${taskId}`], ['document', `/documents/${docId}`]] as const) {
+      // One capture per affected control, scrolled into view: the task's Files card, a comment's links,
+      // the document screen and the document reader.
+      const captures = [
+        ['task-files', `/tasks/${taskId}`, BRIEF.title],
+        ['task-comment', `/tasks/${taskId}`, DECK.title],
+        ['document', `/documents/${docId}`, DECK.title],
+        ['reader', `/read/document/${docId}`, DECK.title],
+      ] as const;
+      for (const [name, url, link] of captures) {
         await page.goto(`${server.base}${url}`);
-        await page.getByRole('link', { name: DECK.title }).first().scrollIntoViewIfNeeded();
+        await page.getByRole('link', { name: link }).first().scrollIntoViewIfNeeded();
         for (const theme of ['light', 'dark'] as const) {
           await page.evaluate((mode) => document.documentElement.setAttribute('data-theme', mode), theme);
           await page.screenshot({ path: join(shots, `455-${name}-${page.viewportSize()!.width}-${theme}.png`), fullPage: false });

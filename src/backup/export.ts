@@ -214,7 +214,7 @@ export function buildExport(db: DB, memberId: string): { zip: Uint8Array; manife
       t.description,
       t.result ? `## Result\n\n${t.result}` : '',
       t.blocking_reason ? `## Blocked\n\n${t.blocking_reason}` : '',
-      tc.length ? `## Comments\n\n${tc.map((c) => `- ${c.created_at} (${c.claimed_role ?? c.actor_kind}): ${c.body.replace(/\n/g, '\n  ')}${parseFileLinks(c.files).map((f) => `\n  - File: [${f.title}](${f.url})`).join('')}`).join('\n')}` : '',
+      tc.length ? `## Comments\n\n${tc.map((c) => `- ${c.created_at} (${c.claimed_role ?? c.actor_kind}): ${c.body.replace(/\n/g, '\n  ')}${parseFileLinks(c.files).map((f) => `\n  - File: [${f.title.replace(/[\\[\]]/g, '\\$&')}](${f.url})`).join('')}`).join('\n')}` : '',
     ]
       .filter(Boolean)
       .join('\n\n');

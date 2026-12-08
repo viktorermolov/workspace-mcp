@@ -23,6 +23,8 @@ function normalizeFileLink(entry: FileLinkInput, field: string): FileLink {
   if (typeof entry.title !== 'string' || !entry.title.trim()) throw invalid(`every entry of ${field} needs a title`);
   if (typeof entry.url !== 'string' || !entry.url.trim()) throw invalid(`every entry of ${field} needs a url`);
   const title = entry.title.trim();
+  // One line per link in versions, search text and exports: no line breaks or other control characters.
+  if (/[\u0000-\u001f\u007f]/.test(title)) throw invalid(`${field}.title must be one line without control characters`);
   const raw = entry.url.trim();
   checkLen(`${field}.title`, title, LIMITS.title);
   checkLen(`${field}.url`, raw, MAX_FILE_URL);

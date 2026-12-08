@@ -910,7 +910,7 @@ export function documentView(db: DB, d: DocumentRow, withBody = true) {
     kind: d.kind,
     attached_to: d.scope_type === 'workspace' ? { type: 'workspace' } : { type: d.scope_type, id: d.scope_id, slug: scope },
     ...(withBody ? { body: currentBody(db, d.current_version) } : {}),
-    files: parseFileLinks(d.files),
+    ...(withBody ? { files: parseFileLinks(d.files) } : {}),
     version: v?.number ?? 0,
     rev: d.rev,
     archived: !!d.archived_at,

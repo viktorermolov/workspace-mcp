@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { strFromU8, unzipSync } from 'fflate';
+import { createHash } from 'node:crypto';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { buildExport, importExport } from '../src/backup/export.ts';
 import { get } from '../src/db/db.ts';
 import { DomainError } from '../src/domain/core.ts';
@@ -37,6 +38,8 @@ describe('Google Drive file links (#455)', () => {
     rejects([{ title: 'Port', url: 'https://drive.google.com:8443/file/d/1' }], /user name, password or port/);
     rejects([{ title: 'Not a URL', url: 'drive.google.com/file/d/1' }], /not a URL/);
     rejects([{ title: ' ', url: REPORT.url }], /needs a title/);
+    rejects([{ title: 'Two\nlines', url: REPORT.url }], /one line/);
+    rejects([{ title: 'Tab\there', url: REPORT.url }], /one line/);
     rejects([{ title: 'No url' }], /needs a url/);
     rejects([`${REPORT.url}`], /list of \{ title, url \}/);
     rejects(Array.from({ length: MAX_FILE_LINKS + 1 }, (_, i) => ({ title: `File ${i}`, url: `${FOLDER.url}${i}` })), /at most 20/);
@@ -145,7 +148,7 @@ describe('Google Drive file links (#455)', () => {
       const client = (await connectAgent(src, owner, 'Export platform')).client;
       await call(client, 'save_role', { name: 'Developer', slug: 'dev', instruction: 'Build things.' });
       taskId = (await call<{ id: string }>(client, 'save_task', { title: 'Exported task', role: 'dev', claimed_role: 'dev', files: [REPORT] })).id;
-      await call(client, 'comment_task', { id: taskId, body: 'Sheet attached.', files: [SHEET], claimed_role: 'dev' });
+      await call(client, 'comment_task', { id: taskId, body: 'Sheet attached.', files: [SHEET, { title: 'Notes [draft]', url: FOLDER.url }], claimed_role: 'dev' });
       docId = (await call<{ id: string }>(client, 'save_document', { title: 'Exported doc', body: 'Body.', files: [FOLDER] })).id;
       zip = buildExport(src.svc.db, ensureOwnerMember(src.svc.db).id).zip;
     } finally {
@@ -155,6 +158,7 @@ describe('Google Drive file links (#455)', () => {
     const taskMd = Object.entries(files).find(([name]) => name.startsWith('tasks/exported-task'))![1];
     assert.match(strFromU8(taskMd), /files: \[\{"title":"Q3 report"/);
     assert.match(strFromU8(taskMd), /- File: \[Budget\]\(https:\/\/docs\.google\.com\/spreadsheets\/d\/1ZyXwVuTsRqPoNm\/edit\)/);
+    assert.ok(strFromU8(taskMd).includes('- File: [Notes \\[draft\\]](https://drive.google.com/drive/folders/1FoLdErIdExample)'), 'brackets in a title are escaped');
     const docMd = Object.entries(files).find(([name]) => name.includes('exported-doc'))![1];
     assert.match(strFromU8(docMd), /files: \[\{"title":"Assets"/);
 
@@ -163,10 +167,61 @@ describe('Google Drive file links (#455)', () => {
       const member = ensureOwnerMember(dst.svc.db);
       importExport(dst.svc.db, member.id, zip);
       assert.deepEqual(parseFileLinks(get<{ files: string }>(dst.svc.db, 'SELECT files FROM task WHERE id = ?', taskId)!.files), [REPORT]);
-      assert.deepEqual(parseFileLinks(get<{ files: string }>(dst.svc.db, 'SELECT files FROM task_comment WHERE task_id = ?', taskId)!.files), [SHEET]);
+      assert.deepEqual(parseFileLinks(get<{ files: string }>(dst.svc.db, 'SELECT files FROM task_comment WHERE task_id = ?', taskId)!.files), [SHEET, { title: 'Notes [draft]', url: FOLDER.url }]);
       assert.deepEqual(parseFileLinks(get<{ files: string }>(dst.svc.db, 'SELECT files FROM document WHERE id = ?', docId)!.files), [FOLDER]);
     } finally {
       await dst.close();
+    }
+  });
+  it('an export made before file links imports with empty lists', async () => {
+    const src = await startService({ adminChannel: false });
+    let zip: Uint8Array;
+    let taskId: string;
+    try {
+      const owner = (await registerOwner(src)).browser;
+      const client = (await connectAgent(src, owner, 'Old export platform')).client;
+      await call(client, 'save_role', { name: 'Developer', slug: 'dev', instruction: 'Build things.' });
+      taskId = (await call<{ id: string }>(client, 'save_task', { title: 'Old task', role: 'dev', claimed_role: 'dev', files: [REPORT] })).id;
+      await call(client, 'comment_task', { id: taskId, body: 'Old comment.', claimed_role: 'dev' });
+      await call(client, 'save_document', { title: 'Old doc', body: 'Body.' });
+      zip = buildExport(src.svc.db, ensureOwnerMember(src.svc.db).id).zip;
+    } finally {
+      await src.close();
+    }
+    // Rewrite the export as an older version would have written it: no files column anywhere.
+    const parts = unzipSync(zip);
+    const ws = JSON.parse(strFromU8(parts['workspace.json']!));
+    for (const table of ['task', 'document', 'task_comment']) for (const row of ws.tables[table] as Record<string, unknown>[]) delete row.files;
+    const wsBytes = strToU8(JSON.stringify(ws));
+    const manifest = JSON.parse(strFromU8(parts['manifest.json']!)) as { files: Record<string, string> };
+    manifest.files['workspace.json'] = createHash('sha256').update(wsBytes).digest('hex');
+    const old = zipSync({ ...parts, 'workspace.json': wsBytes, 'manifest.json': strToU8(JSON.stringify(manifest, null, 2)) });
+
+    const dst = await startService({ adminChannel: false });
+    try {
+      importExport(dst.svc.db, ensureOwnerMember(dst.svc.db).id, old);
+      assert.equal(get<{ files: string }>(dst.svc.db, 'SELECT files FROM task WHERE id = ?', taskId)!.files, '[]');
+      assert.equal(get<{ n: number }>(dst.svc.db, "SELECT count(*) AS n FROM task_comment WHERE files <> '[]'")!.n, 0);
+      assert.equal(get<{ n: number }>(dst.svc.db, "SELECT count(*) AS n FROM document WHERE files <> '[]'")!.n, 0);
+    } finally {
+      await dst.close();
+    }
+  });
+
+  it('document rows in a project leave files out, like the body', async () => {
+    const env = await startService({ adminChannel: false });
+    try {
+      const owner = (await registerOwner(env)).browser;
+      const client = (await connectAgent(env, owner, 'List platform')).client;
+      const project = await call<{ id: string }>(client, 'save_project', { name: 'Launch', slug: 'launch' });
+      const doc = await call<{ id: string }>(client, 'save_document', { title: 'Plan', body: 'Body.', attach_to: { type: 'project', id: project.id }, files: [REPORT] });
+      const view = await call<{ documents: Record<string, unknown>[] }>(client, 'get', { type: 'project', id: project.id });
+      const row = view.documents.find((d) => d.id === doc.id)!;
+      assert.equal('files' in row, false);
+      assert.equal('body' in row, false);
+      assert.deepEqual((await call<{ files: unknown }>(client, 'get', { type: 'document', id: doc.id })).files, [REPORT]);
+    } finally {
+      await env.close();
     }
   });
 });

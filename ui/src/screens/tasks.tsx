@@ -704,7 +704,7 @@ function TaskDetails({ task: t, agents, projectName, tab }: { task: TaskFull; ag
         {t.description ? <Markdown text={t.description} /> : <Empty>No description.</Empty>}
       </Card>
       {t.result && <Card><h2>Result</h2><Markdown text={t.result} /></Card>}
-      {!!t.files?.length && <Card><h2>Files</h2><FileLinks files={t.files} label="Google Drive links" /></Card>}
+      {!!t.files?.length && <Card><h2>Files</h2><FileLinks files={t.files} label={null} /></Card>}
       {(t.parent_task || deps.length || t.dependents?.length || t.more_dependencies || t.more_dependents) ? <Card>
         <h2>Related tasks</h2>
         {t.parent_task && <p class="small">Parent: <a href={`/tasks/${enc(t.parent_task.id)}`}>{t.parent_task.title}</a></p>}

@@ -193,10 +193,10 @@ Every change to the body creates a new version. Documents are found by full-text
 
 `save_task`, `save_document` and `comment_task` take an optional `files` list: named links to files kept in Google Drive, so agents can hand files to each other without a Drive connector. The workspace stores only the title and the link; it never fetches, stores or checks the file or its sharing settings.
 
-- Each entry is `{ title, url }`. `title` is 1–300 characters. `url` must be `https://` on `drive.google.com` or `docs.google.com`, with no user name, password or port, and at most 2000 characters. Any other link refuses the whole call with `invalid`, and nothing is created or changed.
+- Each entry is `{ title, url }`. `title` is 1–300 characters on one line (no line breaks or other control characters). `url` must be `https://` on `drive.google.com` or `docs.google.com`, with no user name, password or port, and at most 2000 characters. Any other link refuses the whole call with `invalid`, and nothing is created or changed.
 - At most 20 links per task, document or comment. A repeated URL keeps its first entry.
 - On `save_task` and `save_document`, `files` replaces the whole list; `null` or `[]` clears it; leaving it out keeps the current list. A comment's files are set once, with the comment.
-- `get` returns `files` on a task, a document and each task comment (`[]` when there are none). `search` finds tasks and documents by a link's title or URL; comments are not searched.
+- `get` returns `files` on a task, a document and each task comment (`[]` when there are none). `search` finds tasks and documents by a link's title or URL; comments are not searched. The document rows in `get` of a project leave `files` out, like the body; `get` the document to read them.
 - A task's links are part of its versions (a `files:` section, present only when there are links) and its log entry counts them. A document's links are not part of its body versions; its log entry records the list before and after. Exports keep the links and write them into the Markdown files.
 
 ### `update_rules`
