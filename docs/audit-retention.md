@@ -1,6 +1,6 @@
 # Audit retention and remaining coverage
 
-`workspace-mcp audit-prune <keep> <archive.jsonl>` bounds the eligible live audit rows, not the whole database or the sum of the private archives. It does not run automatically. Use an independent storage/expiry policy for those files (which can contain pre-redaction legacy data), and do not delete one until its retention obligations are satisfied. Pending webhook references can delay pruning; the live feeds report when some history has moved to an archive.
+`cli audit-prune <keep> <archive.jsonl>` (offline: stop the service first) bounds the eligible live audit rows, not the whole database or the sum of the private archives. It does not run automatically. Use an independent storage/expiry policy for those files (which can contain pre-redaction legacy data), and do not delete one until its retention obligations are satisfied. Pending webhook references can delay pruning; the live feeds report when some history has moved to an archive.
 
 ## Implemented first fact: agent slug ownership
 

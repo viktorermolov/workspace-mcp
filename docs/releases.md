@@ -37,7 +37,7 @@ If you already run a build from `master` that includes the 0.10.0 changes, pin 0
 
 A patch for the stable line is a normal release of version 0.10.Z (git tag `v0.10.Z`, image tags `0.10.Z` and `v0.10.Z`), following the process in [AGENTS.md](../AGENTS.md#releases). Releases are cut only from `master` (`release.yml` and AGENTS.md).
 
-While `master` does not contain work destined for a later minor, a 0.10.x patch is released from `master`.
+`master` has moved on to later minors (0.11.0 to 0.14.0), so a 0.10.x patch cannot currently be released from `master`; see the next paragraph.
 
 Today there is no supported way to cut a 0.10.x patch after `master` has moved on to a later minor, or to cut a further 0.9.x (or 0.8.x) patch. That would need a maintenance branch such as `release/0.10` and a change to `release.yml`, in a separate pull request. This policy does not add that workflow and does not claim it works today. Until such a change exists, a fix that should also land on 0.10.x after `master` has moved on has to wait for that workflow change, or ship only in the later minor.
 

@@ -3,7 +3,7 @@
 - Issue: [#198](https://github.com/viktorermolov/workspace-mcp/issues/198)
 - Date: 2026-11-28
 - Status: Accepted
-- Target: next release (the release PR sets the version; see 0008)
+- Released in 0.8.0
 
 ## Context
 

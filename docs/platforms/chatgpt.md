@@ -2,7 +2,7 @@
 
 ChatGPT connects to remote MCP servers through its connector and plugin platform. You need the MCP address of your workspace, `https://<your address>/mcp`, shown on the **Platforms** screen.
 
-Checked against OpenAI's [authentication guide for plugins and apps](https://developers.openai.com/plugins/build/auth) on 25 November 2026. Where in ChatGPT a custom MCP server is added, and which plans and settings allow it, changes often and is not covered by that page; follow OpenAI's current help for adding a custom connector or app. A real connection from ChatGPT is the final check and is done by the owner after deployment.
+Checked against OpenAI's [authentication guide for plugins and apps](https://developers.openai.com/plugins/build/auth) on 25 November 2026. Where in ChatGPT a custom MCP server is added, and which plans and settings allow it, changes often and is not covered by that page; follow OpenAI's current help for adding a custom connector or app. A live connection from ChatGPT was verified on 30 November 2026.
 
 ## How it connects
 

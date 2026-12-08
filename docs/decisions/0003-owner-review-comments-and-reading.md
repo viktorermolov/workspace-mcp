@@ -8,7 +8,7 @@
 
 The owner reads working rules, other rules sets, role instructions, setup notes, project descriptions and documents in the web interface, but until now they were shown as plain `<pre>` text. There was no way to leave a review comment on a passage, for a bot to answer it, or to keep the comment attached when the text changes.
 
-The approved plan is in [comment 7200656585](https://github.com/viktorermolov/workspace-mcp/issues/58#issuecomment-7200656585), with amendments in [comment 7200800859](https://github.com/viktorermolov/workspace-mcp/issues/58#issuecomment-7200800859) and Dev Guardian's approval and clarifications in [comment 7200818325](https://github.com/viktorermolov/workspace-mcp/issues/58#issuecomment-7200818325). This record covers both pull requests: A (Reading, no migration) and B (comments, one migration).
+The approved plan is in [comment 7200656585](https://github.com/viktorermolov/workspace-mcp/issues/58#issuecomment-7200656585), with amendments in [comment 7200800859](https://github.com/viktorermolov/workspace-mcp/issues/58#issuecomment-7200800859) and clarifications in [comment 7200818325](https://github.com/viktorermolov/workspace-mcp/issues/58#issuecomment-7200818325). This record covers both pull requests: A (Reading, no migration) and B (comments, one migration).
 
 ## Options
 
@@ -54,7 +54,7 @@ These numbers were accepted in the approval and will be checked in pull request 
 
 5. Timing tests also cover two pathological cases at 200k characters with 200 comments: a quote that repeats on every line, and a single long line. Both must stay under about 250 ms on CI amd64.
 
-Forbidden status changes write a `role_check` row in `oauth_diag` (`warning` when warning mode still applies the change, `rejected` when it is refused). A rejected write rolls back its transaction, so the rejected row is inserted through `afterTransaction` after the rollback. That helper is also in #79 (not yet on master); this change includes a compatible copy so rejected review-status rows survive today.
+Forbidden status changes write a `role_check` row in `oauth_diag` (`warning` when warning mode still applies the change, `rejected` when it is refused). A rejected write rolls back its transaction, so the rejected row is inserted through `afterTransaction` after the rollback. A compatible copy of that helper is included here so rejected review-status rows survive.
 
 ### Optional points also accepted
 

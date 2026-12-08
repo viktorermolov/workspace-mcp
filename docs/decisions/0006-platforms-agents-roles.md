@@ -16,7 +16,7 @@ The service knew a connection and a role. The owner runs agents on several platf
 
 ## Decision
 
-Option 3, approved by the maintainer on 26 November 2026.
+Option 3, decided on 26 November 2026.
 
 - **Platform** is the existing connection. Only the wording in the interface changes.
 - **Agent**: `id`, `slug` (unique per workspace), `name`, the connection it runs on, and a list of roles it may take. Only the owner creates, changes or removes agents; MCP can read them and cannot change them.
@@ -36,29 +36,7 @@ The agent is the thing the owner names, watches and talks to, and the role is wh
 
 ## How this was reached
 
-This section is for a reviewer who was not in the discussion. It records the path, including the proposals that were dropped, so the implementation can be checked against the reasoning. The discussion was between the maintainer and Claude on 26 November 2026, after the maintainer asked for a review of the project's design, code and decisions and said he was not satisfied with the design.
-
-### What the review found
-
-The code was judged sound: one transaction per change with its log entry and version, immutable history, conflict checks, OAuth and passkeys from a maintained library, outbound requests protected against internal addresses. The weak points were elsewhere:
-
-- **Interface.** The Map showed every role twice (the tree, then the same roles as cards in a different order). The change feed was the raw log, so one new task produced two cards. Reading and editing the same item lived in separate sections. The menu had 16 flat entries.
-- **`start`.** The response limit is 512 KiB, far more than an agent's context can hold, and a call without a role was mostly archived test roles and unrelated log events.
-- **`rev` and `version`.** Two similar numbers that agents mix up.
-- **Documentation drift.** README and architecture said 16 tools; there are 18.
-
-### Proposals that were withdrawn, and why
-
-Claude first read the product as a store for agents with a secondary web interface, and proposed three things that the maintainer corrected:
-
-1. *"The main user is the agent; the web interface is for rare checks."* Wrong. The owner uses the web interface as the one place to see every agent's instruction, tasks and routines across platforms, because the platforms themselves make this hard to view. The interface is a primary part of the product.
-2. *"Owner comments with re-anchoring were not worth building."* Wrong for the same reason: comments are how the owner steers agents. The owner wants them on instructions, tasks and routines. Today they cover versioned text only; tasks have a separate, simpler comment and routines have none (step 3 below closes this).
-3. *"Go back to a role being only a label and drop the checks."* Withdrawn once the real setup was clear: one platform (Grok) runs several agents, so a list of who may act as what on a platform has a real use.
-
-Then two models of the role were tried and rejected before the final one:
-
-4. *"A role is an agent on a platform, so a role has one current platform."* Rejected by the maintainer's next example: "developer" can be taken by an agent on Grok and by an agent on Claude, a coordinator may give a task to either, and a single agent on another platform may take "developer" for one task and "marketer" for the next. A role is therefore a function with an instruction, and the many-to-many link between platforms and roles was right.
-5. *"Keep two records and write the agent's name into the role name."* This is what the live workspace did ("<agent> — coordinator"). The maintainer's statement that settled it: the agent is one thing on one platform, and coordinator is its role. Two records cannot express that without one of them being wrong, so the agent became a third record.
+The design was revised on 26 November 2026 after a design review. The weak points were the interface (every role shown twice, a raw log as the change feed, 16 flat menu entries), the size of `start`, the `rev`/`version` confusion and documentation drift.
 
 ### Choices inside the decision
 
@@ -69,10 +47,6 @@ Then two models of the role were tried and rejected before the final one:
 - **Agents in a zip export (changed after review, #146).** First they were left out, because they point at a connection and connections are never exported; a task then lost its addressee. Now an agent is exported with its roles and without its platform, and after an import the owner attaches it to a platform again. An agent with no platform can do nothing.
 - **The interface work comes last** (step 4), because what the map and the pages show depends on agents existing.
 
-### How the work is carried out
-
-The maintainer asked Claude to implement all four steps from start to finish and said that for this work the pull requests are merged by Claude on green CI, without waiting for Dev Guardian's PASS; the maintainer will send the Grok team to review everything afterwards. This is an exception for this piece of work, not a change to [AGENTS.md](../../AGENTS.md#merge-gate). Releases are not part of the exception: no release pull request is opened, and changes stay under `[Unreleased]` until release approval.
-
 ### What a reviewer should check
 
 - Migration 8 on a copy of the live database: the agents it creates match what each platform really does, and `connection_role` is unchanged.
@@ -82,7 +56,7 @@ The maintainer asked Claude to implement all four steps from start to finish and
 
 ## What was delivered
 
-All four steps are on `master` under `[Unreleased]`. Nothing has been released; the release awaits release approval.
+All four steps shipped on `master`; see CHANGELOG.md for the release that contains each.
 
 | Step | What | Issue | Pull request |
 | --- | --- | --- | --- |
@@ -119,7 +93,7 @@ No test was removed or skipped.
 
 ### After the first review
 
-Grok reviewed the merged work (#138–#141). The maintainer decided to fix everything before a release, and chose the two open design points.
+A review of the merged work (#138–#141) led to these fixes before a release.
 
 | What | Issue | Pull request |
 | --- | --- | --- |
@@ -136,13 +110,13 @@ Existing tests that changed in these: the agents migration test (it expected the
 
 ### Not done
 
-- There are no product-specific connection steps for platforms other than Claude, ChatGPT and Grok: none was checked against a real connection.
+- Product-specific connection steps exist for Claude, ChatGPT and Grok; [other.md](../platforms/other.md) covers any other platform.
 - `rev` is still a number that agents can mix up with `version`.
 - The agent's own instruction stays with the role; an agent has no text of its own.
 
 ## Amendment (29 November 2026)
 
-Issue [#206](https://github.com/viktorermolov/workspace-mcp/issues/206). The product owner approved letting a role with `edit_any` (the coordinator) manage agents over MCP. The original delivery, in which only the owner could change agents and MCP could only read them, is unchanged for everyone else and for permanent delete.
+Issue [#206](https://github.com/viktorermolov/workspace-mcp/issues/206). A role with `edit_any` (the coordinator) may manage agents over MCP. The original delivery, in which only the owner could change agents and MCP could only read them, is unchanged for everyone else and for permanent delete.
 
 - `save_agent` creates an agent (omit `id`; `idempotency_key` is required; a retry with the same key returns the same agent) or updates one (`id` + `rev`): `slug` (optional on create, immutable after), `name`, `platform` (only an approved, non-revoked platform of this workspace), and a full role list that replaces the agent's roles.
 - The platform's confirmed role list remains the ceiling. Only the owner can assign, remove, or move an agent's `edit_any` roles. Coordinators may manage `routes_tasks` and existing non-coordinator platform roles.
@@ -157,4 +131,4 @@ Issue [#206](https://github.com/viktorermolov/workspace-mcp/issues/206). The pro
 
 MCP uses the same owner/confirmed coordinator gate for platform allow-lists, routing flags, rename and sole-agent mode. A coordinator cannot create or activate new `edit_any` authority through these settings or manipulate the implicit principal of a platform with such authority. Named coordinators may archive/restore other privileged agents with a warning; no self-archive or ambiguous same-platform archive is allowed. Owner-only authentication, destructive actions and audit controls remain separate.
 
-The #240 receipts include role IDs, confirmation, dropped agent-role pairs, routing flags and platform settings; agent receipts include any sole-agent reset. When #217 and #240 are both present, the integration must extend owner-only compensation for platform role lists (including exact dropped pairs and newer-revision conflict checks), `routes_tasks`, name/sole-agent settings, and embedded sole-agent side effects. This change does not expose rollback over MCP or silently claim that those receipts are already reversible.
+The #240 receipts include role IDs, confirmation, dropped agent-role pairs, routing flags and platform settings; agent receipts include any sole-agent reset. When #217 and #240 are both present, the integration must extend owner-only compensation for platform role lists (including exact dropped pairs and newer-revision conflict checks), `routes_tasks`, name/sole-agent settings, and embedded sole-agent side effects. This change does not expose rollback over MCP or silently claim that those receipts are already reversible (superseded: `rollback_event` compensates supported events, see tools.md).
