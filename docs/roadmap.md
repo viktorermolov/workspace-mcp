@@ -1,6 +1,6 @@
 # Roadmap
 
-Planned work after 0.14.0, in order. Each step is one pull request that closes the issue named in its row. The dashboard steps follow the [redesign spec](design/redesign-spec.md) (section 5) and its [UX review](design/ux-review.md).
+Planned work after 0.14.0, in order. Each step is one pull request (steps 12 and 13 may each be a server PR and a UI PR). A step closes the issues named in its row, except where the row says "part of": the issue then closes with a later step. The dashboard steps follow the [redesign spec](design/redesign-spec.md) (section 5) and its [UX review](design/ux-review.md).
 
 This file says what comes next. What has shipped is in [CHANGELOG.md](../CHANGELOG.md).
 
@@ -8,7 +8,7 @@ This file says what comes next. What has shipped is in [CHANGELOG.md](../CHANGEL
 
 | Step | What changes | Issue |
 |---|---|---|
-| 1 | Server: the orchestrator role (`edit_any`) can do what the owner can, except granting or removing the orchestrator role, enforcement mode, and what [AGENTS.md](../AGENTS.md) keeps out of MCP. Only the owner and the orchestrator create roles. | #439 |
+| 1 | Server: the orchestrator role (`edit_any`) can do what the owner can, except granting or removing the orchestrator role, enforcement mode, and what [AGENTS.md](../AGENTS.md) keeps out of MCP. Only the owner and the orchestrator create roles. | part of #439 (closed by step 9) |
 
 Strict role checks (enforce mode) are switched on by the owner after this roadmap is done; until then the default stays `warn`.
 
@@ -21,7 +21,7 @@ Strict role checks (enforce mode) are switched on by the owner after this roadma
 | 4 | Visual tokens and shared components; blue accent. | #447 |
 | 5 | Inbox: one page for what needs the owner, with a badge that matches it. | #370 |
 | 6 | Tasks: one list with plain filters, no Kanban or Dependencies views, one task page with its conversation. | #368 |
-| 7 | Server: project stage, live and next version. | #441 |
+| 7 | Server: project stage, live and next version. | part of #441 (closed by step 8) |
 | 8 | Projects: portfolio list with stage, version and progress; project page. | #355, #441 |
 | 9 | Team: agents by platform, archived agents with Restore, roles; Team map removed. | #439 |
 | 10 | Home. | #448 |
