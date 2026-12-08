@@ -1024,4 +1024,12 @@ ALTER TABLE agent ADD COLUMN capacity INTEGER NOT NULL DEFAULT 3 CHECK (capacity
 ALTER TABLE review_comment ADD COLUMN agent TEXT;
 `,
   },
+  // #446: when the owner last marked a task's conversation as read (Inbox "Needs you").
+  {
+    id: 31,
+    name: 'task-owner-read',
+    sql: `
+ALTER TABLE task ADD COLUMN owner_read_at TEXT;
+`,
+  },
 ];

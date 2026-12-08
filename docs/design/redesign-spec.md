@@ -131,6 +131,8 @@ Badge count = the number of items in the Inbox **Needs you** group (3.2), exactl
 
 Blocked tasks, the owner's own unanswered comments and other changes are listed in Inbox but do not raise the badge, because every agent write is a change and the badge would sit at 99+. The count comes from one server endpoint (slice 2), not from the first page of `/changes`, which holds at most 200 events. This is a behaviour change from today (`main.tsx` adds all pending changes plus open and answered review threads); the current rule stays until the Inbox slice ships.
 
+Server (slice 2, #446): `GET /api/owner/inbox` returns `count` (the badge) and the four Needs you sections (`tasks_for_you`, `task_replies`, `review_replies`, `rule_changes`), each with its exact `total` and up to 100 items longest waiting first, plus `waiting_on_agents.tasks` (tasks for you not in Needs you). A task in both 1 and 2 counts once, under Tasks for you; the owner creating a task counts as the owner speaking. `POST /api/owner/tasks/:id/read` marks a task read; the owner task view (`/api/owner/entity/task/:id`) adds `owner_read_at` and `needs_you` (`task_for_you`, `reply` or `null`). Task rows carry `from_agent` and `agent_request` (3.7); `GET /api/owner/tasks` takes `from` (`me`, `agents`, or an agent slug or id) and lists `filter_options.creators`; `/api/owner/overview` and MCP `summary` carry `agent_requests.open`.
+
 ---
 
 ## 3. Screens

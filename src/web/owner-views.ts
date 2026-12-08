@@ -273,11 +273,27 @@ export function mapView(db: DB, memberId: string) {
   };
 }
 
-export function taskTree(db: DB, memberId: string, f: { project?: string; role?: string; agent?: string; status?: string[]; include_archived?: boolean; mine?: boolean }) {
+/**
+ * Who created a task (#446): `me` (the owner), `agents` (any agent, named or not), or one agent by
+ * slug or id. The agent is matched on the creating agent recorded on the task (`from_agent`).
+ */
+export function taskFromCondition(from: string | undefined, memberId: string): { sql: string; vals: unknown[] } | null {
+  if (!from) return null;
+  if (from === 'me') return { sql: "t.created_by_kind = 'owner'", vals: [] };
+  if (from === 'agents') return { sql: "t.created_by_kind = 'agent'", vals: [] };
+  return {
+    sql: 't.creator_agent IS NOT NULL AND t.creator_agent IN (SELECT ? UNION SELECT slug FROM agent WHERE member_id = ? AND id = ?)',
+    vals: [from, memberId, from],
+  };
+}
+
+export function taskTree(db: DB, memberId: string, f: { project?: string; role?: string; agent?: string; from?: string; status?: string[]; include_archived?: boolean; mine?: boolean }) {
   const conds = ['t.member_id = ?'];
   const vals: unknown[] = [memberId];
   if (!f.include_archived) conds.push('t.archived_at IS NULL');
   if (f.mine) conds.push('t.for_owner = 1');
+  const from = taskFromCondition(f.from, memberId);
+  if (from) (conds.push(from.sql), vals.push(...from.vals));
   if (f.project) (conds.push('(p.slug = ? OR p.id = ?)'), vals.push(f.project, f.project));
   if (f.role === '-') conds.push('t.role_id IS NULL');
   else if (f.role) (conds.push('(r.slug = ? OR r.id = ?)'), vals.push(f.role, f.role));
@@ -334,9 +350,18 @@ export function taskTree(db: DB, memberId: string, f: { project?: string; role?:
         SELECT a.slug, a.name FROM agent a WHERE a.member_id = ?
           AND EXISTS (SELECT 1 FROM task t WHERE t.member_id = a.member_id AND t.agent_id = a.id)
         ORDER BY a.name COLLATE NOCASE, a.slug`, memberId),
+      // "Created by": every agent recorded as creating a task; a slug no agent has any more keeps its slug as name.
+      creators: all<{ slug: string; name: string }>(db, `
+        SELECT c.slug, coalesce(a.name, c.slug) AS name
+        FROM (SELECT DISTINCT creator_agent AS slug FROM task WHERE member_id = ? AND creator_agent IS NOT NULL) c
+        LEFT JOIN agent a ON a.member_id = ? AND a.slug = c.slug
+        ORDER BY name COLLATE NOCASE, c.slug`, memberId, memberId),
     },
   };
 }
+
+/** Changes to working rules and role instructions: listed first in the feed and counted in the Inbox badge. */
+export const CRITICAL_ACTIONS: readonly string[] = ['rules.updated', 'role.instruction_updated'];
 
 const VERSIONED_ACTIONS: Record<string, VersionedType> = {
   'rules.updated': 'rules',
@@ -384,7 +409,7 @@ export function changeFeed(db: DB, memberId: string, limit = 200) {
         }
       }
     }
-    const critical = e.action === 'rules.updated' || e.action === 'role.instruction_updated';
+    const critical = CRITICAL_ACTIONS.includes(e.action);
     const owner_role = (e.data?.owner_role as string | undefined) ?? null;
     return {
       id: e.id,

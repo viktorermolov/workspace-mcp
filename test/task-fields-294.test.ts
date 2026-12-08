@@ -414,11 +414,12 @@ describe('migration 27 and export/import for task short numbers (#294)', () => {
         'SELECT id, rev, updated_at FROM task ORDER BY id',
       );
 
-      assert.equal(runAppMigrations(db), 4);
+      assert.equal(runAppMigrations(db), 5);
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 27')!.name, 'task-short-number-reviewer-owner');
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 28')!.name, 'routine-run-fields');
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 29')!.name, 'agent-capacity');
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 30')!.name, 'review-comment-agent');
+      assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 31')!.name, 'task-owner-read');
 
       const keys = all<{ id: string; key: string; task_seq: number }>(
         db,

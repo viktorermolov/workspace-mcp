@@ -39,6 +39,10 @@ export interface TaskRow {
   created_by_kind: string;
   created_by_connection: string | null;
   created_by_role: string | null;
+  /** Slug of the agent named on the task's first creation event; null when created by the owner or an unnamed agent. */
+  creator_agent: string | null;
+  /** When the owner last marked the task's conversation as read (#446). Owner-only; not in MCP views. */
+  owner_read_at: string | null;
   rev: number;
   archived_at: string | null;
   created_at: string;
@@ -73,6 +77,25 @@ export function taskProgress(db: DB, parentId: string): number | null {
   return Math.round((row.done / row.total) * 100);
 }
 
+/**
+ * The request-between-agents rule (spec 3.7, #446) as a SQL condition on task alias `t`: an agent
+ * created the task, and it is addressed to another agent or, with no agent set, to a role the
+ * creating agent does not take.
+ */
+export function agentRequestSql(t = 't'): string {
+  return `(${t}.creator_agent IS NOT NULL AND (
+    (${t}.agent_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM agent req_to WHERE req_to.id = ${t}.agent_id AND req_to.slug = ${t}.creator_agent))
+    OR (${t}.agent_id IS NULL AND ${t}.role_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM agent req_from JOIN agent_role req_ar ON req_ar.agent_id = req_from.id
+      WHERE req_from.member_id = ${t}.member_id AND req_from.slug = ${t}.creator_agent AND req_ar.role_id = ${t}.role_id))))`;
+}
+
+export function isAgentRequest(db: DB, t: Pick<TaskRow, 'id' | 'creator_agent'>): boolean {
+  if (!t.creator_agent) return false;
+  return !!get(db, `SELECT 1 FROM task t WHERE t.id = ? AND ${agentRequestSql('t')}`, t.id);
+}
+
 export function taskSummary(db: DB, t: TaskRow) {
   return {
     id: t.id,
@@ -84,6 +107,8 @@ export function taskSummary(db: DB, t: TaskRow) {
     for_agent: slugOf(db, 'agent', t.agent_id),
     reviewer: slugOf(db, 'role', t.reviewer_role_id),
     for_owner: t.for_owner === 1,
+    from_agent: t.creator_agent,
+    agent_request: isAgentRequest(db, t),
     number: t.number,
     short_id: taskShortId(db, t),
     progress: taskProgress(db, t.id),
@@ -431,7 +456,8 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
           after: { exists: true, status: t.status, priority: t.priority },
         }));
         if (t.role_id) recordEvent(db, actor, 'task', id, 'task.assigned', `Task "${t.title}" assigned to ${slugOf(db, 'role', t.role_id)}`, withOwnerRole(db, t.role_id, { role_id: t.role_id, from_role: actor.role ?? null }));
-        return taskView(db, t);
+        // Re-read: the creation event records the creating agent on the row (from_agent).
+        return taskView(db, requireTask(db, actor.memberId, id));
       });
     }
 
@@ -667,6 +693,25 @@ export function commentTask(db: DB, actor: Actor, input: { id: string; body: str
       return { comment_id: id, task_id: t.id };
     }),
   );
+}
+
+/**
+ * The owner marks a task's conversation as read (#446): it leaves the Inbox "Needs you" group until an
+ * agent comments again. Owner-only: not an MCP tool. Not versioned and not indexed (neither the
+ * version text nor the search text changes), and `rev` and `updated_at` stay, so an agent's next
+ * save does not conflict; the event is logged in the same transaction.
+ */
+export function markTaskRead(db: DB, actor: Actor, id: string) {
+  if (actor.kind !== 'owner') throw new DomainError('forbidden', 'Only the owner can mark a task as read');
+  return tx(db, () => {
+    const t = requireTask(db, actor.memberId, id);
+    const at = now();
+    run(db, 'UPDATE task SET owner_read_at = ? WHERE id = ?', at, t.id);
+    recordEvent(db, actor, 'task', t.id, 'task.read', `Owner marked task "${t.title}" as read`, {
+      before: { owner_read_at: t.owner_read_at }, after: { owner_read_at: at },
+    });
+    return { task_id: t.id, owner_read_at: at };
+  });
 }
 
 // ---------- checkpoints ----------
