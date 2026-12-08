@@ -185,9 +185,19 @@ Input: `id`, `rev`, `name`, `slug`, `key` (optional 2–5 uppercase letters or d
 
 ### `save_document`
 
-Input: `id`, `rev`, `title`, `kind` (free-form: decision, research, note…), `body` (Markdown, versioned), `attach_to` (`{type: "workspace" | "project" | "role", id}`), `note`, `claimed_role`, `idempotency_key`.
+Input: `id`, `rev`, `title`, `kind` (free-form: decision, research, note…), `body` (Markdown, versioned), `attach_to` (`{type: "workspace" | "project" | "role", id}`), `files` (Google Drive links, see below), `note`, `claimed_role`, `idempotency_key`.
 
 Every change to the body creates a new version. Documents are found by full-text search.
+
+### File links (Google Drive)
+
+`save_task`, `save_document` and `comment_task` take an optional `files` list: named links to files kept in Google Drive, so agents can hand files to each other without a Drive connector. The workspace stores only the title and the link; it never fetches, stores or checks the file or its sharing settings.
+
+- Each entry is `{ title, url }`. `title` is 1–300 characters. `url` must be `https://` on `drive.google.com` or `docs.google.com`, with no user name, password or port, and at most 2000 characters. Any other link refuses the whole call with `invalid`, and nothing is created or changed.
+- At most 20 links per task, document or comment. A repeated URL keeps its first entry.
+- On `save_task` and `save_document`, `files` replaces the whole list; `null` or `[]` clears it; leaving it out keeps the current list. A comment's files are set once, with the comment.
+- `get` returns `files` on a task, a document and each task comment (`[]` when there are none). `search` finds tasks and documents by a link's title or URL; comments are not searched.
+- A task's links are part of its versions (a `files:` section, present only when there are links) and its log entry counts them. A document's links are not part of its body versions; its log entry records the list before and after. Exports keep the links and write them into the Markdown files.
 
 ### `update_rules`
 
@@ -197,7 +207,7 @@ Omit `id` and `slug` to update the default working rules, same as before: this r
 
 ### `save_task`
 
-Input: `id`, `rev`, `title`, `description`, `status`, `role` (or `null` to clear), `project` (or `null`), `for_agent` (the slug of the one agent the task is addressed to, which must be able to take the task's role, or `"*"` for any agent with the role; a role the owner marked as allowed to address tasks to agents may change it on a task of any role, in a call that changes nothing else), `reviewer` (role slug or id, or `null` to clear), `for_owner` (boolean: when true the task appears in the owner Mine filter), `parent_id` (or `null`), `depends_on` (replaces the list), `priority`, `due_date` (`YYYY-MM-DD` or `null`), `result`, `blocking_reason`, `github_issue` (or `null` to clear), `claimed_role`, `idempotency_key`.
+Input: `id`, `rev`, `title`, `description`, `status`, `role` (or `null` to clear), `project` (or `null`), `for_agent` (the slug of the one agent the task is addressed to, which must be able to take the task's role, or `"*"` for any agent with the role; a role the owner marked as allowed to address tasks to agents may change it on a task of any role, in a call that changes nothing else), `reviewer` (role slug or id, or `null` to clear), `for_owner` (boolean: when true the task appears in the owner Mine filter), `parent_id` (or `null`), `depends_on` (replaces the list), `priority`, `due_date` (`YYYY-MM-DD` or `null`), `result`, `blocking_reason`, `github_issue` (or `null` to clear), `files` (Google Drive links, see [File links](#file-links-google-drive)), `claimed_role`, `idempotency_key`.
 
 A task created with a project receives the next sequential `number` for that project. `get` and list rows include `number`, `short_id` (for example `#CS-12`), `reviewer`, `for_owner`, and `progress` (percent of subtasks with status `done`, or `null` when there are no subtasks). The Checklist tab in the owner UI is the subtask list; there is no separate checklist entity.
 
@@ -219,7 +229,7 @@ Atomically takes an open task that nobody has claimed and sets it to `in_progres
 
 ### `comment_task`
 
-Input: `id`, `body`, `claimed_role`, `idempotency_key`.
+Input: `id`, `body`, `files` (optional Google Drive links, see [File links](#file-links-google-drive)), `claimed_role`, `idempotency_key`. The body is still required.
 
 ### `reply_review_comment`
 

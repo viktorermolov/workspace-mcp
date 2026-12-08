@@ -19,6 +19,7 @@ import {
 } from './core.ts';
 import { purgeReviewData, recordSetupNotesChange, ensureSetupNotesHistory } from './reviews.ts';
 import { assertCanEdit, assertCanEditEntity, assertOwnerOrOrchestrator, documentOwnerRoleId, ownerSlug, withOwnerRole } from './access.ts';
+import { fileLinksText, normalizeFileLinks, parseFileLinks, storeFileLinks, type FileLinkInput } from './files.ts';
 
 // ---------- members ----------
 
@@ -877,10 +878,19 @@ export interface DocumentRow {
   scope_type: 'workspace' | 'project' | 'role';
   scope_id: string | null;
   current_version: number | null;
+  /** JSON list of { title, url } Google Drive file links (#455). */
+  files: string;
   rev: number;
   archived_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** Search text of a document: its title, current body and file links (#455). */
+export function indexDocument(db: DB, d: DocumentRow): void {
+  const links = fileLinksText(parseFileLinks(d.files));
+  const body = currentBody(db, d.current_version);
+  indexEntity(db, d.member_id, 'document', d.id, d.title, links ? `${body}\n${links}` : body);
 }
 
 export function requireDocument(db: DB, memberId: string, id: string): DocumentRow {
@@ -900,6 +910,7 @@ export function documentView(db: DB, d: DocumentRow, withBody = true) {
     kind: d.kind,
     attached_to: d.scope_type === 'workspace' ? { type: 'workspace' } : { type: d.scope_type, id: d.scope_id, slug: scope },
     ...(withBody ? { body: currentBody(db, d.current_version) } : {}),
+    files: parseFileLinks(d.files),
     version: v?.number ?? 0,
     rev: d.rev,
     archived: !!d.archived_at,
@@ -915,6 +926,8 @@ export interface SaveDocumentInput {
   kind?: string;
   body?: string;
   attach_to?: { type: 'workspace' | 'project' | 'role'; id?: string };
+  /** Replaces the Google Drive file links (#455). Null or [] clears them. Omitted leaves them unchanged. */
+  files?: FileLinkInput[] | null;
   note?: string;
   idempotency_key?: string;
 }
@@ -930,6 +943,7 @@ export function saveDocument(db: DB, actor: Actor, input: SaveDocumentInput) {
   checkLen('title', input.title, LIMITS.title);
   checkLen('kind', input.kind, 50);
   checkLen('body', input.body, LIMITS.document);
+  const files = normalizeFileLinks(input.files);
   return tx(db, () => {
     if (!input.id) {
       return idempotent(db, actor.memberId, input.idempotency_key, 'save_document', () => {
@@ -941,19 +955,20 @@ export function saveDocument(db: DB, actor: Actor, input: SaveDocumentInput) {
         const at = now();
         run(
           db,
-          'INSERT INTO document (id, member_id, title, kind, scope_type, scope_id, rev, created_at, updated_at) VALUES (?,?,?,?,?,?,1,?,?)',
+          'INSERT INTO document (id, member_id, title, kind, scope_type, scope_id, files, rev, created_at, updated_at) VALUES (?,?,?,?,?,?,?,1,?,?)',
           id,
           actor.memberId,
           input.title.trim(),
           (input.kind || 'note').trim(),
           scope.type,
           scope.id,
+          storeFileLinks(files ?? []),
           at,
           at,
         );
         addVersion(db, actor, 'document', id, input.body ?? '', input.note);
         const d = requireDocument(db, actor.memberId, id);
-        indexEntity(db, actor.memberId, 'document', id, d.title, input.body ?? '');
+        indexDocument(db, d);
         recordEvent(db, actor, 'document', id, 'document.created', `Document "${d.title}" created`, withOwnerRole(db, documentOwnerRoleId(db, d), { kind: d.kind, scope_type: d.scope_type, scope_id: d.scope_id }));
         return documentView(db, d);
       });
@@ -986,6 +1001,12 @@ export function saveDocument(db: DB, actor: Actor, input: SaveDocumentInput) {
         changed.push('attached_to');
       }
     }
+    const filesBefore = parseFileLinks(d.files);
+    if (files && storeFileLinks(files) !== storeFileLinks(filesBefore)) {
+      sets.push('files = ?');
+      vals.push(storeFileLinks(files));
+      changed.push('files');
+    }
     let ver: number | undefined;
     if (input.body !== undefined && input.body !== currentBody(db, d.current_version)) {
       ver = addVersion(db, actor, 'document', d.id, input.body, input.note).number;
@@ -996,7 +1017,7 @@ export function saveDocument(db: DB, actor: Actor, input: SaveDocumentInput) {
     vals.push(now(), d.id);
     run(db, `UPDATE document SET ${sets.join(', ')} WHERE id = ?`, ...vals);
     const updated = requireDocument(db, actor.memberId, d.id);
-    indexEntity(db, actor.memberId, 'document', d.id, updated.title, currentBody(db, updated.current_version));
+    indexDocument(db, updated);
     const before: Record<string, unknown> = {};
     const afterFields: Record<string, unknown> = {};
     if (updated.title !== d.title) { before.title = d.title; afterFields.title = updated.title; }
@@ -1006,6 +1027,7 @@ export function saveDocument(db: DB, actor: Actor, input: SaveDocumentInput) {
       afterFields.scope = { type: updated.scope_type, id: updated.scope_id };
     }
     if (ver) { before.body_version = currentVersionNumber(db, d.current_version); afterFields.body_version = ver; }
+    if (changed.includes('files')) { before.files = filesBefore; afterFields.files = parseFileLinks(updated.files); }
     recordEvent(db, actor, 'document', d.id, 'document.updated', `Document "${updated.title}" updated: ${changed.join(', ')}`, withOwnerRole(db, documentOwnerRoleId(db, updated), {
       changed,
       before,

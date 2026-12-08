@@ -25,8 +25,8 @@ Three distinct concepts ([decision 0006](docs/decisions/0006-platforms-agents-ro
 - **Agents.** Named bots on a platform, each with roles they may take and a capacity used for workload.
 - **Routines.** Recurring jobs owned by a role (schedule, timezone, status, optional external id, last/next run, optional project/agent/timeout/retries, run history). The server stores this; it does not run the schedule.
 - **Projects.** Description, current state (focus, where work stopped), links to repositories.
-- **Documents.** Markdown attached to the workspace, a project or a role, with versions and full-text search.
-- **Tasks.** Title, description, status (`open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled`), role, optional agent addressee, project, parent, dependencies, priority, due date, result, comments, blocking reason, optional GitHub issue link, optional reviewer role, history. Cycles in the hierarchy and in dependencies are rejected. Claiming is atomic.
+- **Documents.** Markdown attached to the workspace, a project or a role, with versions and full-text search, and optional Google Drive file links.
+- **Tasks.** Title, description, status (`open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled`), role, optional agent addressee, project, parent, dependencies, priority, due date, result, comments, blocking reason, optional GitHub issue link, optional reviewer role, optional Google Drive file links (on the task and on each comment), history. Cycles in the hierarchy and in dependencies are rejected. Claiming is atomic.
 - **GitHub issues mirror.** Optional, off until connected. Read-only, one-way sync from configured repositories mapped to projects. Local addition is a role label. The owner connects a fine-grained read-only token in the web interface.
 - **Checkpoints.** Per role, agent and project: what was done, where it stopped, what is next.
 - **Review comments.** Owner comments on versioned text or setup notes, with replies from agents.

@@ -1024,4 +1024,14 @@ ALTER TABLE agent ADD COLUMN capacity INTEGER NOT NULL DEFAULT 3 CHECK (capacity
 ALTER TABLE review_comment ADD COLUMN agent TEXT;
 `,
   },
+  // #455: named Google Drive file links (JSON list of { title, url }); the files themselves are never stored.
+  {
+    id: 31,
+    name: 'file-links',
+    sql: `
+ALTER TABLE task ADD COLUMN files TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE document ADD COLUMN files TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE task_comment ADD COLUMN files TEXT NOT NULL DEFAULT '[]';
+`,
+  },
 ];

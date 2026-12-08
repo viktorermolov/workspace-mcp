@@ -3,7 +3,8 @@ import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import { all, get, run, tx, type DB } from '../db/db.ts';
 import { backfillTaskShortNumbers } from '../db/task-short-numbers.ts';
 import { currentBody, DomainError, indexEntity, invalid, slugify } from '../domain/core.ts';
-import { indexProject, indexRole, type DocumentRow, type ProjectRow, type RoleRow, type RulesRow } from '../domain/entities.ts';
+import { indexDocument, indexProject, indexRole, type DocumentRow, type ProjectRow, type RoleRow, type RulesRow } from '../domain/entities.ts';
+import { parseFileLinks } from '../domain/files.ts';
 import { indexRoutine, type RoutineRow } from '../domain/routines.ts';
 import { indexTask, type TaskRow } from '../domain/tasks.ts';
 import { VERSION } from '../version.ts';
@@ -65,6 +66,12 @@ export interface Manifest {
   counts: Record<string, number>;
   files: Record<string, string>;
 }
+
+/** File links for front matter; an empty list is left out (#455). */
+const fileLinksOrNothing = (stored: string | null | undefined) => {
+  const files = parseFileLinks(stored);
+  return files.length ? files : undefined;
+};
 
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
 
@@ -195,19 +202,19 @@ export function buildExport(db: DB, memberId: string): { zip: Uint8Array; manife
   for (const d of tables.document as unknown as DocumentRow[]) {
     const scope = d.scope_type === 'workspace' ? 'workspace' : `${d.scope_type}-${safeName(slugOf.get(d.scope_id ?? '') ?? d.scope_id ?? '', 'unknown')}`;
     files[unique(`documents/${scope}/${safeName(d.title, d.id)}.md`)] = strToU8(
-      frontMatter({ type: 'document', id: d.id, title: d.title, kind: d.kind, scope: d.scope_type, scope_ref: d.scope_id ? (slugOf.get(d.scope_id) ?? d.scope_id) : null, archived_at: d.archived_at, updated_at: d.updated_at }) +
+      frontMatter({ type: 'document', id: d.id, title: d.title, kind: d.kind, scope: d.scope_type, scope_ref: d.scope_id ? (slugOf.get(d.scope_id) ?? d.scope_id) : null, files: fileLinksOrNothing(d.files), archived_at: d.archived_at, updated_at: d.updated_at }) +
         currentBody(db, d.current_version),
     );
   }
   const deps = tables.task_dependency as { task_id: string; depends_on_id: string }[];
-  const comments = tables.task_comment as { task_id: string; body: string; created_at: string; claimed_role: string | null; actor_kind: string }[];
+  const comments = tables.task_comment as { task_id: string; body: string; files?: string; created_at: string; claimed_role: string | null; actor_kind: string }[];
   for (const t of tables.task as unknown as TaskRow[]) {
     const tc = comments.filter((c) => c.task_id === t.id);
     const body = [
       t.description,
       t.result ? `## Result\n\n${t.result}` : '',
       t.blocking_reason ? `## Blocked\n\n${t.blocking_reason}` : '',
-      tc.length ? `## Comments\n\n${tc.map((c) => `- ${c.created_at} (${c.claimed_role ?? c.actor_kind}): ${c.body.replace(/\n/g, '\n  ')}`).join('\n')}` : '',
+      tc.length ? `## Comments\n\n${tc.map((c) => `- ${c.created_at} (${c.claimed_role ?? c.actor_kind}): ${c.body.replace(/\n/g, '\n  ')}${parseFileLinks(c.files).map((f) => `\n  - File: [${f.title}](${f.url})`).join('')}`).join('\n')}` : '',
     ]
       .filter(Boolean)
       .join('\n\n');
@@ -225,6 +232,7 @@ export function buildExport(db: DB, memberId: string): { zip: Uint8Array; manife
         for_owner: t.for_owner === 1 || undefined,
         parent: t.parent_id,
         depends_on: deps.filter((d) => d.task_id === t.id).map((d) => d.depends_on_id),
+        files: fileLinksOrNothing(t.files),
         due_date: t.due_date,
         archived_at: t.archived_at,
         created_at: t.created_at,
@@ -411,7 +419,7 @@ export function importExport(db: DB, memberId: string, zip: Uint8Array): { count
     // Rebuild the search index from the imported current state.
     for (const r of all<RoleRow>(db, 'SELECT * FROM role WHERE member_id = ?', memberId)) indexRole(db, r);
     for (const p of all<ProjectRow>(db, 'SELECT * FROM project WHERE member_id = ?', memberId)) indexProject(db, p);
-    for (const d of all<DocumentRow>(db, 'SELECT * FROM document WHERE member_id = ?', memberId)) indexEntity(db, memberId, 'document', d.id, d.title, currentBody(db, d.current_version));
+    for (const d of all<DocumentRow>(db, 'SELECT * FROM document WHERE member_id = ?', memberId)) indexDocument(db, d);
     for (const t of all<TaskRow>(db, 'SELECT * FROM task WHERE member_id = ?', memberId)) indexTask(db, t);
     for (const r of all<RoutineRow>(db, 'SELECT * FROM routine WHERE member_id = ?', memberId)) indexRoutine(db, r);
     // Issues must be indexed here: a later incremental sync skips unchanged rows (imported since / sync_cursor).
