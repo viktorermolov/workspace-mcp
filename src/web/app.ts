@@ -57,7 +57,7 @@ const CSP = [
 export function createApp(deps: AppDeps) {
   const { config, db, auth, version } = deps;
   const app = new Hono();
-  const mcp = createMcpEndpoint({ config, db, auth, version });
+  const mcp = createMcpEndpoint({ config, db, auth, version, webhooks: deps.webhooks });
   const mcpLimiter = new RateLimiter(600, 60_000);
   const setupLimiter = new RateLimiter(10, 60_000);
   const authOrigin = new URL(config.publicUrl).origin;

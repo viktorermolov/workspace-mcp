@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import type { DB } from '../db/db.ts';
-import { assertOwnerOrOrchestrator, assertStartRole, attachWarnings, resolveAgentActor, resolveNamedAgent, runWithWarnings, savePlatform, setPlatformRoles, setRoleRoutesTasks } from '../domain/access.ts';
+import { assertOwnerOrOrchestrator, assertStartRole, attachWarnings, resolveAgentActor, resolveNamedAgent, roleByRef, runWithWarnings, savePlatform, soleAgent, setPlatformRoles, setRoleRoutesTasks } from '../domain/access.ts';
 import { DomainError, getVersion, LIMITS, MAX_RESPONSE_CHARS, type Actor } from '../domain/core.ts';
 import { assertCanManageAgents, saveAgent, setAgentArchived } from '../domain/agents.ts';
 import { assertCanReadPlatform, canReadPlatform, registryAgent, registryPlatform } from '../domain/agent-registry.ts';
@@ -14,6 +14,7 @@ import { createReviewComment, listSetupNotesHistory, replyReviewComment, REVIEW_
 import { changes, ENTITY_TYPES, getEntity, search, SEARCH_TYPES, startView } from '../domain/views.ts';
 import { mirroredRepoView, setMirroredIssueRole, setMirroredRepo } from '../github/sync.ts';
 import { workspaceSummary } from './summary.ts';
+import { MAX_MCP_WEBHOOKS, WEBHOOK_EVENTS, type WebhookDispatcher } from '../webhooks/dispatcher.ts';
 
 export const SERVER_NAME = 'workspace-mcp';
 
@@ -126,7 +127,7 @@ function wrap<A>(fn: (args: A) => unknown) {
 }
 
 /** Builds a fresh MCP server bound to one caller. Called once per HTTP request (stateless). */
-export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, sourceUrl?: string): McpServer {
+export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, sourceUrl?: string, webhooks?: WebhookDispatcher): McpServer {
   // websiteUrl points clients at the source (AGPL-3.0 section 13).
   const server = new McpServer({ name: SERVER_NAME, version, ...(sourceUrl ? { websiteUrl: sourceUrl } : {}) }, { instructions: SERVER_INSTRUCTIONS });
 
@@ -755,6 +756,110 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
       return { ...mirroredRepoView(db, actor.memberId, repoId), created };
     }),
   );
+
+  if (webhooks) registerWebhookTools(webhooks);
+
+  /**
+   * Wake-up webhooks over MCP (#461): the owner or the orchestrator (a confirmed role with edit_any),
+   * in every enforcement mode, with the same address, event and encryption rules as the dashboard.
+   * Stored secrets never leave the service: the Authorization value shows only as has_authorization,
+   * and the signing secret stays in the dashboard.
+   */
+  function registerWebhookTools(hooks: WebhookDispatcher) {
+    const MANAGE = 'only the owner or the orchestrator (a confirmed role allowed to edit any item) can manage webhooks';
+    const ownerRoleArg = z.string().max(200).optional().describe('Your own role, for the log. Must be a role with edit_any on this connection\'s confirmed list.');
+    const events = z.array(z.enum(WEBHOOK_EVENTS)).min(1).max(WEBHOOK_EVENTS.length);
+    const activeRole = (memberId: string, ref: string) => {
+      const r = roleByRef(db, memberId, ref, true);
+      if (!r) throw new DomainError('not_found', `role not found: ${ref}`);
+      if (r.archived_at) throw new DomainError('invalid', `role "${r.slug}" is archived`);
+      return r.id;
+    };
+
+    register(
+      'list_webhooks',
+      {
+        title: 'List webhooks',
+        description:
+          'List the workspace\'s wake-up webhooks, or one by id with its newest deliveries. Each shows the role, URL, events, enabled state, has_authorization and delivery counts with the last delivery\'s status. Stored secrets are never returned: the Authorization value shows only as has_authorization, and the signing secret is shown to the owner in the dashboard only. Only the owner or the orchestrator (a role with edit_any on this connection\'s confirmed list, and a named agent allowed to take it) may call this, in any enforcement mode.',
+        inputSchema: z.object({
+          id: id.optional().describe('A webhook id, to get one webhook with its newest deliveries.'),
+          deliveries: z.number().int().min(1).max(50).optional().describe('With id: how many of the newest deliveries to include (default 10).'),
+          claimed_role: ownerRoleArg,
+          agent: agentArg,
+        }),
+        annotations: READ,
+      },
+      wrap(({ id: ref, deliveries, claimed_role, agent }) => {
+        // A read: no write-time role warnings, but the same orchestrator check as the platform registry.
+        const caller = actorOf();
+        const named = agent?.trim() || caller.agent || (caller.connectionId ? soleAgent(db, caller.connectionId)?.slug : undefined);
+        const actor: Actor = { ...caller, role: claimed_role?.trim() || caller.role };
+        assertOwnerOrOrchestrator(db, actor, MANAGE, named);
+        if (ref) return hooks.getOne(actor.memberId, ref, deliveries ?? 10);
+        return { webhooks: hooks.list(actor.memberId), events: WEBHOOK_EVENTS };
+      }),
+    );
+
+    register(
+      'save_webhook',
+      {
+        title: 'Create or update a webhook',
+        description:
+          'Create a wake-up webhook for a role (omit id; role, url and events required) or update one (id; omit a field to keep it). The URL must use https and point to a public address unless the server allows private addresses. authorization is sent verbatim as the Authorization header (for example "Bearer <key>"), stored encrypted and never returned; pass null to remove it. enabled false disables the webhook and cancels its pending deliveries. The request a webhook sends carries only event ids, the role and times; see docs/webhooks.md. Only the owner or the orchestrator may call this, in any enforcement mode.',
+        inputSchema: z.object({
+          id: id.optional().describe('Webhook id to update. Omit to create.'),
+          role: z.string().max(200).optional().describe('Role slug or id whose events wake the receiver. Required on create.'),
+          url: z.string().max(2000).optional().describe('Receiver URL. Required on create.'),
+          events: events.optional().describe('Events that trigger a delivery. Required on create; replaces the list on update.'),
+          authorization: z.string().max(4000).nullable().optional().describe('Authorization header value, stored encrypted and never returned. null removes it.'),
+          enabled: z.boolean().optional().describe('Defaults to true on create.'),
+          claimed_role: ownerRoleArg,
+          agent: agentArg,
+        }),
+        annotations: { ...WRITE, openWorldHint: true },
+      },
+      writeWrap(claimed, ({ claimed_role: _c, agent, id: ref, role, ...input }, actor) => {
+        assertOwnerOrOrchestrator(db, actor, MANAGE, agent);
+        const roleId = role === undefined ? undefined : activeRole(actor.memberId, role);
+        if (!ref && actor.kind !== 'owner' && hooks.count(actor.memberId) >= MAX_MCP_WEBHOOKS) {
+          throw new DomainError('invalid', `the workspace already has ${MAX_MCP_WEBHOOKS} webhooks; remove one or ask the owner to add more in the dashboard`);
+        }
+        return hooks.save(actor, { ...input, ...(ref ? { id: ref } : {}), ...(roleId ? { role: roleId } : {}) });
+      }),
+    );
+
+    register(
+      'test_webhook',
+      {
+        title: 'Send a test delivery',
+        description:
+          'Queue a test delivery to an enabled webhook: one event of type "test" with id 0, signed like any delivery. One test per webhook may be pending at a time. Read the result with list_webhooks and the webhook id. Only the owner or the orchestrator may call this, in any enforcement mode.',
+        inputSchema: z.object({ id: id.describe('Webhook id.'), claimed_role: ownerRoleArg, agent: agentArg }),
+        annotations: { ...WRITE, openWorldHint: true },
+      },
+      writeWrap(claimed, ({ id: ref, agent }, actor) => {
+        assertOwnerOrOrchestrator(db, actor, MANAGE, agent);
+        return { delivery_id: hooks.test(actor, ref, { onePending: true }) };
+      }),
+    );
+
+    register(
+      'delete_webhook',
+      {
+        title: 'Delete a webhook',
+        description:
+          'Delete a webhook and its delivery log. This cannot be undone; to stop deliveries and keep the webhook, use save_webhook with enabled false. Only the owner or the orchestrator may call this, in any enforcement mode.',
+        inputSchema: z.object({ id: id.describe('Webhook id.'), claimed_role: ownerRoleArg, agent: agentArg }),
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+      },
+      writeWrap(claimed, ({ id: ref, agent }, actor) => {
+        assertOwnerOrOrchestrator(db, actor, MANAGE, agent);
+        hooks.remove(actor, ref);
+        return { id: ref, deleted: true };
+      }),
+    );
+  }
 
   register(
     'changes',
