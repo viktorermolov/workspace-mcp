@@ -46,7 +46,7 @@ docker build -t workspace-mcp:local . && scripts/container-smoke.sh workspace-mc
 ## What the suites cover
 
 - **Unit and integration (`test/`).** Domain behaviour, MCP tools (including a real MCP client through OAuth), auth and rate limits, GitHub mirror helpers, backups/export pieces, changelog tooling, release-QA helpers, and UI-related Markdown checks that stay outside the coverage floor.
-- **Coverage (`npm run test:coverage`).** Instruments `src/**/*.ts` for the Node suite above. The UI Markdown suite runs uninstrumented in `npm test` so timing checks are not skewed. Playwright is not part of server coverage. CI uploads `coverage/lcov.info` as the `unit-coverage` artifact.
+- **Coverage (`npm run test:coverage`).** Instruments `src/**/*.ts` and `scripts/tests-changed.ts` for the Node suite above. The UI Markdown suite runs uninstrumented in `npm test` so timing checks are not skewed. Playwright is not part of server coverage. CI uploads `coverage/lcov.info` as the `unit-coverage` artifact.
 - **End-to-end (`e2e/`).** Playwright flows against the owner interface with a virtual passkey (setup, map, tasks, routines, approvals, documents hub, log, overview, and related screens).
 - **Container.** Image architecture check, `scripts/container-smoke.sh`, and (when a prior release tag exists) an upgrade from that published image to the locally built one.
 
