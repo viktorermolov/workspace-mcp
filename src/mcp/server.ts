@@ -806,7 +806,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
       {
         title: 'Create or update a webhook',
         description:
-          'Create a wake-up webhook for a role (omit id; role, url and events required) or update one (id; omit a field to keep it). The URL must use https and point to a public address unless the server allows private addresses. authorization is sent verbatim as the Authorization header (for example "Bearer <key>"), stored encrypted and never returned; pass null to remove it. enabled false disables the webhook and cancels its pending deliveries. The request a webhook sends carries only event ids, the role and times; see docs/webhooks.md. Only the owner or the orchestrator may call this, in any enforcement mode.',
+          'Create a wake-up webhook for a role (omit id; role, url and events required) or update one (id; omit a field to keep it). The URL must use https and point to a public address unless the server allows private addresses. authorization is sent verbatim as the Authorization header (for example "Bearer <key>"), stored encrypted and never returned; pass null to remove it. Changing the url of a webhook that has an Authorization value requires authorization in the same call, so the stored value is never sent to a new address. enabled false disables the webhook and cancels its pending deliveries. The request a webhook sends carries only event ids, the role and times; see docs/webhooks.md. Only the owner or the orchestrator may call this, in any enforcement mode.',
         inputSchema: z.object({
           id: id.optional().describe('Webhook id to update. Omit to create.'),
           role: z.string().max(200).optional().describe('Role slug or id whose events wake the receiver. Required on create.'),
@@ -824,6 +824,13 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         const roleId = role === undefined ? undefined : activeRole(actor.memberId, role);
         if (!ref && actor.kind !== 'owner' && hooks.count(actor.memberId) >= MAX_MCP_WEBHOOKS) {
           throw new DomainError('invalid', `the workspace already has ${MAX_MCP_WEBHOOKS} webhooks; remove one or ask the owner to add more in the dashboard`);
+        }
+        // A stored Authorization value must never follow a webhook to an address its sender did not choose.
+        if (ref && input.url !== undefined && input.authorization === undefined) {
+          const current = hooks.getOne(actor.memberId, ref, 0);
+          if (current.has_authorization && current.url !== input.url) {
+            throw new DomainError('invalid', 'this webhook has an Authorization value; to change its url, pass authorization in the same call (a new value, or null to remove it)');
+          }
         }
         return hooks.save(actor, { ...input, ...(ref ? { id: ref } : {}), ...(roleId ? { role: roleId } : {}) });
       }),

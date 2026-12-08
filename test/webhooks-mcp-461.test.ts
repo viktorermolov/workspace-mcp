@@ -185,6 +185,14 @@ describe('webhooks over MCP (#461)', () => {
     assert.notEqual(again.delivery_id, queued.delivery_id);
     await env.svc.webhooks.drain();
 
+    // The stored Authorization value never follows the webhook to a new address without a new value.
+    const owners = await owner.json<{ id: string }>('/api/owner/webhooks', { json: { role: 'builder', url: `http://127.0.0.1:${port}/owner`, events: ['task.assigned'], authorization: 'Bearer owner-only' } });
+    await assert.rejects(call(hub, 'save_webhook', { id: owners.id, url: `http://127.0.0.1:${port}/agent`, ...boss }), refused('invalid', /authorization/));
+    await assert.rejects(call(hub, 'save_webhook', { id: hook!.id, url: `http://127.0.0.1:${port}/moved`, ...boss }), refused('invalid', /authorization/));
+    const same = await call<Hook>(hub, 'save_webhook', { id: owners.id, url: `http://127.0.0.1:${port}/owner`, events: ['task.assigned', 'task.unblocked'], ...boss });
+    assert.equal(same.has_authorization, true, 'an unchanged url keeps the stored value');
+    await owner.json(`/api/owner/webhooks/${owners.id}`, { method: 'DELETE' });
+
     const changed = await call<Hook>(hub, 'save_webhook', { id: hook!.id, events: ['task.assigned', 'task.unblocked'], authorization: null, url: `http://127.0.0.1:${port}/moved`, ...boss });
     assert.deepEqual(changed.events, ['task.assigned', 'task.unblocked']);
     assert.equal(changed.has_authorization, false);
@@ -205,7 +213,7 @@ describe('webhooks over MCP (#461)', () => {
     assert.equal((await call<{ webhooks: Hook[] }>(hub, 'list_webhooks', boss)).webhooks.length, 1);
     await assert.rejects(call(hub, 'list_webhooks', { id: 'wh_missing', ...boss }), refused('not_found'));
     const actions = all<{ action: string; agent: string | null }>(env.svc.db, "SELECT action, agent FROM event WHERE entity_type = 'webhook' AND agent = 'boss' ORDER BY id").map((e) => e.action);
-    assert.deepEqual(actions, ['webhook.created', 'webhook.updated', 'webhook.updated', 'webhook.updated']);
+    assert.deepEqual(actions, ['webhook.created', 'webhook.updated', 'webhook.updated', 'webhook.updated', 'webhook.updated']);
   });
 
   it('applies the dashboard rules to roles and events', async () => {
