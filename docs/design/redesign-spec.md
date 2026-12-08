@@ -426,7 +426,7 @@ The list in 2.3. At 1280 `/more` redirects to `/settings`.
 | `PageHeader` | title, subtitle, back link, actions, overflow menu | one primary action at most |
 | `Section` | card with `h2`, count, "Show all" link | fixed order, never tabs |
 | `ListRow` | link rows in every list | min height 56 at 375, chevron, whole row tappable |
-| `FilterBar` | selects and checkbox, phone sheet with "Filters (n)" | replaces `Segments` for filtering; `Segments` is removed once its last user goes (Approvals in slice 5, Routines in slice 15) |
+| `FilterBar` | selects and checkbox, phone sheet with "Filters (n)" | replaces `Segments` for filtering; `Segments` is removed once its last user goes (Approvals in slice 5, Tasks in slice 6, Routines in slice 15) |
 | `FilterChips` | Routines only (counts as filters) | wraps, never scrolls sideways |
 | `StatusPill` | task status | colours 4.4 |
 | `StagePill` | project stage | colours 4.4 |
