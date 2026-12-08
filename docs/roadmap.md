@@ -1,6 +1,6 @@
 # Roadmap
 
-Planned work after 0.14.0, in order. Each step is one pull request (steps 12 and 13 may each be a server PR and then a UI PR; the UI PR closes the issue). A step closes the issues named in its row, except where the row says "part of": the issue then closes with a later step. The dashboard steps follow the [redesign spec](design/redesign-spec.md) (section 5) and its [UX review](design/ux-review.md).
+Planned work after 0.14.0, in order. Each step is one pull request (steps 12, 13, 16 and 17 may each be a server PR and then a UI PR; the UI PR closes the issue). A step closes the issues named in its row, except where the row says "part of": the issue then closes with a later step. The dashboard steps follow the [redesign spec](design/redesign-spec.md) (section 5) and its [UX review](design/ux-review.md).
 
 This file says what comes next. What has shipped is in [CHANGELOG.md](../CHANGELOG.md).
 
@@ -30,7 +30,9 @@ Strict role checks (enforce mode) are switched on by the owner after this roadma
 | 13 | Personal. | #442 |
 | 14 | Search: projects, routines, archived items. | #290 |
 | 15 | Routines and Activity. | #449 |
-| 16 | UX check of the built dashboard at phone and desktop sizes, both themes. | #440 |
+| 16 | Platform roles derived from the roles of the platform's agents (server and UI). | #456 |
+| 17 | Change an agent's short name while role checks are warn, locked under enforce (server and UI). | #457 |
+| 18 | UX check of the built dashboard at phone and desktop sizes, both themes. | #440 |
 
 Every step leaves a working dashboard: a destination is shown only once its page exists, and an old path redirects only once its new page exists.
 
