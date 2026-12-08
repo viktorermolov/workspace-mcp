@@ -34,7 +34,7 @@ npx playwright install chromium && npm run test:e2e   # interface flows with a v
 docker build -t workspace-mcp:local . && scripts/container-smoke.sh workspace-mcp:local
 ```
 
-CI measures the server's `src/**/*.ts` with Node's unit/integration tests, including source files no test loads. The UI-only Markdown test suite still runs uninstrumented in the required regular test pass, so instrumentation cannot affect its wall-clock checks. That suite and Playwright browser tests are not counted in server coverage. The test job prints line, branch and function coverage, and saves an LCOV artifact for comparison with pull requests.
+CI measures the server's `src/**/*.ts` and `scripts/tests-changed.ts` with Node's unit/integration tests, including source files no test loads. The UI-only Markdown test suite still runs uninstrumented in the required regular test pass, so instrumentation cannot affect its wall-clock checks. That suite and Playwright browser tests are not counted in server coverage. The test job prints line, branch and function coverage, and saves an LCOV artifact for comparison with pull requests.
 
 The minimum lives in [`.github/coverage.json`](.github/coverage.json): QA sets the three percentages, and CI fails below any configured minimum. A pull request that raises a minimum follows the merge gate below; on the pull request, QA posts only the one-line comment "QA review passed". CI rejects a decrease against the pull request's base commit and rejects a missing or disabled minimum.
 
@@ -128,12 +128,11 @@ A stable-line patch still follows the [changelog convention](docs/releases.md#ch
 ## Releases
 
 - Releases are cut only from `master` by the release workflow. Never create or push tags by hand.
-- A release pull request changes the version in `package.json` (and `package-lock.json`), updates the [registry metadata](docs/releases.md#directory-package-metadata) to the same version, and adds a `## [X.Y.Z] - YYYY-MM-DD` section to `CHANGELOG.md` with `npm run changelog:assemble -- X.Y.Z YYYY-MM-DD`. For the first release it also updates the pre-release wording in `README.md` (status), `SECURITY.md`, `docs/deployment.md` and `docs/runbook-raspberry-pi.md`. Merging it does not publish by itself.
+- A release pull request changes the version in `package.json` (and `package-lock.json`), updates the [registry metadata](docs/releases.md#directory-package-metadata) to the same version, and adds a `## [X.Y.Z] - YYYY-MM-DD` section to `CHANGELOG.md` with `npm run changelog:assemble -- X.Y.Z YYYY-MM-DD`. It also sets the version in the `README.md` status line. Merging it does not publish by itself.
 - A merge to `master` starts the release workflow automatically only when `package.json` names a 0.x version. Version 1.0.0 and every later version, prereleases included, are never started automatically: dispatching `release.yml` for them requires release approval first.
 - On every push to `master` the release workflow checks whether the version in `package.json` is already released. If not, that commit is the release. It needs a non-empty `CHANGELOG.md` section for the version, a matching lockfile, a version absent from the registry and from git tags, QA PASS at the head SHA plus green CI. It then builds, tests and signs the images, tags them, and creates the GitHub Release as a draft. Publishing the draft creates the git tag `vX.Y.Z`; a draft counts as built.
 - While `master` holds an unreleased version (its `package.json` version has a changelog section and no GitHub Release exists yet), do not merge any other pull request into `master`, documentation included, until the draft Release exists. Otherwise the release is cut from an unrelated later commit.
 - If a release fails before the images are tagged, fix the cause and merge again, or run the workflow manually on `master` (Actions, release, Run workflow). If it fails after that, re-run its failed jobs. `latest` moves only when the new version is the highest. A released version is never rebuilt or republished: to fix one, release a new version.
-- After the first release only: GitHub creates the container package as private. Make it public in the package settings so `docker pull` works without signing in.
 - Tags matching `v*` are protected by a repository ruleset; they can be created but not moved or deleted.
 
 ## License
