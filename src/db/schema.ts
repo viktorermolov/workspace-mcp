@@ -1016,4 +1016,12 @@ CREATE INDEX routine_run_routine ON routine_run (routine_id, ran_at DESC, id DES
 ALTER TABLE agent ADD COLUMN capacity INTEGER NOT NULL DEFAULT 3 CHECK (capacity >= 1 AND capacity <= 1000);
 `,
   },
+  // #439: the orchestrator may write review comments; the comment keeps its agent, like replies do.
+  {
+    id: 30,
+    name: 'review-comment-agent',
+    sql: `
+ALTER TABLE review_comment ADD COLUMN agent TEXT;
+`,
+  },
 ];

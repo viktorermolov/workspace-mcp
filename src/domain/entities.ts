@@ -18,7 +18,7 @@ import {
   type Actor,
 } from './core.ts';
 import { purgeReviewData, recordSetupNotesChange, ensureSetupNotesHistory } from './reviews.ts';
-import { assertCanEdit, assertCanEditEntity, documentOwnerRoleId, ownerSlug, withOwnerRole } from './access.ts';
+import { assertCanEdit, assertCanEditEntity, assertOwnerOrOrchestrator, documentOwnerRoleId, ownerSlug, withOwnerRole } from './access.ts';
 
 // ---------- members ----------
 
@@ -467,10 +467,17 @@ function parentSummary(name: string, fromSlug: string | null, toSlug: string | n
   return `Role "${name}" no longer reports to ${fromSlug}`;
 }
 
+const ROLE_BINDINGS_MESSAGE = 'only the owner or the orchestrator (a confirmed role allowed to edit any item) can change role bindings';
+const ROLE_CREATE_MESSAGE = 'only the owner or the orchestrator (a confirmed role allowed to edit any item) can create roles once the workspace has one';
+
+/** Whether the workspace has an orchestrator role yet. Until it does, any agent may create roles (bootstrap). */
+function hasActiveEditAnyRole(db: DB, memberId: string): boolean {
+  return !!get(db, 'SELECT 1 FROM role WHERE member_id = ? AND edit_any = 1 AND archived_at IS NULL LIMIT 1', memberId);
+}
+
 export function saveRole(db: DB, actor: Actor, input: SaveRoleInput) {
-  if ((input.project !== undefined || input.bound_agent !== undefined) && actor.kind !== 'owner') {
-    throw new DomainError('forbidden', 'only the owner can change role bindings');
-  }
+  const bindingChange = input.project !== undefined || input.bound_agent !== undefined;
+  if (bindingChange) assertOwnerOrOrchestrator(db, actor, ROLE_BINDINGS_MESSAGE);
   checkLen('name', input.name, LIMITS.title);
   checkLen('area', input.area, LIMITS.shortText);
   checkLen('instruction', input.instruction, LIMITS.instruction);
@@ -481,6 +488,7 @@ export function saveRole(db: DB, actor: Actor, input: SaveRoleInput) {
   }
   return tx(db, () => {
     if (!input.id) {
+      if (actor.kind !== 'owner' && hasActiveEditAnyRole(db, actor.memberId)) assertOwnerOrOrchestrator(db, actor, ROLE_CREATE_MESSAGE);
       return idempotent(db, actor.memberId, input.idempotency_key, 'save_role', () => {
         if (!input.name?.trim()) throw invalid('name is required to create a role');
         const slug = input.slug ?? slugify(input.name);
@@ -521,6 +529,10 @@ export function saveRole(db: DB, actor: Actor, input: SaveRoleInput) {
     }
     const role = requireRole(db, actor.memberId, input.id);
     assertCanEdit(db, actor, role.id, { what: 'role' });
+    // Binding the orchestrator role decides who is orchestrator: that stays with the owner.
+    if (bindingChange && actor.kind !== 'owner' && role.edit_any === 1) {
+      throw new DomainError('forbidden', 'only the owner can change the bindings of a role allowed to edit any item');
+    }
     checkRev('role', role.slug, role.rev, input.rev, {
       version: currentVersionNumber(db, role.current_version),
       versionField: 'instruction_version',

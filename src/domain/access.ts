@@ -105,28 +105,27 @@ export function actorHasEditAny(db: DB, actor: Actor): boolean {
   return !!r && !r.archived_at && r.edit_any === 1;
 }
 
+const MANAGE_AGENTS_MESSAGE = 'only the owner or a role marked as allowed to edit any item can create, change, archive or restore agents';
+
 /**
- * The owner, or a connection whose claimed role has edit_any (the coordinator).
- * In any enforcement mode the claimed role must be on this connection's confirmed
- * list, and a named acting agent (when one is passed) must be allowed to take it.
- * Warn mode must not let a spoofed coordinator claim through.
+ * The owner, or a verified orchestrator: a connection whose claimed role is active and has edit_any,
+ * on an active connection whose confirmed allow-list holds that role, and (when an acting agent is
+ * named, or the role is exclusively bound) an agent allowed to take it. These checks apply in every
+ * enforcement mode: warn mode must not let a spoofed or unconfirmed orchestrator claim through.
+ * `message` is the refusal for a caller that is neither the owner nor claiming an edit_any role.
  */
-export function assertCanManageAgents(db: DB, actor: Actor, agentRef?: string): void {
+export function assertOwnerOrOrchestrator(db: DB, actor: Actor, message: string, agentRef?: string): void {
   if (actor.kind === 'owner') return;
-  if (!actorHasEditAny(db, actor)) {
-    throw new DomainError('forbidden', 'only the owner or a role marked as allowed to edit any item can create, change, archive or restore agents');
-  }
+  if (!actorHasEditAny(db, actor)) throw new DomainError('forbidden', message);
   const role = roleByRef(db, actor.memberId, actor.role!, true);
-  if (!role || role.archived_at || role.edit_any !== 1) {
-    throw new DomainError('forbidden', 'only the owner or a role marked as allowed to edit any item can create, change, archive or restore agents');
-  }
+  if (!role || role.archived_at || role.edit_any !== 1) throw new DomainError('forbidden', message);
   const active = actor.connectionId && get(db, 'SELECT 1 FROM connection WHERE client_id = ? AND member_id = ? AND revoked_at IS NULL AND merged_into_client_id IS NULL', actor.connectionId, actor.memberId);
   if (!actor.connectionId || !active || !isRoleAllowedForConnection(db, actor.connectionId, role.id)) {
     const confirmed = actor.connectionId ? get(db, 'SELECT 1 FROM connection WHERE client_id = ? AND roles_confirmed_at IS NOT NULL', actor.connectionId) : undefined;
-    const message = confirmed
+    const refusal = confirmed
       ? `role "${role.slug}" is not on this connection's confirmed allow-list`
       : `role "${role.slug}" is not on a confirmed allow-list for this connection (a suggested list, if any, has no effect until the owner confirms it)`;
-    throw new DomainError('forbidden', message);
+    throw new DomainError('forbidden', refusal);
   }
   const ref = (agentRef ?? actor.agent)?.trim();
   if (!ref) {
@@ -150,6 +149,16 @@ export function assertCanManageAgents(db: DB, actor: Actor, agentRef?: string): 
       `agent "${a.slug}" may not take the role "${role.slug}"; the owner sets an agent's roles, within the roles confirmed for its platform, on the Platforms screen`,
     );
   }
+}
+
+/**
+ * The owner, or a connection whose claimed role has edit_any (the coordinator).
+ * In any enforcement mode the claimed role must be on this connection's confirmed
+ * list, and a named acting agent (when one is passed) must be allowed to take it.
+ * Warn mode must not let a spoofed coordinator claim through.
+ */
+export function assertCanManageAgents(db: DB, actor: Actor, agentRef?: string): void {
+  assertOwnerOrOrchestrator(db, actor, MANAGE_AGENTS_MESSAGE, agentRef);
 }
 
 /** A role the owner marked as a coordinator: it may address any task to an agent (for_agent), and nothing more. */

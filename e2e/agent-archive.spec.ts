@@ -1,0 +1,96 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
+
+/** Optional screenshots for review: set SCREENSHOT_DIR to a folder outside the repository. */
+const SHOTS = process.env.SCREENSHOT_DIR;
+
+async function shot(page: Page, name: string) {
+  if (!SHOTS) return;
+  fs.mkdirSync(SHOTS, { recursive: true });
+  for (const theme of ['light', 'dark'] as const) {
+    await page.evaluate((value) => {
+      localStorage.setItem('theme', value);
+      document.documentElement.setAttribute('data-theme', value);
+    }, theme);
+    await page.screenshot({ path: path.join(SHOTS, `${name}-${page.viewportSize()!.width}-${theme}.png`), fullPage: false });
+  }
+}
+
+test('the owner archives an agent on its page and restores it from the archived list (#439)', async ({ context, page }, info) => {
+  const phone = info.project.name === 'phone';
+  await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
+  const env = await startService({ adminChannel: false, env: { UI_DIR: path.resolve('dist/ui') } });
+  try {
+    const { browser } = await registerOwner(env);
+    await context.addCookies([...browser.cookies].map(([name, value]) => ({ name, value, url: env.base })));
+    const create = (route: string, json: unknown) => browser.json('/api/owner/' + route, { json });
+    const lead = await create('roles', { name: 'Lead', slug: 'lead', instruction: 'Coordinate the team.' });
+    const writing = await create('roles', { name: 'Writing', slug: 'writing', instruction: 'Write the guides.\nKeep them short.' });
+    const { client } = await connectAgent(env, browser, 'Example platform');
+    try {
+      const { connections } = await browser.json('/api/owner/connections');
+      const platform = connections[0].client_id;
+      await create(`connections/${encodeURIComponent(platform)}/roles`, { roles: [lead.id, writing.id], confirm: true });
+      await create('agents', { name: 'Ada', platform, roles: [lead.id] });
+      await create('agents', { name: 'Zed', platform, roles: [writing.id] });
+
+      await test.step('archive from the agent page', async () => {
+        await page.goto(`${env.base}/agents/zed`);
+        await expect(page.getByRole('heading', { name: 'Zed', exact: true })).toBeVisible();
+        const archive = page.getByRole('button', { name: 'Archive agent' });
+        await archive.scrollIntoViewIfNeeded();
+        await shot(page, 'agent-page-archive');
+        await archive.click();
+        await expect(page.getByRole('button', { name: 'Restore agent' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Archive agent' })).toHaveCount(0);
+        await expect(page.getByText('Archived', { exact: true }).first()).toBeVisible();
+      });
+
+      await test.step('the roster hides it until archived agents are shown, and restores it', async () => {
+        await page.goto(`${env.base}/agents`);
+        const roster = page.getByRole('navigation', { name: 'Roster view' });
+        await expect(roster.getByRole('link', { name: 'Agents 1' })).toBeVisible();
+        const list = page.getByRole('list', { name: 'Agents', exact: true });
+        await expect(list.getByRole('link', { name: /Ada/ })).toBeVisible();
+        await expect(list.getByRole('link', { name: /Zed/ })).toHaveCount(0);
+        const toggle = page.getByRole('button', { name: 'Show archived (1)' });
+        await toggle.click();
+        const archived = page.getByRole('list', { name: 'Archived agents list' });
+        await expect(archived.getByRole('link', { name: /Zed/ })).toHaveAttribute('href', '/agents/zed');
+        const restore = archived.getByRole('button', { name: 'Restore Zed' });
+        await restore.scrollIntoViewIfNeeded();
+        expect((await restore.boundingBox())!.height).toBeGreaterThanOrEqual(36);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+        await shot(page, 'agents-archived');
+        await restore.click();
+        await expect(list.getByRole('link', { name: /Zed/ })).toBeVisible();
+        await expect(roster.getByRole('link', { name: 'Agents 2' })).toBeVisible();
+        await expect(page.getByRole('button', { name: /Show archived|Hide archived/ })).toHaveCount(0);
+      });
+
+      await test.step('a review comment by the orchestrator names its agent, not the owner', async () => {
+        await create(`roles/${encodeURIComponent(lead.id)}/edit-any`, { edit_any: true });
+        await call(client, 'create_review_comment', {
+          target_type: 'role', target_id: writing.id, field: 'instruction', body: 'Add one example per guide.', line_start: 2, line_end: 2,
+          claimed_role: 'lead', agent: 'ada',
+        });
+        await page.goto(`${env.base}/changes`);
+        const card = page.locator('.comment-card, li, article').filter({ hasText: 'Add one example per guide.' }).first();
+        await expect(card).toContainText('Example platform: ada as @lead');
+        await expect(card).not.toContainText('you ·');
+        await shot(page, 'review-comment-agent');
+      });
+
+      if (phone) {
+        const tab = (await page.locator('.tabbar').boundingBox())!;
+        expect(Math.abs(tab.y + tab.height - 812)).toBeLessThanOrEqual(1);
+      }
+    } finally {
+      await client.close();
+    }
+  } finally {
+    await env.close();
+  }
+});

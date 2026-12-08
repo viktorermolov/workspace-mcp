@@ -447,7 +447,7 @@ export function startView(db: DB, actor: Actor, roleRef?: string, opts: { budget
     out.how_to_fill = [
       'This workspace is empty. Fill it from what you already know about the owner (ask the owner what is missing):',
       '1. update_rules: how to work with the owner, shared by all roles and platforms.',
-      '2. save_role for each role (for example an entry role that distributes work, development, promotion, personal assistant): name, area of responsibility, instruction, links to other roles, setup notes for things a new platform must recreate by hand (connectors, wake-up triggers).',
+      '2. save_role for each role (for example an entry role that distributes work, development, promotion, personal assistant): name, area of responsibility, instruction, links to other roles, setup notes for things a new platform must recreate by hand (connectors, wake-up triggers). Any agent may create roles until the owner marks a role as allowed to edit any item (the orchestrator); from then on only the owner and the orchestrator create roles.',
       '3. save_routine for each recurring job: name, owning role, schedule (cron or a short description), timezone, status (enabled or paused), and an optional external platform id.',
       '4. save_project for each project: description, current focus, where work stopped, repository links.',
       '5. save_document for decisions, research and notes worth keeping.',

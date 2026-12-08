@@ -175,6 +175,11 @@ function ownerOnly(actor: Actor): void {
 
 export { assertCanManageAgents };
 
+/** Roles bound exclusively to this agent, with whether each is an orchestrator role. */
+function exclusiveRolesOf(db: DB, agentId: string): { role_id: string; edit_any: number }[] {
+  return all<{ role_id: string; edit_any: number }>(db, 'SELECT b.role_id, r.edit_any FROM role_binding b JOIN role r ON r.id = b.role_id WHERE b.agent_id = ?', agentId);
+}
+
 function roleHasEditAny(db: DB, roleId: string): boolean {
   const r = get<{ edit_any: number; routes_tasks: number }>(db, 'SELECT edit_any, routes_tasks FROM role WHERE id = ?', roleId);
   return r?.edit_any === 1;
@@ -327,8 +332,11 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
       throw invalid(`an agent's slug cannot be changed: its history, checkpoints and claims are recorded under "${a.slug}". Change the name, or remove the agent and add a new one`);
     }
     const moved = input.platform !== undefined && input.platform !== a.client_id;
-    const exclusiveRoles = actor.kind === 'owner' ? [] : all<{ role_id: string }>(db, 'SELECT role_id FROM role_binding WHERE agent_id = ?', a.id);
-    if (moved && exclusiveRoles.length) throw new DomainError('forbidden', 'only the owner can move an exclusively bound agent');
+    // A verified orchestrator may manage an exclusively bound agent, unless one of its exclusive roles
+    // has edit_any: who holds the orchestrator role is the owner's decision.
+    const exclusiveRoles = actor.kind === 'owner' ? [] : exclusiveRolesOf(db, a.id);
+    const privilegedExclusive = exclusiveRoles.some((r) => r.edit_any === 1);
+    if (moved && privilegedExclusive) throw new DomainError('forbidden', 'only the owner can move an agent exclusively bound to a role allowed to edit any item');
     // Non-owner updates (including role changes and moving to another platform) are
     // refused when the agent's current platform is revoked. The owner dashboard may
     // still edit an agent there. Archive/restore stay allowed for ordinary agents on
@@ -357,8 +365,8 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
       const heldIds = new Set(held.map((r) => r.id));
       assertPrivilegedRolesUnchanged(db, actor, heldIds, next);
       const nextIds = new Set(next.map((r) => r.id));
-      if (exclusiveRoles.some(({ role_id: id }) => heldIds.has(id) !== nextIds.has(id))) {
-        throw new DomainError('forbidden', 'only the owner can change an exclusive role assignment');
+      if (privilegedExclusive && exclusiveRoles.some(({ role_id: id }) => heldIds.has(id) !== nextIds.has(id))) {
+        throw new DomainError('forbidden', 'only the owner can change an exclusive role assignment of an agent bound to a role allowed to edit any item');
       }
       // A role the agent already holds may stay while its platform list is unconfirmed; only what is added is checked.
       const added = moved ? next : next.filter((r) => !heldIds.has(r.id));
@@ -406,8 +414,8 @@ export function setAgentArchived(db: DB, actor: Actor, ref: string, archived: bo
       if (roles.length) addWarning({ code: 'privileged_agent', message: `This agent holds coordinator or routing roles: ${roles.map((r) => r.slug).join(', ')}` });
     }
     if (!!a.archived_at === archived) return { ...agentView(db, a), unchanged: true };
-    if (actor.kind !== 'owner' && get(db, 'SELECT 1 FROM role_binding WHERE agent_id = ?', a.id)) {
-      throw new DomainError('forbidden', 'only the owner can archive or restore an exclusively bound agent');
+    if (actor.kind !== 'owner' && exclusiveRolesOf(db, a.id).some((r) => r.edit_any === 1)) {
+      throw new DomainError('forbidden', 'only the owner can archive or restore an agent exclusively bound to a role allowed to edit any item');
     }
     const before = agentSnapshot(db, a);
     // An active sole agent is affected only by archiving it or by restoring another.

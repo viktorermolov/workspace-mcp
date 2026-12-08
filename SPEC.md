@@ -56,7 +56,7 @@ Storage mechanics:
 - Entry tool: `start` (optional role, agent, project). New connections are instructed to call it first. On an empty workspace it explains how to fill.
 - Tools carry annotations (read-only, destructive, idempotent). Pagination and size limits apply to lists and responses.
 
-Shipped tools (26):
+Shipped tools (28):
 
 | Tool | Kind |
 | --- | --- |
@@ -77,6 +77,7 @@ Shipped tools (26):
 | `save_task` | write |
 | `claim_task` | write |
 | `comment_task` | write |
+| `create_review_comment` | write |
 | `reply_review_comment` | write |
 | `archive` | write, idempotent |
 | `versions` | read |
@@ -84,6 +85,7 @@ Shipped tools (26):
 | `rollback_event` | write |
 | `checkpoint` | write |
 | `set_issue_role` | write |
+| `set_repo` | write, idempotent |
 | `changes` | read |
 
 Full schemas and behaviour: [docs/tools.md](docs/tools.md).

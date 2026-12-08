@@ -32,7 +32,7 @@ Task statuses: `open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled
 | `get` | read | One item by id. |
 | `search` | read | Full-text search or a filtered list. |
 | `summary` | read | Exact workspace counts and workload by role and agent. |
-| `save_role` | write | Create or update a role. |
+| `save_role` | write | Create or update a role (after bootstrap: owner or orchestrator only). |
 | `save_agent` | write | Create or update an agent (coordinator / `edit_any` only). |
 | `set_platform_roles` | write | Replace or amend a platform role allow-list (confirmed coordinator or owner). |
 | `set_role_routing` | write | Toggle `routes_tasks` (confirmed coordinator or owner). |
@@ -46,13 +46,15 @@ Task statuses: `open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled
 | `save_task` | write | Create or update a task. |
 | `claim_task` | write | Atomically take an open task. |
 | `comment_task` | write | Add a comment to a task. |
-| `reply_review_comment` | write | Reply to an owner review comment, optionally marking it answered. |
+| `create_review_comment` | write | Leave a review comment for the responsible role (orchestrator or owner). |
+| `reply_review_comment` | write | Reply to a review comment, optionally marking it answered (or, for the orchestrator, resolved or open). |
 | `archive` | write, idempotent | Archive or restore an item. |
 | `versions` | read | Version list, one version, or a line-by-line comparison. |
 | `rollback` | write | Restore an earlier version as a new version. |
 | `rollback_event` | write | Compensate a supported audit event without rewriting history. |
 | `checkpoint` | write | Record what was done, where work stopped, what is next. |
 | `set_issue_role` | write | Set or clear the local role label on a mirrored GitHub issue. |
+| `set_repo` | write, idempotent | Add a mirrored GitHub repository or change its project, default role and assigners (orchestrator or owner). |
 | `changes` | read | The change log, by cursor. |
 
 ### `start`
@@ -127,9 +129,11 @@ The tool is read-only, records no events, and never returns owner attention or c
 
 Input: `id` and `rev` (for updates), `name`, `slug`, `area` (area of responsibility), `instruction`, `setup_notes` (what a new platform must recreate by hand: connectors, wake-up triggers; structured schedules belong in `save_routine`), `links` (array of `{to, type}`; the type is free-form, for example `delegates_to` or `reviews`; replaces all links of the role), `parent` (slug or id of the role this one reports to, or `null` to clear; omitted, the parent is left unchanged), `note` (stored with a new instruction version), `claimed_role`, `idempotency_key`.
 
+**Who may create a role.** While the workspace has no active role marked `edit_any`, any agent may create roles, so a fresh workspace can be filled over MCP. Once the owner marks a role as allowed to edit any item, only the owner and the orchestrator create roles; another agent's create is `forbidden` in every enforcement mode. Updating a role still follows the usual edit rules. `edit_any` itself is not an MCP argument: only the owner grants or removes it, and only the owner archives a role that has it.
+
 `parent` is the canonical reporting line. Only the owner or a role marked `edit_any` may set or clear it, including when creating a role. A role cannot set its own parent. There is no `reports_to` argument for this field: that name is already a declared link type. Existing `reports_to` links are kept and still shown as declared links, but the UI no longer offers that type for new links.
 
-In the owner dashboard, **Roles → Edit** can set an associated project and/or an exclusive named agent. The `project` and `bound_agent` fields take a slug or ID; omit a field to preserve it or set it to `null` to clear it. Agents cannot change bindings. A project association is organizational metadata; it does not change workspace visibility, project rules, or task permissions.
+In the owner dashboard, **Roles → Edit** can set an associated project and/or an exclusive named agent. The `project` and `bound_agent` fields take a slug or ID; omit a field to preserve it or set it to `null` to clear it. Over MCP only the orchestrator may change bindings (a role marked `edit_any` that is on the connection's confirmed list, with a named agent allowed to take it; checked in every enforcement mode, including warning mode). The bindings of a role marked `edit_any` stay owner-only. A project association is organizational metadata; it does not change workspace visibility, project rules, or task permissions.
 
 An exclusive agent still needs the role in its own assignments and on its platform's confirmed role list. OAuth verifies the platform, not the supplied agent name, so exclusive roles can only be taken on a platform the owner has set to run one agent. This is enforced during `start`, on role claims, and in task routing even in warning mode. When the assigned agent is archived, removed from its platform, or no longer the sole agent, the role remains reserved and cannot be used until the owner restores access or clears the binding. Project/agent bindings are portable, but a restored agent must be connected to its platform and authorized again. Clear a binding before permanently deleting its project or agent.
 
@@ -143,19 +147,19 @@ Input: `id` and `rev` (omit `id` to create; both required to update), `name`, `s
 
 `get` with `type: "agent"` also returns `capacity`, `status`, `load_pct`, `open` and `in_progress` using the same rules as `summary` workload.
 
-Only a role marked as allowed to edit any item (the coordinator) may call this, or the owner in the dashboard. The coordinator check applies in warning mode as well as once enforcement is on: the claimed role must be on this connection's confirmed allow-list, and a named agent must be allowed to take it; otherwise the call is refused and nothing is written. Roles must be confirmed for that platform. A coordinator can change `routes_tasks` assignments but cannot add or remove `edit_any` assignments or move an agent holding `edit_any` to another platform. There are no separate `assign_role` or `remove_role` tools.
+Only a role marked as allowed to edit any item (the coordinator) may call this, or the owner in the dashboard. The coordinator check applies in warning mode as well as once enforcement is on: the claimed role must be on this connection's confirmed allow-list, and a named agent must be allowed to take it; otherwise the call is refused and nothing is written. Roles must be confirmed for that platform. A coordinator can change `routes_tasks` assignments but cannot add or remove `edit_any` assignments or move an agent holding `edit_any` to another platform. A coordinator may move an agent exclusively bound to a role (`bound_agent`) and change its exclusive role assignments, unless one of those exclusive roles is marked `edit_any`; then only the owner may. On a platform set to run one agent, moving or archiving that agent changes implicit identity and stays owner-only when the platform has an `edit_any` role (see `save_platform`). There are no separate `assign_role` or `remove_role` tools.
 
 ### `archive_agent`
 
 Input: `id` (agent id or slug), `claimed_role`, `agent`.
 
-Archives the agent: it is hidden from `start` and from routing, and keeps its history and slug. Only a role marked as allowed to edit any item (the coordinator) may call this. The coordinator check applies in warning mode as well as once enforcement is on. Archiving a holder of `edit_any` or `routes_tasks` returns a warning. The caller cannot archive itself; name the acting agent to archive another agent on the same platform. The owner interface has no archive or restore action for agents. Calling it again when the agent is already archived changes nothing.
+Archives the agent: it is hidden from `start` and from routing, and keeps its history and slug. Only a role marked as allowed to edit any item (the coordinator) may call this. The coordinator check applies in warning mode as well as once enforcement is on. Archiving a holder of `edit_any` or `routes_tasks` returns a warning. The caller cannot archive itself; name the acting agent to archive another agent on the same platform. An agent exclusively bound to a role marked `edit_any` is archived and restored only by the owner. The owner can also archive an agent on its page in the dashboard and restore it from the archived list on the Agents screen. Calling it again when the agent is already archived changes nothing.
 
 ### `restore_agent`
 
 Input: `id` (agent id or slug), `claimed_role`, `agent`.
 
-Restores an archived agent so it is visible in `start` and routing again. Only a role marked as allowed to edit any item (the coordinator) may call this. The coordinator check applies in warning mode as well as once enforcement is on. Restoring a holder of `edit_any` or `routes_tasks` returns a warning and does not add roles. The owner interface has no archive or restore action for agents. Calling it again when the agent is not archived changes nothing.
+Restores an archived agent so it is visible in `start` and routing again. Only a role marked as allowed to edit any item (the coordinator) may call this. The coordinator check applies in warning mode as well as once enforcement is on. Restoring a holder of `edit_any` or `routes_tasks` returns a warning and does not add roles. An agent exclusively bound to a role marked `edit_any` is restored only by the owner. Calling it again when the agent is not archived changes nothing.
 
 There is no MCP tool that deletes an agent. Permanent delete stays owner-only in the dashboard.
 
@@ -217,9 +221,15 @@ Input: `id`, `body`, `claimed_role`, `idempotency_key`.
 
 ### `reply_review_comment`
 
-Input: `id`, `body`, `claimed_role` (there is no `role` synonym), optional `status` (`answered` only), optional `rev` or `expected_status` (conflict if they no longer match), `idempotency_key`.
+Input: `id`, `body`, `claimed_role` (there is no `role` synonym), `agent`, optional `status` (`answered`, `resolved` or `open`), optional `rev` or `expected_status` (conflict if they no longer match), `idempotency_key`.
 
-Bots cannot create review comments and cannot resolve them. A comment can also be on a routine as a whole (`target_type: "routine"`, `field: "item"`): it has no version or line range, and the routine's role is responsible for it. The responsible role, a role marked `edit_any`, or the owner may mark a comment `answered`. An owner's reply on an answered comment reopens it. Comments on working rules or other rules sets are answered only by `edit_any` roles; a project's owning role may see and reply to comments on that project's rules, but cannot mark them answered unless it also has `edit_any`.
+Only the owner or the orchestrator may set `resolved` or `open` (reopen); the check applies in every enforcement mode, and a refused attempt is recorded in the log. A comment can also be on a routine as a whole (`target_type: "routine"`, `field: "item"`): it has no version or line range, and the routine's role is responsible for it. The responsible role, a role marked `edit_any`, or the owner may mark a comment `answered`. An owner's reply on an answered comment reopens it; an orchestrator reopens one explicitly with `status: "open"`. Comments on working rules or other rules sets are answered only by `edit_any` roles; a project's owning role may see and reply to comments on that project's rules, but cannot mark them answered unless it also has `edit_any`.
+
+### `create_review_comment`
+
+Input: `target_type` (`rules`, `role`, `project`, `document` or `routine`), `target_id` (the item's id; for rules, the rules set id from `get` with `type: "rules"`), `field` (`rules` → `text`; `role` → `instruction` or `setup_notes`; `project` → `description`; `document` → `body`; `routine` → `item`), `body`, optional `version` (defaults to the current one), optional `line_start` and `line_end` (1-based, inclusive; leave them out to comment on the whole field; a routine comment has none), `claimed_role`, `agent`, `idempotency_key`.
+
+Leaves the same kind of review comment the owner leaves in the dashboard, for the role responsible for the item. Only the owner or the orchestrator may call this: the claimed role must be marked `edit_any` and be on this connection's confirmed list, and a named agent must be allowed to take it. The check applies in every enforcement mode, including warning mode. The comment records the platform, role and agent; the dashboard shows it as `Platform: agent as @role`, not as the owner's.
 
 ### `archive`
 
@@ -263,7 +273,15 @@ Input: either `id` (the mirrored issue id from `get` or `search`) **or** `repo` 
 
 This changes only the local role label on a mirrored issue. Nothing is written to GitHub. The label does not grant or remove any rights.
 
-Allowed: the owner; a role the owner has marked as allowed to edit any item; or a role the owner has allowed to assign issue labels on that repository. The owner sets the default role and the assigner list on the GitHub screen; MCP cannot change those settings, nor the GitHub token, the selected repositories or sync. In warning mode (the default after an upgrade) a caller who is not allowed still succeeds and the response includes a warning; once enforcement is on, the call is `forbidden`. The connection's confirmed allow-list still applies: being an assigner does not bypass it.
+Allowed: the owner; a role the owner has marked as allowed to edit any item; or a role the owner has allowed to assign issue labels on that repository. The owner sets the default role and the assigner list on the GitHub screen, and the orchestrator can set them with `set_repo`; MCP cannot change the GitHub token, the connection, webhooks, sync or remove a repository. In warning mode (the default after an upgrade) a caller who is not allowed still succeeds and the response includes a warning; once enforcement is on, the call is `forbidden`. The connection's confirmed allow-list still applies: being an assigner does not bypass it.
+
+### `set_repo`
+
+Input: `full_name` (`owner/name`), optional `project` (slug or id, or `null` to clear), optional `default_role` (slug or id, or `null` to clear), optional `assigners` (role slugs or ids allowed to set issue role labels on the repository; replaces the list, `[]` clears it), `claimed_role`, `agent`.
+
+Adds a repository to the read-only issue mirror, or changes the settings of one already mirrored. Only the owner or the orchestrator may call this; the check applies in every enforcement mode, including warning mode. The owner must have connected GitHub in the dashboard first (otherwise `invalid`). The call itself makes no request to GitHub: a newly added repository's issues arrive with the next sync, which reads them with the owner's token from the fixed GitHub API address. Nothing is written to GitHub. Returns `id`, `full_name`, `project`, `default_role`, `assigners`, `created_at`, `last_synced_at` and `created`; the token is never returned. Removing a repository, sync, the token, webhooks and connecting or disconnecting GitHub stay owner-only and are not on MCP.
+
+Adding a repository makes its issues readable by every connection of the workspace, as when the owner adds it.
 
 ### `changes`
 

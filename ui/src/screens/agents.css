@@ -76,3 +76,21 @@
 .agent-roster-tabs a:focus-visible { outline-offset: -2px; }
 .agent-roster-platform .badge-ok { color: var(--success-ink); }
 .agent-roster-roles .badge-accent { color: var(--accent-ink); }
+.agent-archived { margin-top: 1rem; display: grid; gap: .5rem; justify-items: start; }
+.agent-archived-list { width: 100%; margin: 0; display: grid; gap: .5rem; }
+.agent-archived-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  min-height: 44px;
+  padding: .6rem .75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+.agent-archived-row > a { min-width: 0; color: var(--text); text-decoration: none; }
+.agent-archived-row > a:hover strong, .agent-archived-row > a:focus-visible strong { text-decoration: underline; }
+.agent-archived-avatar { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+.agent-archived-row .btn { flex: 0 0 auto; }

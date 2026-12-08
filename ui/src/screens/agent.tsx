@@ -238,6 +238,7 @@ export function AgentScreen({ id }: { id: string }) {
   const agent = useData(() => api<AgentOverview>(`/agents/${enc(id)}`), [id]);
   const workload = useWorkload();
   const restore = useAction();
+  const archive = useAction();
   const a = agent.data;
   const missing = !agent.loading && !!agent.error && /agent not found/i.test(agent.error);
   return (
@@ -265,6 +266,7 @@ export function AgentScreen({ id }: { id: string }) {
                 <p class="muted small">This agent is archived, so it cannot take roles. Restore it here, or manage it under <a href="/connections">Platforms</a>.</p>
               </div>}
               {restore.error && <Alert>{restore.error}</Alert>}
+              {archive.error && <Alert>{archive.error}</Alert>}
               <p class="small">
                 {a.platform ? (
                   a.platform.active ? (
@@ -359,6 +361,13 @@ export function AgentScreen({ id }: { id: string }) {
               <AgentActivity events={a.recent} />
               {a.recent_total > a.recent.length && <p class="muted">{a.recent_total - a.recent.length} more changes</p>}
               <p><a href={`/agents/${enc(id)}/activity`}>All agent activity</a></p>
+              {!a.archived && <div class="row">
+                <Button kind="quiet" busy={archive.busy} onClick={() => void archive.run(async () => {
+                  await post(`/agents/${enc(a.id)}/archive`, {});
+                  void agent.reload();
+                  void workload.reload();
+                })}>Archive agent</Button>
+              </div>}
             </div>
           )}
         </Loading>
