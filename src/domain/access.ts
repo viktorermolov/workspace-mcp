@@ -331,16 +331,26 @@ export function soleAgent(db: DB, clientId: string): { id: string; slug: string 
   return agents.length === 1 ? agents[0] : undefined;
 }
 
-/** Changing implicit identity on a privileged platform could widen unnamed access or lock out its coordinator. */
+/**
+ * Changing implicit identity on a privileged platform could widen unnamed access or lock out its coordinator.
+ * A platform with an `edit_any` role on its list stays the owner's. On a platform with an active agent
+ * exclusively bound to a role, a verified orchestrator may change it too (#439), unless a role bound to
+ * an agent of that platform (archived agents and roles included) has `edit_any`: who holds the
+ * orchestrator role is the owner's decision.
+ */
 export function assertMayChangeSoleAgent(db: DB, actor: Actor, clientId: string): void {
-  if (actor.kind !== 'owner' && get(db, `SELECT 1 FROM connection_role cr JOIN role r ON r.id = cr.role_id
+  if (actor.kind === 'owner') return;
+  if (get(db, `SELECT 1 FROM connection_role cr JOIN role r ON r.id = cr.role_id
     WHERE cr.client_id = ? AND r.edit_any = 1`, clientId)) {
     throw new DomainError('forbidden', 'only the owner may change implicit identity on a platform with an edit_any role');
   }
-  if (actor.kind !== 'owner' && get(db, `SELECT 1 FROM role_binding b JOIN agent a ON a.id = b.agent_id
-    WHERE a.client_id = ? AND a.archived_at IS NULL`, clientId)) {
-    throw new DomainError('forbidden', 'only the owner may change implicit identity on a platform with an exclusively bound agent');
+  if (!get(db, `SELECT 1 FROM role_binding b JOIN agent a ON a.id = b.agent_id
+    WHERE a.client_id = ? AND a.archived_at IS NULL`, clientId)) return;
+  if (get(db, `SELECT 1 FROM role_binding b JOIN agent a ON a.id = b.agent_id JOIN role r ON r.id = b.role_id
+    WHERE a.client_id = ? AND r.edit_any = 1`, clientId)) {
+    throw new DomainError('forbidden', 'only the owner may change implicit identity on a platform with an agent exclusively bound to an edit_any role');
   }
+  assertOwnerOrOrchestrator(db, actor, 'only the owner or the orchestrator may change implicit identity on a platform with an exclusively bound agent');
 }
 
 /** Update only public management settings, atomically and with one receipt. */

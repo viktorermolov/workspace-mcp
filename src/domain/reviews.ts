@@ -365,10 +365,10 @@ function statusForbidden(message: string, actor: Actor, db: DB, c: ReviewComment
 }
 
 /** Resolving or reopening is for the owner and a verified orchestrator, in every enforcement mode. */
-function assertMayResolve(db: DB, actor: Actor, c: ReviewCommentRow): void {
+function assertMayResolve(db: DB, actor: Actor, c: ReviewCommentRow, agentRef?: string): void {
   if (actor.kind === 'owner') return;
   try {
-    assertOwnerOrOrchestrator(db, actor, 'only the owner or the orchestrator (a confirmed role allowed to edit any item) can resolve or reopen a review comment');
+    assertOwnerOrOrchestrator(db, actor, 'only the owner or the orchestrator (a confirmed role allowed to edit any item) can resolve or reopen a review comment', agentRef);
   } catch (e) {
     reviewStatusAudit(db, actor, c, 'rejected');
     throw e;
@@ -590,6 +590,8 @@ export function replyReviewComment(
   db: DB,
   actor: Actor,
   input: { id: string; body: string; status?: ReviewStatus; rev?: number; expected_status?: ReviewStatus; idempotency_key?: string },
+  /** The agent the caller named, as passed, so a wrong name fails the orchestrator check even in warning mode. */
+  agentRef?: string,
 ) {
   checkLen('body', input.body, LIMITS.comment);
   if (!input.body?.trim()) throw invalid('reply body must not be empty');
@@ -611,7 +613,7 @@ export function replyReviewComment(
       if (wanted && wanted !== c.status) {
         if (wanted === 'resolved' || wanted === 'open') {
           // Other agents may never resolve or reopen, in either enforcement mode.
-          assertMayResolve(db, actor, c);
+          assertMayResolve(db, actor, c, agentRef);
           status = wanted;
           statusChanged = true;
         } else if (wanted === 'answered') {

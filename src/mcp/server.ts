@@ -295,7 +295,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
       }),
       annotations: WRITE,
     },
-    writeWrap(claimed, ({ claimed_role: _c, ...input }, actor) => saveRole(db, actor, input)),
+    writeWrap(claimed, ({ claimed_role: _c, agent, ...input }, actor) => saveRole(db, actor, input, agent)),
   );
 
   register(
@@ -303,7 +303,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Create or update an agent',
       description:
-        'Create an agent (omit id) or update one (id + rev). Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. slug is optional on create and cannot be changed later. platform must be an approved, non-revoked platform of this workspace; an update is also refused if the agent\'s current platform is revoked. roles is the full list of role slugs or ids and replaces the agent\'s roles; omit it on an update to leave the list unchanged. Roles must be confirmed for the platform. capacity is how many in-progress tasks count as 100% load (default 3 on create; status is active when none are in progress, partially_busy when any are). Only the owner can assign, remove, or move an agent holding edit_any, or move or change the exclusive role assignments of an agent exclusively bound to a role with edit_any. Create requires idempotency_key: a retry with the same key returns the same agent and does not create a duplicate. A role archived after the agent got it may be sent back in roles unchanged; an archived role is never given anew. On create, the slug of an archived agent is refused (restore it with restore_agent), and so is the slug of a deleted agent with recorded history.',
+        'Create an agent (omit id) or update one (id + rev). Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. slug is optional on create and cannot be changed later. platform must be an approved, non-revoked platform of this workspace; an update is also refused if the agent\'s current platform is revoked. roles is the full list of role slugs or ids and replaces the agent\'s roles; omit it on an update to leave the list unchanged. Roles must be confirmed for the platform. capacity is how many in-progress tasks count as 100% load (default 3 on create; status is active when none are in progress, partially_busy when any are). Only the owner can assign, remove, or move an agent holding edit_any, or move or change the exclusive role assignments of an agent exclusively bound to a role with edit_any. On a platform set to run one agent, creating or moving an agent ends sole-agent mode (implicit identity): only the owner may do that when the platform\'s role list has an edit_any role, or when the platform has an active exclusively bound agent and a role bound to an agent of that platform (archived agents and roles included) has edit_any; otherwise the coordinator may. Create requires idempotency_key: a retry with the same key returns the same agent and does not create a duplicate. A role archived after the agent got it may be sent back in roles unchanged; an archived role is never given anew. On create, the slug of an archived agent is refused (restore it with restore_agent), and so is the slug of a deleted agent with recorded history.',
       inputSchema: z.object({
         id: id.optional(),
         rev: rev.optional(),
@@ -329,7 +329,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Archive an agent',
       description:
-        'Archive an agent by id or slug. The agent is hidden from start and routing, and keeps its history and slug. Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. The calling agent cannot archive itself. Only the owner may archive an agent exclusively bound to a role with edit_any. Archiving an agent holding edit_any or routes_tasks returns a warning. There is no MCP tool that deletes an agent; permanent delete stays owner-only in the dashboard.',
+        'Archive an agent by id or slug. The agent is hidden from start and routing, and keeps its history and slug. Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. The calling agent cannot archive itself. Only the owner may archive an agent exclusively bound to a role with edit_any. On a platform set to run one agent, archiving an agent ends sole-agent mode (implicit identity): only the owner may do that when the platform\'s role list has an edit_any role, or when the platform has an active exclusively bound agent and a role bound to an agent of that platform (archived agents and roles included) has edit_any; otherwise the coordinator may. Archiving an agent holding edit_any or routes_tasks returns a warning. There is no MCP tool that deletes an agent; permanent delete stays owner-only in the dashboard.',
       inputSchema: z.object({
         id: id.describe('Agent id or slug.'),
         claimed_role: z.string().max(200).optional().describe('Your own role, for the log. Required on writes once the owner turns on enforcement. Must be a role with edit_any.'),
@@ -348,7 +348,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Restore an archived agent',
       description:
-        'Restore an archived agent by id or slug so it is visible in start and routing again. Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. Only the owner may restore an agent exclusively bound to a role with edit_any. Restoring an agent holding edit_any or routes_tasks returns a warning; it cannot add new roles.',
+        'Restore an archived agent by id or slug so it is visible in start and routing again. Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. Only the owner may restore an agent exclusively bound to a role with edit_any. On a platform set to run one agent, restoring an agent ends sole-agent mode (implicit identity): only the owner may do that when the platform\'s role list has an edit_any role, or when the platform has an active exclusively bound agent and a role bound to an agent of that platform (archived agents and roles included) has edit_any; otherwise the coordinator may. Restoring an agent holding edit_any or routes_tasks returns a warning; it cannot add new roles.',
       inputSchema: z.object({
         id: id.describe('Agent id or slug.'),
         claimed_role: z.string().max(200).optional().describe('Your own role, for the log. Required on writes once the owner turns on enforcement. Must be a role with edit_any.'),
@@ -402,7 +402,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     'save_platform',
     {
       title: 'Manage platform display and sole agent',
-      description: 'Coordinator with confirmed edit_any, or owner only. Change the name or whether unnamed calls are attributed to the single active agent. Only the owner may change implicit identity on platforms with edit_any roles. Never changes authentication or secrets.',
+      description: 'Coordinator with confirmed edit_any, or owner only. Change the name or whether unnamed calls are attributed to the single active agent. Only the owner may change implicit identity (sole_agent, also when an agent is created, moved, archived or restored there) on a platform whose role list has an edit_any role, or with an active exclusively bound agent where a role bound to an agent of that platform (archived agents and roles included) has edit_any. Never changes authentication or secrets.',
       inputSchema: z.object({ id, name: z.string().max(100).optional(), sole_agent: z.boolean().optional(), claimed_role: id.optional(), agent: agentArg }),
       annotations: WRITE_IDEMPOTENT,
     },
@@ -590,7 +590,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
       }),
       annotations: WRITE,
     },
-    writeWrap(claimed, ({ claimed_role: _c, ...input }, actor) => replyReviewComment(db, actor, input)),
+    writeWrap(claimed, ({ claimed_role: _c, agent, ...input }, actor) => replyReviewComment(db, actor, input, agent)),
   );
 
   register(

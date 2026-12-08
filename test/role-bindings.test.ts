@@ -89,9 +89,17 @@ describe('owner-defined role bindings', () => {
       const assigned = await owner.fetch('/api/owner/tasks', { json: { title: 'Wrong recipient', role: 'editor', for_agent: 'ben' } });
       assert.equal(assigned.status, 400);
     }
+    // #439: Editor has no edit_any and Dedicated has no edit_any role, so the verified orchestrator may
+    // change Dedicated's implicit identity by moving Ada or by turning sole-agent mode off; it ends sole mode.
+    const soleOn = () => get<{ sole_agent: number }>(env.svc.db, 'SELECT sole_agent FROM connection WHERE client_id = ?', desk)!.sole_agent === 1;
     const ada = await owner.json<{ id: string; rev: number }>('/api/owner/agents/ada');
-    await assert.rejects(call(secondary, 'save_agent', { id: ada.id, rev: ada.rev, platform: team, claimed_role: 'manager', agent: 'ben' }), denied);
-    await assert.rejects(call(secondary, 'save_platform', { id: desk, sole_agent: false, claimed_role: 'manager', agent: 'ben' }), denied);
+    const moved = await call<{ rev: number }>(secondary, 'save_agent', { id: ada.id, rev: ada.rev, platform: team, claimed_role: 'manager', agent: 'ben' });
+    assert.equal(soleOn(), false);
+    await call(secondary, 'save_agent', { id: ada.id, rev: moved.rev, platform: desk, claimed_role: 'manager', agent: 'ben' });
+    await sole(true);
+    await call(secondary, 'save_platform', { id: desk, sole_agent: false, claimed_role: 'manager', agent: 'ben' });
+    assert.equal(soleOn(), false);
+    await sole(true);
     await assert.rejects(call(secondary, 'set_platform_roles', { platform: desk, remove: ['editor'], claimed_role: 'manager', agent: 'ben' }), denied);
     const additional = await owner.json<{ slug: string }>('/api/owner/agents', { json: { name: 'Rae', platform: desk, roles: ['editor'] } });
     assert.deepEqual(roleCandidateAgents(env.svc.db, role.id), []);
@@ -106,7 +114,7 @@ describe('owner-defined role bindings', () => {
       JSON.parse(e.message).error === 'forbidden' && JSON.parse(e.message).message === message;
     const readAda = () => owner.json<{ id: string; rev: number; archived: boolean; platform: { id: string } | null }>('/api/owner/agents/ada');
     // Both platforms confirm Editor. Turn off implicit identity so the separate
-    // sole-platform protection (owner-only) cannot be what decides these operations.
+    // sole-platform protection cannot be what decides these operations.
     await sole(false);
     let ada = await readAda();
     // Editor, Ada's exclusive role, has no edit_any: a verified orchestrator may manage her.

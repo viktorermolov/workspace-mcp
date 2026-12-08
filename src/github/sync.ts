@@ -135,6 +135,14 @@ export type RepoSettingsInput = { project?: string | null; default_role?: string
 const REPO_SETTINGS_MESSAGE = "only the owner or the orchestrator (a confirmed role allowed to edit any item) can set a repository's project, default role or assigners";
 const REPO_ADD_MESSAGE = 'only the owner or the orchestrator (a confirmed role allowed to edit any item) can add a repository to the issue mirror';
 
+/**
+ * How many mirrored repositories a workspace may have before the orchestrator can no longer add one.
+ * Every mirrored repository is read on each sync with the owner's token, so an agent must not be able
+ * to grow the mirror (and the token's request budget) without bound. The owner may still add more in
+ * the dashboard, as before this cap existed.
+ */
+export const MAX_ORCHESTRATOR_MIRRORED_REPOS = 50;
+
 /** Owner or verified orchestrator: project, default role and assigner list for a mirrored repository. */
 export function updateRepoSettings(db: DB, actor: Actor, repoId: number, input: RepoSettingsInput): void {
   assertOwnerOrOrchestrator(db, actor, REPO_SETTINGS_MESSAGE);
@@ -222,6 +230,12 @@ export function setMirroredRepo(db: DB, actor: Actor, fullName: string, opts: Re
     }
     assertOwnerOrOrchestrator(db, actor, REPO_ADD_MESSAGE);
     if (!get(db, 'SELECT 1 FROM github_config WHERE member_id = ?', actor.memberId)) throw new DomainError('invalid', 'GitHub is not connected');
+    if (actor.kind !== 'owner') {
+      const count = get<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM github_repo WHERE member_id = ?', actor.memberId)!.n;
+      if (count >= MAX_ORCHESTRATOR_MIRRORED_REPOS) {
+        throw new DomainError('limit', `the issue mirror already has ${count} repositories, the most the orchestrator can add (${MAX_ORCHESTRATOR_MIRRORED_REPOS}); only the owner can add more, in the dashboard`);
+      }
+    }
     const projectId = opts.project ? requireProject(db, actor.memberId, opts.project).id : null;
     const defaultRole = roleRef(db, actor.memberId, opts.default_role);
     const defaultId = defaultRole ? defaultRole.id : null;

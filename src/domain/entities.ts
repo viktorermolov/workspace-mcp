@@ -475,9 +475,10 @@ function hasActiveEditAnyRole(db: DB, memberId: string): boolean {
   return !!get(db, 'SELECT 1 FROM role WHERE member_id = ? AND edit_any = 1 AND archived_at IS NULL LIMIT 1', memberId);
 }
 
-export function saveRole(db: DB, actor: Actor, input: SaveRoleInput) {
+/** `agentRef` is the agent the caller named, as passed, so the orchestrator check sees a wrong name even in warning mode. */
+export function saveRole(db: DB, actor: Actor, input: SaveRoleInput, agentRef?: string) {
   const bindingChange = input.project !== undefined || input.bound_agent !== undefined;
-  if (bindingChange) assertOwnerOrOrchestrator(db, actor, ROLE_BINDINGS_MESSAGE);
+  if (bindingChange) assertOwnerOrOrchestrator(db, actor, ROLE_BINDINGS_MESSAGE, agentRef);
   checkLen('name', input.name, LIMITS.title);
   checkLen('area', input.area, LIMITS.shortText);
   checkLen('instruction', input.instruction, LIMITS.instruction);
@@ -488,7 +489,7 @@ export function saveRole(db: DB, actor: Actor, input: SaveRoleInput) {
   }
   return tx(db, () => {
     if (!input.id) {
-      if (actor.kind !== 'owner' && hasActiveEditAnyRole(db, actor.memberId)) assertOwnerOrOrchestrator(db, actor, ROLE_CREATE_MESSAGE);
+      if (actor.kind !== 'owner' && hasActiveEditAnyRole(db, actor.memberId)) assertOwnerOrOrchestrator(db, actor, ROLE_CREATE_MESSAGE, agentRef);
       return idempotent(db, actor.memberId, input.idempotency_key, 'save_role', () => {
         if (!input.name?.trim()) throw invalid('name is required to create a role');
         const slug = input.slug ?? slugify(input.name);

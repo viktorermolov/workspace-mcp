@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { all, get } from '../src/db/db.ts';
-import { slugify } from '../src/domain/core.ts';
+import { saveAgent } from '../src/domain/agents.ts';
+import { DomainError, slugify } from '../src/domain/core.ts';
 import { agentSlugFromName, newAgentSlugClash, roleListChanges } from '../ui/src/agent-form.ts';
 import { call, connectAgent, registerOwner, startService, ToolError, type Browser, type TestEnv } from './helpers/harness.ts';
 
@@ -171,6 +172,13 @@ describe('a deleted or archived agent comes back under its short name (#453)', (
     await assert.rejects(
       call(client, 'save_agent', { name: 'Temp', slug: 'temp', platform, idempotency_key: 'temp-back-2', ...asLead }),
       (e) => err(e).error === 'conflict' && /belonged to a removed agent/.test(err(e).message),
+    );
+    // The domain refuses it too, for a verified coordinator calling saveAgent directly.
+    const memberId = get<{ id: string }>(env.svc.db, 'SELECT id FROM member WHERE is_owner = 1')!.id;
+    const coordinatorActor = { kind: 'agent' as const, memberId, connectionId: platform, role: 'coordinator', agent: 'lead' };
+    assert.throws(
+      () => saveAgent(env.svc.db, coordinatorActor, { name: 'Temp', slug: 'temp', reuse_slug: true, platform, idempotency_key: 'temp-back-3' }),
+      (e) => e instanceof DomainError && e.code === 'forbidden' && /only the owner can give a deleted agent's short name/.test(e.message),
     );
     assert.equal(get(env.svc.db, "SELECT 1 FROM agent WHERE slug = 'temp'"), undefined);
   });
