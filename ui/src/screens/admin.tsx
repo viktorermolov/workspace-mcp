@@ -1,5 +1,6 @@
 import { agentRoleLabel } from '../agent-role-label.ts';
 import { AgentListMeta } from '../agent-list-meta.tsx';
+import { newAgentSlugClash, roleListChanges } from '../agent-form.ts';
 import { useEffect, useState } from 'preact/hooks';
 import { api, del, enc, post, request } from '../api.ts';
 import { formatLogTime, groupLogByDay } from '../log-days.ts';
@@ -120,9 +121,11 @@ export function ConnectionsScreen() {
   const welcome = new URLSearchParams(location.search).has('welcome');
   const me = useMe();
   const list = useData(() => api<ConnectionsPayload>('/connections'));
-  const agents = useData(() => api<{ agents: Agent[] }>('/agents'));
+  const agents = useData(() => api<{ agents: Agent[]; removed_slugs?: string[] }>('/agents'));
   const workload = useWorkload();
   const [diagFor, setDiagFor] = useState<string | null>(null);
+  // Roles ticked in a platform's list but not saved yet, by platform: its agent form says so (#452).
+  const [unsavedRoles, setUnsavedRoles] = useState<Record<string, string[]>>({});
   const [showManual, setShowManual] = useState(false);
   const act = useAction();
   const conns = list.data?.connections ?? [];
@@ -245,8 +248,9 @@ export function ConnectionsScreen() {
                   key={`${c.client_id}:${c.roles_confirmed_at ?? ''}`}
                   connection={c}
                   workspaceRoles={list.data.roles}
-                  busy={act.busy}
-                  run={act.run}
+                  onUnsaved={(names) =>
+                    setUnsavedRoles((cur) => (JSON.stringify(cur[c.client_id] ?? []) === JSON.stringify(names) ? cur : { ...cur, [c.client_id]: names }))
+                  }
                   onSaved={() => {
                     list.reload();
                     agents.reload();
@@ -255,6 +259,9 @@ export function ConnectionsScreen() {
               )}
               {list.data && c.active && (
                 <AgentList workload={workload} connection={c} agents={(agents.data?.agents ?? []).filter((a) => a.platform?.id === c.client_id)} workspaceRoles={list.data.roles}
+                  allAgents={agents.data?.agents ?? []}
+                  removedSlugs={agents.data?.removed_slugs ?? []}
+                  unsavedRoles={unsavedRoles[c.client_id] ?? []}
                   onChanged={() => {
                     agents.reload();
                     list.reload();
@@ -484,7 +491,7 @@ function UnattachedAgents({ agents, platforms, onChanged, workload }: { agents: 
     });
   };
   const remove = (a: Agent) => {
-    if (!confirm(`Remove the agent "${a.name}"? The log keeps what it did.`)) return;
+    if (!confirm(removeAgentQuestion(a))) return;
     act.run(async () => {
       await del(`/agents/${enc(a.id)}`);
       onChanged();
@@ -532,13 +539,41 @@ function UnattachedAgents({ agents, platforms, onChanged, workload }: { agents: 
   );
 }
 
+/** Remove is a permanent delete; the question says so and names the reversible alternative (#453). */
+function removeAgentQuestion(a: Agent): string {
+  return `Delete the agent "${a.name}" permanently? The log keeps what it did under @${a.slug}. To bring it back later instead, archive it on its page.`;
+}
+
 /** The named bots that run on one platform, and the roles each of them may take. */
-function AgentList({ connection, agents, workspaceRoles, onChanged, workload }: { connection: Connection; agents: Agent[]; workspaceRoles: WorkspaceRole[]; onChanged: () => void; workload: ReturnType<typeof useWorkload> }) {
+function AgentList({
+  connection,
+  agents,
+  allAgents,
+  removedSlugs,
+  unsavedRoles,
+  workspaceRoles,
+  onChanged,
+  workload,
+}: {
+  connection: Connection;
+  agents: Agent[];
+  allAgents: Agent[];
+  removedSlugs: string[];
+  unsavedRoles: string[];
+  workspaceRoles: WorkspaceRole[];
+  onChanged: () => void;
+  workload: ReturnType<typeof useWorkload>;
+}) {
   const [editing, setEditing] = useState<string | null>(null);
   const act = useAction();
   const activeAgents = agents.filter((a) => !a.archived);
+  const restore = (a: Agent) =>
+    act.run(async () => {
+      await post(`/agents/${enc(a.id)}/restore`, {});
+      onChanged();
+    });
   const remove = (a: Agent) => {
-    if (!confirm(`Remove the agent "${a.name}"? The log keeps what it did.`)) return;
+    if (!confirm(removeAgentQuestion(a))) return;
     act.run(async () => {
       await del(`/agents/${enc(a.id)}`);
       onChanged();
@@ -574,6 +609,9 @@ function AgentList({ connection, agents, workspaceRoles, onChanged, workload }: 
               <AgentForm
                 connection={connection}
                 agent={a}
+                agents={allAgents}
+                removedSlugs={removedSlugs}
+                unsavedRoles={unsavedRoles}
                 workspaceRoles={workspaceRoles}
                 onDone={() => {
                   setEditing(null);
@@ -596,6 +634,11 @@ function AgentList({ connection, agents, workspaceRoles, onChanged, workload }: 
                     : <span class="muted small">no roles yet</span>}</div>
               </div>
               <div class="row">
+                {a.archived && (
+                  <Button kind="default" onClick={() => restore(a)} busy={act.busy} aria-label={`Restore ${a.name}`}>
+                    Restore
+                  </Button>
+                )}
                 <Button kind="quiet" onClick={() => setEditing(a.id)}>
                   Edit
                 </Button>
@@ -610,6 +653,9 @@ function AgentList({ connection, agents, workspaceRoles, onChanged, workload }: 
       {editing === 'new' ? (
         <AgentForm
           connection={connection}
+          agents={allAgents}
+          removedSlugs={removedSlugs}
+          unsavedRoles={unsavedRoles}
           workspaceRoles={workspaceRoles}
           onDone={() => {
             setEditing(null);
@@ -626,9 +672,28 @@ function AgentList({ connection, agents, workspaceRoles, onChanged, workload }: 
   );
 }
 
-function AgentForm({ connection, agent, workspaceRoles, onDone, onCancel }: { connection: Connection; agent?: Agent; workspaceRoles: WorkspaceRole[]; onDone: () => void; onCancel: () => void }) {
+function AgentForm({
+  connection,
+  agent,
+  agents,
+  removedSlugs,
+  unsavedRoles,
+  workspaceRoles,
+  onDone,
+  onCancel,
+}: {
+  connection: Connection;
+  agent?: Agent;
+  agents: Agent[];
+  removedSlugs: string[];
+  unsavedRoles: string[];
+  workspaceRoles: WorkspaceRole[];
+  onDone: () => void;
+  onCancel: () => void;
+}) {
   const [name, setName] = useState(agent?.name ?? '');
   const [slug, setSlug] = useState('');
+  const [reuseSlug, setReuseSlug] = useState(false);
   const [capacity, setCapacity] = useState(String(agent?.capacity ?? 3));
   // A name with no Latin letters or digits gives nothing to make a slug from, so the owner types one.
   const needsSlug = !agent && name.trim() !== '' && !/[a-z0-9]/i.test(name.normalize('NFKD'));
@@ -637,7 +702,11 @@ function AgentForm({ connection, agent, workspaceRoles, onDone, onCancel }: { co
   // The platform's confirmed list is the ceiling; a role the agent already holds stays visible so it can be removed.
   const onPlatform = new Set(connection.roles_confirmed ? (connection.roles ?? []).map((r) => r.id) : []);
   const held = new Set((agent?.roles ?? []).map((r) => r.id));
-  const offered = workspaceRoles.filter((r) => onPlatform.has(r.id) || held.has(r.id));
+  const offered: { id: string; slug: string; name: string; archived?: boolean }[] = workspaceRoles.filter((r) => onPlatform.has(r.id) || held.has(r.id));
+  // A role archived since the agent got it is not in the workspace list; show it so it can be taken off (#451).
+  for (const r of agent?.roles ?? []) if (r.archived && !offered.some((o) => o.id === r.id)) offered.push({ id: r.id, slug: r.slug, name: r.name, archived: true });
+  // The short name a new agent would get may belong to an archived agent or to a deleted one (#453).
+  const clash = agent ? null : newAgentSlugClash(name, slug, agents, removedSlugs);
   const toggle = (id: string) =>
     setSelected((cur) => {
       const next = new Set(cur);
@@ -649,20 +718,31 @@ function AgentForm({ connection, agent, workspaceRoles, onDone, onCancel }: { co
     e.preventDefault();
     act.run(async () => {
       const capacityValue = Number(capacity);
+      const reuse = clash?.kind === 'removed' && reuseSlug;
       const body = {
         name,
         roles: [...selected],
         capacity: capacityValue,
         ...(agent
           ? { id: agent.id, rev: agent.rev }
-          : { platform: connection.client_id, ...(slug.trim() ? { slug: slug.trim() } : {}) }),
+          : {
+              platform: connection.client_id,
+              ...(reuse ? { slug: clash.slug, reuse_slug: true } : slug.trim() ? { slug: slug.trim() } : {}),
+            }),
       };
       await post('/agents', body);
       onDone();
     });
   };
+  const restoreArchived = (a: Agent) =>
+    act.run(async () => {
+      await post(`/agents/${enc(a.id)}/restore`, {});
+      onDone();
+    });
+  const title = agent ? `Edit agent: ${agent.name}` : `Add an agent on ${connection.name}`;
   return (
-    <form class="agent-form" onSubmit={save}>
+    <form class="agent-form" onSubmit={save} aria-label={title}>
+      <h3 class="agent-form-title">{title}</h3>
       {act.error && <Alert>{act.error}</Alert>}
       <Field label="Agent name">
         <input value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} required maxLength={300} />
@@ -689,6 +769,32 @@ function AgentForm({ connection, agent, workspaceRoles, onDone, onCancel }: { co
           </span>
         </Field>
       )}
+      {clash?.kind === 'archived' && (
+        <div class="form-notice small" role="status">
+          <p>
+            The short name <code>{clash.slug}</code> belongs to the archived agent <strong>{clash.agent.name}</strong>
+            {clash.agent.platform ? ` on ${clash.agent.platform.name}` : ''}. Restore it to bring it back with its short name, roles and history. Adding a new
+            agent instead gives the new one a numbered short name.
+          </p>
+          <Button kind="default" onClick={() => restoreArchived(clash.agent)} busy={act.busy}>
+            Restore {clash.agent.name}
+          </Button>
+        </div>
+      )}
+      {clash?.kind === 'removed' && (
+        <div class="form-notice small">
+          <label class="row">
+            <input type="checkbox" checked={reuseSlug} onChange={(e) => setReuseSlug((e.target as HTMLInputElement).checked)} />{' '}
+            <span>
+              Give it the short name <code>{clash.slug}</code> again
+            </span>
+          </label>
+          <p class="muted">
+            <code>{clash.slug}</code> belonged to an agent that was deleted. Its earlier log entries, checkpoints and claimed tasks are recorded under{' '}
+            <code>{clash.slug}</code> and will show as this agent’s. Otherwise the new agent gets a numbered short name, such as <code>{clash.slug}-2</code>.
+          </p>
+        </div>
+      )}
       <Field label="Capacity">
         <input
           type="number"
@@ -704,12 +810,22 @@ function AgentForm({ connection, agent, workspaceRoles, onDone, onCancel }: { co
       <fieldset>
         <legend>Roles it may take</legend>
         {!onPlatform.size && <p class="small muted">Confirm the roles for this platform first (the list above). An agent can take only roles from that list.</p>}
+        {unsavedRoles.length > 0 && (
+          <p class="small form-notice" role="status">
+            Ticked for this platform above but not saved yet: {unsavedRoles.join(', ')}. Save the platform’s list (“Save and confirm this list”) to offer{' '}
+            {unsavedRoles.length === 1 ? 'it' : 'them'} here.
+          </p>
+        )}
         <ul class="plain">
           {offered.map((r) => (
             <li key={r.id}>
               <label class="row">
                 <input type="checkbox" checked={selected.has(r.id)} onChange={() => toggle(r.id)} /> {r.name} <span class="muted small">@{r.slug}</span>
-                {!onPlatform.has(r.id) && <Badge tone="warn">not confirmed for this platform</Badge>}
+                {r.archived ? (
+                  <Badge tone="warn">archived: grants nothing</Badge>
+                ) : (
+                  !onPlatform.has(r.id) && <Badge tone="warn">not confirmed for this platform</Badge>
+                )}
               </label>
             </li>
           ))}
@@ -717,7 +833,7 @@ function AgentForm({ connection, agent, workspaceRoles, onDone, onCancel }: { co
       </fieldset>
       <div class="row">
         <Button kind="primary" type="submit" busy={act.busy}>
-          {agent ? 'Save agent' : 'Add agent'}
+          {agent ? 'Save changes' : 'Add agent'}
         </Button>
         <Button kind="quiet" type="button" onClick={onCancel}>
           Cancel
@@ -727,22 +843,37 @@ function AgentForm({ connection, agent, workspaceRoles, onDone, onCancel }: { co
   );
 }
 
+/**
+ * The roles a platform may act as. Ticks take effect only when the list is saved, so the list says
+ * plainly what is not saved yet and reports a failed save next to its button (#452).
+ */
 function ConnectionRoleList({
   connection,
   workspaceRoles,
-  busy,
-  run,
+  onUnsaved,
   onSaved,
 }: {
   connection: Connection;
   workspaceRoles: WorkspaceRole[];
-  busy: boolean;
-  run: (fn: () => Promise<void>) => void;
+  onUnsaved: (names: string[]) => void;
   onSaved: () => void;
 }) {
-  const initial = new Set((connection.roles ?? []).map((r) => r.id));
+  const savedIds = (connection.roles ?? []).map((r) => r.id);
   const suggested = new Set((connection.roles ?? []).filter((r) => r.source === 'suggested').map((r) => r.id));
-  const [selected, setSelected] = useState<Set<string>>(initial);
+  const [selected, setSelected] = useState<Set<string>>(new Set(savedIds));
+  const act = useAction();
+  const active = new Set(workspaceRoles.map((r) => r.id));
+  // A role archived after it was put on the list is still on it; show it so it can be taken off.
+  const shown: { id: string; slug: string; name: string; archived?: boolean }[] = [
+    ...workspaceRoles,
+    ...(connection.roles ?? []).filter((r) => !active.has(r.id)).map((r) => ({ id: r.id, slug: r.slug, name: r.name, archived: true })),
+  ];
+  const nameOf = (id: string) => shown.find((r) => r.id === id)?.name ?? id;
+  const changes = roleListChanges(savedIds, selected);
+  const dirty = changes.added.length > 0 || changes.removed.length > 0;
+  const addedNames = changes.added.map(nameOf);
+  const addedKey = addedNames.join('\n');
+  useEffect(() => onUnsaved(addedKey ? addedKey.split('\n') : []), [addedKey]);
   const toggle = (id: string) =>
     setSelected((cur) => {
       const next = new Set(cur);
@@ -751,7 +882,7 @@ function ConnectionRoleList({
       return next;
     });
   const save = () =>
-    run(async () => {
+    act.run(async () => {
       await post(`/connections/${enc(connection.client_id)}/roles`, { roles: [...selected], confirm: true });
       onSaved();
     });
@@ -763,17 +894,29 @@ function ConnectionRoleList({
       </p>
       {!workspaceRoles.length && <p class="small muted">Create a role first, then add it here.</p>}
       <ul class="plain">
-        {workspaceRoles.map((r) => (
+        {shown.map((r) => (
           <li key={r.id}>
             <label class="row">
               <input type="checkbox" checked={selected.has(r.id)} onChange={() => toggle(r.id)} /> {r.name}{' '}
               <span class="muted small">@{r.slug}</span>
+              {r.archived && <Badge tone="warn">archived: grants nothing</Badge>}
               {suggested.has(r.id) && !connection.roles_confirmed && <Badge>from this platform’s history</Badge>}
             </label>
           </li>
         ))}
       </ul>
-      <Button kind="default" onClick={save} busy={busy}>
+      {act.error && <Alert>{act.error}</Alert>}
+      {dirty ? (
+        <p class="small form-notice connection-roles-unsaved" role="status">
+          Not saved yet
+          {addedNames.length ? `: adds ${addedNames.join(', ')}` : ''}
+          {changes.removed.length ? `${addedNames.length ? ';' : ':'} takes off ${changes.removed.map(nameOf).join(', ')}` : ''}. Agents get a role from this
+          list only after you save it.
+        </p>
+      ) : (
+        connection.roles_confirmed && <p class="small muted">Everything ticked here is saved.</p>
+      )}
+      <Button kind={dirty ? 'primary' : 'default'} onClick={save} busy={act.busy} disabled={!dirty && !!connection.roles_confirmed}>
         Save and confirm this list
       </Button>
     </div>

@@ -4,7 +4,7 @@
 
 ## Implemented first fact: agent slug ownership
 
-A per-workspace table remembers agent slugs seen in audit events or checkpoints, including deleted agents. Existing records backfill on upgrade; inserts maintain the fact in the same transaction. A slug that was never used is still reusable after its agent is deleted. Portable exports include the fact table as an additive v1 field, while older exports rebuild the facts from the history they carry. If a future release prunes source history, it must version the format before exporting a fact-only representation so older servers cannot silently lose those protections. This migration does not change any pruning eligibility.
+A per-workspace table remembers agent slugs seen in audit events or checkpoints, including deleted agents. Existing records backfill on upgrade; inserts maintain the fact in the same transaction. A slug that was never used is still reusable after its agent is deleted. A used one is given to a new agent only when the owner asks for it explicitly in the dashboard (`reuse_slug`, #453); the history recorded under it then reads as the new agent's, and the fact row stays. Portable exports include the fact table as an additive v1 field, while older exports rebuild the facts from the history they carry. If a future release prunes source history, it must version the format before exporting a fact-only representation so older servers cannot silently lose those protections. This migration does not change any pruning eligibility.
 
 ## Implemented second fact: task notice routing
 

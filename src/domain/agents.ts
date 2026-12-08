@@ -167,6 +167,11 @@ export interface SaveAgentInput {
   capacity?: number;
   /** Required on create over MCP; optional for the owner in the dashboard. */
   idempotency_key?: string;
+  /**
+   * Owner only, on create with `slug`: give a new agent the slug of a deleted agent whose history is
+   * recorded under it. That history (log, checkpoints, claimed tasks) then reads as the new agent's (#453).
+   */
+  reuse_slug?: boolean;
 }
 
 function ownerOnly(actor: Actor): void {
@@ -208,12 +213,17 @@ function requirePlatform(db: DB, memberId: string, clientId: string, mustBeActiv
   return c;
 }
 
-function resolveRoles(db: DB, memberId: string, refs: string[]): { id: string; slug: string }[] {
+/**
+ * Resolves role refs to active roles. An archived role is accepted only when it is in `keepArchived`:
+ * a role the agent already holds and that was archived since may be sent back unchanged, so an
+ * edit form that resends the agent's roles is not refused because of it (#451). It is never granted anew.
+ */
+function resolveRoles(db: DB, memberId: string, refs: string[], keepArchived: ReadonlySet<string> = new Set()): { id: string; slug: string }[] {
   if (refs.length > MAX_AGENT_ROLES) throw invalid(`at most ${MAX_AGENT_ROLES} roles per agent`);
   const out = new Map<string, { id: string; slug: string }>();
   for (const ref of refs) {
-    const r = roleByRef(db, memberId, String(ref), false);
-    if (!r) throw invalid(`role not found or archived: ${ref}`);
+    const r = roleByRef(db, memberId, String(ref), true);
+    if (!r || (r.archived_at && !keepArchived.has(r.id))) throw invalid(`role not found or archived: ${ref}`);
     out.set(r.id, { id: r.id, slug: r.slug });
   }
   return [...out.values()];
@@ -249,13 +259,23 @@ function setRoles(db: DB, agentId: string, roles: { id: string }[]): void {
 
 /**
  * The log, checkpoints and claims record an agent by its slug, so a slug belongs to one agent for good:
- * it cannot be changed, and the slug of a removed agent that has history is not given to a new one (#141).
+ * it cannot be changed, and the slug of a removed agent that has history is not given to a new one (#141)
+ * unless the owner explicitly gives it back with `reuse_slug` (#453).
  */
 function slugHasHistory(db: DB, memberId: string, slug: string): boolean {
   return !!get(db, 'SELECT 1 FROM agent_slug_history WHERE member_id = ? AND slug = ? LIMIT 1', memberId, slug);
 }
 
 const slugTaken = (db: DB, memberId: string, slug: string) => !!findAgent(db, memberId, slug) || slugHasHistory(db, memberId, slug);
+
+/** Slugs with recorded history whose agent was deleted: the owner can give one back to a new agent (#453). */
+export function removedAgentSlugs(db: DB, memberId: string): string[] {
+  return all<{ slug: string }>(
+    db,
+    'SELECT h.slug FROM agent_slug_history h WHERE h.member_id = ? AND NOT EXISTS (SELECT 1 FROM agent a WHERE a.member_id = h.member_id AND a.slug = h.slug) ORDER BY h.slug',
+    memberId,
+  ).map((r) => r.slug);
+}
 
 /**
  * A slug made from the name; one that is taken gets the next free number. A name with no Latin letters
@@ -284,9 +304,18 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
         if (!input.name?.trim()) throw invalid('name is required to create an agent');
         if (!input.platform) throw invalid('platform is required to create an agent');
         const platform = requirePlatform(db, actor.memberId, input.platform);
+        if (input.reuse_slug && !input.slug) throw invalid('reuse_slug needs slug: the short name of the deleted agent to give back');
+        if (input.reuse_slug && actor.kind !== 'owner') throw new DomainError('forbidden', 'only the owner can give a deleted agent\'s short name to a new agent, in the dashboard');
         const slug = input.slug ?? freeSlug(db, actor.memberId, input.name);
-        if (findAgent(db, actor.memberId, slug)) throw new DomainError('conflict', `an agent with slug "${slug}" already exists`);
-        if (slugHasHistory(db, actor.memberId, slug)) throw new DomainError('conflict', `the slug "${slug}" belonged to a removed agent and its history is recorded under it; choose another slug`);
+        const existing = findAgent(db, actor.memberId, slug);
+        if (existing?.archived_at) {
+          throw new DomainError('conflict', `the archived agent "${existing.name}" has the slug "${slug}"; restore it instead of adding a new one`, { agent_id: existing.id, archived: true });
+        }
+        if (existing) throw new DomainError('conflict', `an agent with slug "${slug}" already exists`);
+        const reused = slugHasHistory(db, actor.memberId, slug);
+        if (reused && !input.reuse_slug) {
+          throw new DomainError('conflict', `the slug "${slug}" belonged to a removed agent and its history is recorded under it; choose another slug, or the owner can give it back with reuse_slug`, { slug, removed: true });
+        }
         const roles = resolveRoles(db, actor.memberId, input.roles ?? []);
         assertPrivilegedRolesUnchanged(db, actor, new Set(), roles);
         assertOnPlatform(db, platform, roles);
@@ -302,6 +331,7 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
           platform: platform.name,
           roles: roles.map((r) => r.slug),
           capacity: capacityOnCreate,
+          ...(reused ? { slug_reused: true } : {}),
           before: { name: null, platform: null, roles: [], capacity: null, state: 'none' },
           after, ...(sideEffects.length ? { platform_side_effects: sideEffects } : {}),
         });
@@ -361,7 +391,8 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
       if (input.roles === undefined) assertOnPlatform(db, platform!, held.filter((r) => !r.archived_at));
     }
     if (input.roles !== undefined) {
-      const next = resolveRoles(db, actor.memberId, input.roles);
+      const heldArchived = new Set(held.filter((r) => r.archived_at).map((r) => r.id));
+      const next = resolveRoles(db, actor.memberId, input.roles, heldArchived);
       const heldIds = new Set(held.map((r) => r.id));
       assertPrivilegedRolesUnchanged(db, actor, heldIds, next);
       const nextIds = new Set(next.map((r) => r.id));
@@ -369,7 +400,8 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
         throw new DomainError('forbidden', 'only the owner can change an exclusive role assignment of an agent bound to a role allowed to edit any item');
       }
       // A role the agent already holds may stay while its platform list is unconfirmed; only what is added is checked.
-      const added = moved ? next : next.filter((r) => !heldIds.has(r.id));
+      // An archived role kept from before is never checked: it grants nothing until it is restored.
+      const added = (moved ? next : next.filter((r) => !heldIds.has(r.id))).filter((r) => !heldArchived.has(r.id));
       if (!platform && added.length) throw invalid(`agent "${a.slug}" has no platform yet: attach it to a platform before giving it roles`);
       if (platform) assertOnPlatform(db, platform, added);
       const heldSorted = held

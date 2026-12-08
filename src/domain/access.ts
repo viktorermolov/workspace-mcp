@@ -630,15 +630,17 @@ export function setPlatformRoles(db: DB, actor: Actor, clientId: string, input: 
     if (input.roles && (input.add || input.remove)) throw invalid('use roles or add/remove, not both');
     if (!input.roles && !input.add && !input.remove && input.confirm === undefined) throw invalid('provide roles, add/remove, or confirm');
     const beforeIds = listConnectionRoles(db, clientId).map((r) => r.id).sort();
-    const resolve = (refs: string[], includeArchived = false) => refs.map((ref) => {
-      const role = roleByRef(db, actor.memberId, ref, includeArchived);
-      if (!role) throw invalid(`role not found or archived: ${ref}`);
+    // An archived role already on the list may be sent back unchanged with a full list: it stays, grants
+    // nothing while archived, and does not block saving the rest of the list (#452). It is never added anew.
+    const resolve = (refs: string[], includeArchived = false, keepArchived: ReadonlySet<string> = new Set()) => refs.map((ref) => {
+      const role = roleByRef(db, actor.memberId, ref, true);
+      if (!role || (role.archived_at && !includeArchived && !keepArchived.has(role.id))) throw invalid(`role not found or archived: ${ref}`);
       return role.id;
     });
     const adds = resolve(input.add ?? []);
     const removes = new Set(resolve(input.remove ?? [], true));
     if (adds.some((id) => removes.has(id))) throw invalid('a role cannot be added and removed together');
-    const ids = [...new Set(input.roles ? resolve(input.roles) : [...beforeIds.filter((id) => !removes.has(id)), ...adds])].sort();
+    const ids = [...new Set(input.roles ? resolve(input.roles, false, new Set(beforeIds)) : [...beforeIds.filter((id) => !removes.has(id)), ...adds])].sort();
     const nextIds = new Set(ids);
     const previousIds = new Set(beforeIds);
     const beforeConfirmed = !!c.roles_confirmed_at;

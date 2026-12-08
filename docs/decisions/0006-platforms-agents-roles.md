@@ -151,3 +151,11 @@ Issue [#439](https://github.com/viktorermolov/workspace-mcp/issues/439). The own
 - `test/mcp.test.ts` counts 28 tools instead of 26.
 - `test/role-bindings.test.ts`: the test that refused an orchestrator binding now binds the orchestrator's role (`edit_any`, still refused) instead of an ordinary one, which the orchestrator may now bind. The test that refused the orchestrator moving, regranting and archiving a bound agent now checks that it may, and that the same operations are refused once one of the agent's exclusive roles has `edit_any`.
 - New: `test/orchestrator-powers.test.ts` (unit) and `e2e/agent-archive.spec.ts` (Playwright).
+
+## Amendment (8 December 2026): archived roles, unsaved platform lists and returning agents
+
+Issues [#451](https://github.com/viktorermolov/workspace-mcp/issues/451), [#452](https://github.com/viktorermolov/workspace-mcp/issues/452) and [#453](https://github.com/viktorermolov/workspace-mcp/issues/453).
+
+- Archiving a role leaves it on the platform lists and agents that had it; it grants nothing while archived. A full role list sent to `save_agent` or `set_platform_roles` may keep such a role, so an edit form that resends what is there is no longer refused. An archived role is still never given anew.
+- On Platforms, a platform's role list says which ticks are not saved yet and shows a failed save next to its button; the agent form names roles ticked above but not saved. The add form and the edit form have their own headings.
+- The #141 rule stands by default: a slug made from a name steps over the slug of a deleted agent with history, and asking for it is refused. The owner may now give it back explicitly (`reuse_slug`, dashboard only). The history recorded under the slug (log entries, checkpoints, claimed tasks) then reads as the new agent's, which is what the owner wants when an agent returns. Coordinators cannot do this over MCP, because it moves history and open claims to another agent. Adding an agent under an archived agent's slug is refused with a pointer to restoring it, and the add form offers **Restore**.

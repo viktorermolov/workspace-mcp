@@ -1292,6 +1292,21 @@ table.diag tr.bad td {
   padding: 0;
   list-style: none;
 }
+/* Something on the Platforms screen that is not in effect yet, or needs a choice (#452, #453). */
+.form-notice {
+  border: 1px solid var(--warn);
+  background: var(--warn-soft);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  margin: 0.5rem 0;
+}
+.form-notice p {
+  margin: 0.25rem 0;
+}
+.agent-form-title {
+  font-size: 1rem;
+  margin: 0.5rem 0;
+}
 
 /* ---------- reading (Markdown) ---------- */
 .read-sticky {
