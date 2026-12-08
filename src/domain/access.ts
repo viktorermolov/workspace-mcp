@@ -105,28 +105,27 @@ export function actorHasEditAny(db: DB, actor: Actor): boolean {
   return !!r && !r.archived_at && r.edit_any === 1;
 }
 
+const MANAGE_AGENTS_MESSAGE = 'only the owner or a role marked as allowed to edit any item can create, change, archive or restore agents';
+
 /**
- * The owner, or a connection whose claimed role has edit_any (the coordinator).
- * In any enforcement mode the claimed role must be on this connection's confirmed
- * list, and a named acting agent (when one is passed) must be allowed to take it.
- * Warn mode must not let a spoofed coordinator claim through.
+ * The owner, or a verified orchestrator: a connection whose claimed role is active and has edit_any,
+ * on an active connection whose confirmed allow-list holds that role, and (when an acting agent is
+ * named, or the role is exclusively bound) an agent allowed to take it. These checks apply in every
+ * enforcement mode: warn mode must not let a spoofed or unconfirmed orchestrator claim through.
+ * `message` is the refusal for a caller that is neither the owner nor claiming an edit_any role.
  */
-export function assertCanManageAgents(db: DB, actor: Actor, agentRef?: string): void {
+export function assertOwnerOrOrchestrator(db: DB, actor: Actor, message: string, agentRef?: string): void {
   if (actor.kind === 'owner') return;
-  if (!actorHasEditAny(db, actor)) {
-    throw new DomainError('forbidden', 'only the owner or a role marked as allowed to edit any item can create, change, archive or restore agents');
-  }
+  if (!actorHasEditAny(db, actor)) throw new DomainError('forbidden', message);
   const role = roleByRef(db, actor.memberId, actor.role!, true);
-  if (!role || role.archived_at || role.edit_any !== 1) {
-    throw new DomainError('forbidden', 'only the owner or a role marked as allowed to edit any item can create, change, archive or restore agents');
-  }
+  if (!role || role.archived_at || role.edit_any !== 1) throw new DomainError('forbidden', message);
   const active = actor.connectionId && get(db, 'SELECT 1 FROM connection WHERE client_id = ? AND member_id = ? AND revoked_at IS NULL AND merged_into_client_id IS NULL', actor.connectionId, actor.memberId);
   if (!actor.connectionId || !active || !isRoleAllowedForConnection(db, actor.connectionId, role.id)) {
     const confirmed = actor.connectionId ? get(db, 'SELECT 1 FROM connection WHERE client_id = ? AND roles_confirmed_at IS NOT NULL', actor.connectionId) : undefined;
-    const message = confirmed
+    const refusal = confirmed
       ? `role "${role.slug}" is not on this connection's confirmed allow-list`
       : `role "${role.slug}" is not on a confirmed allow-list for this connection (a suggested list, if any, has no effect until the owner confirms it)`;
-    throw new DomainError('forbidden', message);
+    throw new DomainError('forbidden', refusal);
   }
   const ref = (agentRef ?? actor.agent)?.trim();
   if (!ref) {
@@ -150,6 +149,16 @@ export function assertCanManageAgents(db: DB, actor: Actor, agentRef?: string): 
       `agent "${a.slug}" may not take the role "${role.slug}"; the owner sets an agent's roles, within the roles confirmed for its platform, on the Platforms screen`,
     );
   }
+}
+
+/**
+ * The owner, or a connection whose claimed role has edit_any (the coordinator).
+ * In any enforcement mode the claimed role must be on this connection's confirmed
+ * list, and a named acting agent (when one is passed) must be allowed to take it.
+ * Warn mode must not let a spoofed coordinator claim through.
+ */
+export function assertCanManageAgents(db: DB, actor: Actor, agentRef?: string): void {
+  assertOwnerOrOrchestrator(db, actor, MANAGE_AGENTS_MESSAGE, agentRef);
 }
 
 /** A role the owner marked as a coordinator: it may address any task to an agent (for_agent), and nothing more. */
@@ -322,16 +331,26 @@ export function soleAgent(db: DB, clientId: string): { id: string; slug: string 
   return agents.length === 1 ? agents[0] : undefined;
 }
 
-/** Changing implicit identity on a privileged platform could widen unnamed access or lock out its coordinator. */
+/**
+ * Changing implicit identity on a privileged platform could widen unnamed access or lock out its coordinator.
+ * A platform with an `edit_any` role on its list stays the owner's. On a platform with an active agent
+ * exclusively bound to a role, a verified orchestrator may change it too (#439), unless a role bound to
+ * an agent of that platform (archived agents and roles included) has `edit_any`: who holds the
+ * orchestrator role is the owner's decision.
+ */
 export function assertMayChangeSoleAgent(db: DB, actor: Actor, clientId: string): void {
-  if (actor.kind !== 'owner' && get(db, `SELECT 1 FROM connection_role cr JOIN role r ON r.id = cr.role_id
+  if (actor.kind === 'owner') return;
+  if (get(db, `SELECT 1 FROM connection_role cr JOIN role r ON r.id = cr.role_id
     WHERE cr.client_id = ? AND r.edit_any = 1`, clientId)) {
     throw new DomainError('forbidden', 'only the owner may change implicit identity on a platform with an edit_any role');
   }
-  if (actor.kind !== 'owner' && get(db, `SELECT 1 FROM role_binding b JOIN agent a ON a.id = b.agent_id
-    WHERE a.client_id = ? AND a.archived_at IS NULL`, clientId)) {
-    throw new DomainError('forbidden', 'only the owner may change implicit identity on a platform with an exclusively bound agent');
+  if (!get(db, `SELECT 1 FROM role_binding b JOIN agent a ON a.id = b.agent_id
+    WHERE a.client_id = ? AND a.archived_at IS NULL`, clientId)) return;
+  if (get(db, `SELECT 1 FROM role_binding b JOIN agent a ON a.id = b.agent_id JOIN role r ON r.id = b.role_id
+    WHERE a.client_id = ? AND r.edit_any = 1`, clientId)) {
+    throw new DomainError('forbidden', 'only the owner may change implicit identity on a platform with an agent exclusively bound to an edit_any role');
   }
+  assertOwnerOrOrchestrator(db, actor, 'only the owner or the orchestrator may change implicit identity on a platform with an exclusively bound agent');
 }
 
 /** Update only public management settings, atomically and with one receipt. */
@@ -621,15 +640,17 @@ export function setPlatformRoles(db: DB, actor: Actor, clientId: string, input: 
     if (input.roles && (input.add || input.remove)) throw invalid('use roles or add/remove, not both');
     if (!input.roles && !input.add && !input.remove && input.confirm === undefined) throw invalid('provide roles, add/remove, or confirm');
     const beforeIds = listConnectionRoles(db, clientId).map((r) => r.id).sort();
-    const resolve = (refs: string[], includeArchived = false) => refs.map((ref) => {
-      const role = roleByRef(db, actor.memberId, ref, includeArchived);
-      if (!role) throw invalid(`role not found or archived: ${ref}`);
+    // An archived role already on the list may be sent back unchanged with a full list: it stays, grants
+    // nothing while archived, and does not block saving the rest of the list (#452). It is never added anew.
+    const resolve = (refs: string[], includeArchived = false, keepArchived: ReadonlySet<string> = new Set()) => refs.map((ref) => {
+      const role = roleByRef(db, actor.memberId, ref, true);
+      if (!role || (role.archived_at && !includeArchived && !keepArchived.has(role.id))) throw invalid(`role not found or archived: ${ref}`);
       return role.id;
     });
     const adds = resolve(input.add ?? []);
     const removes = new Set(resolve(input.remove ?? [], true));
     if (adds.some((id) => removes.has(id))) throw invalid('a role cannot be added and removed together');
-    const ids = [...new Set(input.roles ? resolve(input.roles) : [...beforeIds.filter((id) => !removes.has(id)), ...adds])].sort();
+    const ids = [...new Set(input.roles ? resolve(input.roles, false, new Set(beforeIds)) : [...beforeIds.filter((id) => !removes.has(id)), ...adds])].sort();
     const nextIds = new Set(ids);
     const previousIds = new Set(beforeIds);
     const beforeConfirmed = !!c.roles_confirmed_at;

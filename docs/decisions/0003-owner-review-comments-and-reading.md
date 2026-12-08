@@ -63,3 +63,7 @@ Optimistic concurrency (`rev` or the expected status) on a status change by the 
 ## Why
 
 Splitting reading from comments lets the owner start reading rendered Markdown without waiting for a migration, and keeps the migration in one place. An in-house parser with an allow-list, a linear-time bound and a check against HTML insertion APIs is the only way to render Markdown in this interface without weakening the existing rule that stored text is data, not HTML. The re-anchoring budget is capped so a write that also remaps comments cannot hold the database lock for long; when the budget is exceeded, comments become `outdated` rather than blocking the save. Closing stays with the owner so a bot cannot dismiss a remark; `edit_any` answers rules comments because no rules set has an owning role.
+
+## Amendment (8 December 2026)
+
+Issue [#439](https://github.com/viktorermolov/workspace-mcp/issues/439) changes item 1 of the decision. The orchestrator (a role with `edit_any`, confirmed on its platform, checked in every enforcement mode) may now create review comments (`create_review_comment`) and resolve or reopen them (`reply_review_comment` with `status` `resolved` or `open`). Other bots still cannot close a comment, so other responsible roles still cannot dismiss a remark about their own work; the orchestrator can, including one about its own work. See the 8 December 2026 amendment to [ADR 0006](0006-platforms-agents-roles.md).

@@ -11,7 +11,7 @@ import { setConnectionRoles, setEnforcement, setRoleEditAny, setRoleRoutesTasks,
 import { DomainError, getVersion, LIMITS, recordEvent, type Actor, type VersionedType } from '../domain/core.ts';
 import { listRules, memberByUser, purge, saveDocument, saveProject, saveRole, setArchived, updateRules, type ArchivableType } from '../domain/entities.ts';
 import { listOwnerRoutines, requireRoutine, routineView, saveRoutine } from '../domain/routines.ts';
-import { agentOverview, agentSummaries, deleteAgent, listAgents, saveAgent, setAgentArchived } from '../domain/agents.ts';
+import { agentOverview, agentSummaries, deleteAgent, listAgents, removedAgentSlugs, saveAgent, setAgentArchived } from '../domain/agents.ts';
 import { claimTask, commentTask, saveTask } from '../domain/tasks.ts';
 import { compareVersions, rollback, versionedId, versionHistory } from '../domain/versions.ts';
 import { createReviewComment, getReviewComment, listReviewComments, listSetupNotesHistory, replyReviewComment, reviewCounts, setReviewCommentStatus, type ReviewStatus } from '../domain/reviews.ts';
@@ -435,7 +435,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.post('/routines', async (c) => c.json(saveRoutine(db, actor(c), await body(c))));
   // Agents: named bots on a platform with the roles they may take (these routes use the owner session).
   api.get('/workload', (c) => c.json(ownerWorkload(db, actor(c).memberId)));
-  api.get('/agents', (c) => c.json({ agents: listAgents(db, actor(c).memberId) }));
+  api.get('/agents', (c) => c.json({ agents: listAgents(db, actor(c).memberId), removed_slugs: removedAgentSlugs(db, actor(c).memberId) }));
   api.get('/agents/:id', (c) => {
     const memberId = actor(c).memberId;
     const data = agentOverview(db, memberId, c.req.param('id'));
@@ -444,6 +444,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.get('/agents/:id/tasks', (c) => c.json(agentTaskPage(db, actor(c).memberId, c.req.param('id'), c.req.query('kind') === 'taken', pageOffset(c))));
   api.get('/agents/:id/activity', (c) => c.json(agentActivityPage(db, actor(c).memberId, c.req.param('id'), pageOffset(c))));
   api.post('/agents', async (c) => c.json(saveAgent(db, actor(c), await body(c))));
+  api.post('/agents/:id/archive', (c) => c.json(setAgentArchived(db, actor(c), c.req.param('id'), true)));
   api.post('/agents/:id/restore', (c) => c.json(setAgentArchived(db, actor(c), c.req.param('id'), false)));
   api.delete('/agents/:id', (c) => c.json(deleteAgent(db, actor(c), c.req.param('id'))));
   api.post('/tasks/:id/claim', async (c) => c.json(claimTask(db, actor(c), { id: c.req.param('id'), role: (await body<{ role?: string }>(c).catch(() => ({}) as { role?: string })).role })));

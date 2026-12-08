@@ -1,6 +1,7 @@
-import { api, enc } from '../api.ts';
+import { useState } from 'preact/hooks';
+import { api, enc, post } from '../api.ts';
 import { useLocation } from '../router.ts';
-import { Badge, Empty, Loading, Page, useData } from '../ui.tsx';
+import { Alert, Badge, Button, Empty, Loading, Page, useAction, useData } from '../ui.tsx';
 import { RolesList } from './content.tsx';
 import { useWorkload, WorkloadCounts } from './workload.tsx';
 import './agents.css';
@@ -19,16 +20,45 @@ function initials(name: string): string {
   return name.trim().split(/\s+/).slice(0, 2).map((word) => Array.from(word)[0]).join('').toLocaleUpperCase();
 }
 
+/** Archived agents, hidden until asked for. Each can be restored here or from its own page. */
+function ArchivedAgents({ agents, onRestored }: { agents: AgentItem[]; onRestored: () => void }) {
+  const [shown, setShown] = useState(false);
+  const act = useAction();
+  if (!agents.length) return null;
+  const restore = (agent: AgentItem) => void act.run(() => post(`/agents/${enc(agent.id)}/restore`, {})).then((r) => r && onRestored());
+  return <section class="agent-archived" aria-label="Archived agents">
+    <Button kind="quiet" aria-expanded={shown} onClick={() => setShown(!shown)}>
+      {shown ? 'Hide archived' : 'Show archived'} ({agents.length})
+    </Button>
+    {act.error && <Alert>{act.error}</Alert>}
+    {shown && <ul class="plain agent-archived-list" aria-label="Archived agents list">
+      {agents.map((agent) => <li key={agent.id} class="agent-archived-row">
+        <a href={`/agents/${enc(agent.slug)}`} class="agent-roster-identity">
+          <span class="agent-roster-avatar agent-archived-avatar" aria-hidden="true">{initials(agent.name)}</span>
+          <span><strong>{agent.name}</strong><small class="muted">@{agent.slug} · {agent.platform?.name ?? 'No platform'}</small></span>
+        </a>
+        <Button busy={act.busy} onClick={() => restore(agent)} aria-label={`Restore ${agent.name}`}>Restore</Button>
+      </li>)}
+    </ul>}
+  </section>;
+}
+
 export function AgentsAndRolesScreen() {
   const { path, query } = useLocation();
   const rolesTab = path === '/roles' || query.get('tab') === 'roles';
   const agents = useData(() => api<{ agents: AgentItem[] }>('/agents'));
   const roles = useData(() => api<{ roles: unknown[] }>('/choices'));
   const workload = useWorkload();
+  const active = agents.data?.agents.filter((a) => !a.archived) ?? [];
+  const archived = agents.data?.agents.filter((a) => a.archived) ?? [];
+  const restored = () => {
+    void agents.reload();
+    void workload.reload();
+  };
   return <Page title="Agents & roles" header="roles" actions={rolesTab ? <a class="btn btn-primary" href="/roles/new">New role</a> : undefined}>
     <nav class="segmented agent-roster-tabs" aria-label="Roster view">
       <a href="/agents" class={rolesTab ? undefined : 'on'} aria-current={rolesTab ? undefined : 'page'}>
-        Agents{agents.data && <span class="agent-roster-count">{agents.data.agents.length}</span>}
+        Agents{agents.data && <span class="agent-roster-count">{active.length}</span>}
       </a>
       <a href="/agents?tab=roles" class={rolesTab ? 'on' : undefined} aria-current={rolesTab ? 'page' : undefined}>
         Roles{roles.data && <span class="agent-roster-count">{roles.data.roles.length}</span>}
@@ -37,11 +67,11 @@ export function AgentsAndRolesScreen() {
     {rolesTab ? <RolesList workload={workload} /> : <Loading loading={agents.loading} error={agents.error}>
       {agents.data && (!agents.data.agents.length ? <Empty>
         No agents yet. They appear once a platform is connected; connect one under <a href="/connections">Platforms</a>.
-      </Empty> :
-        <div class="agent-roster">
+      </Empty> : <>
+        {!active.length ? <Empty>All agents are archived. Restore one below.</Empty> : <div class="agent-roster">
           <div class="agent-roster-columns" aria-hidden="true"><span>Agent</span><span>Roles</span><span>Workload</span><span>Platform</span></div>
           <ul class="plain agent-roster-list" aria-label="Agents">
-            {agents.data.agents.map((agent) => (
+            {active.map((agent) => (
               <li key={agent.id}>
                 <a class="agent-roster-row" href={`/agents/${enc(agent.slug)}`}>
                   <span class="agent-roster-identity">
@@ -65,8 +95,9 @@ export function AgentsAndRolesScreen() {
               </li>
             ))}
           </ul>
-        </div>
-      )}
+        </div>}
+        <ArchivedAgents agents={archived} onRestored={restored} />
+      </>)}
     </Loading>}
   </Page>;
 }

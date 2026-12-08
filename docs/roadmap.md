@@ -8,7 +8,7 @@ This file says what comes next. What has shipped is in [CHANGELOG.md](../CHANGEL
 
 | Step | What changes | Issue |
 |---|---|---|
-| 1 | Server: the orchestrator role (`edit_any`) can do what the owner can, except granting or removing the orchestrator role, enforcement mode, and what [AGENTS.md](../AGENTS.md) keeps out of MCP. Only the owner and the orchestrator create roles. | part of #439 (closed by step 9) |
+| 1 | Server: the orchestrator role (`edit_any`) can do what the owner can, except granting or removing the orchestrator role, enforcement mode, and what [AGENTS.md](../AGENTS.md) keeps out of MCP. Only the owner and the orchestrator create roles. Archived agents can be restored from the dashboard. Fixes to editing agents and platform role lists. | #439, #451, #452, #453 |
 
 Strict role checks (enforce mode) are switched on by the owner after this roadmap is done; until then the default stays `warn`.
 
@@ -23,7 +23,7 @@ Strict role checks (enforce mode) are switched on by the owner after this roadma
 | 6 | Tasks: one list with plain filters, no Kanban or Dependencies views, one task page with its conversation. | #368 |
 | 7 | Server: project stage, live and next version. | part of #441 (closed by step 8) |
 | 8 | Projects: portfolio list with stage, version and progress; project page. | #355, #441 |
-| 9 | Team: agents by platform, archived agents with Restore, roles; Team map removed. | #439 |
+| 9 | Team: agents by platform, archived agents with Restore, roles; Team map removed. | part of #440 |
 | 10 | Home. | #448 |
 | 11 | Requests between agents. | #444 |
 | 12 | Documents and role documentation, with sync status. | #443 |

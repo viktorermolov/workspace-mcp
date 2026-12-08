@@ -8,6 +8,7 @@ import { navigate } from '../router.ts';
 import { Alert, ArchiveControls, Badge, Button, Card, Diff, Empty, Field, label, Loading, Page, STATUS_TONE, Time, useAction, useData, type DiffLine } from '../ui.tsx';
 
 import { useWorkload, WorkloadCounts } from './workload.tsx';
+import { reviewAuthorLabel, type ReviewAuthor } from './reviews.tsx';
 
 type VType = 'rules' | 'role' | 'project' | 'document';
 const histHref = (type: VType, id?: string) => `/history/${type}${id ? `/${enc(id)}` : ''}`;
@@ -116,11 +117,12 @@ interface RoutineComment {
   id: string;
   body: string;
   status: string;
+  author: ReviewAuthor;
   created_at: string;
-  replies?: { id: string; body: string; author: { owner: boolean; connection: string | null; role: string | null }; created_at: string }[];
+  replies?: { id: string; body: string; author: ReviewAuthor; created_at: string }[];
 }
 
-/** One routine with the owner's comments on it and a box to add one. */
+/** One routine with the review comments on it (the owner's or the orchestrator's) and a box to add one. */
 export function RoutineItem({ routine, link = true }: { routine: Omit<NonNullable<RoleOverview['routines']>[number], 'last_run'>; link?: boolean }) {
   const comments = useData(() => api<{ comments: RoutineComment[] }>(`/reviews?target_type=routine&target_id=${enc(routine.id)}&status=all`), [routine.id]);
   const [open, setOpen] = useState(false);
@@ -160,13 +162,13 @@ export function RoutineItem({ routine, link = true }: { routine: Omit<NonNullabl
       {shown.map((c) => (
         <div key={c.id} class="routine-comment">
           <div class="small muted">
-            You · <Time at={c.created_at} /> · {c.status}
+            {reviewAuthorLabel(c.author, 'You')} · <Time at={c.created_at} /> · {c.status}
           </div>
           <Markdown text={c.body} />
           {(c.replies ?? []).map((r) => (
             <div key={r.id} class="routine-reply">
               <div class="small muted">
-                {r.author.owner ? 'You' : `${r.author.connection ?? 'agent'}${r.author.role ? ` as @${r.author.role}` : ''}`} · <Time at={r.created_at} />
+                {reviewAuthorLabel(r.author, 'You')} · <Time at={r.created_at} />
               </div>
               <Markdown text={r.body} />
             </div>

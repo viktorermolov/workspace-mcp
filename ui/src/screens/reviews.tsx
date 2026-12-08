@@ -24,6 +24,7 @@ export interface ReviewAuthor {
   kind: string;
   connection: string | null;
   role: string | null;
+  agent?: string;
   owner?: boolean;
 }
 
@@ -59,11 +60,15 @@ export interface ReviewComment {
   replies?: ReviewReply[];
 }
 
-function who(a: ReviewAuthor) {
-  if (a.owner || a.kind === 'owner') return 'you';
+/** Who wrote a review comment or reply: the owner ("you"), or the platform, agent and role of an agent. */
+export function reviewAuthorLabel(a: ReviewAuthor, you = 'you') {
+  if (a.owner || a.kind === 'owner') return you;
   const role = a.role ? `@${a.role}` : '';
-  return a.connection ? `${a.connection}${role ? ` as ${role}` : ''}` : role || a.kind;
+  const source = a.connection ? `${a.connection}${a.agent ? `: ${a.agent}` : ''}` : a.agent ?? '';
+  return source ? `${source}${role ? ` as ${role}` : ''}` : role || a.kind;
 }
+
+const who = (a: ReviewAuthor) => reviewAuthorLabel(a);
 
 export function readHref(type: ReviewComment['target_type'], id: string, version?: number | null): string {
   if (type === 'routine') return `/routines/${enc(id)}`;

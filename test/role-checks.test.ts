@@ -76,6 +76,7 @@ describe('role checks on writes', () => {
         [27, 'task-short-number-reviewer-owner'],
         [28, 'routine-run-fields'],
         [29, 'agent-capacity'],
+        [30, 'review-comment-agent'],
       ],
     );
   });

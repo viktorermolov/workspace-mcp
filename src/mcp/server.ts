@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import type { DB } from '../db/db.ts';
-import { assertStartRole, attachWarnings, resolveAgentActor, resolveNamedAgent, runWithWarnings, savePlatform, setPlatformRoles, setRoleRoutesTasks } from '../domain/access.ts';
+import { assertOwnerOrOrchestrator, assertStartRole, attachWarnings, resolveAgentActor, resolveNamedAgent, runWithWarnings, savePlatform, setPlatformRoles, setRoleRoutesTasks } from '../domain/access.ts';
 import { DomainError, getVersion, LIMITS, MAX_RESPONSE_CHARS, type Actor } from '../domain/core.ts';
 import { assertCanManageAgents, saveAgent, setAgentArchived } from '../domain/agents.ts';
 import { assertCanReadPlatform, canReadPlatform, registryAgent, registryPlatform } from '../domain/agent-registry.ts';
@@ -10,9 +10,9 @@ import { ROUTINE_STATUSES, saveRoutine } from '../domain/routines.ts';
 import { claimTask, commentTask, PRIORITIES, saveTask, TASK_STATUSES, writeCheckpoint } from '../domain/tasks.ts';
 import { rollbackAuditEntry } from '../domain/audit-rollback.ts';
 import { compareVersions, rollback, versionedId, versionHistory } from '../domain/versions.ts';
-import { listSetupNotesHistory, replyReviewComment, SETUP_NOTES_HISTORY_LIMIT } from '../domain/reviews.ts';
+import { createReviewComment, listSetupNotesHistory, replyReviewComment, REVIEW_FIELDS, SETUP_NOTES_HISTORY_LIMIT, TARGET_TYPES } from '../domain/reviews.ts';
 import { changes, ENTITY_TYPES, getEntity, search, SEARCH_TYPES, startView } from '../domain/views.ts';
-import { setMirroredIssueRole } from '../github/sync.ts';
+import { mirroredRepoView, setMirroredIssueRole, setMirroredRepo } from '../github/sync.ts';
 import { workspaceSummary } from './summary.ts';
 
 export const SERVER_NAME = 'workspace-mcp';
@@ -276,7 +276,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     'save_role',
     {
       title: 'Create or update a role',
-      description: 'Create a role (omit id) or update one (id + rev). The instruction is versioned. links replace all links of the role. parent is the reporting line (slug or id, or null to clear); only the owner or an edit_any role may set it. Existing reports_to links are unrelated and stay as declared links.',
+      description: 'Create a role (omit id) or update one (id + rev). The instruction is versioned. links replace all links of the role. parent is the reporting line (slug or id, or null to clear); only the owner or an edit_any role may set it. Existing reports_to links are unrelated and stay as declared links. Creating a role: any agent may while the workspace has no active role allowed to edit any item; after that only the owner or the orchestrator (a role with edit_any on this connection\'s confirmed list, in any enforcement mode) may. project and bound_agent are set only by the owner or the orchestrator, and on a role with edit_any only by the owner.',
       inputSchema: z.object({
         id: id.optional(),
         rev: rev.optional(),
@@ -287,15 +287,15 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         setup_notes: z.string().max(LIMITS.text).optional().describe('What a new platform must recreate by hand: connectors, wake-up triggers. Structured schedules belong in save_routine.'),
         links: z.array(z.object({ to: id, type: z.string().min(1).max(100) })).max(50).optional(),
         parent: z.string().max(200).nullable().optional().describe('Role this one reports to (slug or id). null clears it. Only the owner or a role marked edit_any may set this, including on create. There is no reports_to synonym.'),
-        project: z.string().max(200).nullable().optional().describe('Associated project slug or id. Metadata, not a workspace access restriction. null clears it; only the owner may set it.'),
-        bound_agent: z.string().max(200).nullable().optional().describe('Exclusive named agent slug or id; requires its confirmed single-agent platform. null clears it; only the owner may set it.'),
+        project: z.string().max(200).nullable().optional().describe('Associated project slug or id. Metadata, not a workspace access restriction. null clears it; only the owner or the orchestrator may set it (on a role with edit_any, only the owner).'),
+        bound_agent: z.string().max(200).nullable().optional().describe('Exclusive named agent slug or id; requires its confirmed single-agent platform. null clears it; only the owner or the orchestrator may set it (on a role with edit_any, only the owner).'),
         note: note.optional(),
         claimed_role: z.string().max(200).optional().describe('Your own role, for the log. Required on writes once the owner turns on enforcement.'), agent: agentArg,
         idempotency_key: idem.optional(),
       }),
       annotations: WRITE,
     },
-    writeWrap(claimed, ({ claimed_role: _c, ...input }, actor) => saveRole(db, actor, input)),
+    writeWrap(claimed, ({ claimed_role: _c, agent, ...input }, actor) => saveRole(db, actor, input, agent)),
   );
 
   register(
@@ -303,7 +303,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Create or update an agent',
       description:
-        'Create an agent (omit id) or update one (id + rev). Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. slug is optional on create and cannot be changed later. platform must be an approved, non-revoked platform of this workspace; an update is also refused if the agent\'s current platform is revoked. roles is the full list of role slugs or ids and replaces the agent\'s roles; omit it on an update to leave the list unchanged. Roles must be confirmed for the platform. capacity is how many in-progress tasks count as 100% load (default 3 on create; status is active when none are in progress, partially_busy when any are). Only the owner can assign, remove, or move an agent holding edit_any. Create requires idempotency_key: a retry with the same key returns the same agent and does not create a duplicate.',
+        'Create an agent (omit id) or update one (id + rev). Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. slug is optional on create and cannot be changed later. platform must be an approved, non-revoked platform of this workspace; an update is also refused if the agent\'s current platform is revoked. roles is the full list of role slugs or ids and replaces the agent\'s roles; omit it on an update to leave the list unchanged. Roles must be confirmed for the platform. capacity is how many in-progress tasks count as 100% load (default 3 on create; status is active when none are in progress, partially_busy when any are). Only the owner can assign, remove, or move an agent holding edit_any, or move or change the exclusive role assignments of an agent exclusively bound to a role with edit_any. On a platform set to run one agent, creating or moving an agent ends sole-agent mode (implicit identity): only the owner may do that when the platform\'s role list has an edit_any role, or when the platform has an active exclusively bound agent and a role bound to an agent of that platform (archived agents and roles included) has edit_any; otherwise the coordinator may. Create requires idempotency_key: a retry with the same key returns the same agent and does not create a duplicate. A role archived after the agent got it may be sent back in roles unchanged; an archived role is never given anew. On create, the slug of an archived agent is refused (restore it with restore_agent), and so is the slug of a deleted agent with recorded history.',
       inputSchema: z.object({
         id: id.optional(),
         rev: rev.optional(),
@@ -329,7 +329,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Archive an agent',
       description:
-        'Archive an agent by id or slug. The agent is hidden from start and routing, and keeps its history and slug. Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. The calling agent cannot archive itself. Archiving an agent holding edit_any or routes_tasks returns a warning. There is no MCP tool that deletes an agent; permanent delete stays owner-only in the dashboard.',
+        'Archive an agent by id or slug. The agent is hidden from start and routing, and keeps its history and slug. Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. The calling agent cannot archive itself. Only the owner may archive an agent exclusively bound to a role with edit_any. On a platform set to run one agent, archiving an agent ends sole-agent mode (implicit identity): only the owner may do that when the platform\'s role list has an edit_any role, or when the platform has an active exclusively bound agent and a role bound to an agent of that platform (archived agents and roles included) has edit_any; otherwise the coordinator may. Archiving an agent holding edit_any or routes_tasks returns a warning. There is no MCP tool that deletes an agent; permanent delete stays owner-only in the dashboard.',
       inputSchema: z.object({
         id: id.describe('Agent id or slug.'),
         claimed_role: z.string().max(200).optional().describe('Your own role, for the log. Required on writes once the owner turns on enforcement. Must be a role with edit_any.'),
@@ -348,7 +348,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Restore an archived agent',
       description:
-        'Restore an archived agent by id or slug so it is visible in start and routing again. Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. Restoring an agent holding edit_any or routes_tasks returns a warning; it cannot add new roles.',
+        'Restore an archived agent by id or slug so it is visible in start and routing again. Only a role marked as allowed to edit any item (the coordinator), or the owner, may call this. The claimed role must be on this connection\'s confirmed list, and a named agent must be allowed to take it, in any enforcement mode including warning mode. Only the owner may restore an agent exclusively bound to a role with edit_any. On a platform set to run one agent, restoring an agent ends sole-agent mode (implicit identity): only the owner may do that when the platform\'s role list has an edit_any role, or when the platform has an active exclusively bound agent and a role bound to an agent of that platform (archived agents and roles included) has edit_any; otherwise the coordinator may. Restoring an agent holding edit_any or routes_tasks returns a warning; it cannot add new roles.',
       inputSchema: z.object({
         id: id.describe('Agent id or slug.'),
         claimed_role: z.string().max(200).optional().describe('Your own role, for the log. Required on writes once the owner turns on enforcement. Must be a role with edit_any.'),
@@ -402,7 +402,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     'save_platform',
     {
       title: 'Manage platform display and sole agent',
-      description: 'Coordinator with confirmed edit_any, or owner only. Change the name or whether unnamed calls are attributed to the single active agent. Only the owner may change implicit identity on platforms with edit_any roles. Never changes authentication or secrets.',
+      description: 'Coordinator with confirmed edit_any, or owner only. Change the name or whether unnamed calls are attributed to the single active agent. Only the owner may change implicit identity (sole_agent, also when an agent is created, moved, archived or restored there) on a platform whose role list has an edit_any role, or with an active exclusively bound agent where a role bound to an agent of that platform (archived agents and roles included) has edit_any. Never changes authentication or secrets.',
       inputSchema: z.object({ id, name: z.string().max(100).optional(), sole_agent: z.boolean().optional(), claimed_role: id.optional(), agent: agentArg }),
       annotations: WRITE_IDEMPOTENT,
     },
@@ -578,11 +578,11 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Reply to a review comment',
       description:
-        'Reply to an owner review comment. You may set status to "answered" when you are the responsible role or a role allowed to edit any item. Only the owner can resolve a comment. Pass claimed_role (not role). Optional rev or expected_status checks for a conflict.',
+        'Reply to a review comment. You may set status to "answered" when you are the responsible role or a role allowed to edit any item. Only the owner or the orchestrator (a role with edit_any on this connection\'s confirmed list, checked in any enforcement mode) can set "resolved" or "open" (reopen). Pass claimed_role (not role). Optional rev or expected_status checks for a conflict.',
       inputSchema: z.object({
         id,
         body: z.string().min(1).max(LIMITS.comment),
-        status: z.enum(['answered']).optional().describe('Mark the comment answered when you are allowed to.'),
+        status: z.enum(['answered', 'resolved', 'open']).optional().describe('answered: mark the comment answered when you are allowed to. resolved or open: resolve or reopen it; the orchestrator only.'),
         claimed_role: z.string().max(200).optional().describe('Your own role, for the log. Required on writes once the owner turns on enforcement.'), agent: agentArg,
         rev: z.number().int().positive().optional().describe('The rev you last read; fails with conflict if it has changed.'),
         expected_status: z.enum(['open', 'answered', 'resolved']).optional().describe('Fails with conflict if the comment is no longer in this status.'),
@@ -590,7 +590,33 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
       }),
       annotations: WRITE,
     },
-    writeWrap(claimed, ({ claimed_role: _c, ...input }, actor) => replyReviewComment(db, actor, input)),
+    writeWrap(claimed, ({ claimed_role: _c, agent, ...input }, actor) => replyReviewComment(db, actor, input, agent)),
+  );
+
+  register(
+    'create_review_comment',
+    {
+      title: 'Create a review comment',
+      description:
+        'Leave a review comment on working rules, a role (instruction or setup notes), a project description, a document body or a routine, for the role responsible for it, the same kind of comment the owner leaves in the dashboard. Only the owner or the orchestrator (a role with edit_any on this connection\'s confirmed list, and a named agent allowed to take it) may call this, in any enforcement mode including warning mode. field: rules→text, role→instruction or setup_notes, project→description, document→body, routine→item. line_start and line_end (1-based, inclusive) anchor the comment to lines of the current version, or of version when given; leave them out to comment on the whole field. The comment is recorded with your platform, role and agent.',
+      inputSchema: z.object({
+        target_type: z.enum(TARGET_TYPES),
+        target_id: id.describe('Id of the item (for rules, the rules set id from get type rules).'),
+        field: z.enum(REVIEW_FIELDS),
+        body: z.string().min(1).max(LIMITS.comment),
+        version: z.number().int().positive().optional().describe('Version number to attach to; defaults to the current version.'),
+        line_start: z.number().int().positive().nullable().optional(),
+        line_end: z.number().int().positive().nullable().optional(),
+        claimed_role: z.string().max(200).optional().describe('Your own role, for the log. Must be a role with edit_any on this connection\'s confirmed list.'),
+        agent: agentArg,
+        idempotency_key: idem.optional(),
+      }),
+      annotations: WRITE,
+    },
+    writeWrap(claimed, ({ claimed_role: _c, agent, ...input }, actor) => {
+      assertOwnerOrOrchestrator(db, actor, 'only the owner or the orchestrator (a confirmed role allowed to edit any item) can create review comments', agent);
+      return createReviewComment(db, actor, input);
+    }),
   );
 
   register(
@@ -705,6 +731,29 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
       annotations: WRITE,
     },
     writeWrap(claimed, ({ claimed_role: _c, ...input }, actor) => setMirroredIssueRole(db, actor, input)),
+  );
+
+  register(
+    'set_repo',
+    {
+      title: 'Add or configure a mirrored GitHub repository',
+      description:
+        'Add a repository to the read-only GitHub issue mirror, or change the settings of one already mirrored: the project it belongs to, the default role for its new issues, and the roles allowed to set issue role labels on it (assigners). Only the owner or the orchestrator (a role with edit_any on this connection\'s confirmed list, and a named agent allowed to take it) may call this, in any enforcement mode including warning mode. The owner must have connected GitHub in the dashboard; the token is never shown and nothing is written to GitHub. A newly added repository\'s issues arrive with the next sync (background or started by the owner). Omit a setting to leave it unchanged; null (or an empty assigners list) clears it. Removing a repository, sync and the GitHub connection stay with the owner.',
+      inputSchema: z.object({
+        full_name: z.string().min(3).max(200).describe('Repository as owner/name.'),
+        project: z.string().max(200).nullable().optional().describe('Project slug or id the repository belongs to; null clears it.'),
+        default_role: z.string().max(200).nullable().optional().describe('Role slug or id labelled on new issues; null clears it.'),
+        assigners: z.array(z.string().min(1).max(200)).max(50).optional().describe('Full list of role slugs or ids allowed to set the role label on this repository\'s issues. Replaces the list.'),
+        claimed_role: z.string().max(200).optional().describe('Your own role, for the log. Must be a role with edit_any on this connection\'s confirmed list.'),
+        agent: agentArg,
+      }),
+      annotations: WRITE_IDEMPOTENT,
+    },
+    writeWrap(claimed, ({ claimed_role: _c, agent, full_name, ...settings }, actor) => {
+      assertOwnerOrOrchestrator(db, actor, 'only the owner or the orchestrator (a confirmed role allowed to edit any item) can add or configure a mirrored repository', agent);
+      const { id: repoId, created } = setMirroredRepo(db, actor, full_name, settings);
+      return { ...mirroredRepoView(db, actor.memberId, repoId), created };
+    }),
   );
 
   register(

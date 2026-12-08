@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { diffLines } from 'diff';
-import { addWarning, auditRoleCheck, documentOwnerRoleId, getEnforcement, withOwnerRole, type RoleWarning } from './access.ts';
+import { addWarning, assertOwnerOrOrchestrator, auditRoleCheck, documentOwnerRoleId, getEnforcement, withOwnerRole, type RoleWarning } from './access.ts';
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
 import {
   checkLen,
@@ -92,6 +92,7 @@ export interface ReviewCommentRow {
   connection_id: string | null;
   connection_name: string | null;
   claimed_role: string | null;
+  agent: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -105,6 +106,7 @@ export interface ReviewReplyRow {
   connection_id: string | null;
   connection_name: string | null;
   claimed_role: string | null;
+  agent: string | null;
   created_at: string;
 }
 
@@ -362,9 +364,19 @@ function statusForbidden(message: string, actor: Actor, db: DB, c: ReviewComment
   return true;
 }
 
-function rejectAgentResolve(db: DB, actor: Actor, c: ReviewCommentRow): never {
-  reviewStatusAudit(db, actor, c, 'rejected');
-  throw new DomainError('forbidden', 'only the owner can resolve or reopen a review comment');
+/** Resolving or reopening is for the owner and a verified orchestrator, in every enforcement mode. */
+function assertMayResolve(db: DB, actor: Actor, c: ReviewCommentRow, agentRef?: string): void {
+  if (actor.kind === 'owner') return;
+  try {
+    assertOwnerOrOrchestrator(db, actor, 'only the owner or the orchestrator (a confirmed role allowed to edit any item) can resolve or reopen a review comment', agentRef);
+  } catch (e) {
+    reviewStatusAudit(db, actor, c, 'rejected');
+    throw e;
+  }
+}
+
+function reviewAuthor(r: { actor_kind: Actor['kind']; connection_name: string | null; claimed_role: string | null; agent: string | null }) {
+  return { kind: r.actor_kind, connection: r.connection_name, role: r.claimed_role, ...(r.agent ? { agent: r.agent } : {}), owner: r.actor_kind === 'owner' };
 }
 
 function requireComment(db: DB, memberId: string, id: string): ReviewCommentRow {
@@ -410,7 +422,7 @@ export function reviewCommentView(db: DB, c: ReviewCommentRow, opts: { replies?:
     responsible_role: role,
     responsible_role_id: responsible,
     rev: c.rev,
-    author: { kind: c.actor_kind, connection: c.connection_name, role: c.claimed_role, owner: c.actor_kind === 'owner' },
+    author: reviewAuthor(c),
     created_at: c.created_at,
     updated_at: c.updated_at,
     ...(opts.replies
@@ -418,7 +430,7 @@ export function reviewCommentView(db: DB, c: ReviewCommentRow, opts: { replies?:
           replies: listReplies(db, c.id).map((r) => ({
             id: r.id,
             body: opts.bodyPreview != null ? preview(r.body, opts.bodyPreview) : r.body,
-            author: { kind: r.actor_kind, connection: r.connection_name, role: r.claimed_role, owner: r.actor_kind === 'owner' },
+            author: reviewAuthor(r),
             created_at: r.created_at,
           })),
         }
@@ -447,7 +459,7 @@ export function createReviewComment(
     idempotency_key?: string;
   },
 ) {
-  if (actor.kind !== 'owner') throw new DomainError('forbidden', 'only the owner can create review comments');
+  assertOwnerOrOrchestrator(db, actor, 'only the owner or the orchestrator (a confirmed role allowed to edit any item) can create review comments');
   checkLen('body', input.body, LIMITS.comment);
   if (!input.body?.trim()) throw invalid('comment body must not be empty');
   const targetType = asTarget(input.target_type);
@@ -519,8 +531,8 @@ export function createReviewComment(
            id, member_id, target_type, target_id, field, body, version_id, line_start, line_end,
            quote, quote_hash, ctx_before, ctx_after, text_hash, setup_notes_id,
            anchor_version_id, anchor_line_start, anchor_line_end, anchor_state, status, rev,
-           actor_kind, connection_id, connection_name, claimed_role, created_at, updated_at
-         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'open',1,?,?,?,?,?,?)`,
+           actor_kind, connection_id, connection_name, claimed_role, agent, created_at, updated_at
+         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'open',1,?,?,?,?,?,?,?)`,
         id,
         actor.memberId,
         targetType,
@@ -544,6 +556,7 @@ export function createReviewComment(
         actor.connectionId ?? null,
         actor.connectionName ?? null,
         actor.role ?? null,
+        actor.agent ?? null,
         at,
         at,
       );
@@ -577,6 +590,8 @@ export function replyReviewComment(
   db: DB,
   actor: Actor,
   input: { id: string; body: string; status?: ReviewStatus; rev?: number; expected_status?: ReviewStatus; idempotency_key?: string },
+  /** The agent the caller named, as passed, so a wrong name fails the orchestrator check even in warning mode. */
+  agentRef?: string,
 ) {
   checkLen('body', input.body, LIMITS.comment);
   if (!input.body?.trim()) throw invalid('reply body must not be empty');
@@ -597,10 +612,8 @@ export function replyReviewComment(
       const wanted = input.status;
       if (wanted && wanted !== c.status) {
         if (wanted === 'resolved' || wanted === 'open') {
-          if (actor.kind !== 'owner') {
-            // Agents may never resolve or reopen, in either enforcement mode.
-            rejectAgentResolve(db, actor, c);
-          }
+          // Other agents may never resolve or reopen, in either enforcement mode.
+          assertMayResolve(db, actor, c, agentRef);
           status = wanted;
           statusChanged = true;
         } else if (wanted === 'answered') {
@@ -684,7 +697,7 @@ export function setReviewCommentStatus(
     }
     if (c.status === input.status) return { ...reviewCommentView(db, c, { replies: true }), unchanged: true };
     if (input.status === 'resolved' || input.status === 'open') {
-      if (actor.kind !== 'owner') rejectAgentResolve(db, actor, c);
+      assertMayResolve(db, actor, c);
     } else if (input.status === 'answered') {
       if (!canMarkAnswered(db, actor, c)) {
         statusForbidden('only the owner, the responsible role, or a role allowed to edit any item can mark a review comment answered', actor, db, c);

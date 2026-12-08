@@ -1,6 +1,6 @@
 import type { Config } from '../config.ts';
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
-import { assertCanSetIssueRole } from '../domain/access.ts';
+import { assertCanSetIssueRole, assertOwnerOrOrchestrator } from '../domain/access.ts';
 import { DomainError, indexEntity, invalid, notFound, recordEvent, unindexEntity, type Actor } from '../domain/core.ts';
 import { findRole, ownerMember, requireProject } from '../domain/entities.ts';
 import { issueView } from '../domain/views.ts';
@@ -132,9 +132,20 @@ export function setMirroredIssueRole(
 
 export type RepoSettingsInput = { project?: string | null; default_role?: string | null; assigners?: string[] };
 
-/** Owner-only: default role and assigner list for a mirrored repository. */
+const REPO_SETTINGS_MESSAGE = "only the owner or the orchestrator (a confirmed role allowed to edit any item) can set a repository's project, default role or assigners";
+const REPO_ADD_MESSAGE = 'only the owner or the orchestrator (a confirmed role allowed to edit any item) can add a repository to the issue mirror';
+
+/**
+ * How many mirrored repositories a workspace may have before the orchestrator can no longer add one.
+ * Every mirrored repository is read on each sync with the owner's token, so an agent must not be able
+ * to grow the mirror (and the token's request budget) without bound. The owner may still add more in
+ * the dashboard, as before this cap existed.
+ */
+export const MAX_ORCHESTRATOR_MIRRORED_REPOS = 50;
+
+/** Owner or verified orchestrator: project, default role and assigner list for a mirrored repository. */
 export function updateRepoSettings(db: DB, actor: Actor, repoId: number, input: RepoSettingsInput): void {
-  if (actor.kind !== 'owner') throw new DomainError('forbidden', "only the owner can set a repository's default role or assigners");
+  assertOwnerOrOrchestrator(db, actor, REPO_SETTINGS_MESSAGE);
   tx(db, () => {
     const repo = get<{ id: number; full_name: string; project_id: string | null; default_role_id: string | null }>(
       db,
@@ -183,6 +194,86 @@ export function updateRepoSettings(db: DB, actor: Actor, repoId: number, input: 
         });
       }
     }
+  });
+}
+
+const REPO_NAME = /^(?!\.\.?\/)[A-Za-z0-9_.-]+\/(?!\.\.?$)[A-Za-z0-9_.-]+$/;
+
+/** The public facts of one mirrored repository; never the token or sync diagnostics. */
+export function mirroredRepoView(db: DB, memberId: string, repoId: number) {
+  const r = get<{ id: number; full_name: string; project: string | null; default_role: string | null; created_at: string; last_synced_at: string | null }>(
+    db,
+    `SELECT r.id, r.full_name, p.slug AS project, d.slug AS default_role, r.created_at, r.last_synced_at
+     FROM github_repo r LEFT JOIN project p ON p.id = r.project_id LEFT JOIN role d ON d.id = r.default_role_id
+     WHERE r.id = ? AND r.member_id = ?`,
+    repoId,
+    memberId,
+  );
+  if (!r) throw notFound('repository', String(repoId));
+  return { ...r, assigners: assignersOf(db, r.id).map((a) => a.slug) };
+}
+
+/**
+ * Adds a repository to the issue mirror, or updates its settings when it is already mirrored.
+ * The owner or a verified orchestrator; GitHub must already be connected by the owner. Writes only
+ * locally: the next background sync reads the repository's issues from the configured GitHub API
+ * with the owner's token, which never leaves the server.
+ */
+export function setMirroredRepo(db: DB, actor: Actor, fullName: string, opts: RepoSettingsInput = {}): { id: number; created: boolean } {
+  const name = String(fullName ?? '').trim();
+  if (!REPO_NAME.test(name)) throw new DomainError('invalid', 'Repository must look like owner/name');
+  return tx(db, () => {
+    const existing = get<{ id: number }>(db, 'SELECT id FROM github_repo WHERE member_id = ? AND lower(full_name) = lower(?)', actor.memberId, name);
+    if (existing) {
+      updateRepoSettings(db, actor, existing.id, opts);
+      return { id: existing.id, created: false };
+    }
+    assertOwnerOrOrchestrator(db, actor, REPO_ADD_MESSAGE);
+    if (!get(db, 'SELECT 1 FROM github_config WHERE member_id = ?', actor.memberId)) throw new DomainError('invalid', 'GitHub is not connected');
+    if (actor.kind !== 'owner') {
+      const count = get<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM github_repo WHERE member_id = ?', actor.memberId)!.n;
+      if (count >= MAX_ORCHESTRATOR_MIRRORED_REPOS) {
+        throw new DomainError('limit', `the issue mirror already has ${count} repositories, the most the orchestrator can add (${MAX_ORCHESTRATOR_MIRRORED_REPOS}); only the owner can add more, in the dashboard`);
+      }
+    }
+    const projectId = opts.project ? requireProject(db, actor.memberId, opts.project).id : null;
+    const defaultRole = roleRef(db, actor.memberId, opts.default_role);
+    const defaultId = defaultRole ? defaultRole.id : null;
+    if (opts.assigners !== undefined && !Array.isArray(opts.assigners)) throw invalid('assigners must be an array of role slugs or ids');
+    const r = run(
+      db,
+      'INSERT INTO github_repo (member_id, full_name, project_id, default_role_id, created_at) VALUES (?,?,?,?,?)',
+      actor.memberId,
+      name,
+      projectId,
+      defaultId,
+      now(),
+    );
+    const id = Number(r.lastInsertRowid);
+    if (opts.assigners) setAssigners(db, actor.memberId, id, opts.assigners);
+    recordEvent(db, actor, 'github', String(id), 'github.repo_added', 'Repository added to the issue mirror', {
+      before: { exists: false }, after: { exists: true, project_id: projectId },
+    });
+    if (defaultRole) {
+      recordEvent(db, actor, 'github', String(id), 'github.repo_default_role', `Default role for ${name} set to ${defaultRole.slug}`, {
+        old_role: null,
+        new_role: defaultRole.slug,
+        old_role_id: null,
+        new_role_id: defaultRole.id,
+        before: { role_id: null }, after: { role_id: defaultRole.id },
+      });
+    }
+    if (opts.assigners && opts.assigners.length) {
+      const after = assignersOf(db, id);
+      recordEvent(db, actor, 'github', String(id), 'github.repo_assigners', `Assigners for ${name} updated`, {
+        old_roles: [],
+        new_roles: after.map((x) => x.slug),
+        old_role_ids: [],
+        new_role_ids: after.map((x) => x.id),
+        before: { role_count: 0 }, after: { role_count: after.length },
+      });
+    }
+    return { id, created: true };
   });
 }
 
@@ -330,55 +421,10 @@ export class GithubSync {
     return out.map((r) => ({ ...r, selected: selected.has(r.full_name.toLowerCase()) }));
   }
 
-  addRepo(actor: Actor, fullName: string, opts: { project?: string | null; default_role?: string | null; assigners?: string[] } = {}) {
-    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(fullName)) throw new DomainError('invalid', 'Repository must look like owner/name');
+  addRepo(actor: Actor, fullName: string, opts: RepoSettingsInput = {}) {
+    if (!REPO_NAME.test(fullName)) throw new DomainError('invalid', 'Repository must look like owner/name');
     if (!this.token(actor.memberId)) throw new DomainError('invalid', 'GitHub is not connected');
-    const project = opts.project ?? null;
-    return tx(this.db, () => {
-      const existing = get<{ id: number }>(this.db, 'SELECT id FROM github_repo WHERE member_id = ? AND lower(full_name) = lower(?)', actor.memberId, fullName);
-      if (existing) {
-        updateRepoSettings(this.db, actor, existing.id, opts);
-        return existing.id;
-      }
-      if (actor.kind !== 'owner') throw new DomainError('forbidden', 'only the owner can add a repository');
-      const projectId = project ? requireProject(this.db, actor.memberId, project).id : null;
-      const defaultRole = roleRef(this.db, actor.memberId, opts.default_role);
-      const defaultId = defaultRole ? defaultRole.id : null;
-      const r = run(
-        this.db,
-        'INSERT INTO github_repo (member_id, full_name, project_id, default_role_id, created_at) VALUES (?,?,?,?,?)',
-        actor.memberId,
-        fullName,
-        projectId,
-        defaultId,
-        now(),
-      );
-      const id = Number(r.lastInsertRowid);
-      if (opts.assigners) setAssigners(this.db, actor.memberId, id, opts.assigners);
-      recordEvent(this.db, actor, 'github', String(id), 'github.repo_added', 'Repository added to the issue mirror', {
-        before: { exists: false }, after: { exists: true, project_id: projectId },
-      });
-      if (defaultRole) {
-        recordEvent(this.db, actor, 'github', String(id), 'github.repo_default_role', `Default role for ${fullName} set to ${defaultRole.slug}`, {
-          old_role: null,
-          new_role: defaultRole.slug,
-          old_role_id: null,
-          new_role_id: defaultRole.id,
-          before: { role_id: null }, after: { role_id: defaultRole.id },
-        });
-      }
-      if (opts.assigners && opts.assigners.length) {
-        const after = assignersOf(this.db, id);
-        recordEvent(this.db, actor, 'github', String(id), 'github.repo_assigners', `Assigners for ${fullName} updated`, {
-          old_roles: [],
-          new_roles: after.map((x) => x.slug),
-          old_role_ids: [],
-          new_role_ids: after.map((x) => x.id),
-          before: { role_count: 0 }, after: { role_count: after.length },
-        });
-      }
-      return id;
-    });
+    return setMirroredRepo(this.db, actor, fullName, opts).id;
   }
 
   updateRepo(actor: Actor, repoId: number, opts: RepoSettingsInput): void {
