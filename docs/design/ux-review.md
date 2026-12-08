@@ -16,7 +16,7 @@ Two journeys break as written, and five other gaps must be fixed before implemen
 6. Personal has no scope rule.
 7. Several slices leave the dashboard worse than before until a later slice lands.
 
-All seven are fixed in the spec (see its "UX review changes" section).
+All seven are fixed in the spec, together with two smaller must-fix items (back links and filter names); see its "UX review changes" section.
 
 Journeys after the fixes, at 375 px:
 
@@ -113,10 +113,10 @@ Journeys after the fixes, at 375 px:
 2. **Inbox badge scope:** **Agree to exclude ordinary changes.** The badge is exactly the "Needs you" group:
    - tasks for you where an agent spoke last;
    - agent replies on tasks the owner commented on;
-   - agent replies to his document comments;
+   - agent replies to the owner's document comments;
    - unseen changes to working rules and role instructions.
 
-   Blocked tasks and his own unanswered comments do not count. A badge that equals what is listed first is the only kind he will trust. One that sits at 99+ trains him to ignore it.
+   Blocked tasks and the owner's own unanswered comments do not count. A badge that equals what is listed first is the only kind the owner will trust. One that sits at 99+ teaches the owner to ignore it.
 3. **Accent colour:** **Blue.**
    - It matches the mockups.
    - It frees violet for the "In review" state.
