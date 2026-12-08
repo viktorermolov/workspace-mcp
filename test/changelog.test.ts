@@ -466,10 +466,10 @@ describe('changelog fragments', () => {
   it('documents the fragment flow for contributors', () => {
     const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
     assert.equal(pkg.scripts['changelog:assemble'], 'node scripts/changelog.ts assemble');
-    const contributing = readFileSync(join(ROOT, 'CONTRIBUTING.md'), 'utf8');
-    assert.match(contributing, /changelog\.d\//);
-    assert.match(contributing, /Changelog: skip/);
-    assert.match(contributing, /npm run changelog:assemble/);
+    const agents = readFileSync(join(ROOT, 'AGENTS.md'), 'utf8');
+    assert.match(agents, /changelog\.d\//);
+    assert.match(agents, /Changelog: skip/);
+    assert.match(agents, /npm run changelog:assemble/);
     const template = readFileSync(join(ROOT, '.github', 'PULL_REQUEST_TEMPLATE.md'), 'utf8');
     assert.match(template, /changelog\.d\//);
     assert.match(template, /Changelog: skip/);
