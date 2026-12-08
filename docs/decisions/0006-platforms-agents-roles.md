@@ -71,7 +71,7 @@ Then two models of the role were tried and rejected before the final one:
 
 ### How the work is carried out
 
-The maintainer asked Claude to implement all four steps from start to finish and said that for this work the pull requests are merged by Claude on green CI, without waiting for Dev Guardian's PASS; the maintainer will send the Grok team to review everything afterwards. This is an exception for this piece of work, not a change to [CONTRIBUTING](../../CONTRIBUTING.md). Releases are not part of the exception: no release pull request is opened, and changes stay under `[Unreleased]` until release approval.
+The maintainer asked Claude to implement all four steps from start to finish and said that for this work the pull requests are merged by Claude on green CI, without waiting for Dev Guardian's PASS; the maintainer will send the Grok team to review everything afterwards. This is an exception for this piece of work, not a change to [AGENTS.md](../../AGENTS.md#merge-gate). Releases are not part of the exception: no release pull request is opened, and changes stay under `[Unreleased]` until release approval.
 
 ### What a reviewer should check
 
