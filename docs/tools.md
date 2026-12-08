@@ -58,7 +58,6 @@ Task statuses: `open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled
 | `list_webhooks` | read | Wake-up webhooks, or one with its newest deliveries (orchestrator or owner). |
 | `save_webhook` | write | Create or update a wake-up webhook (orchestrator or owner). |
 | `test_webhook` | write | Queue a test delivery to a webhook (orchestrator or owner). |
-| `delete_webhook` | write, destructive | Delete a webhook and its delivery log (orchestrator or owner). |
 | `changes` | read | The change log, by cursor. |
 
 ### `start`
@@ -291,14 +290,13 @@ Adding a repository makes its issues readable by every connection of the workspa
 
 ### Webhooks
 
-`list_webhooks`, `save_webhook`, `test_webhook` and `delete_webhook` manage the wake-up webhooks described in [webhooks.md](webhooks.md). Only the owner or the orchestrator (a role with `edit_any` on the connection's confirmed list, and a named agent allowed to take it) may call them, in every enforcement mode. All take `claimed_role` and `agent`.
+`list_webhooks`, `save_webhook` and `test_webhook` manage the wake-up webhooks described in [webhooks.md](webhooks.md). Only the owner or the orchestrator (a role with `edit_any` on the connection's confirmed list, and a named agent allowed to take it) may call them, in every enforcement mode. All take `claimed_role` and `agent`.
 
 - `list_webhooks`: optional `id` and `deliveries` (1-50, default 10). Without `id`, returns `webhooks` and the list of `events`. Each webhook has `id`, `role`, `role_id`, `role_name`, `url`, `events`, `enabled`, `has_authorization`, delivery counts and `last_delivery`; with `id` it adds `recent_deliveries`.
 - `save_webhook`: omit `id` to create (`role`, `url` and `events` required), or pass `id` and only the fields to change. `authorization` is sent verbatim as the `Authorization` header and stored encrypted; `null` removes it. `enabled: false` disables the webhook and cancels its pending deliveries. The URL must use `https` and a public address unless the server allows private addresses. The orchestrator cannot create a webhook once the workspace has 50.
 - `test_webhook`: `id`. Queues a delivery whose only event is `test` with id `0`. Refused for a disabled webhook and while an earlier test for it is still pending. Returns `delivery_id`.
-- `delete_webhook`: `id`. Deletes the webhook and its delivery log; this cannot be undone.
 
-No tool returns the Authorization value or the signing secret.
+No tool returns the Authorization value or the signing secret. Deleting a webhook cannot be undone, so it stays in the owner's web interface; over MCP, disable it with `enabled: false`.
 
 ### `changes`
 

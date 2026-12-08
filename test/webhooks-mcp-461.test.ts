@@ -111,11 +111,9 @@ describe('webhooks over MCP (#461)', () => {
       await assert.rejects(call(o.client, 'save_webhook', { role: 'builder', url: `http://127.0.0.1:${port}/x`, events: ['task.assigned'], ...o.args }), refused('forbidden'));
       await assert.rejects(call(o.client, 'save_webhook', { id: owned.id, enabled: false, ...o.args }), refused('forbidden'));
       await assert.rejects(call(o.client, 'test_webhook', { id: owned.id, ...o.args }), refused('forbidden'));
-      await assert.rejects(call(o.client, 'delete_webhook', { id: owned.id, ...o.args }), refused('forbidden'));
     }
     // Without a claimed role at all, too.
     await assert.rejects(call(field, 'list_webhooks', {}), refused('forbidden'));
-    await assert.rejects(call(field, 'delete_webhook', { id: owned.id }), refused('forbidden'));
     assert.deepEqual([count(), deliveries()], before, 'a refused call writes nothing');
     const hook = await owner.json<Hook>(`/api/owner/webhooks`);
     assert.ok(JSON.stringify(hook).includes(owned.id));
@@ -202,13 +200,12 @@ describe('webhooks over MCP (#461)', () => {
     const on = await call<Hook>(hub, 'save_webhook', { id: hook!.id, enabled: true, ...boss });
     assert.equal(on.enabled, true);
 
-    const gone = await call<{ id: string; deleted: boolean }>(hub, 'delete_webhook', { id: hook!.id, ...boss });
-    assert.deepEqual(gone, { id: hook!.id, deleted: true });
-    assert.deepEqual((await call<{ webhooks: Hook[] }>(hub, 'list_webhooks', boss)).webhooks, []);
-    await assert.rejects(call(hub, 'list_webhooks', { id: hook!.id, ...boss }), refused('not_found'));
-    await assert.rejects(call(hub, 'delete_webhook', { id: hook!.id, ...boss }), refused('not_found'));
+    // Deleting stays in the owner's web interface: MCP has no delete tool.
+    assert.ok(!(await hub.listTools()).tools.some((t) => /delete/.test(t.name)));
+    assert.equal((await call<{ webhooks: Hook[] }>(hub, 'list_webhooks', boss)).webhooks.length, 1);
+    await assert.rejects(call(hub, 'list_webhooks', { id: 'wh_missing', ...boss }), refused('not_found'));
     const actions = all<{ action: string; agent: string | null }>(env.svc.db, "SELECT action, agent FROM event WHERE entity_type = 'webhook' AND agent = 'boss' ORDER BY id").map((e) => e.action);
-    assert.deepEqual(actions, ['webhook.created', 'webhook.updated', 'webhook.updated', 'webhook.updated', 'webhook.deleted']);
+    assert.deepEqual(actions, ['webhook.created', 'webhook.updated', 'webhook.updated', 'webhook.updated']);
   });
 
   it('applies the dashboard rules to roles and events', async () => {

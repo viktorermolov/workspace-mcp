@@ -51,7 +51,7 @@ For dashboard UI changes, attach fresh screenshots from a synthetic workspace fo
 - **Tests check real behaviour.** Add or update tests with every change. Never weaken or skip an existing test to make a change pass.
 - **Migrations.** Never edit a migration in `src/db/schema.ts` that has been released; add a new one.
 - **Every change is logged.** A write in `src/domain` must update data, versions, the search index and the log in one transaction.
-- **Security boundaries.** Nothing that manages connections, secrets or the owner account, and no permanent deletion of workspace content, may be reachable through MCP. The one exception is wake-up webhooks, which the orchestrator may manage (#461); stored webhook secrets are still never returned. Read [docs/security.md](docs/security.md) before changing authentication, outbound requests or the owner API.
+- **Security boundaries.** Nothing that manages connections, secrets or the owner account, and no permanent deletion of workspace content, may be reachable through MCP. The one exception is wake-up webhooks, which the orchestrator may create, change, disable and test but not delete (#461); stored webhook secrets are still never returned. Read [docs/security.md](docs/security.md) before changing authentication, outbound requests or the owner API.
 - **Dependencies.** Prefer the platform and the existing dependencies. Do not add hand-written cryptography or token handling.
 - **Documentation.** Update the docs in the same pull request when behaviour, configuration or tools change.
 - **No personal data.** This repository is public. Use example values (`workspace.example.com`, made-up names) in tests, fixtures and docs, never real data or real tokens.

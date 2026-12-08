@@ -843,22 +843,6 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         return { delivery_id: hooks.test(actor, ref, { onePending: true }) };
       }),
     );
-
-    register(
-      'delete_webhook',
-      {
-        title: 'Delete a webhook',
-        description:
-          'Delete a webhook and its delivery log. This cannot be undone; to stop deliveries and keep the webhook, use save_webhook with enabled false. Only the owner or the orchestrator may call this, in any enforcement mode.',
-        inputSchema: z.object({ id: id.describe('Webhook id.'), claimed_role: ownerRoleArg, agent: agentArg }),
-        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
-      },
-      writeWrap(claimed, ({ id: ref, agent }, actor) => {
-        assertOwnerOrOrchestrator(db, actor, MANAGE, agent);
-        hooks.remove(actor, ref);
-        return { id: ref, deleted: true };
-      }),
-    );
   }
 
   register(

@@ -46,7 +46,7 @@ Storage mechanics:
 - The web interface highlights changes the owner has not reviewed yet; edits to working rules and role instructions are highlighted separately.
 - MCP responses separate instructions (`start`'s `instructions` block) from data. Text in tasks, documents, comments and issues cannot change rules or access.
 - The server verifies the platform (connection). Agent name and role are checked against owner-maintained lists (mistake protection, not a defence against a hostile agent on an approved connection). Role enforcement can be `warn` or `enforce`.
-- Not available through MCP: managing connections and secrets, the owner account, permanent deletion of workspace content (agents archive). Webhooks are managed over MCP only by the orchestrator, and stored webhook secrets are never returned.
+- Not available through MCP: managing connections and secrets, the owner account, permanent deletion of workspace content (agents archive). Webhooks are managed over MCP only by the orchestrator, which can create, change, disable and test them but not delete them; stored webhook secrets are never returned.
 - The workspace is not a secrets store.
 
 ## 5. MCP interface
