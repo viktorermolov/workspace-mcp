@@ -1,1 +1,1 @@
-See [AGENTS.md](AGENTS.md) for development, checks, guidelines, issues, pull requests, branches, the merge gate, releases, `changelog.d/` fragments, `Changelog: skip`, and `npm run changelog:assemble`.
+See [AGENTS.md](AGENTS.md).
