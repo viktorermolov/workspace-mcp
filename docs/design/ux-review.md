@@ -54,7 +54,7 @@ Journeys after the fixes, at 375 px:
    - "Agent" (with the option "For agent") → **"Assigned to"**: Anyone, each agent, No agent.
    - "From" → **"Created by"**: Anyone, You, Any agent, each agent.
    - Status default **"Open"** (see 1).
-   - "Show archived" is the one name for that checkbox everywhere. Search's "Include archived" is renamed.
+   - "Show archived" is the one name for that checkbox everywhere. Search's new archived option (#290) uses the same label.
 7. **Project stage fields cannot contradict.** Drop `staging_version`.
    - Stage is the state of the newest version in flight. A live product whose next version is on staging is "On staging". "Released" means nothing is in flight beyond the live version.
    - "On staging" requires a next version (server rule).
@@ -79,7 +79,7 @@ Journeys after the fixes, at 375 px:
    - **Later slices:**
      - `/read/*` redirects move to the Documents slice; otherwise reading a document would open the editor until then.
      - Home renders only sections whose data exists.
-     - The Inbox slice updates the MCP `for_owner` description, which still says "owner Mine filter" (`src/mcp/server.ts:519` and `:530`).
+     - The Inbox slice updates the MCP `for_owner` description, which still says "owner Mine flag" and "owner Mine filter" (`src/mcp/server.ts:519` and `:530`).
 
 ## Should-fix (not applied; for the implementation PRs)
 
@@ -88,7 +88,7 @@ Journeys after the fixes, at 375 px:
 3. **Control borders.** Form control borders need ≥ 3:1 (WCAG 1.4.11). `--border` is 1.35:1 (light) and 1.49:1 (dark), which is fine for cards but not for inputs. Add `--control-border` `#7d8799` (light, 3.4–3.6:1) and `#66779a` (dark, 3.3–4.2:1).
 4. **Team page on the phone.** Add in-page jump links "Agents · Requests · Roles" under the title. These are anchors, not tabs.
 5. **One filter pattern.** Routines uses the same FilterBar ("Status" select with counts: All 18, Failing 1, Paused 3, Archived) instead of a chip row, and `FilterChips` is dropped. A chip row reads as the kind of switch the owner asked to remove.
-6. **Restore on archived pages.** Every archived detail page shows "Restore" where it shows "Archive" today. The generic `ArchiveControls` in `ui/src/ui.tsx:243` already toggles for roles, projects, documents and tasks, and Routines has its own (`ui/src/screens/routines.tsx:202–216`); keep one control on every kind of item, agents included.
+6. **Restore on archived pages.** Every archived detail page shows "Restore" where it shows "Archive" today. The generic `ArchiveControls` in `ui/src/ui.tsx:243` already toggles for roles, projects, documents and tasks, and Routines has its own (`ui/src/screens/routines.tsx:202–218`); keep one control on every kind of item, agents included.
 7. **Floating "+" button.** The Tasks list gets bottom padding ≥ 72 px so the 56 px "+" never covers the last row or "Show all".
 8. **Empty states.** Drop MCP tool names from empty states ("Agents add projects as they work, or use New project.").
 9. **Naming on the task page and role page.** On the task page, "Claimed by" → "Picked up by". On the role page, "Taken by" → "Agents". One verb per concept.
@@ -132,5 +132,5 @@ Journeys after the fixes, at 375 px:
    Between the Team slice and the Requests slice the interaction view is missing. That is acceptable because it was not actionable.
 5. **Personal as a project marker:** **Agree, as `project.kind`, not a separate model.**
    - It reuses tasks, routines, documents, comments and history.
-   - Several personal projects are allowed (Family, Errands); Personal groups tasks by project when there is more than one.
-   - **The owner must know:** the marker separates the dashboard view only. Every connected agent (Grok, Hermes, Otto) can still read personal tasks over MCP. If work agents must not see personal matters, that is a separate access feature, outside this redesign. It should be decided before family or health items go there.
+   - Several personal projects are allowed (Family, Errands); with more than one, each Personal task row names its project.
+   - **The owner must know:** the marker separates the dashboard view only. Every connected agent, on any platform, can still read personal tasks over MCP. If work agents must not see personal matters, that is a separate access feature, outside this redesign. It should be decided before family or health items go there.

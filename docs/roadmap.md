@@ -1,6 +1,6 @@
 # Roadmap
 
-Planned work after 0.14.0, in order. Each step is one pull request (steps 12 and 13 may each be a server PR and a UI PR). A step closes the issues named in its row, except where the row says "part of": the issue then closes with a later step. The dashboard steps follow the [redesign spec](design/redesign-spec.md) (section 5) and its [UX review](design/ux-review.md).
+Planned work after 0.14.0, in order. Each step is one pull request (steps 12 and 13 may each be a server PR and then a UI PR; the UI PR closes the issue). A step closes the issues named in its row, except where the row says "part of": the issue then closes with a later step. The dashboard steps follow the [redesign spec](design/redesign-spec.md) (section 5) and its [UX review](design/ux-review.md).
 
 This file says what comes next. What has shipped is in [CHANGELOG.md](../CHANGELOG.md).
 
