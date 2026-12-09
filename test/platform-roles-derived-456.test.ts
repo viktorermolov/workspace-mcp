@@ -204,4 +204,14 @@ describe('a platform may claim the roles of its active agents (#456)', () => {
     await owner.json('/api/owner/agents', { json: { name: 'Eli', platform: id, roles: ['editor'] } });
     assert.deepEqual(listed(id), ['editor']);
   });
+
+  it('a coordinator cannot change an exclusively bound role on a platform list through agent writes (review of #456)', async () => {
+    await owner.json('/api/owner/roles', { json: { name: 'Solo', slug: 'solo' } });
+    const ivy = await create({ name: 'Ivy', platform: homeId, roles: ['solo'] });
+    run(env.svc.db, "INSERT INTO role_binding (role_id, agent_id) SELECT r.id, ? FROM role r WHERE r.slug = 'solo'", ivy.id);
+    assert.ok(listed(homeId).includes('solo'));
+    await call(home, 'save_agent', { claimed_role: 'lead', agent: 'lea', id: ivy.id, rev: ivy.rev, roles: [] }).catch(() => undefined);
+    await call(home, 'archive_agent', { claimed_role: 'lead', agent: 'lea', id: ivy.id }).catch(() => undefined);
+    assert.ok(listed(homeId).includes('solo'), 'the list keeps a bound role until the owner changes it');
+  });
 });

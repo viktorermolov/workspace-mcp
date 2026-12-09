@@ -133,7 +133,11 @@ export function syncPlatformRoles(db: DB, actor: Actor, clientId: string | null 
   if (actor.kind !== 'owner') {
     // Membership of edit_any roles on a platform list is the owner's (setPlatformRoles); an agent change by a
     // coordinator leaves it as it was, and a draft's edit_any roles are not confirmed by a coordinator.
-    const editAny = new Set(all<{ id: string }>(db, 'SELECT id FROM role WHERE member_id = ? AND edit_any = 1', actor.memberId).map((r) => r.id));
+    // The same goes for exclusively bound roles, wherever their agent runs (setPlatformRoles refuses a coordinator there too).
+    const editAny = new Set([
+      ...all<{ id: string }>(db, 'SELECT id FROM role WHERE member_id = ? AND edit_any = 1', actor.memberId).map((r) => r.id),
+      ...all<{ role_id: string }>(db, 'SELECT b.role_id FROM role_binding b JOIN role r ON r.id = b.role_id WHERE b.agent_id IS NOT NULL AND r.member_id = ?', actor.memberId).map((r) => r.role_id),
+    ]);
     ids = [...new Set([...ids.filter((id) => !editAny.has(id)), ...(confirmedBefore ? beforeIds.filter((id) => editAny.has(id)) : [])])].sort();
   }
   if (confirmedBefore && JSON.stringify(beforeIds) === JSON.stringify(ids)) return;
