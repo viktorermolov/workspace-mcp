@@ -61,18 +61,17 @@ export function RulesScreen({ id }: { id?: string }) {
                 ? <>Shared by every role on every platform. Agents receive them in the <code>instructions</code> of <code>start</code>.</>
                 : <>Rules set · {r.slug} · {r.project ? `Project: ${r.project}` : 'Workspace'}</>}
             </p>
+            <VersionLine version={r.version} by={r.updated_by} at={r.updated_at} />
+            {/* The editor takes the place of the text only; nothing else on the page changes (spec 3.11). */}
             {editing ? (
               <RulesEditor rules={r} onDone={(saved) => {
                 setEditing(false);
                 if (saved) void rules.reload();
               }} />
             ) : (
-              <>
-                <VersionLine version={r.version} by={r.updated_by} at={r.updated_at} />
-                <CommentableText target="rules" targetId={r.id} field="text" text={r.text} version={r.version}
-                  versions={`/version/rules${own ? `/${enc(own)}` : ''}`} currentHref={own ? `/rules/${enc(own)}` : '/rules'}
-                  empty="No working rules yet. Use Edit to write them." />
-              </>
+              <CommentableText target="rules" targetId={r.id} field="text" text={r.text} version={r.version}
+                versions={`/version/rules${own ? `/${enc(own)}` : ''}`} currentHref={own ? `/rules/${enc(own)}` : '/rules'}
+                empty="No working rules yet. Use Edit to write them." />
             )}
           </>
         )}
@@ -677,7 +676,9 @@ export function DocumentScreen({ id }: { id: string }) {
       }
     >
       <Loading error={doc.error} loading={doc.loading}>
-        {d && !editing && (
+        {/* Editing replaces only the text with the form; the kind, version and sync lines and the file links stay
+            (spec 3.11: nothing else on the page changes). */}
+        {d && (
           <>
             <p class="muted small">
               {d.kind} · {attachedLabel(d.attached ?? (d.attached_to.type === 'workspace' ? { type: 'workspace' } : { type: d.attached_to.type, slug: d.attached_to.slug }))}
@@ -685,10 +686,11 @@ export function DocumentScreen({ id }: { id: string }) {
             </p>
             <VersionLine version={d.version} by={d.updated_by} at={d.updated_at} />
             <p class="ui-doc-sync"><SyncLine doc={d} /></p>
-            <CommentableText target="document" targetId={d.id} field="body" text={d.body} version={d.version}
-              versions={`/version/document/${enc(d.id)}`} currentHref={`/documents/${enc(d.id)}`} empty="This document is empty." />
-            <FileLinks files={d.files} label="Google Drive links" />
           </>
+        )}
+        {d && !editing && (
+          <CommentableText target="document" targetId={d.id} field="body" text={d.body} version={d.version}
+            versions={`/version/document/${enc(d.id)}`} currentHref={`/documents/${enc(d.id)}`} empty="This document is empty." />
         )}
         {(isNew || (d && editing)) && (
           <DocForm
@@ -704,6 +706,7 @@ export function DocumentScreen({ id }: { id: string }) {
             }}
           />
         )}
+        {d && <FileLinks files={d.files} label="Google Drive links" />}
       </Loading>
     </Page>
   );

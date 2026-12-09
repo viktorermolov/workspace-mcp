@@ -60,6 +60,7 @@ export function DocumentsScreen() {
   // A project picked in the address that is no longer offered (archived) still shows as chosen.
   const projectChoices = f.project && !projects.some((p) => p.slug === f.project) ? [...projects, { slug: f.project, name: f.project }] : projects;
   const rows = list.data?.items ?? [];
+  const empty = documentsEmpty(f, rows);
   return (
     <Page
       title="Documents"
@@ -99,20 +100,23 @@ export function DocumentsScreen() {
           {[1, 2, 3, 4, 5].map((n) => <div key={n} class="docs-skeleton" aria-hidden="true" />)}
         </div>
       ) : rows.length === 0 ? (
-        <Empty>{documentsEmpty(f)}</Empty>
+        <Empty>{empty}</Empty>
       ) : (
-        <ul class="ui-list docs-list" aria-label="Documents">
-          {rows.map((row) => (
-            <ListRow
-              key={`${row.type}:${row.id}`}
-              href={documentsRowHref(row)}
-              icon={<Glyph d={row.type === 'document' ? SHELL_ICON.reading : SHELL_ICON.rules} />}
-              title={row.title}
-              meta={<RowMeta row={row} />}
-              trailing={row.archived ? <Badge>Archived</Badge> : undefined}
-            />
-          ))}
-        </ul>
+        <>
+          <ul class="ui-list docs-list" aria-label="Documents">
+            {rows.map((row) => (
+              <ListRow
+                key={`${row.type}:${row.id}`}
+                href={documentsRowHref(row)}
+                icon={<Glyph d={row.type === 'document' ? SHELL_ICON.reading : SHELL_ICON.rules} />}
+                title={row.title}
+                meta={<RowMeta row={row} />}
+                trailing={row.archived ? <Badge>Archived</Badge> : undefined}
+              />
+            ))}
+          </ul>
+          {empty && <Empty>{empty}</Empty>}
+        </>
       )}
     </Page>
   );

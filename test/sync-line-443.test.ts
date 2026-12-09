@@ -72,8 +72,29 @@ describe('Documents page helpers (#443)', () => {
     assert.equal(documentsRowType({ type: 'document', kind: 'guide', is_default: false }), 'Document · guide');
   });
 
-  it('uses the spec empty text, and a filter message when filters hide everything', () => {
-    assert.equal(documentsEmpty(parseDocumentsFilter(new URLSearchParams())), 'No documents yet. Agents add them with save_document, or use New document.');
-    assert.equal(documentsEmpty(parseDocumentsFilter(new URLSearchParams('type=rules'))), 'Nothing matches these filters.');
+  it('says there are no documents yet when no document is listed, and a filter message when filters hide everything', () => {
+    const spec = 'No documents yet. Agents add them with save_document, or use New document.';
+    const none = 'Nothing matches these filters.';
+    const f = (q: string) => parseDocumentsFilter(new URLSearchParams(q));
+    const rules = { type: 'rules' as const };
+    const instruction = { type: 'instruction' as const };
+    const doc = { type: 'document' as const };
+    // A new workspace lists only its working rules, which exist before anything is written.
+    assert.equal(documentsEmpty(f(''), [rules]), spec);
+    assert.equal(documentsEmpty(f(''), [rules, instruction]), spec);
+    assert.equal(documentsEmpty(f(''), []), spec);
+    assert.equal(documentsEmpty(f('type=documents'), []), spec);
+    // Any listed document: no empty text.
+    assert.equal(documentsEmpty(f(''), [rules, doc]), null);
+    assert.equal(documentsEmpty(f('type=documents'), [doc]), null);
+    assert.equal(documentsEmpty(f('archived=1'), [doc]), null);
+    // Other filters: rows need no sentence, an empty list says the filters hide everything.
+    assert.equal(documentsEmpty(f('type=rules'), [rules]), null);
+    assert.equal(documentsEmpty(f('type=rules&project=atlas'), []), none);
+    assert.equal(documentsEmpty(f('type=instructions'), []), none);
+    assert.equal(documentsEmpty(f('type=documents&project=atlas'), []), none);
+    assert.equal(documentsEmpty(f('type=documents&archived=1'), []), none);
+    assert.equal(documentsEmpty(f('project=atlas'), [rules]), null);
+    assert.equal(documentsEmpty(f('archived=1'), [rules]), null);
   });
 });

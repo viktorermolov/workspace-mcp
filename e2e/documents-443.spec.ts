@@ -24,6 +24,7 @@ test('Documents, document, rules and role pages with sync lines, and the Reading
   try {
     const owner = (await registerOwner(server)).browser;
     await owner.json('/api/owner/roles', { json: { name: 'Writer', slug: 'writer', instruction: 'Write launch copy.\n\nKeep it short.' } });
+    await owner.json('/api/owner/rules', { json: { text: 'Prefer plain English.\n\nAsk before deleting anything.', note: 'fixture' } });
     const { client } = await connectAgent(server, owner, 'Example platform');
     const { connections } = await owner.json<{ connections: { client_id: string }[] }>('/api/owner/connections');
     const platform = connections[0]!.client_id;
@@ -54,9 +55,14 @@ test('Documents, document, rules and role pages with sync lines, and the Reading
     // Documents: every text agents work from, with what it is attached to and the sync warning.
     await page.goto(`${server.base}/documents`);
     await expect(page.getByRole('heading', { name: 'Documents', exact: true, level: 1 })).toBeVisible();
+    await expect(page.locator('main .page-head-featured .page-subtitle')).toContainText('Working rules, role instructions and documents');
     await expect(page.locator('.page-actions').getByRole('button', { name: 'New document' })).toBeVisible();
     const list = page.getByRole('list', { name: 'Documents' });
     const row = (title: string | RegExp) => list.getByRole('link', { name: title });
+    await expect(row(/Working rules/)).toHaveAttribute('href', '/rules');
+    await expect(row(/Launch notes/).locator('.ui-list-row-chevron')).toHaveText('›');
+    // With documents listed there is no empty text.
+    await expect(page.locator('.empty')).toHaveCount(0);
     await expect(row(/Writer handbook/)).toContainText('Role: Writer');
     await expect(row(/Writer handbook/)).toContainText('Not synced for 21 days');
     await expect(row(/Launch notes/)).toContainText('Workspace');
@@ -66,11 +72,25 @@ test('Documents, document, rules and role pages with sync lines, and the Reading
     await expect(row(/^Writer/).filter({ hasText: 'Role instruction' })).toHaveAttribute('href', '/roles/writer');
     expect((await row(/Launch notes/).boundingBox())!.height).toBeGreaterThanOrEqual(44);
     expect(await overflow()).toBeLessThanOrEqual(1);
+    if (phone) {
+      // The tab bar sits at the viewport bottom, and the last row scrolls clear above it.
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      const tab = (await page.locator('.tabbar').boundingBox())!;
+      expect(Math.abs(tab.y + tab.height - 812)).toBeLessThanOrEqual(1);
+      const last = (await list.locator('.ui-list-row').last().boundingBox())!;
+      expect(last.y + last.height).toBeLessThanOrEqual(tab.y + 1);
+      await page.evaluate(() => window.scrollTo(0, 0));
+    }
 
     await pick(page, phone, () => page.getByRole('combobox', { name: 'Type', exact: true }).selectOption({ label: 'Role instructions' }));
     await expect(page).toHaveURL(/\/documents\?type=instructions$/);
     await expect(row(/Role instruction/)).toBeVisible();
     await expect(row(/Launch notes/)).toHaveCount(0);
+    await pick(page, phone, () => page.getByRole('combobox', { name: 'Type', exact: true }).selectOption({ label: 'Working rules' }));
+    await expect(page).toHaveURL(/\/documents\?type=rules$/);
+    await expect(row(/Working rules/)).toBeVisible();
+    await expect(row(/Launch notes/)).toHaveCount(0);
+    await expect(row(/Role instruction/)).toHaveCount(0);
     await pick(page, phone, async () => {
       await page.getByRole('combobox', { name: 'Type', exact: true }).selectOption({ label: 'All' });
       await page.getByRole('combobox', { name: 'Project', exact: true }).selectOption({ label: 'Atlas' });
@@ -108,6 +128,10 @@ test('Documents, document, rules and role pages with sync lines, and the Reading
 
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
     await expect(page.getByRole('group', { name: 'Editor' }).getByRole('button', { name: 'Save', exact: true })).toBeVisible();
+    // The editor takes the text's place; the kind, version and sync lines stay.
+    await expect(page.locator('.ui-version-line')).toContainText('Version 1 · updated by');
+    await expect(page.locator('.ui-doc-sync')).toContainText('Not synced for 21 days');
+    await expect(page.locator('main').getByText('guide · Role: Writer')).toBeVisible();
     await page.getByLabel(/^Text/).fill('Use plain words.\n\nOne idea per sentence.\n\nRead it aloud.');
     // Leaving with unsaved input asks first; dismissing keeps the editor.
     page.once('dialog', (d) => void d.dismiss());
@@ -123,6 +147,8 @@ test('Documents, document, rules and role pages with sync lines, and the Reading
 
     await page.goto(`${server.base}/documents/${notes}`);
     await expect(page.locator('.ui-doc-sync')).toContainText(/Synced by .+/);
+    await page.getByRole('link', { name: 'Back to Documents', exact: true }).first().click();
+    await expect(page).toHaveURL(`${server.base}/documents`);
 
     // The role page: its documentation in one place.
     await page.goto(`${server.base}/roles/writer`);
@@ -163,6 +189,12 @@ test('Documents, document, rules and role pages with sync lines, and the Reading
     await expect(page.getByText('You are viewing version 1.')).toBeVisible();
     await page.goto(`${server.base}/rules`);
     await expect(page.getByRole('heading', { name: 'Working rules', level: 1 })).toBeVisible();
+    await expect(page.locator('.md').getByText('Ask before deleting anything.')).toBeVisible();
+    await expect(page.locator('.ui-version-line')).toContainText('Version 1 · updated by you');
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(page.getByLabel(/^Rules/)).toBeVisible();
+    await expect(page.locator('.ui-version-line')).toContainText('Version 1 · updated by you');
+    await page.getByRole('group', { name: 'Editor' }).getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
     // Reading is no longer a destination.
     await expect(page.getByRole('link', { name: 'Reading', exact: true })).toHaveCount(0);
@@ -174,6 +206,7 @@ test('Documents, document, rules and role pages with sync lines, and the Reading
       const captures = [
         ['documents', '/documents', null],
         ['document', `/documents/${handbook}`, null],
+        ['rules', '/rules', null],
         ['role', '/roles/writer', '.role-documents'],
         ['team-roles', '/team#roles', '#roles'],
         ['agent-documents', '/agents/ada', '.agent-doc-groups'],
@@ -192,6 +225,48 @@ test('Documents, document, rules and role pages with sync lines, and the Reading
         }
       }
     }
+  } finally {
+    await server.close();
+  }
+});
+
+test('Documents says when there are no documents yet, and recovers from a load error (#443)', async ({ page, context }, info) => {
+  const phone = info.project.name === 'phone';
+  await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
+  const server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
+  try {
+    const owner = (await registerOwner(server)).browser;
+    await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
+    const spec = 'No documents yet. Agents add them with save_document, or use New document.';
+    const list = page.getByRole('list', { name: 'Documents' });
+
+    // A new workspace lists only its working rules, which exist before anything is written: no documents yet.
+    await page.goto(`${server.base}/documents`);
+    await expect(list.getByRole('link', { name: /Working rules/ })).toBeVisible();
+    await expect(page.locator('.empty')).toHaveText(spec);
+    await page.goto(`${server.base}/documents?type=documents`);
+    await expect(page.locator('.empty')).toHaveText(spec);
+    await expect(list).toHaveCount(0);
+    // Filters that hide everything say so instead.
+    await page.goto(`${server.base}/documents?type=instructions`);
+    await expect(page.locator('.empty')).toHaveText('Nothing matches these filters.');
+    // The old hub's filter opens the same list under Type.
+    await page.goto(`${server.base}/documents?filter=documents`);
+    await expect(page).toHaveURL(`${server.base}/documents?type=documents`);
+    await expect(page.locator('.empty')).toHaveText(spec);
+
+    // A failed load says why and keeps the filters; "Try again" loads the list.
+    const failing = (url: URL) => url.pathname === '/api/owner/documents';
+    await page.route(failing, (route) => route.fulfill({ status: 503, json: { message: 'Temporary documents fixture error' } }));
+    await page.goto(`${server.base}/documents`);
+    await expect(page.getByRole('alert')).toContainText("Couldn't load documents. Temporary documents fixture error");
+    await expect(page.getByRole('combobox', { name: 'Type', exact: true })).toBeAttached();
+    await page.unroute(failing);
+    await owner.json('/api/owner/documents', { json: { title: 'Launch guide', kind: 'guide', body: 'Ship it.' } });
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(list.getByRole('link', { name: /Launch guide/ })).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.locator('.empty')).toHaveCount(0);
   } finally {
     await server.close();
   }

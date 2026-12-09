@@ -126,8 +126,18 @@ export function documentsRowType(r: Pick<DocumentsRow, 'type' | 'kind' | 'is_def
   return r.kind ? `Document · ${r.kind}` : 'Document';
 }
 
-/** The empty-state sentence of the Documents page (spec 3.11). */
-export function documentsEmpty(f: DocumentsFilter): string {
-  if (f.type === 'all' && !f.project && !f.archived) return 'No documents yet. Agents add them with save_document, or use New document.';
-  return 'Nothing matches these filters.';
+export const DOCUMENTS_EMPTY = 'No documents yet. Agents add them with save_document, or use New document.';
+export const DOCUMENTS_NO_MATCH = 'Nothing matches these filters.';
+
+/**
+ * The empty-state sentence of the Documents page (spec 3.11), or null when there is none to show. The
+ * workspace's working rules always have a row (its default set exists from the start, even before anything is
+ * written), so "no documents yet" is about documents: under All or Documents, with no project chosen and
+ * archived texts hidden, a list without a single document says it, below any rules and instruction rows.
+ * Any other list that comes back empty says the filters hide everything.
+ */
+export function documentsEmpty(f: DocumentsFilter, rows: Pick<DocumentsRow, 'type'>[]): string | null {
+  if (rows.some((r) => r.type === 'document')) return null;
+  if ((f.type === 'all' || f.type === 'documents') && !f.project && !f.archived) return DOCUMENTS_EMPTY;
+  return rows.length ? null : DOCUMENTS_NO_MATCH;
 }

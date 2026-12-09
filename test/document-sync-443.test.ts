@@ -134,6 +134,10 @@ describe('document sync on agent saves (#443)', () => {
     assert.ok(!feed.events.some((e) => e.action === 'document.synced'));
     const inbox = await owner.json<{ other_changes: { items: { action?: string; summary?: string }[] } }>('/api/owner/inbox');
     assert.ok(!JSON.stringify(inbox.other_changes).includes('confirmed unchanged'));
+    // The owner's change feed (GET /changes) leaves it out like the Inbox, and still lists the agent's real changes.
+    const changes = await owner.json<{ items: { action: string; entity_id: string }[] }>('/api/owner/changes');
+    assert.ok(!changes.items.some((e) => e.action === 'document.synced'));
+    assert.ok(changes.items.some((e) => e.action === 'document.created' && e.entity_id === d.id));
   });
 
   it('a changed save bumps the sync and makes a new version', async () => {

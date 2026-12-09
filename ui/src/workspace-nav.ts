@@ -127,6 +127,19 @@ function readRedirect(path: string): string | null {
   return `${READ_PAGES[kind!]}/${id}`;
 }
 
+/**
+ * The Documents hub's filter before #443 (`/documents?filter=documents|rules|instructions`) is the Type
+ * filter now: the same three values open the same list under `?type=`, and any other value is dropped. A
+ * `type` already in the address wins. `archived=1` meant the same then and is kept.
+ */
+function documentsRedirect(path: string, query: URLSearchParams, hash: string): string | null {
+  if (path !== '/documents' || !query.has('filter')) return null;
+  const filter = query.get('filter');
+  query.delete('filter');
+  if (!query.has('type') && (filter === 'documents' || filter === 'rules' || filter === 'instructions')) query.set('type', filter);
+  return `/documents${query.size ? `?${query}` : ''}${hash}`;
+}
+
 /** Views of the Tasks page before it became one list (#368). */
 const OLD_TASK_VIEWS = ['list', 'kanban', 'board', 'dependencies', 'graph'];
 
@@ -157,7 +170,8 @@ function tasksRedirect(path: string, query: URLSearchParams, hash: string): stri
 
 /**
  * Where an old bookmark now lives, or null when the path is current. Query and fragment are kept, except
- * for the Inbox's old addresses (`inboxRedirect`), the Tasks page's old views (`tasksRedirect`) and the Roles
+ * for the Inbox's old addresses (`inboxRedirect`), the Tasks page's old views (`tasksRedirect`), the Documents
+ * hub's old filter (`documentsRedirect`) and the Roles
  * list (`/roles`, `/agents?tab=roles`, `/team?tab=roles`), which opens Team at `#roles`. Agent and role
  * pages (`/agents/:slug`, `/roles/:slug`) keep their paths. The Reading pages (`/read…`) open the text's own page.
  */
@@ -167,6 +181,8 @@ export function redirectFor(path: string, search: string, hash: string): string 
   if (inbox !== null) return inbox;
   const tasks = tasksRedirect(path, query, hash);
   if (tasks !== null) return tasks;
+  const documents = documentsRedirect(path, query, hash);
+  if (documents !== null) return documents;
   if (path === '/roles' || ((path === '/agents' || path === '/team') && query.get('tab') === 'roles')) {
     query.delete('tab');
     return `/team${query.size ? `?${query}` : ''}#roles`;

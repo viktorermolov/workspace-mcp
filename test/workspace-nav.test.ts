@@ -182,6 +182,18 @@ describe('redirects of old paths (redesign spec 2.1)', () => {
     assert.equal(redirectFor('/passkeys', '', ''), '/settings/passkeys');
   });
 
+  it('opens an old Documents hub filter as the Type filter, dropping values it no longer has (#443)', () => {
+    assert.equal(redirectFor('/documents', '?filter=documents', ''), '/documents?type=documents');
+    assert.equal(redirectFor('/documents', '?filter=rules&archived=1', ''), '/documents?archived=1&type=rules');
+    assert.equal(redirectFor('/documents', '?filter=instructions', '#x'), '/documents?type=instructions#x');
+    assert.equal(redirectFor('/documents', '?filter=all', ''), '/documents');
+    assert.equal(redirectFor('/documents', '?filter=strategy&project=atlas', ''), '/documents?project=atlas');
+    // A Type already in the address wins.
+    assert.equal(redirectFor('/documents', '?type=rules&filter=documents', ''), '/documents?type=rules');
+    assert.equal(redirectFor('/documents', '?type=documents', ''), null);
+    assert.equal(redirectFor('/documents/doc_1', '?filter=documents', ''), null);
+  });
+
   it('leaves current paths alone', () => {
     for (const path of ['/', '/log', '/documents', '/rules', '/rules/x1', '/roles/r1', '/documents/d1', '/more', '/tasks', '/inbox', '/team', '/settings']) {
       assert.equal(redirectFor(path, '?x=1', '#y'), null, path);
