@@ -237,7 +237,7 @@ test.describe('visual tokens and shared components (#447)', () => {
     const screens = [
       ['home', '/', 'Home'], ['inbox', '/inbox', 'Inbox'], ['projects', '/projects', 'Projects'], ['tasks', '/tasks', 'Tasks'],
       ['task', `/tasks/${ids.in_review}`, 'Review dashboard copy'], ['new-task', '/tasks/new', 'New task'], ['team', '/team', 'Team'],
-      ['routines', '/routines', 'Routines'], ['documents', '/documents', 'Documents'], ['activity', '/log', 'Activity'],
+      ['routines', '/routines', 'Routines'], ['documents', '/documents', 'Documents'], ['activity', '/activity', 'Activity'],
       ['settings', '/settings', 'Settings'], ...(phone ? [['more', '/more', 'More']] : []),
     ] as const;
     for (const [name, path, heading] of screens) {

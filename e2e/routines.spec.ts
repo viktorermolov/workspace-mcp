@@ -33,7 +33,7 @@ test('owner routines: list, filters, details, create/edit, pause/resume, comment
 
     const id = new URL(page.url()).pathname.split('/').at(-1)!;
     const get = () => owner.json<{ id: string; name: string; rev: number; status: string; archived: boolean }>(`/api/owner/routines/${id}`);
-    await page.getByRole('button', { name: 'Edit routine' }).click();
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
     await page.getByLabel('Name', { exact: true }).fill('Synthetic queue check');
     await page.getByRole('button', { name: 'Save routine' }).click();
     await expect(page.getByRole('heading', { name: 'Synthetic queue check' })).toBeVisible();
@@ -50,7 +50,7 @@ test('owner routines: list, filters, details, create/edit, pause/resume, comment
     } });
     await page.reload();
     await expect(page.locator('.routine-fields .routine-result')).toHaveText('No queued synthetic work.');
-    await expect(page.getByRole('heading', { name: 'Run history' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Last runs' })).toBeVisible();
     await expect(page.getByText('External ID', { exact: true })).toBeVisible();
     await expect(page.getByText(externalId, { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Comment', exact: true }).click();
@@ -63,11 +63,13 @@ test('owner routines: list, filters, details, create/edit, pause/resume, comment
 
     await owner.json('/api/owner/routines', { json: { name: 'Pause synthetic sync', role: 'writer', schedule: 'Weekends', status: 'paused' } });
     await page.goto(server.base + '/routines');
-    const counts = page.getByRole('navigation', { name: 'Routine totals' });
-    await expect(counts.getByRole('link', { name: 'Active 1' })).toBeVisible();
+    // One chip row replaces the KPI tiles and the status switch (spec 3.10, #449): All 2, Failing 0, Paused 1, Archived.
+    const chips = page.getByRole('group', { name: 'Routine filter' });
+    await expect(chips.getByRole('button')).toHaveText(['All2', 'Failing0', 'Paused1', 'Archived']);
+    await expect(page.getByRole('navigation', { name: 'Routine totals' })).toHaveCount(0);
     for (const theme of ['light', 'dark']) {
       await page.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
-      const ratios = await counts.getByRole('link').evaluateAll((tiles) => tiles.map((tile) => {
+      const ratios = await chips.locator('[aria-pressed=true]').evaluateAll((tiles) => tiles.map((tile) => {
         const style = getComputedStyle(tile);
         const luminance = (color: string) => color.match(/\d+/g)!.slice(0, 3)
           .map((x) => Number(x) / 255)
@@ -76,26 +78,27 @@ test('owner routines: list, filters, details, create/edit, pause/resume, comment
         const a = luminance(style.color), b = luminance(style.backgroundColor);
         return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
       }));
-      expect(ratios).toHaveLength(2);
+      expect(ratios).toHaveLength(1);
       for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
     }
     await expect(page.getByRole('button', { name: 'Paused', exact: true })).toHaveAccessibleDescription('1 item');
-    await counts.getByRole('link', { name: 'Paused 1' }).click();
+    await chips.getByRole('button', { name: 'Paused', exact: true }).click();
     await expect(page).toHaveURL(/\/routines\?status=paused$/);
-    await expect(counts.getByRole('link', { name: 'Active 1' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Paused', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('link', { name: /Pause synthetic sync/ })).toBeVisible();
     await expect(page.getByRole('link', { name: /Synthetic queue check/ })).toHaveCount(0);
-    await page.getByRole('combobox', { name: 'Role', exact: true }).selectOption('operator');
+    await chips.getByRole('button', { name: 'Failing', exact: true }).click();
     await expect(page.getByText('No routines match these filters.')).toBeVisible();
-    await page.getByRole('button', { name: 'All', exact: true }).click();
+    if (!phone) await expect(page.getByRole('combobox', { name: 'Agent' })).toHaveValue('');
+    await chips.getByRole('button', { name: 'All', exact: true }).click();
     await expect(page.getByRole('link', { name: /Synthetic queue check/ })).toBeVisible();
 
     if (phone) {
       const row = page.getByRole('link', { name: /Synthetic queue check/ });
-      await expect(row.locator('.routine-row-icon')).toHaveCSS('width', '36px');
-      await expect(row).toContainText('Operator · Weekdays at 8 am');
-      await expect(row).toContainText('Last run:');
+      await expect(row).toContainText('No agent');
+      await expect(row).toContainText('Weekdays at 8 am, America/Los_Angeles');
+      await expect(row).toContainText('Last run');
+      await expect(row).toContainText('No queued synthetic work.');
       expect((await row.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     }
     if (process.env.WORKSPACE_ROUTINE_SCREENSHOTS === '1') {
@@ -112,7 +115,7 @@ test('owner routines: list, filters, details, create/edit, pause/resume, comment
     await expect(page).toHaveURL(/\/routines$/);
     await expect.poll(async () => (await get()).archived).toBe(true);
     await expect(page.getByRole('link', { name: /Synthetic queue check/ })).toHaveCount(0);
-    const archivedFilter = page.getByRole('group', { name: 'Status filter' }).getByRole('button', { name: 'Archived', exact: true });
+    const archivedFilter = chips.getByRole('button', { name: 'Archived', exact: true });
     expect((await archivedFilter.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     await archivedFilter.click();
     await expect(page).toHaveURL(/\/routines\?archived=1$/);
@@ -126,7 +129,7 @@ test('owner routines: list, filters, details, create/edit, pause/resume, comment
     await page.getByRole('button', { name: 'Restore', exact: true }).click();
     await expect(page).toHaveURL(new RegExp('/routines/' + id + '$'));
     await expect.poll(async () => (await get()).archived).toBe(false);
-    await expect(page.getByRole('button', { name: 'Edit routine' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
     await page.goto(server.base + '/routines?archived=1');
     await expect(page.getByText('No archived routines.')).toBeVisible();
     await page.goto(server.base + '/routines/rtn_missing');

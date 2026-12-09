@@ -88,7 +88,7 @@ function PersonalPage({ d }: { d: PersonalData }) {
         )}
       </Section>
 
-      <Section title="Recent activity" class="personal-activity" showAll={{ href: '/log', label: 'Activity' }}>
+      <Section title="Recent activity" class="personal-activity" showAll={{ href: '/activity', label: 'Activity' }}>
         {d.activity.length === 0 ? <Empty>Nothing has happened here yet.</Empty> : (
           <ul class="ui-list">
             {d.activity.map((e) => (
@@ -110,7 +110,7 @@ function who(by: PersonalData['activity'][number]['by']): string {
 
 function activityHref(type: string, id: string): string {
   const base: Record<string, string> = { project: '/projects', task: '/tasks', routine: '/routines', document: '/documents' };
-  return base[type] ? `${base[type]}/${enc(id)}` : '/log';
+  return base[type] ? `${base[type]}/${enc(id)}` : '/activity';
 }
 
 /** The assistant (spec 3.12): the agents that take an owner role of a personal project. */

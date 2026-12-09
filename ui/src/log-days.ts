@@ -23,7 +23,7 @@ export function localDayKeyFromDate(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
-/** "Today" / "Yesterday" / short date, using the owner's local timezone. */
+/** "Today" / "Yesterday" / "Mon 7 Dec" (with the year when it is not this year), in the owner's local timezone. */
 export function dayHeading(dayKey: string, now = new Date()): string {
   const today = localDayKeyFromDate(now);
   if (dayKey === today) return 'Today';
@@ -32,7 +32,9 @@ export function dayHeading(dayKey: string, now = new Date()): string {
   if (dayKey === localDayKeyFromDate(y)) return 'Yesterday';
   const [yy, mm, dd] = dayKey.split('-').map(Number);
   const d = new Date(yy!, (mm ?? 1) - 1, dd ?? 1);
-  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  const weekday = d.toLocaleDateString('en-US', { weekday: 'short' });
+  const month = d.toLocaleDateString('en-US', { month: 'short' });
+  return `${weekday} ${d.getDate()} ${month}${d.getFullYear() === now.getFullYear() ? '' : ` ${d.getFullYear()}`}`;
 }
 
 /** Clock time `HH:mm` in the owner's local timezone. */

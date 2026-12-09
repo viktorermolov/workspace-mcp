@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
-test('routine Errors, Upcoming, run history and optional fields', async ({ page, context }, info) => {
+test('routine Failing filter, last runs and optional fields', async ({ page, context }, info) => {
   const desktop = info.project.name === 'desktop';
   const viewport = desktop ? { width: 1280, height: 800 } : { width: 375, height: 812 };
   await page.setViewportSize(viewport);
@@ -62,9 +62,10 @@ test('routine Errors, Upcoming, run history and optional fields', async ({ page,
     await expect(page.getByRole('link', { name: /Nightly health/ })).toBeVisible();
     await expect(page.getByRole('link', { name: /Quiet success/ })).toHaveCount(0);
 
-    await page.goto(`${server.base}/routines?upcoming=1`);
-    await expect(page.getByRole('navigation', { name: 'Routine totals' }).getByRole('link', { name: /^Upcoming/ })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('group', { name: 'Routine filter' }).getByRole('button', { name: 'Failing', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.goto(`${server.base}/routines`);
     await expect(page.getByRole('link', { name: /Nightly health/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Quiet success/ })).toBeVisible();
 
     await page.getByRole('link', { name: /Nightly health/ }).click();
     const facts = page.locator('.routine-fields');
@@ -74,11 +75,11 @@ test('routine Errors, Upcoming, run history and optional fields', async ({ page,
     await expect(facts.getByText('Project', { exact: true })).toBeVisible();
     await expect(facts.getByRole('link', { name: 'Atlas' })).toBeVisible();
     await expect(facts.getByText('Agent', { exact: true })).toBeVisible();
-    await expect(facts.getByText('Ada', { exact: true })).toBeVisible();
+    await expect(facts.getByText(/^Ada/)).toBeVisible();
     await expect(facts.getByText('Timeout', { exact: true })).toBeVisible();
     await expect(facts.getByText('90s', { exact: true })).toBeVisible();
     await expect(facts.getByText('Retries', { exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Run history' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Last runs' })).toBeVisible();
     await expect(page.locator('.routine-runs')).toContainText('Probe timed out.');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
@@ -94,7 +95,7 @@ test('routine Errors, Upcoming, run history and optional fields', async ({ page,
     for (const theme of ['dark', 'light'] as const) {
       const prefix = `${shotDir}/${desktop ? 'desktop' : 'phone'}`;
       await capture(`${prefix}-errors-${theme}.png`, theme, `${server.base}/routines?errors=1`);
-      await capture(`${prefix}-upcoming-${theme}.png`, theme, `${server.base}/routines?upcoming=1`);
+      await capture(`${prefix}-all-${theme}.png`, theme, `${server.base}/routines`);
       await capture(`${prefix}-detail-${theme}.png`, theme, `${server.base}/routines/${routineId}`);
     }
     expect(info.project.name === 'desktop' || info.project.name === 'phone').toBeTruthy();

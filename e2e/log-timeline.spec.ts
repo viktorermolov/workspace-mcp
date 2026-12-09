@@ -9,7 +9,7 @@ async function setTheme(page: Page, theme: 'light' | 'dark') {
   }, theme);
 }
 
-test('Log timeline groups by day with rail, filters and screenshots (#358)', async ({ context, page }, info) => {
+test('Activity timeline groups by day with rail, filters and screenshots (#358, #449)', async ({ context, page }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: path.resolve('dist/ui') } });
@@ -19,14 +19,22 @@ test('Log timeline groups by day with rail, filters and screenshots (#358)', asy
     await owner.json('/api/owner/documents', { json: { title: 'Timeline fixture doc', body: 'For the log.', kind: 'guide' } });
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: env.base })));
 
-    await page.goto(`${env.base}/log`);
-    const category = page.getByLabel('Audit event category');
-    const actor = page.getByLabel('Audit actor');
+    await page.goto(`${env.base}/activity`);
+    // On a phone the three filters sit behind "Filters (n)" (FilterBar); open it first.
+    const openFilters = async () => {
+      if (phone && !(await page.getByRole('group', { name: 'Activity filters' }).isVisible())) await page.getByRole('button', { name: /^Filters/ }).click();
+    };
+    await openFilters();
+    const category = page.getByLabel('What', { exact: true });
+    const actor = page.getByLabel('Who', { exact: true });
     await expect(category).toBeVisible();
     await expect(actor).toBeVisible();
-    expect((await category.boundingBox())?.height).toBeGreaterThanOrEqual(44);
-    expect((await actor.boundingBox())?.height).toBeGreaterThanOrEqual(44);
-    await expect(category).toHaveCSS('font-size', '16px');
+    await expect(page.getByLabel('Project', { exact: true })).toBeVisible();
+    // FilterBar controls: --control-h (40 px) on a computer, --tap (44 px) in the phone sheet.
+    const minHeight = phone ? 44 : 40;
+    expect((await category.boundingBox())?.height).toBeGreaterThanOrEqual(minHeight);
+    expect((await actor.boundingBox())?.height).toBeGreaterThanOrEqual(minHeight);
+    if (phone) await page.getByRole('button', { name: 'Done' }).click();
 
     const day = page.locator('.log-day').first();
     await expect(day.getByRole('heading', { level: 2 })).toBeVisible();
@@ -45,7 +53,7 @@ test('Log timeline groups by day with rail, filters and screenshots (#358)', asy
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 
     for (const theme of ['light', 'dark'] as const) {
-      await page.goto(`${env.base}/log`);
+      await page.goto(`${env.base}/activity`);
       await setTheme(page, theme);
       await page.reload();
       await expect(page.locator('.log-day').first()).toBeVisible();
@@ -62,6 +70,7 @@ test('Log timeline groups by day with rail, filters and screenshots (#358)', asy
     });
     await page.reload();
     await expect(page.getByRole('alert')).toContainText('Temporary log fixture error');
+    await openFilters();
     await expect(category).toBeVisible();
     await expect(actor).toBeVisible();
     await page.unroute('**/api/owner/log/latest*');

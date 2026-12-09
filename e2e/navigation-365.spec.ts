@@ -16,10 +16,10 @@ const DESKTOP = { width: 1280, height: 800 };
 
 const TABS = [['Home', '/'], ['Inbox', '/inbox'], ['Projects', '/projects'], ['Team', '/team'], ['More', '/more']] as const;
 // Personal (#442) is the second row of More and follows Documents on the sidebar (spec 2.2, 2.3).
-const MORE = [['Tasks', '/tasks'], ['Personal', '/personal'], ['Routines', '/routines'], ['Documents', '/documents'], ['Activity', '/log'], ['Settings', '/settings']] as const;
+const MORE = [['Tasks', '/tasks'], ['Personal', '/personal'], ['Routines', '/routines'], ['Documents', '/documents'], ['Activity', '/activity'], ['Settings', '/settings']] as const;
 const SIDEBAR = [
   ['Home', '/'], ['Inbox', '/inbox'], ['Projects', '/projects'], ['Tasks', '/tasks'], ['Team', '/team'], ['Routines', '/routines'],
-  ['Documents', '/documents'], ['Personal', '/personal'], ['Activity', '/log'], ['Settings', '/settings'],
+  ['Documents', '/documents'], ['Personal', '/personal'], ['Activity', '/activity'], ['Settings', '/settings'],
 ] as const;
 const SETTINGS = [
   ['Platforms', '/settings/platforms'], ['Agent access', '/settings/access'], ['GitHub', '/settings/github'],
@@ -347,8 +347,11 @@ test('old addresses open their new pages, and back links return to where the own
       await expect(page).toHaveURL(env.base + to);
       await expect(title(page, heading)).toBeVisible();
     }
-    // No redirect is made for a page that does not exist yet.
-    await page.goto(env.base + '/activity');
+    // /log opens Activity and keeps its query (#449).
+    await page.goto(env.base + '/log?entity_type=task&entity_id=t1');
+    await expect(page).toHaveURL(env.base + '/activity?entity_type=task&entity_id=t1');
+    // No redirect is made for a page that does not exist.
+    await page.goto(env.base + '/no-such-page');
     await expect(title(page, 'Not found')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Go to Home' })).toHaveAttribute('href', '/');
 
@@ -382,7 +385,7 @@ test('old addresses open their new pages, and back links return to where the own
     for (const [path, parent, href] of [
       [`/documents/${projectDoc.id}`, 'Example project', `/projects/${project.id}`],
       [`/documents/${workspaceDoc.id}`, 'Documents', '/documents'],
-      [`/log?entity_type=task&entity_id=${task.id}`, 'Activity', '/log'],
+      [`/activity?entity_type=task&entity_id=${task.id}`, 'Activity', '/activity'],
       [`/history/role/${role.id}`, 'Writer', `/roles/${role.id}`],
       [`/history/document/${projectDoc.id}`, 'Release notes', `/documents/${projectDoc.id}`],
       [`/projects/${project.id}/documents`, 'Example project', `/projects/${project.id}`],
@@ -409,10 +412,10 @@ test('old addresses open their new pages, and back links return to where the own
     }
 
     // History of one item in Activity, opened directly: titled as such, and back leads to Activity.
-    await page.goto(env.base + `/log?entity_type=task&entity_id=${task.id}`);
+    await page.goto(env.base + `/activity?entity_type=task&entity_id=${task.id}`);
     await expect(title(page, 'History of one item')).toBeVisible();
     await page.getByRole('link', { name: 'Back to Activity', exact: true }).click();
-    await expect(page).toHaveURL(env.base + '/log');
+    await expect(page).toHaveURL(env.base + '/activity');
     await expect(title(page, 'Activity')).toBeVisible();
 
     // A detail page's search button opens Search, which has no search button of its own.

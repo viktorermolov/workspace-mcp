@@ -566,7 +566,7 @@ function TaskMenu({ task, onChange }: { task: TaskFull; onChange: () => void }) 
           onDeleted={() => navigate(lastListUrl)} />
         <a class="btn btn-quiet" href={`/history/task/${enc(task.id)}`}>Version history</a>
         {/* The task's own activity (comments, claims, status changes), as the old History tab showed. */}
-        <a class="btn btn-quiet" href={`/log?entity_type=task&entity_id=${enc(task.id)}`}>Activity</a>
+        <a class="btn btn-quiet" href={`/activity?entity_type=task&entity_id=${enc(task.id)}`}>Activity</a>
       </div>
     </div>
   );

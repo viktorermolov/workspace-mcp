@@ -355,7 +355,7 @@ test('Tasks without modes: grouped list, filters, old addresses and the one-page
       const menu = page.locator('#task-menu');
       await expect(menu.getByRole('button', { name: 'Archive task' })).toBeVisible();
       await expect(menu.getByRole('link', { name: 'Version history' })).toHaveAttribute('href', `/history/task/${ids.draft}`);
-      await expect(menu.getByRole('link', { name: 'Activity' })).toHaveAttribute('href', `/log?entity_type=task&entity_id=${ids.draft}`);
+      await expect(menu.getByRole('link', { name: 'Activity' })).toHaveAttribute('href', `/activity?entity_type=task&entity_id=${ids.draft}`);
       await page.keyboard.press('Escape');
       await expect(menu).toBeHidden();
       await expect(more).toBeFocused();

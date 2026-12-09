@@ -37,7 +37,7 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3)', () => {
       ['/personal', 'Personal'],
     ]);
     assert.deepEqual(pairs(DESKTOP_NAV_SECONDARY), [
-      ['/log', 'Activity'],
+      ['/activity', 'Activity'],
       ['/settings', 'Settings'],
     ]);
     const labels = [...DESKTOP_NAV, ...DESKTOP_NAV_SECONDARY].map((item) => item.label);
@@ -57,7 +57,7 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3)', () => {
       ['/personal', 'Personal'],
       ['/routines', 'Routines'],
       ['/documents', 'Documents'],
-      ['/log', 'Activity'],
+      ['/activity', 'Activity'],
       ['/settings', 'Settings'],
     ]);
     for (const row of MORE_ROWS) assert.ok(row.description, `${row.label} has a one-line description`);
@@ -85,7 +85,7 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3)', () => {
     assert.deepEqual(activeTabs('/roles/writer'), ['Team']);
     assert.deepEqual(activeTabs('/history/role/r1'), ['Team']);
     assert.deepEqual(activeTabs('/history/project/p1'), ['Projects']);
-    for (const path of ['/more', '/tasks', '/tasks/t1', '/personal', '/routines/r1', '/documents', '/documents/d1', '/rules', '/rules/x1', '/history/document/d1', '/history/rules', '/history/task/t1', '/log', '/settings', '/settings/passkeys']) {
+    for (const path of ['/more', '/tasks', '/tasks/t1', '/personal', '/routines/r1', '/documents', '/documents/d1', '/rules', '/rules/x1', '/history/document/d1', '/history/rules', '/history/task/t1', '/activity', '/settings', '/settings/passkeys']) {
       assert.deepEqual(activeTabs(path), ['More'], path);
     }
   });
@@ -96,7 +96,7 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3)', () => {
     assert.deepEqual(active('/tasks/t1'), ['Tasks']);
     assert.deepEqual(active('/documents/d1'), ['Documents']);
     assert.deepEqual(active('/rules'), ['Documents']);
-    assert.deepEqual(active('/log'), ['Activity']);
+    assert.deepEqual(active('/activity'), ['Activity']);
     assert.deepEqual(active('/settings/access'), ['Settings']);
     assert.deepEqual(active('/history/project/p1'), ['Projects']);
     assert.deepEqual(active('/history/role/r1'), ['Team']);
@@ -119,6 +119,11 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3)', () => {
 });
 
 describe('redirects of old paths (redesign spec 2.1)', () => {
+  it('opens Activity for /log and keeps the query of an item history (#449)', () => {
+    assert.equal(redirectFor('/log', '', ''), '/activity');
+    assert.equal(redirectFor('/log', '?entity_type=task&entity_id=t1', ''), '/activity?entity_type=task&entity_id=t1');
+  });
+
   it('opens Inbox for Approvals links: changes at #changes, threads by their permalink (#370)', () => {
     assert.equal(redirectFor('/changes', '', ''), '/inbox#changes');
     assert.equal(redirectFor('/changes', '?tab=changes', '#change-12'), '/inbox#changes');
@@ -196,7 +201,7 @@ describe('redirects of old paths (redesign spec 2.1)', () => {
   });
 
   it('leaves current paths alone', () => {
-    for (const path of ['/', '/log', '/documents', '/rules', '/rules/x1', '/roles/r1', '/documents/d1', '/more', '/tasks', '/inbox', '/team', '/settings']) {
+    for (const path of ['/', '/activity', '/documents', '/rules', '/rules/x1', '/roles/r1', '/documents/d1', '/more', '/tasks', '/inbox', '/team', '/settings']) {
       assert.equal(redirectFor(path, '?x=1', '#y'), null, path);
     }
   });
@@ -218,7 +223,7 @@ describe('back link labels', () => {
     assert.equal(backLabelFor('/tasks?status=open'), 'Tasks');
     assert.equal(backLabelFor('/team#roles'), 'Team');
     assert.equal(backLabelFor('/settings'), 'Settings');
-    assert.equal(backLabelFor('/log'), 'Activity');
+    assert.equal(backLabelFor('/activity'), 'Activity');
     assert.equal(backLabelFor('/personal'), 'Personal');
     assert.equal(backLabelFor('/'), 'Home');
   });
@@ -242,7 +247,7 @@ describe('back link labels', () => {
       '/', '/inbox', '/search', '/tasks', '/tasks/t1', '/projects', '/projects/p1', '/projects/p1/documents', '/documents',
       '/documents/d1', '/team', '/roles/r1', '/agents/a1', '/agents/a1/tasks', '/agents/a1/activity', '/rules', '/rules/x1',
       '/routines', '/routines/r1', '/history/rules',
-      '/history/project/p1', '/history/role/r1', '/history/document/d1', '/log', '/settings', '/settings/platforms', '/settings/access',
+      '/history/project/p1', '/history/role/r1', '/history/document/d1', '/activity', '/settings', '/settings/platforms', '/settings/access',
       '/settings/github', '/settings/webhooks', '/settings/data', '/settings/passkeys', '/more',
     ]) {
       const label = backLabelFor(path);

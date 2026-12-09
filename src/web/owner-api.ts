@@ -408,6 +408,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     if (kind && kind !== 'owner' && kind !== 'agent' && kind !== 'system') throw new DomainError('invalid', 'Unknown audit actor kind');
     return c.json(ownerAuditPage(db, actor(c).memberId, before, limit, {
       entity_type: c.req.query('entity_type') || undefined, entity_id: c.req.query('entity_id') || undefined, actor_kind: kind === 'owner' || kind === 'agent' || kind === 'system' ? kind : undefined,
+      who: c.req.query('who') || undefined, what: c.req.query('what') || undefined, project: c.req.query('project') || undefined,
     }));
   });
   api.post('/log/:id/rollback', (c) => {

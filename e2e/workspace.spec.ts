@@ -642,7 +642,7 @@ test('passkeys, backups and export screens work', async () => {
 });
 
 test('log shows owner actions and the theme can be switched', async () => {
-  await page.goto('/log');
+  await page.goto('/activity');
   await expect(page.locator('.log li').first()).toBeVisible();
   await expect(page.locator('.log')).toContainText('Style guide');
   // Generate a fresh event instead of depending on an earlier suite action being
@@ -935,7 +935,7 @@ test('navigation fits the screen and the page breaks no content security rule', 
 });
 
 test('the owner can compensate an audit entry from the log', async () => {
-  await page.goto('/log');
+  await page.goto('/activity');
   const taskId = await page.evaluate(async () => {
     const save = async (body: object) => {
       const res = await fetch('/api/owner/tasks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -964,7 +964,7 @@ test('the owner can compensate an audit entry from the log', async () => {
   await row.getByText('Recorded change').click();
   await expect(row).toContainText('{"priority":"normal"}');
   page.once('dialog', (d) => d.accept());
-  await row.getByRole('button', { name: 'Restore earlier values' }).click();
+  await row.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByText(/Compensates event #/)).toBeVisible();
   const priority = await page.evaluate(async (id) => {
     const r = await fetch(`/api/owner/entity/task/${encodeURIComponent(id)}`);

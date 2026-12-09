@@ -69,9 +69,9 @@ export const ROUTINE_PAGE_SIZE = 200;
 export function listOwnerRoutines(
   db: DB,
   memberId: string,
-  options: { status?: string; role?: string; offset?: string; archived?: string; errors?: string; upcoming?: string },
+  options: { status?: string; role?: string; agent?: string; offset?: string; archived?: string; errors?: string; upcoming?: string },
 ) {
-  const { status, role, archived } = options;
+  const { status, role, agent, archived } = options;
   const errors = options.errors === '1';
   const upcoming = options.upcoming === '1';
   const offset = Number(options.offset ?? 0);
@@ -100,6 +100,10 @@ export function listOwnerRoutines(
   if (role !== undefined) {
     conditions.push('(role.slug = ? OR role.id = ?)');
     values.push(role, role);
+  }
+  if (agent) {
+    conditions.push('r.agent_id = (SELECT id FROM agent WHERE member_id = r.member_id AND slug = ?)');
+    values.push(agent);
   }
   const order = upcoming ? 'julianday(r.next_run_at) ASC, r.name, r.id' : 'r.name, r.id';
   const rows = all<RoutineRow & { role_slug: string; project_kind: string | null }>(db,

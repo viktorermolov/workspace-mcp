@@ -6,7 +6,7 @@ import { api, del, enc, post, request } from '../api.ts';
 import { formatLogTime, groupLogByDay } from '../log-days.ts';
 import { registerPasskey, signOut } from '../passkey.ts';
 import { NavigationIcon } from '../navigation-icons.tsx';
-import { ListRow } from '../components.tsx';
+import { FilterBar, ListRow } from '../components.tsx';
 import { navigate } from '../router.ts';
 import { MORE_ROWS, SETTINGS_PAGES, type WorkspaceDestination } from '../workspace-nav.ts';
 import { afterDelay } from '../timers.ts';
@@ -1114,14 +1114,17 @@ function LogSkeleton() {
 function LogEventRow({
   r,
   busy,
+  agentNames,
   onRollback,
 }: {
   r: LogRow;
   busy: boolean;
+  /** Agent slug to display name; the log records the slug the platform named. */
+  agentNames: Map<string, string>;
   onRollback: (id: number) => void;
 }) {
   const href = entityHref(r.entity_type, r.entity_id);
-  const author = r.actor_kind === 'owner' ? 'you' : (r.connection_name ?? r.actor_kind ?? 'system');
+  const author = r.actor_kind === 'owner' ? 'You' : r.actor_kind === 'agent' ? ((r.agent && agentNames.get(r.agent)) || r.agent || r.connection_name || 'Agent') : 'System';
   return (
     <li class="log-event">
       <time class="log-time" dateTime={r.at} title={new Date(r.at).toLocaleString()}>
@@ -1133,7 +1136,8 @@ function LogEventRow({
       <div class="log-body">
         <div class="log-main">{href ? <a href={href}>{r.summary}</a> : r.summary}</div>
         <div class="log-meta small muted">
-          {author}{r.actor_kind !== 'owner' && r.agent ? `: ${r.agent}` : ''}
+          {author}
+          {r.actor_kind === 'agent' && r.connection_name && r.agent ? ` on ${r.connection_name}` : ''}
           {r.claimed_role ? ` as @${r.claimed_role}` : ''}
           {r.owner_role && r.owner_role !== r.claimed_role ? ` · item of @${r.owner_role}` : ''}
           {r.entity_type ? ` · ${r.entity_type.replaceAll('_', ' ')}` : ''}
@@ -1146,19 +1150,25 @@ function LogEventRow({
           {r.audit.irreversible && <div>This event cannot be undone.</div>}
         </details>}
         {r.reverts_event_id && <div class="small muted">Compensates event #{r.reverts_event_id}</div>}
-        {r.rollback_supported && <Button kind="quiet" busy={busy} onClick={() => onRollback(r.id)}>Restore earlier values</Button>}
+        {r.rollback_supported && <Button kind="quiet" busy={busy} onClick={() => onRollback(r.id)}>Undo</Button>}
       </div>
     </li>
   );
 }
+
+const ACTIVITY_WHAT = [
+  ['tasks', 'Tasks'], ['projects', 'Projects'], ['documents', 'Documents'], ['roles', 'Roles'], ['routines', 'Routines'], ['settings', 'Settings'],
+] as const;
 
 export function LogScreen() {
   const q = new URLSearchParams(location.search);
   const et = q.get('entity_type');
   const eid = q.get('entity_id');
   const filtered = !!(et && eid);
-  const [eventType, setEventType] = useState('');
-  const [actorKind, setActorKind] = useState('');
+  const [who, setWho] = useState('');
+  const [what, setWhat] = useState('');
+  const [project, setProject] = useState('');
+  const choices = useData(() => api<{ projects: { slug: string; name: string }[]; agents: { slug: string; name: string }[] }>('/choices'));
   const [pages, setPages] = useState<LogRow[][]>([]);
   const [cursor, setCursor] = useState<number | null>(null);
   const [more, setMore] = useState(false);
@@ -1170,19 +1180,20 @@ export function LogScreen() {
       p.set('entity_type', et);
       p.set('entity_id', eid);
     } else {
-      if (eventType) p.set('entity_type', eventType);
-      if (actorKind) p.set('actor_kind', actorKind);
+      if (who) p.set('who', who);
+      if (what) p.set('what', what);
+      if (project) p.set('project', project);
     }
     const r = await api<{ events: LogRow[]; next_before: number | null; has_more: boolean; history_pruned_through?: number }>(`/log/latest?${p}`);
     return { rows: r.events, next: r.next_before, more: r.has_more, archivedThrough: r.history_pruned_through };
   };
-  const first = useData(() => load(null), [et, eid, eventType, actorKind]);
+  const first = useData(() => load(null), [et, eid, who, what, project]);
   useEffect(() => {
     setPages([]);
     setCursor(null);
     setMore(false);
     setArchivedThrough(undefined);
-  }, [et, eid, eventType, actorKind]);
+  }, [et, eid, who, what, project]);
   useEffect(() => {
     const r = first.data;
     if (!r) return;
@@ -1206,35 +1217,39 @@ export function LogScreen() {
       await first.reload();
     });
   };
+  const agentNames = new Map((choices.data?.agents ?? []).map((a) => [a.slug, a.name]));
+  const active = [who, what, project].filter(Boolean).length;
+  const clear = () => { setWho(''); setWhat(''); setProject(''); };
   const rows = pages.flat();
   const days = groupLogByDay(rows);
   const showSkeleton = first.loading && !rows.length && !first.error;
   return (
-    <Page title={filtered ? 'History of one item' : 'Activity'} back={filtered ? { href: '/log', label: 'Activity' } : undefined}>
+    <Page title={filtered ? 'History of one item' : 'Activity'} back={filtered ? { href: '/activity', label: 'Activity' } : undefined}>
       <p class="muted">
-        {filtered ? 'Every recorded change to this item, newest first.' : 'Everything that happened in the workspace, newest first, with who did it and whose item it was.'} The
-        role is the name the agent gave for the change. Once you set role checks to Block, the server only accepts a role that
-        exists, is not archived, and is on that platform’s confirmed list.
+        {filtered ? 'Every recorded change to this item, newest first.' : 'Everything that changed in the workspace, newest first, and who did it.'}
       </p>
       {filtered && (
         <p>
-          <a href="/log">Show all activity</a>
+          <a href="/activity">Show all activity</a>
         </p>
       )}
-      {!filtered && <div class="filters log-filters">
-        <select aria-label="Audit event category" disabled={act.busy || first.loading} value={eventType} onChange={(e) => setEventType(e.currentTarget.value)}>
-          <option value="">All event categories</option>
-          {['agent', 'audit', 'backup', 'connection', 'document', 'oauth', 'passkey', 'project', 'role', 'routine', 'rules', 'session', 'settings', 'task', 'webhook', 'webhook_delivery'].map((type) =>
-            <option key={type} value={type}>{type.replaceAll('_', ' ')}</option>
-          )}
+      {!filtered && <FilterBar label="Activity filters" active={active}>
+        <select aria-label="Who" disabled={act.busy || first.loading} value={who} onChange={(e) => setWho(e.currentTarget.value)}>
+          <option value="">Everyone</option>
+          <option value="me">You</option>
+          {(choices.data?.agents ?? []).map((a) => <option key={a.slug} value={`agent:${a.slug}`}>{a.name}</option>)}
+          <option value="system">System</option>
         </select>
-        <select aria-label="Audit actor" disabled={act.busy || first.loading} value={actorKind} onChange={(e) => setActorKind(e.currentTarget.value)}>
-          <option value="">All actors</option>
-          <option value="owner">Owner</option>
-          <option value="agent">Agent</option>
-          <option value="system">Service</option>
+        <select aria-label="What" disabled={act.busy || first.loading} value={what} onChange={(e) => setWhat(e.currentTarget.value)}>
+          <option value="">All</option>
+          {ACTIVITY_WHAT.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
-      </div>}
+        <select aria-label="Project" disabled={act.busy || first.loading} value={project} onChange={(e) => setProject(e.currentTarget.value)}>
+          <option value="">All projects</option>
+          {(choices.data?.projects ?? []).map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
+        </select>
+        {active > 0 && <button type="button" class="linkish" onClick={clear}>Clear filters</button>}
+      </FilterBar>}
       {first.error && (
         <>
           <Alert kind="error">{first.error}</Alert>
@@ -1247,13 +1262,13 @@ export function LogScreen() {
       {!first.error && !showSkeleton && (
         <>
           {archivedThrough && <Alert kind="info">Some events through #{archivedThrough} were archived by the server operator.</Alert>}
-          {!rows.length && <Empty>Nothing recorded yet.</Empty>}
+          {!rows.length && <Empty>{active > 0 ? 'No activity matches these filters.' : 'Nothing recorded yet.'}</Empty>}
           {days.map((day) => (
             <section key={day.key} class="log-day">
               <h2>{day.heading}</h2>
               <ul class="log">
                 {day.events.map((r) => (
-                  <LogEventRow key={r.id} r={r} busy={act.busy} onRollback={rollback} />
+                  <LogEventRow key={r.id} r={r} busy={act.busy} agentNames={agentNames} onRollback={rollback} />
                 ))}
               </ul>
             </section>

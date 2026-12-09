@@ -190,6 +190,34 @@
   }
 }
 
+/* ---------- FilterChips: one wrapping row of filters with counts ---------- */
+.ui-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-3);
+}
+.ui-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--tap);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.ui-chip[aria-pressed='true'] {
+  background: var(--segment-active-bg);
+  border-color: var(--accent);
+  color: var(--segment-active-text);
+  font-weight: 600;
+}
+.ui-chip-count { font-variant-numeric: tabular-nums; }
+
 /* ---------- OverflowMenu: the header's "⋯" ---------- */
 .ui-menu { position: relative; }
 .ui-menu-toggle.btn { min-width: var(--tap); min-height: var(--tap); font-size: 1.2rem; line-height: 1; }

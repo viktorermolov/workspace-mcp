@@ -45,9 +45,8 @@ export const DOCUMENTS: WorkspaceDestination = {
 export const PERSONAL: WorkspaceDestination = {
   href: '/personal', label: 'Personal', icon: WORKSPACE_NAV_ICONS.personal, description: 'Personal matters your assistant handles',
 };
-/** The log keeps its `/log` path until the Activity slice adds `/activity` (spec section 5, slice 15). */
 export const ACTIVITY: WorkspaceDestination = {
-  href: '/log', label: 'Activity', icon: WORKSPACE_NAV_ICONS.activity, description: 'Everything that changed, and who did it',
+  href: '/activity', label: 'Activity', icon: WORKSPACE_NAV_ICONS.activity, description: 'Everything that changed, and who did it',
 };
 export const SETTINGS: WorkspaceDestination = {
   href: '/settings', label: 'Settings', icon: WORKSPACE_NAV_ICONS.settings, description: 'Platforms, agent access, backups, sign-in',
@@ -97,6 +96,8 @@ const MOVED: Record<string, string> = {
   '/webhooks': '/settings/webhooks',
   '/data': '/settings/data',
   '/passkeys': '/settings/passkeys',
+  // The log became Activity (spec 3.13, #449); the query (an item's history) is kept.
+  '/log': '/activity',
 };
 
 /**
@@ -207,7 +208,7 @@ const BACK_LABELS: Record<string, string> = {
   '/documents': 'Documents',
   '/personal': 'Personal',
   '/rules': 'Working rules',
-  '/log': 'Activity',
+  '/activity': 'Activity',
   '/settings': 'Settings',
   '/more': 'More',
   '/search': 'Search',

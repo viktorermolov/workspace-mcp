@@ -1,4 +1,5 @@
-import { Segments } from '../segments.tsx';
+import { FilterBar, FilterChips } from '../components.tsx';
+import { scheduleInWords } from '../schedule-words.ts';
 import { useState } from 'preact/hooks';
 import { api, ApiError, enc, post } from '../api.ts';
 import { navigate, useLocation } from '../router.ts';
@@ -36,38 +37,36 @@ interface RoutineDetail extends Routine {
 interface RoutineList { routines: Routine[]; next_offset: number | null }
 interface RoleChoice { slug: string; name: string }
 interface ProjectChoice { slug: string; name: string }
-interface AgentChoice { slug: string; name: string }
+interface AgentChoice { slug: string; name: string; platform?: string | null }
 interface RoutineTotals {
   enabled: number;
   paused: number;
   errors: number;
-  upcoming: number;
 }
 const statusLabel = (status: RoutineStatus) => status === 'enabled' ? 'Active' : 'Paused';
+const agentLine = (r: Routine, agents: AgentChoice[] | undefined) => {
+  const agent = agents?.find((a) => a.slug === r.agent);
+  return agent ? [agent.name, agent.platform].filter(Boolean).join(' · ') : r.agent ?? 'No agent';
+};
 const routineHref = (id: string) => `/routines/${enc(id)}`;
 
-type ListFilter =
-  | { kind: 'all' }
-  | { kind: 'status'; status: RoutineStatus }
-  | { kind: 'archived' }
-  | { kind: 'errors' }
-  | { kind: 'upcoming' };
+type ListFilter = 'all' | 'failing' | 'paused' | 'archived';
 
+/** The chip is in the address (`?errors=1`, `?status=paused`, `?archived=1`), so a link keeps it; so does the Agent select. */
 function parseFilter(query: URLSearchParams): ListFilter {
-  if (query.get('errors') === '1') return { kind: 'errors' };
-  if (query.get('upcoming') === '1') return { kind: 'upcoming' };
-  if (query.get('archived') === '1') return { kind: 'archived' };
-  const status = query.get('status');
-  if (status === 'enabled' || status === 'paused') return { kind: 'status', status };
-  return { kind: 'all' };
+  if (query.get('errors') === '1') return 'failing';
+  if (query.get('archived') === '1') return 'archived';
+  if (query.get('status') === 'paused') return 'paused';
+  return 'all';
 }
 
-function filterSearch(filter: ListFilter): string {
-  if (filter.kind === 'status') return `?status=${filter.status}`;
-  if (filter.kind === 'archived') return '?archived=1';
-  if (filter.kind === 'errors') return '?errors=1';
-  if (filter.kind === 'upcoming') return '?upcoming=1';
-  return '';
+function filterSearch(filter: ListFilter, agent: string): string {
+  const query = new URLSearchParams();
+  if (filter === 'failing') query.set('errors', '1');
+  if (filter === 'paused') query.set('status', 'paused');
+  if (filter === 'archived') query.set('archived', '1');
+  if (agent) query.set('agent', agent);
+  return query.size ? `?${query}` : '';
 }
 
 function Skeleton({ label }: { label: string }) {
@@ -269,34 +268,33 @@ function RoutineInspector({ id, listSearch, roles, projects, agents, choicesErro
         ) : routine && (
           <>
             <dl class="routine-fields">
-              <dt>Status</dt><dd><RoutineStatusBadge status={routine.status} archived={routine.archived} /></dd>
+              <dt>Status</dt><dd><RoutineStatusBadge status={routine.status} archived={routine.archived} failed={routine.last_run_status === 'failed'} /></dd>
+              <dt>Schedule</dt><dd>{scheduleInWords(routine.schedule, routine.timezone)}</dd>
+              <dt>Next run</dt><dd><Time at={routine.next_run_at} /></dd>
+              <dt>Agent</dt><dd>{routine.agent ? agentLine(routine, agents) : 'No agent'}</dd>
               <dt>Role</dt><dd><a href={`/roles/${enc(routine.role)}`}>{roles?.find((r) => r.slug === routine.role)?.name ?? routine.role}</a></dd>
-              <dt>Schedule</dt><dd>{routine.schedule}</dd>
-              <dt>Timezone</dt><dd>{routine.timezone}</dd>
+              <dt>Project</dt><dd>{routine.project ? <a href={`/projects/${enc(routine.project)}`}>{projects?.find((p) => p.slug === routine.project)?.name ?? routine.project}</a> : 'No project'}</dd>
+              {routine.timeout_seconds != null && <><dt>Timeout</dt><dd>{routine.timeout_seconds}s</dd></>}
+              {routine.retries != null && <><dt>Retries</dt><dd>{routine.retries}</dd></>}
               <dt>Last run</dt><dd><Time at={routine.last_run_at} /></dd>
               {routine.last_run_status && <><dt>Last result status</dt><dd><RunStatusBadge status={routine.last_run_status} /></dd></>}
               {routine.last_run_result && <><dt>Last result</dt><dd class="routine-result">{routine.last_run_result}</dd></>}
-              <dt>Next run</dt><dd><Time at={routine.next_run_at} /></dd>
-              {routine.project && <><dt>Project</dt><dd><a href={`/projects/${enc(routine.project)}`}>{projects?.find((p) => p.slug === routine.project)?.name ?? routine.project}</a></dd></>}
-              {routine.agent && <><dt>Agent</dt><dd>{agents?.find((a) => a.slug === routine.agent)?.name ?? routine.agent}</dd></>}
-              {routine.timeout_seconds != null && <><dt>Timeout</dt><dd>{routine.timeout_seconds}s</dd></>}
-              {routine.retries != null && <><dt>Retries</dt><dd>{routine.retries}</dd></>}
               {routine.external_id && <><dt>External ID</dt><dd>{routine.external_id}</dd></>}
             </dl>
             {routine.archived ? (
               <div class="row"><Button kind="primary" onClick={restore} busy={act.busy}>Restore</Button></div>
             ) : (
-              <div class="row"><Button kind="primary" onClick={() => setEditing(true)}>Edit routine</Button>
+              <div class="row"><Button kind="primary" onClick={() => setEditing(true)}>Edit</Button>
                 <Button onClick={changeStatus} busy={act.busy}>{routine.status === 'enabled' ? 'Pause' : 'Resume'}</Button>
                 <Button kind="quiet" onClick={archive} busy={act.busy}>Archive</Button></div>
             )}
             {(routine.runs?.length ?? 0) > 0 && <>
-              <h3>Run history</h3>
+              <h3>Last runs</h3>
               <ul class="routine-runs">
                 {routine.runs!.map((run) => (
                   <li key={run.id}>
                     <div class="routine-run-head"><Time at={run.ran_at} /> <RunStatusBadge status={run.status} /></div>
-                    {run.log && <pre class="routine-result">{run.log}</pre>}
+                    {run.log && <details><summary>Run log</summary><pre class="routine-result">{run.log}</pre></details>}
                   </li>
                 ))}
               </ul>
@@ -314,17 +312,12 @@ function RoutineInspector({ id, listSearch, roles, projects, agents, choicesErro
 export function RoutinesScreen({ id }: { id?: string }) {
   const { path, query: locationQuery } = useLocation();
   const filter = parseFilter(locationQuery);
-  const listSearch = filterSearch(filter);
-  const [role, setRole] = useState('');
+  const agent = locationQuery.get('agent') ?? '';
+  const listSearch = filterSearch(filter, agent);
   const [page, setPage] = useState({ filterKey: listSearch, offset: 0 });
   const offset = page.filterKey === listSearch ? page.offset : 0;
   const setOffset = (offset: number) => setPage({ filterKey: listSearch, offset });
-  const args = new URLSearchParams();
-  if (filter.kind === 'status') args.set('status', filter.status);
-  if (filter.kind === 'archived') args.set('archived', '1');
-  if (filter.kind === 'errors') args.set('errors', '1');
-  if (filter.kind === 'upcoming') args.set('upcoming', '1');
-  if (role) args.set('role', role);
+  const args = new URLSearchParams(listSearch);
   if (offset) args.set('offset', String(offset));
   const query = args.toString();
   const list = useData(() => api<RoutineList>(`/routines${query ? `?${query}` : ''}`), [query]);
@@ -332,87 +325,57 @@ export function RoutinesScreen({ id }: { id?: string }) {
   const totals = useData(() => api<{ routines: RoutineTotals }>('/overview'));
   const roleName = (slug: string) => choices.data?.roles.find((choice) => choice.slug === slug)?.name ?? slug;
   const refresh = () => { void list.reload(); void totals.reload(); };
-  const goFilter = (next: ListFilter) => {
-    const search = filterSearch(next);
+  const go = (next: ListFilter, nextAgent: string) => {
+    const search = filterSearch(next, nextAgent);
     setPage({ filterKey: search, offset: 0 });
     navigate(path + search);
   };
-  const kpiSelected = (kind: ListFilter['kind'], status?: RoutineStatus) => {
-    if (kind === 'status') return filter.kind === 'status' && filter.status === status;
-    return filter.kind === kind;
-  };
+  const counts = totals.data?.routines;
+  const chip = (value: ListFilter, label: string, count?: number) => ({ label, count, selected: filter === value, onSelect: () => go(value, agent) });
+  // A routine of an agent that was archived or never listed stays selectable while it is in the address.
+  const agentChoices = choices.data?.agents ?? [];
+  const noRoutines = filter === 'archived' && !agent ? 'No archived routines.'
+    : filter !== 'all' || agent ? 'No routines match these filters.'
+    : 'No routines yet. Agents add them with save_routine, or use New routine.';
 
   return (
-    <Page title="Routines" header="routines" actions={<a class="btn btn-primary" href={routineHref('new') + (filter.kind === 'archived' ? '' : listSearch)}>New routine</a>}>
+    <Page title="Routines" header="routines" actions={<a class="btn btn-primary" href={routineHref('new') + (filter === 'archived' ? '' : listSearch)}>New routine</a>}>
       <div class={`routine-layout${id ? ' routine-selected' : ''}`}>
         <section class="routine-list" aria-label="Routine list">
-          {totals.data && <nav class="routine-kpis" aria-label="Routine totals">
-            {(['enabled', 'paused'] as const).map((value) => (
-              <a key={value} class={`routine-kpi routine-kpi-${value}`} href={`/routines?status=${value}`} aria-current={kpiSelected('status', value) ? 'page' : undefined}>
-                <RoutineGlyph status={value} /><span>{statusLabel(value)} <strong>{totals.data!.routines[value]}</strong></span>
-              </a>
-            ))}
-            {totals.data.routines.errors > 0 && (
-              <a class="routine-kpi routine-kpi-errors" href="/routines?errors=1" aria-current={kpiSelected('errors') ? 'page' : undefined}>
-                <RoutineGlyph kind="errors" /><span>Errors <strong>{totals.data.routines.errors}</strong></span>
-              </a>
-            )}
-            {totals.data.routines.upcoming > 0 && (
-              <a class="routine-kpi routine-kpi-upcoming" href="/routines?upcoming=1" aria-current={kpiSelected('upcoming') ? 'page' : undefined}>
-                <RoutineGlyph kind="upcoming" /><span>Upcoming <strong>{totals.data.routines.upcoming}</strong></span>
-              </a>
-            )}
-          </nav>}
-          <div class="routine-filters">
-            <Segments label="Status filter" items={([
-              { kind: 'all' as const, label: 'All' },
-              { kind: 'status' as const, status: 'enabled' as const, label: 'Active' },
-              { kind: 'status' as const, status: 'paused' as const, label: 'Paused' },
-              { kind: 'archived' as const, label: 'Archived' },
-            ]).map((item) => {
-              const counts = totals.data?.routines;
-              const count = !counts || item.kind === 'archived' ? undefined
-                : item.kind === 'all' ? counts.enabled + counts.paused
-                : counts[item.status];
-              const selected = item.kind === 'all' ? filter.kind === 'all'
-                : item.kind === 'archived' ? filter.kind === 'archived'
-                : filter.kind === 'status' && filter.status === item.status;
-              return {
-                label: item.label,
-                count,
-                selected,
-                onSelect: () => goFilter(
-                  item.kind === 'all' ? { kind: 'all' }
-                    : item.kind === 'archived' ? { kind: 'archived' }
-                    : { kind: 'status', status: item.status },
-                ),
-              };
-            })} />
-            {choices.error ? <Retry error={choices.error} onRetry={choices.reload} /> :
-              <label>Role <select value={role} onChange={(e) => { setRole(e.currentTarget.value); setOffset(0); }}>
-                <option value="">All roles</option>
-                {(choices.data?.roles ?? []).map((r) => <option key={r.slug} value={r.slug}>{r.name}</option>)}
-              </select></label>}
-          </div>
+          <FilterChips label="Routine filter" items={[
+            chip('all', 'All', counts && counts.enabled + counts.paused),
+            chip('failing', 'Failing', counts?.errors),
+            chip('paused', 'Paused', counts?.paused),
+            chip('archived', 'Archived'),
+          ]} />
+          {choices.error ? <Retry error={choices.error} onRetry={choices.reload} /> :
+            <FilterBar label="Routine filters" active={agent ? 1 : 0}>
+              <select aria-label="Agent" value={agent} onChange={(e) => go(filter, e.currentTarget.value)}>
+                <option value="">All agents</option>
+                {agent && !agentChoices.some((a) => a.slug === agent) && <option value={agent}>{agent}</option>}
+                {agentChoices.map((a) => <option key={a.slug} value={a.slug}>{a.name}</option>)}
+              </select>
+            </FilterBar>}
           {list.loading ? <Skeleton label="Loading routines" /> : list.error ? <Retry error={list.error} onRetry={list.reload} /> :
-            !list.data?.routines.length ? <Empty>{filter.kind === 'archived' && !role ? 'No archived routines.' : filter.kind !== 'all' || role ? 'No routines match these filters.' : 'No routines yet.'}</Empty> :
+            !list.data?.routines.length ? <Empty>{noRoutines}</Empty> :
               <>
                 <div class="routine-table">
                   <table aria-label="Routines">
                     <thead><tr>
-                      <th scope="col">Name</th><th scope="col">Role</th><th scope="col" class="routine-schedule-cell">Schedule</th>
+                      <th scope="col">Name</th><th scope="col" class="routine-schedule-cell">Schedule</th>
                       <th scope="col">Status</th><th scope="col" class="routine-last-cell">Last run</th>
                     </tr></thead>
                     <tbody>
                       {list.data.routines.map((r) => (
                         <tr key={r.id}>
-                          <th scope="row"><a class="routine-table-link" href={routineHref(r.id) + listSearch} aria-current={id === r.id ? 'page' : undefined}>{r.name}</a>{r.personal && <> <Badge>Personal</Badge></>}</th>
-                          <td>{roleName(r.role)}</td><td class="muted routine-schedule-cell">{r.schedule}</td>
+                          <th scope="row">
+                            <a class="routine-table-link" href={routineHref(r.id) + listSearch} aria-current={id === r.id ? 'page' : undefined}>{r.name}</a>
+                            {r.personal && <> <Badge>Personal</Badge></>}
+                            <div class="muted routine-agent-line">{agentLine(r, choices.data?.agents)}</div>
+                          </th>
+                          <td class="muted routine-schedule-cell">{scheduleInWords(r.schedule, r.timezone)}</td>
                           <td><RoutineStatusBadge status={r.status} archived={r.archived} failed={r.last_run_status === 'failed'} /></td>
-                          <td class="muted routine-last-cell">
-                            <Time at={r.last_run_at} />
-                            {r.next_run_at && <div class="routine-next-inline">Next: <Time at={r.next_run_at} /></div>}
-                          </td>
+                          <td class="muted routine-last-cell"><RoutineRuns r={r} /></td>
                         </tr>
                       ))}
                     </tbody>
@@ -421,13 +384,13 @@ export function RoutinesScreen({ id }: { id?: string }) {
                 <ul class="routine-list-rows">
                   {list.data.routines.map((r) => (
                     <li key={r.id}><a class="routine-row" href={routineHref(r.id) + listSearch} aria-current={id === r.id ? 'page' : undefined}>
-                      <span class="routine-row-icon"><RoutineGlyph /></span>
-                      <span class="routine-row-label"><strong>{r.name}{r.personal && <> <Badge>Personal</Badge></>}</strong><span class="muted">{roleName(r.role)} · {r.schedule}</span></span>
-                      <RoutineStatusBadge status={r.status} archived={r.archived} failed={r.last_run_status === 'failed'} />
-                      <span class="muted routine-last-run">
-                        Last run: <Time at={r.last_run_at} />
-                        {r.next_run_at && <> · Next: <Time at={r.next_run_at} /></>}
+                      <span class="routine-row-label">
+                        <strong>{r.name}{r.personal && <> <Badge>Personal</Badge></>}</strong>
+                        <span class="muted">{agentLine(r, choices.data?.agents)}</span>
+                        <span class="muted">{scheduleInWords(r.schedule, r.timezone)}</span>
                       </span>
+                      <RoutineStatusBadge status={r.status} archived={r.archived} failed={r.last_run_status === 'failed'} />
+                      <span class="muted routine-last-run"><RoutineRuns r={r} /></span>
                     </a></li>
                   ))}
                 </ul></>}
@@ -452,13 +415,13 @@ export function RoutinesScreen({ id }: { id?: string }) {
   );
 }
 
-function RoutineGlyph({ status, kind }: { status?: RoutineStatus; kind?: 'errors' | 'upcoming' }) {
-  return <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-    {kind === 'errors' ? <><circle cx="12" cy="12" r="9" /><path d="M15 9l-6 6m0-6l6 6" /></> :
-      kind === 'upcoming' ? <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></> :
-      status === 'enabled' ? <path d="M8 5l12 7-12 7z" /> : status === 'paused' ? <path d="M9 5v14m6-14v14" /> :
-      <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>}
-  </svg>;
+/** The last run's result and time, and the next run (spec 3.10). */
+function RoutineRuns({ r }: { r: Routine }) {
+  return <>
+    <div>{r.last_run_at ? <>{r.last_run_status === 'failed' ? 'Failed' : 'Last run'} <Time at={r.last_run_at} /></> : 'Never run'}</div>
+    {r.last_run_result && <div class="routine-last-result">{r.last_run_result}</div>}
+    {r.next_run_at && <div class="routine-next-inline">Next: <Time at={r.next_run_at} /></div>}
+  </>;
 }
 
 function RunStatusBadge({ status }: { status: RunStatus }) {
@@ -469,7 +432,7 @@ function RoutineStatusBadge({ status, archived, failed }: { status: RoutineStatu
   return (
     <span class="routine-status">
       <StatusPill tone={archived ? 'neutral' : failed ? 'danger' : status === 'paused' ? 'warn' : 'ok'} icon={archived ? 'archived' : status === 'paused' ? 'pause' : 'play'}>
-        {archived ? 'Archived' : failed ? 'Error' : statusLabel(status)}
+        {archived ? 'Archived' : failed ? 'Failing' : statusLabel(status)}
       </StatusPill>
     </span>
   );
