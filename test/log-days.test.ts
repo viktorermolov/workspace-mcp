@@ -21,10 +21,10 @@ describe('log day grouping', () => {
     );
   });
 
-  it('labels older days with a short local date', () => {
-    assert.equal(dayHeading(localDayKey('2026-11-20T12:00:00', now), now), dayHeading('2026-11-20', now));
-    assert.match(dayHeading('2026-11-20', now), /20/);
-    assert.match(dayHeading('2026-11-20', now), /2026/);
+  it('labels older days like "Mon 23 Nov", with the year only when it is not this year (spec 3.13)', () => {
+    assert.equal(dayHeading(localDayKey('2026-11-23T12:00:00', now), now), 'Mon 23 Nov');
+    assert.equal(dayHeading('2026-11-20', now), 'Fri 20 Nov');
+    assert.equal(dayHeading('2025-12-31', now), 'Wed 31 Dec 2025');
   });
 
   it('formats the clock time as HH:mm in local time', () => {

@@ -2,7 +2,7 @@ import { auditEntryCanRollback } from '../domain/audit-rollback.ts';
 import { all, get, type DB } from '../db/db.ts';
 import { editedWhoseLabel } from '../domain/access.ts';
 import { agentListActivity } from '../domain/agents.ts';
-import { actorLabel, parseEvent, type VersionedType } from '../domain/core.ts';
+import { actorLabel, DomainError, parseEvent, type VersionedType } from '../domain/core.ts';
 import { listRoles, roleLinks, type RoleRow } from '../domain/entities.ts';
 import { taskSummaries, type TaskRow } from '../domain/tasks.ts';
 import { lineDiff } from '../domain/versions.ts';
@@ -504,14 +504,48 @@ const AUDIT_FIELDS: Record<string, readonly string[]> = {
   ])),
 };
 
+/** The Activity "What" choices (spec 3.13) and the entity types each covers; "settings" is every other type. */
+export const AUDIT_WHAT: Record<string, string[]> = {
+  tasks: ['task'], projects: ['project'], documents: ['document'], roles: ['role'], routines: ['routine'],
+};
+export const AUDIT_WHAT_CHOICES = [...Object.keys(AUDIT_WHAT), 'settings'];
+
 export function ownerAuditPage(db: DB, memberId: string, before: number, limit: number, filter: {
   entity_type?: string; entity_id?: string; actor_kind?: 'owner' | 'agent' | 'system';
+  /** "me" (the owner), "system", or "agent:<slug>" for one agent. */
+  who?: string;
+  /** One of `AUDIT_WHAT_CHOICES`. */
+  what?: string;
+  /** A project slug: the project's own events and those of its tasks, routines and documents. */
+  project?: string;
 } = {}) {
   const clauses = ['member_id = ?', 'id < ?'];
   const args: unknown[] = [memberId, before];
   if (filter.entity_type) (clauses.push('entity_type = ?'), args.push(filter.entity_type));
   if (filter.entity_id) (clauses.push('entity_id = ?'), args.push(filter.entity_id));
   if (filter.actor_kind) (clauses.push('actor_kind = ?'), args.push(filter.actor_kind));
+  if (filter.who === 'me') clauses.push("actor_kind = 'owner'");
+  else if (filter.who === 'system') clauses.push("actor_kind = 'system'");
+  else if (filter.who?.startsWith('agent:')) (clauses.push("actor_kind = 'agent' AND agent = ?"), args.push(filter.who.slice(6)));
+  else if (filter.who) throw new DomainError('invalid', 'who must be me, system or agent:<slug>');
+  if (filter.what) {
+    const types = AUDIT_WHAT[filter.what];
+    if (types) (clauses.push(`entity_type IN (${types.map(() => '?').join(',')})`), args.push(...types));
+    else if (filter.what === 'settings') {
+      const known = Object.values(AUDIT_WHAT).flat();
+      (clauses.push(`entity_type NOT IN (${known.map(() => '?').join(',')})`), args.push(...known));
+    } else throw new DomainError('invalid', `what must be one of ${AUDIT_WHAT_CHOICES.join(', ')}`);
+  }
+  if (filter.project) {
+    const id = get<{ id: string }>(db, 'SELECT id FROM project WHERE member_id = ? AND (slug = ? OR id = ?)', memberId, filter.project, filter.project)?.id ?? '';
+    clauses.push(`(
+      (entity_type = 'project' AND entity_id = ?)
+      OR (entity_type = 'task' AND entity_id IN (SELECT id FROM task WHERE member_id = ? AND project_id = ?))
+      OR (entity_type = 'routine' AND entity_id IN (SELECT id FROM routine WHERE member_id = ? AND project_id = ?))
+      OR (entity_type = 'document' AND entity_id IN (SELECT id FROM document WHERE member_id = ? AND scope_type = 'project' AND scope_id = ?))
+    )`);
+    args.push(id, memberId, id, memberId, id, memberId, id);
+  }
   const rows = all<Record<string, unknown>>(db, `
     SELECT id, at, actor_kind, connection_name, claimed_role, agent, entity_type, entity_id, action, summary, data
     FROM event WHERE ${clauses.join(' AND ')} ORDER BY id DESC LIMIT ?

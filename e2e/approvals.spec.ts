@@ -148,7 +148,7 @@ test('Inbox keeps review threads, their drafts, legacy links and change links on
     const writer = { kind: 'agent' as const, memberId, role: 'writer' };
     updateRules(env.svc.db, writer, { id: named.id, rev: named.rev, text: 'Verify the launch checklist.' });
     const summary = 'Atlas checklist updated to version 2';
-    for (const path of ['/inbox', '/log']) {
+    for (const path of ['/inbox', '/activity']) {
       await page.goto(env.base + path);
       const link = page.getByRole('link', { name: summary, exact: true });
       // #443: a rules set is read on its own page, /rules/:id (Reading is gone).
@@ -176,7 +176,7 @@ test('Inbox keeps review threads, their drafts, legacy links and change links on
       const rows = page.locator('.log > li');
       await expect(rows).toHaveCount(50);
       await expect(rows.first()).toContainText('Synthetic comment 50');
-      await expect(rows.first()).toContainText('Synthetic platform: bea as @writer');
+      await expect(rows.first()).toContainText('bea on Synthetic platform as @writer');
       await expect(rows.first()).not.toContainText(/as @?writer.*as @?writer/);
       await expect(rows.last()).toContainText('Synthetic comment 1');
       await expect(page.getByText('Other fixture event', { exact: true })).toHaveCount(0);
@@ -187,7 +187,7 @@ test('Inbox keeps review threads, their drafts, legacy links and change links on
       await expect(page.getByRole('button', { name: 'Show older' })).toHaveCount(0);
       await page.getByRole('link', { name: 'Show all activity' }).click();
       await expect(rows.first()).toContainText('Other fixture event');
-      await expect(rows.nth(1)).toContainText('Synthetic platform: bea as @writer');
+      await expect(rows.nth(1)).toContainText('bea on Synthetic platform as @writer');
       await expect(rows.nth(1)).not.toContainText(/as @?writer.*as @?writer/);
     });
   } finally {

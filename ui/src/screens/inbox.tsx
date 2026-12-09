@@ -205,7 +205,7 @@ function OtherChanges({ data, onChanged }: { data: InboxData; onChanged: () => v
         <div id={listId}>
           <ul class="inbox-changes">{part.items.map((c) => <ChangeRow key={c.id} c={c} />)}</ul>
           {n > part.items.length && (
-            <p class="muted small inbox-more">The {part.items.length} newest are shown. <a href="/log">Activity</a> lists every change.</p>
+            <p class="muted small inbox-more">The {part.items.length} newest are shown. <a href="/activity">Activity</a> lists every change.</p>
           )}
         </div>
       )}

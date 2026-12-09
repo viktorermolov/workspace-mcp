@@ -51,7 +51,7 @@ const ROUTES: Route[] = [
   ['/routines/:id', (p) => <RoutinesScreen key={p.id} id={p.id!} />],
   ['/history/rules', () => <HistoryScreen type="rules" />],
   ['/history/:type/:id', (p) => <HistoryScreen key={`${p.type}/${p.id}`} type={p.type as 'rules' | 'role' | 'project' | 'document' | 'task'} id={p.id!} />],
-  ['/log', () => <LogScreen key={location.search} />],
+  ['/activity', () => <LogScreen key={location.search} />],
   ['/settings', () => <SettingsScreen />],
   ['/settings/platforms', () => <ConnectionsScreen />],
   ['/settings/access', () => <AgentAccessScreen />],

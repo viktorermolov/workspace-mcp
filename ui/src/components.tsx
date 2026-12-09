@@ -120,6 +120,33 @@ export function FilterBar({ label, active = 0, children }: { label: string; acti
 }
 
 /**
+ * One row of filter chips with counts (spec 3.10): "All 18", "Failing 1", "Paused 3". Chips only filter, they
+ * never show a number a second time elsewhere; they wrap on a phone, so the row never scrolls sideways. The
+ * chosen chip has `aria-pressed`; its count is part of the accessible name through `aria-description`.
+ */
+export function FilterChips({ label, items }: {
+  label: string;
+  items: { label: string; count?: number; selected: boolean; onSelect: () => void }[];
+}) {
+  return (
+    <div class="ui-chips" role="group" aria-label={label}>
+      {items.map((item) => (
+        <button
+          key={item.label}
+          type="button"
+          class="ui-chip"
+          aria-pressed={item.selected}
+          aria-description={item.count === undefined ? undefined : `${item.count} ${item.count === 1 ? 'item' : 'items'}`}
+          onClick={item.onSelect}
+        >
+          {item.label}{item.count !== undefined && <span class="ui-chip-count" aria-hidden="true">{item.count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
  * The "⋯" menu of a page header (spec 3.4, 3.6): less frequent actions behind one button. The first item
  * takes focus when it opens. It closes on Escape, on a click outside, when focus moves on past it (Tab), when
  * a link in it is followed, and when an action reports it is done through the `close` that `children` gets

@@ -57,7 +57,7 @@ test('dashboard polish: Home routines card, responsive routine details and singl
     if (phone) await expect(table).toHaveCount(0);
     else {
       await expect(table).toBeVisible();
-      await expect(columns).toHaveText(['Name', 'Role', 'Schedule', 'Status', 'Last run']);
+      await expect(columns).toHaveText(['Name', 'Schedule', 'Status', 'Last run']);
     }
     await checkWidth();
     await entry.click();
@@ -77,7 +77,7 @@ test('dashboard polish: Home routines card, responsive routine details and singl
       await expect(list).toBeVisible();
       await expect(table).toBeVisible();
       await expect(entry).toHaveAttribute('aria-current', 'page');
-      await expect(columns).toHaveText(['Name', 'Role', 'Status', 'Last run']);
+      await expect(columns).toHaveText(['Name', 'Status', 'Last run']);
       await expect(title).toHaveCSS('margin-top', '0px');
       await checkWidth();
     }
@@ -163,7 +163,7 @@ test('dashboard polish: Home routines card, responsive routine details and singl
           await expect(page.locator('.routine-status .status-pill:visible svg[aria-hidden="true"]').first()).toBeVisible();
           await assertContrast('.routine-status .badge-ok:visible', 'body');
           await assertContrast('.routine-status .badge-warn:visible', 'body');
-          await assertContrast('.routine-filters .segment[aria-pressed=true]', 'body');
+          await assertContrast('.ui-chip[aria-pressed=true]', 'body');
           await assertContrast('.page-actions .btn-primary', 'body');
         }
         if (screen === 'inbox') {
@@ -179,7 +179,7 @@ test('dashboard polish: Home routines card, responsive routine details and singl
         await expect(page.locator(`${nav} a.on`)).toHaveCSS('background-color', light ? 'rgb(37, 86, 217)' : 'rgb(59, 108, 240)');
         await expect(page.locator(`${nav} a.on`)).toHaveCSS('color', 'rgb(255, 255, 255)');
         if (light && screen === 'routines') {
-          await expect(page.locator('.routine-filters .segment[aria-pressed=true]').first()).toHaveCSS('background-color', 'rgb(37, 86, 217)');
+          await expect(page.locator('.ui-chip[aria-pressed=true]').first()).toHaveCSS('background-color', 'rgb(37, 86, 217)');
           await expect(page.locator('.page-actions .btn-primary').first()).toHaveCSS('background-color', 'rgb(37, 86, 217)');
           await expect(page.locator('.routine-status .badge-ok:visible').first()).toHaveCSS('color', 'rgb(23, 115, 74)');
         }

@@ -1,10 +1,5 @@
 /* Activity log timeline (#358). Day-grouped rail; no per-type icons. */
 
-.log-filters select {
-  min-height: 44px;
-  font-size: 16px;
-}
-
 .log-day {
   margin: 0 0 16px;
 }

@@ -203,7 +203,7 @@ test('owner tasks: grouped list, inline status with validation and audit, and de
       // The task's own activity, which the History tab showed, is in the same menu.
       await page.getByRole('button', { name: 'More actions' }).click();
       await actions.getByRole('link', { name: 'Activity', exact: true }).click();
-      await expect(page).toHaveURL(new RegExp('/log\\?entity_type=task&entity_id=' + focus.id + '$'));
+      await expect(page).toHaveURL(new RegExp('/activity\\?entity_type=task&entity_id=' + focus.id + '$'));
       await expect(page.getByRole('heading', { name: 'History of one item' })).toBeVisible();
       await page.getByRole('link', { name: 'Back to Detailed task sample', exact: true }).click();
       await expect(page).toHaveURL(new RegExp('/tasks/' + focus.id + '$'));
