@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
-test('task short number, reviewer, progress, checklist and Mine filter', async ({ page, context }, info) => {
+test('task short number, reviewer, progress, checklist, and the old Mine address leads to Inbox', async ({ page, context }, info) => {
   const desktop = info.project.name === 'desktop';
   const viewport = desktop ? { width: 1280, height: 800 } : { width: 375, height: 812 };
   await page.setViewportSize(viewport);
@@ -44,46 +44,51 @@ test('task short number, reviewer, progress, checklist and Mine filter', async (
     }
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
 
-    await page.goto(`${server.base}/tasks`);
-    const scope = page.getByRole('group', { name: 'Task scope' });
-    await expect(scope.getByRole('button', { name: /^All/i })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByRole('link', { name: /Export the current project to PDF/ })).toContainText('#CS-1');
-    await scope.getByRole('button', { name: /^Mine/i }).click();
-    await expect(page).toHaveURL(/mine=1/);
-    await expect(page.getByRole('link', { name: /Export the current project to PDF/ })).toBeVisible();
+    // "Mine" is gone from Tasks (#368): the owner's tasks are in Inbox, and the old address leads there. This
+    // one waits on Ada, so it is under "Waiting on agents"; the agent-only task is not in Inbox at all.
+    await page.goto(`${server.base}/tasks?mine=1`);
+    await expect(page).toHaveURL(new RegExp(`${server.base}/inbox$`));
+    const waiting = page.getByRole('region', { name: 'Waiting on agents' });
+    await waiting.getByRole('button', { name: /what agents still have to answer/ }).click();
+    await expect(waiting.getByRole('link', { name: /Export the current project to PDF/ })).toBeVisible();
     await expect(page.getByRole('link', { name: /Agent-only task/ })).toHaveCount(0);
 
+    await page.goto(`${server.base}/tasks`);
+    await expect(page.getByRole('group', { name: 'Task scope' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /Export the current project to PDF/ })).toContainText('#CS-1');
+    await expect(page.getByRole('link', { name: /Agent-only task/ })).toBeVisible();
     await page.getByRole('link', { name: /Export the current project to PDF/ }).click();
     await expect(page.getByRole('heading', { name: 'Export the current project to PDF', exact: true })).toBeVisible();
     await expect(page.locator('.task-detail-summary')).toContainText('#CS-1');
+    await expect(page.locator('.task-detail-summary')).toContainText('For you');
     const facts = page.locator('.task-detail-facts');
+    // A phone folds Reviewer and the other secondary facts under "More details" (spec 3.6).
+    if (!desktop) await page.getByRole('button', { name: 'More details', exact: true }).click();
     await expect(facts.getByText('Reviewer', { exact: true })).toBeVisible();
     await expect(facts.getByRole('link', { name: '@qa' })).toHaveAttribute('href', '/roles/qa');
-    await expect(facts.getByText('Progress', { exact: true })).toBeVisible();
-    await expect(facts.locator('progress')).toHaveAttribute('value', '50');
-    await expect(facts.getByText('50%')).toBeVisible();
-    const tabs = page.getByRole('navigation', { name: 'Task view' });
-    await expect(tabs.getByRole('link', { name: 'Details', exact: true })).toHaveAttribute('aria-current', 'page');
-    await expect(tabs.getByRole('link', { name: /^Checklist/ })).toBeVisible();
-    await tabs.getByRole('link', { name: /^Checklist/ }).click();
-    await expect(page).toHaveURL(/tab=checklist/);
-    await expect(page.getByRole('heading', { name: 'Checklist' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Write stylesheet' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Wire export button' })).toBeVisible();
+    await expect(facts.getByText('Due', { exact: true })).toBeVisible();
+    // Progress and the subtasks are one Checklist section of the same page: no tab.
+    await expect(page.getByRole('navigation', { name: 'Task view' })).toHaveCount(0);
+    const checklist = page.getByRole('region', { name: 'Checklist' });
+    await expect(checklist.locator('progress')).toHaveAttribute('value', '50');
+    await expect(checklist.getByText('50%')).toBeVisible();
+    await expect(checklist.getByRole('link', { name: 'Write stylesheet' })).toBeVisible();
+    await expect(checklist.getByRole('link', { name: 'Wire export button' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    // The old Checklist tab address opens the same page at the checklist.
+    await page.goto(`${server.base}/tasks/${parent.id}?tab=checklist`);
+    await expect(page).toHaveURL(new RegExp(`/tasks/${parent.id}#checklist$`));
+    await expect(checklist).toBeInViewport();
 
-    const shotDir = resolve('docs/screenshots/294');
-    mkdirSync(shotDir, { recursive: true });
-    const capture = async (path: string, theme: 'dark' | 'light', url: string) => {
-      await page.goto(url);
-      await page.evaluate((mode) => document.documentElement.setAttribute('data-theme', mode), theme);
-      await page.screenshot({ path, fullPage: false });
-    };
-    for (const theme of ['dark', 'light'] as const) {
-      const prefix = `${shotDir}/${desktop ? 'desktop' : 'phone'}`;
-      await capture(`${prefix}-mine-${theme}.png`, theme, `${server.base}/tasks?mine=1`);
-      await capture(`${prefix}-detail-${theme}.png`, theme, `${server.base}/tasks/${parent.id}`);
-      await capture(`${prefix}-checklist-${theme}.png`, theme, `${server.base}/tasks/${parent.id}?tab=checklist`);
+    // Optional screenshots for review: CI sets SCREENSHOT_DIR outside the repository and uploads it.
+    const shots = process.env.SCREENSHOT_DIR;
+    if (shots) {
+      mkdirSync(shots, { recursive: true });
+      for (const theme of ['dark', 'light'] as const) {
+        await page.goto(`${server.base}/tasks/${parent.id}`);
+        await page.evaluate((mode) => document.documentElement.setAttribute('data-theme', mode), theme);
+        await page.screenshot({ path: join(shots, `294-detail-${viewport.width}-${theme}.png`), fullPage: false });
+      }
     }
     expect(info.project.name === 'desktop' || info.project.name === 'phone').toBeTruthy();
   } finally {

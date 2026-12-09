@@ -11,7 +11,7 @@ import { taskStatusWord } from '../pills.ts';
 import { useWorkload, WorkloadCounts } from './workload.tsx';
 import { reviewAuthorLabel, type ReviewAuthor } from './reviews.tsx';
 
-type VType = 'rules' | 'role' | 'project' | 'document';
+type VType = 'rules' | 'role' | 'project' | 'document' | 'task';
 const histHref = (type: VType, id?: string) => `/history/${type}${id ? `/${enc(id)}` : ''}`;
 
 // ---------------------------------------------------------------- rules
@@ -984,7 +984,10 @@ export function HistoryScreen({ type, id }: { type: VType; id?: string }) {
       await versions.reload();
     });
   };
-  const back = type === 'rules' ? (id ? `/read/rules/${enc(id)}` : '/rules') : type === 'role' ? `/roles/${enc(id!)}` : type === 'project' ? `/projects/${enc(id!)}` : `/documents/${enc(id!)}`;
+  const back = type === 'rules' ? (id ? `/read/rules/${enc(id)}` : '/rules') : type === 'role' ? `/roles/${enc(id!)}`
+    : type === 'project' ? `/projects/${enc(id!)}` : type === 'task' ? `/tasks/${enc(id!)}` : `/documents/${enc(id!)}`;
+  // A task's versions are read-only: the server refuses to roll a task back (its status and fields move on).
+  const restorable = type !== 'task';
   const name = type === 'rules' ? (entity.data?.title ?? 'Working rules') : (entity.data?.name ?? entity.data?.title ?? type);
   const who = (v: VersionInfo) => (v.author?.connection ? `${v.author.connection}${v.author.role ? ` as @${v.author.role}` : ''}` : 'you');
   return (
@@ -1043,7 +1046,7 @@ export function HistoryScreen({ type, id }: { type: VType; id?: string }) {
                       <Button kind="quiet" onClick={() => setView(view === v.number ? null : v.number)}>
                         {view === v.number ? 'Hide' : 'View'}
                       </Button>
-                      {v.number !== latest && (
+                      {restorable && v.number !== latest && (
                         <Button kind="default" onClick={() => rollbackTo(v.number)} busy={act.busy}>
                           Restore
                         </Button>

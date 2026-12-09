@@ -163,22 +163,24 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
         }
       }
       for (const [path, screen, heading] of [['/', 'overview', 'Home'], ['/routines', 'routines', 'Routines'],
-        ['/tasks', 'kanban', 'Tasks'], ['/inbox', 'inbox', 'Inbox']]) {
+        ['/tasks', 'tasks', 'Tasks'], ['/inbox', 'inbox', 'Inbox']]) {
         await page.goto(server.base + path);
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
         await expect(page.getByRole('heading', { name: heading, exact: true, level: 1 })).toBeVisible();
-        if (screen === 'kanban') {
-          await page.getByRole('button', { name: 'Kanban', exact: true }).click();
-          const switcher = page.getByRole('group', { name: 'Kanban statuses' });
-          if (await switcher.isVisible()) await switcher.getByRole('button', { name: /^blocked /i }).click();
-          await expect(page.getByRole('region', { name: 'Blocked', exact: true }).locator('.status-pill')).toBeVisible();
-          const blocked = '.task-board-lane[aria-label="Blocked"]';
-          await assertContrast(`${blocked} .status-pill`, 'body');
-          await assertContrast(`${blocked} .task-board-lane-count`, blocked);
-          await assertContrast(`${blocked} .task-board-card-meta`, `${blocked} .task-board-card`);
-          await assertContrast(`${blocked} .task-priority`, `${blocked} .task-board-card`);
-          await assertContrast(`${blocked} .task-board-move`, `${blocked} .task-board-card`);
-          if (phone) await expect(page.getByRole('combobox', { name: 'Status', exact: true })).toHaveCSS('font-size', '16px');
+        if (screen === 'tasks') {
+          // The list's Blocked group (spec 3.5, #368): its heading, count, row details and priority tag.
+          const blocked = '.task-group.state-blocked';
+          await expect(page.getByRole('region', { name: 'Blocked', exact: true })).toContainText('Check the sample export');
+          await assertContrast(`${blocked} h2`, blocked);
+          await assertContrast(`${blocked} .ui-section-count`, 'body');
+          await assertContrast(`${blocked} .ui-list-row-meta`, `${blocked} .ui-list`);
+          await assertContrast(`${blocked} .task-state`, `${blocked} .ui-list`);
+          await assertContrast(`${blocked} .task-priority`, `${blocked} .ui-list`);
+          if (phone) {
+            await page.locator('.ui-filter-toggle').click();
+            await expect(page.getByRole('combobox', { name: 'Status', exact: true })).toHaveCSS('font-size', '16px');
+            await page.locator('.ui-filter-done').click();
+          }
         }
         if (screen === 'routines') {
           await expect(page.locator('.routine-status .status-pill:visible svg[aria-hidden="true"]').first()).toBeVisible();

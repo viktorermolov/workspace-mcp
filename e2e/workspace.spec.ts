@@ -216,6 +216,18 @@ test('the role page reads first: instruction, tasks, routines with owner comment
   await expect(page.getByLabel('Reports to')).toBeVisible();
 });
 
+/** Picks a Tasks list filter: in the row on a computer, in the "Filters" sheet on a phone (#368). */
+async function taskFilter(name: string, option: { label: string }) {
+  if (isPhone()) {
+    const toggle = page.locator('.ui-filter-toggle');
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  }
+  await page.getByRole('combobox', { name, exact: true }).selectOption(option);
+  if (isPhone()) await page.locator('.ui-filter-done').click();
+}
+
+const taskRow = (title: string) => page.locator('.task-row').filter({ has: page.locator('.task-title', { hasText: title }) });
+
 test('the task list shows what a task waits for under any filter, and Back keeps the filter', async () => {
   await page.goto('/tasks/new');
   await page.getByLabel('Title').fill('Review the intro');
@@ -233,33 +245,34 @@ test('the task list shows what a task waits for under any filter, and Back keeps
   await saved;
 
   await go('Tasks');
-  const draft = page.locator('li.task').filter({ has: page.locator('.task-title', { hasText: 'Draft the intro' }) });
-  await expect(draft.getByText('waits for: Review the intro')).toBeVisible();
+  const draft = taskRow('Draft the intro');
+  await expect(draft.getByText('Waits for: Review the intro')).toBeVisible();
   // The task it waits for belongs to another role, so it is outside this filter; the hint stays.
-  await page.getByLabel('Role').selectOption({ label: 'Writer' });
+  await taskFilter('Role', { label: 'Writer' });
   await expect(page).toHaveURL(/\/tasks\?role=writer$/);
-  await expect(page.locator('li.task .task-title', { hasText: 'Review the intro' })).toHaveCount(0);
-  await expect(draft.getByText('waits for: Review the intro')).toBeVisible();
+  await expect(page.locator('.task-row .task-title', { hasText: 'Review the intro' })).toHaveCount(0);
+  await expect(draft.getByText('Waits for: Review the intro')).toBeVisible();
 
   await draft.getByRole('link').click();
   await expect(page.getByRole('heading', { name: 'Draft the intro' })).toBeVisible();
   await page.getByRole('link', { name: 'Back to Tasks', exact: true }).click();
   await expect(page).toHaveURL(/\/tasks\?role=writer$/);
-  await expect(page.getByLabel('Role')).toHaveValue('writer');
-  await expect(page.locator('li.task .task-title', { hasText: 'Review the intro' })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Role', exact: true, includeHidden: true })).toHaveValue('writer');
+  await expect(page.locator('.task-row .task-title', { hasText: 'Review the intro' })).toHaveCount(0);
 });
 
 test('a task and a project read first, with the form behind Edit', async () => {
   await go('Tasks');
-  await page.getByLabel('Role').selectOption({ label: 'All roles' });
-  await page.locator('li.task').filter({ has: page.locator('.task-title', { hasText: 'Draft the intro' }) }).getByRole('link').click();
+  await taskFilter('Role', { label: 'Any role' });
+  await taskRow('Draft the intro').getByRole('link').click();
   await expect(page.getByRole('heading', { name: 'Draft the intro' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Description' })).toBeVisible();
   await expect(page.getByLabel('Title')).toHaveCount(0);
-  await expect(page.locator('.task-view').getByText('Waits for:')).toContainText('Review the intro');
+  const dependsOn = page.locator('.task-relations').filter({ has: page.getByRole('heading', { name: 'Depends on', exact: true }) });
+  await expect(dependsOn).toContainText('Review the intro');
   await page.getByRole('button', { name: 'Edit' }).click();
   await expect(page.getByLabel('Title')).toHaveValue('Draft the intro');
-  await page.getByRole('button', { name: 'Done editing' }).click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByLabel('Title')).toHaveCount(0);
 
   await page.goto('/projects/website');

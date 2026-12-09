@@ -153,7 +153,7 @@ test('Inbox: sections in order, a badge equal to Needs you, mark as read, and re
         const composer = page.getByRole('textbox', { name: 'Add a comment' });
         await expect(composer).toBeFocused();
         await expect(page.getByRole('link', { name: 'Back to Inbox' })).toBeVisible();
-        const read = page.getByRole('region', { name: 'Comments' }).getByRole('button', { name: 'Mark as read' });
+        const read = page.getByRole('region', { name: 'Conversation' }).getByRole('button', { name: 'Mark as read' });
         await expect(read).toBeVisible();
         await noSideScroll(page);
         await capture(page, 'task-conversation');

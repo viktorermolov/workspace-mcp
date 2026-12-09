@@ -300,7 +300,11 @@ export const label = (s: string) => s.replace(/_/g, ' ');
  * Archive or restore an item. An archived item can also be deleted permanently, which only the
  * owner can do (agents can only archive), after a confirmation.
  */
-export function ArchiveControls({ type, id, archived, onDone, onDeleted }: { type: 'role' | 'project' | 'document' | 'task'; id: string; archived: boolean; onDone: () => void; onDeleted: () => void }) {
+export function ArchiveControls({ type, id, archived, onDone, onDeleted, named = false }: {
+  type: 'role' | 'project' | 'document' | 'task'; id: string; archived: boolean; onDone: () => void; onDeleted: () => void;
+  /** Name the item in the button ("Archive task"), for a menu where the button stands alone. */
+  named?: boolean;
+}) {
   const act = useAction();
   const toggle = () => act.run(() => post('/archive', { type, id, restore: archived })).then((r) => r && onDone());
   const purge = () => {
@@ -310,7 +314,7 @@ export function ArchiveControls({ type, id, archived, onDone, onDeleted }: { typ
   return (
     <>
       <Button kind="quiet" busy={act.busy} onClick={toggle}>
-        {archived ? 'Restore' : 'Archive'}
+        {archived ? 'Restore' : 'Archive'}{named ? ` ${type}` : ''}
       </Button>
       {archived && (
         <Button kind="danger" busy={act.busy} onClick={purge}>
