@@ -18,6 +18,14 @@ async function shot(page: Page, name: string) {
   }
 }
 
+/**
+ * A form control by its field label. Field wraps the control in its <label>, so the label text also holds the
+ * option texts ("Role", "Agent") and getByLabel cannot tell the Target select from the Role or Agent select.
+ */
+function field(page: Page, label: string) {
+  return page.locator('label.field-control').filter({ has: page.locator('.field-label', { hasText: new RegExp(`^${label}$`) }) }).locator('input, select');
+}
+
 test('the owner points a webhook at an agent and sees each webhook\'s target (#464)', async ({ context, page }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
@@ -37,10 +45,10 @@ test('the owner points a webhook at an agent and sees each webhook\'s target (#4
 
       await page.goto(`${env.base}/webhooks`);
       await page.getByRole('button', { name: 'New webhook' }).click();
-      await page.getByLabel('Target').selectOption('agent');
-      await expect(page.getByLabel('Role')).toHaveCount(0);
-      await page.getByLabel('Agent').selectOption('ada');
-      await page.getByLabel('URL').fill('https://hooks.example.org/ada');
+      await field(page, 'Target').selectOption('agent');
+      await expect(field(page, 'Role')).toHaveCount(0);
+      await field(page, 'Agent').selectOption('ada');
+      await field(page, 'URL').fill('https://hooks.example.org/ada');
       await expect(page.getByText('Tasks addressed to the agent, and every role it holds at the time.')).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
       await shot(page, 'webhook-form-agent');
@@ -54,8 +62,8 @@ test('the owner points a webhook at an agent and sees each webhook\'s target (#4
 
       // Editing keeps the agent target.
       await list.locator('li').filter({ hasText: 'agent Ada' }).getByRole('button', { name: 'Edit' }).click();
-      await expect(page.getByLabel('Target')).toHaveValue('agent');
-      await expect(page.getByLabel('Agent')).toHaveValue('ada');
+      await expect(field(page, 'Target')).toHaveValue('agent');
+      await expect(field(page, 'Agent')).toHaveValue('ada');
       await page.getByRole('button', { name: 'Cancel' }).click();
 
       const { webhooks } = await browser.json('/api/owner/webhooks');

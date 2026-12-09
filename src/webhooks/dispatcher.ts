@@ -46,7 +46,7 @@ type Sender = (url: string, headers: Record<string, string>, body: string) => Pr
  * One reason to wake. `roleId` is the role it concerns (role webhooks match it, agent webhooks match an
  * agent holding it). `creatorAgent` is the slug of a task's creator, for a notice to that creator.
  */
-type Target = { roleId: string | null; type: WebhookEvent; notice?: boolean; creatorAgent?: string | null };
+type Target = { roleId: string | null; type: WebhookEvent; notice?: boolean; creatorAgent?: string | null; alsoTask?: boolean };
 
 /** Maps a log event to the roles it should wake, or an empty list. */
 function classify(db: DB, e: EventRecord): Target[] {
@@ -70,8 +70,10 @@ function classify(db: DB, e: EventRecord): Target[] {
       if (creatorRole) {
         const same = out.find((o) => o.roleId === creatorRole);
         if (same) {
+          // One entry serves the role webhook; agent webhooks still owe the task's own wake (alsoTask).
           same.notice = true;
           same.creatorAgent = d.creator?.agent ?? null;
+          same.alsoTask = true;
         } else out.push({ roleId: creatorRole, type: 'task.commented', notice: true, creatorAgent: d.creator?.agent ?? null });
       } else if (d.creator?.agent) {
         out.push({ roleId: null, type: 'task.commented', notice: true, creatorAgent: d.creator.agent });
@@ -182,7 +184,9 @@ export class WebhookDispatcher {
         const creator = c.creatorAgent ? get<{ id: string }>(db, 'SELECT id FROM agent WHERE member_id = ? AND slug = ?', e.member_id, c.creatorAgent) : undefined;
         if (creator) add(agentHooks(db, e.member_id, { agentId: creator.id }), c.type, true);
         else if (c.roleId) add(agentHooks(db, e.member_id, { roleId: c.roleId }), c.type, true);
-        continue;
+        // A creator notice that shares the task's role also stands for the task's own wake: the
+        // addressee or the role's holders hear about it too, as they would without a creator.
+        if (!c.alsoTask) continue;
       }
       if (task?.agent_id) add(agentHooks(db, e.member_id, { agentId: task.agent_id }), c.type, false);
       else if (c.roleId) add(agentHooks(db, e.member_id, { roleId: c.roleId }), c.type, false);
@@ -418,10 +422,11 @@ export class WebhookDispatcher {
   }
 
   /** An active agent a webhook may target. */
-  private requireTargetAgent(memberId: string, ref: string): string {
+  /** The agent a webhook is to target. An archived agent is refused, unless it is already the webhook's target (`current`). */
+  private requireTargetAgent(memberId: string, ref: string, current?: string | null): string {
     const a = get<{ id: string; slug: string; archived_at: string | null }>(this.db, 'SELECT id, slug, archived_at FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)', memberId, ref, ref);
     if (!a) throw new DomainError('not_found', `agent not found: ${ref}`);
-    if (a.archived_at) throw new DomainError('invalid', `agent "${a.slug}" is archived`);
+    if (a.archived_at && a.id !== current) throw new DomainError('invalid', `agent "${a.slug}" is archived`);
     return a.id;
   }
 
@@ -477,7 +482,7 @@ export class WebhookDispatcher {
       const h = get<WebhookRow>(this.db, 'SELECT * FROM webhook WHERE id = ? AND member_id = ?', input.id, memberId);
       if (!h) throw new DomainError('not_found', `webhook not found: ${input.id}`);
       const roleId = role ? requireRole(this.db, memberId, role).id : forAgent ? null : h.role_id;
-      const agentId = forAgent ? this.requireTargetAgent(memberId, forAgent) : role ? null : h.agent_id;
+      const agentId = forAgent ? this.requireTargetAgent(memberId, forAgent, h.agent_id) : role ? null : h.agent_id;
       const auth = input.authorization === undefined ? h.auth_enc : input.authorization ? encryptSecret(this.config.encryptionKey, input.authorization) : null;
       run(
         this.db,

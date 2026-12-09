@@ -215,6 +215,18 @@ describe('agent webhooks (#464)', () => {
     assert.deepEqual(by['/ada'], ['task.commented'], 'and about a comment on its closed task');
   });
 
+  it('tells both the addressee and a creator with the same role about a comment on a closed task', async () => {
+    const t = await call<{ id: string; rev: number }>(field, 'save_task', { title: 'Shelf for Ada', role: 'builder', for_agent: 'ada', ...bob });
+    await wake();
+    await call(field, 'save_task', { id: t.id, rev: t.rev, status: 'done', ...ada });
+    let by = await wake();
+    assert.deepEqual(by['/bob'], ['task.updated'], 'Bob hears that his task was closed');
+    await call(hub, 'comment_task', { id: t.id, body: 'One more shelf, please', ...boss });
+    by = await wake();
+    assert.deepEqual(by['/ada'], ['task.commented'], 'the addressee hears about the comment');
+    assert.deepEqual(by['/bob'], ['task.commented'], 'and so does the creator');
+  });
+
   it('never wakes an archived agent, and deleting an agent deletes its webhooks', async () => {
     await owner.json(`/api/owner/agents/${agents.bob}/archive`, { method: 'POST' });
     await call(hub, 'save_task', { title: 'While Bob is away', role: 'builder', for_agent: '*', ...boss });
@@ -224,6 +236,13 @@ describe('agent webhooks (#464)', () => {
     const bobs = get<{ id: string }>(env.svc.db, 'SELECT id FROM webhook WHERE agent_id = ?', agents.bob)!;
     const listed = await owner.json<{ webhooks: (Hook & { agent_archived: boolean })[] }>('/api/owner/webhooks');
     assert.equal(listed.webhooks.find((h) => h.id === bobs.id)!.agent_archived, true);
+    // The dashboard form sends the target with every save: the owner can still disable an archived agent's webhook,
+    // but cannot point another webhook at that agent.
+    const off = await owner.json<Hook & { enabled: boolean }>('/api/owner/webhooks', { json: { id: bobs.id, for_agent: 'bob', enabled: false } });
+    assert.equal(off.enabled, false);
+    const adas = get<{ id: string }>(env.svc.db, 'SELECT id FROM webhook WHERE agent_id = ?', agents.ada)!;
+    await assert.rejects(owner.json('/api/owner/webhooks', { json: { id: adas.id, for_agent: 'bob' } }), /archived/);
+    await assert.rejects(owner.json('/api/owner/webhooks', { json: { for_agent: 'bob', url: `http://127.0.0.1:${port}/bob2`, events: ALL } }), /archived/);
     await owner.json(`/api/owner/agents/${agents.bob}`, { method: 'DELETE' });
     assert.equal(get(env.svc.db, 'SELECT 1 FROM webhook WHERE id = ?', bobs.id), undefined);
     const ev = get<{ data: string }>(env.svc.db, "SELECT data FROM event WHERE action = 'agent.deleted' ORDER BY id DESC LIMIT 1")!;
