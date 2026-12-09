@@ -256,6 +256,7 @@ export function ConnectionsScreen() {
                 <AgentList workload={workload} connection={c} agents={(agents.data?.agents ?? []).filter((a) => a.platform?.id === c.client_id)} workspaceRoles={list.data.roles}
                   allAgents={agents.data?.agents ?? []}
                   removedSlugs={agents.data?.removed_slugs ?? []}
+                  slugLocked={list.data.role_enforcement === 'enforce'}
                   onChanged={() => {
                     agents.reload();
                     list.reload();
@@ -488,6 +489,8 @@ interface Agent {
   id: string;
   archived: boolean;
   slug: string;
+  /** Short names the agent had before; the log still shows its history under them (#457). */
+  former_slugs?: string[];
   name: string;
   capacity: number;
   rev: number;
@@ -572,6 +575,7 @@ function AgentList({
   agents,
   allAgents,
   removedSlugs,
+  slugLocked,
   workspaceRoles,
   onChanged,
   workload,
@@ -580,6 +584,7 @@ function AgentList({
   agents: Agent[];
   allAgents: Agent[];
   removedSlugs: string[];
+  slugLocked: boolean;
   workspaceRoles: WorkspaceRole[];
   onChanged: () => void;
   workload: ReturnType<typeof useWorkload>;
@@ -631,6 +636,7 @@ function AgentList({
                 agent={a}
                 agents={allAgents}
                 removedSlugs={removedSlugs}
+                slugLocked={slugLocked}
                 workspaceRoles={workspaceRoles}
                 onDone={() => {
                   setEditing(null);
@@ -674,6 +680,7 @@ function AgentList({
           connection={connection}
           agents={allAgents}
           removedSlugs={removedSlugs}
+          slugLocked={slugLocked}
           workspaceRoles={workspaceRoles}
           onDone={() => {
             setEditing(null);
@@ -695,6 +702,7 @@ function AgentForm({
   agent,
   agents,
   removedSlugs,
+  slugLocked,
   workspaceRoles,
   onDone,
   onCancel,
@@ -703,12 +711,14 @@ function AgentForm({
   agent?: Agent;
   agents: Agent[];
   removedSlugs: string[];
+  /** Role checks are enforced: an existing agent's short name cannot change (#457). */
+  slugLocked: boolean;
   workspaceRoles: WorkspaceRole[];
   onDone: () => void;
   onCancel: () => void;
 }) {
   const [name, setName] = useState(agent?.name ?? '');
-  const [slug, setSlug] = useState('');
+  const [slug, setSlug] = useState(agent?.slug ?? '');
   const [reuseSlug, setReuseSlug] = useState(false);
   const [capacity, setCapacity] = useState(String(agent?.capacity ?? 3));
   // A name with no Latin letters or digits gives nothing to make a slug from, so the owner types one.
@@ -720,7 +730,9 @@ function AgentForm({
   // A role archived since the agent got it is not in the workspace list; show it so it can be taken off (#451).
   for (const r of agent?.roles ?? []) if (r.archived && !offered.some((o) => o.id === r.id)) offered.push({ id: r.id, slug: r.slug, name: r.name, archived: true });
   // The short name a new agent would get may belong to an archived agent or to a deleted one (#453).
-  const clash = agent ? null : newAgentSlugClash(name, slug, agents, removedSlugs);
+  // Renaming an agent to the short name of a deleted one needs the same say-so (#457).
+  const renaming = !!agent && !slugLocked && slug.trim() !== '' && slug.trim() !== agent.slug;
+  const clash = !agent || renaming ? newAgentSlugClash(agent ? agent.name : name, slug, agent ? agents.filter((a) => a.id !== agent.id) : agents, removedSlugs) : null;
   const toggle = (id: string) =>
     setSelected((cur) => {
       const next = new Set(cur);
@@ -738,7 +750,7 @@ function AgentForm({
         roles: [...selected],
         capacity: capacityValue,
         ...(agent
-          ? { id: agent.id, rev: agent.rev }
+          ? { id: agent.id, rev: agent.rev, ...(renaming ? { slug: slug.trim(), ...(reuse ? { reuse_slug: true } : {}) } : {}) }
           : {
               platform: connection.client_id,
               ...(reuse ? { slug: clash.slug, reuse_slug: true } : slug.trim() ? { slug: slug.trim() } : {}),
@@ -761,11 +773,33 @@ function AgentForm({
       <Field label="Agent name">
         <input value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} required maxLength={300} />
       </Field>
-      {agent ? (
+      {agent && slugLocked && (
         <p class="small muted">
-          Short name <code>{agent.slug}</code>: the agent passes it as <code>agent</code>. It cannot be changed, because the agent’s history is recorded under it.
+          Short name <code>{agent.slug}</code>: the agent passes it as <code>agent</code>. It is locked while role checks are enforced; switch them to warning mode in Settings to change it.
         </p>
-      ) : (
+      )}
+      {agent && !slugLocked && (
+        <Field label="Short name">
+          <input
+            value={slug}
+            onInput={(e) => setSlug((e.target as HTMLInputElement).value)}
+            required
+            pattern="[a-z0-9][a-z0-9-]{0,59}"
+            maxLength={60}
+            autoCapitalize="none"
+            spellcheck={false}
+          />
+          <span class="small muted">
+            The agent passes it as <code>agent</code>. The old short name stays with the agent: its history remains attached, and the name is never given to another agent.
+          </span>
+        </Field>
+      )}
+      {agent && (agent.former_slugs?.length ?? 0) > 0 && (
+        <p class="small muted">
+          Former short names: {agent.former_slugs!.map((f) => `@${f}`).join(', ')}.
+        </p>
+      )}
+      {!agent && (
         <Field label={needsSlug ? 'Short name' : 'Short name (optional)'}>
           <input
             value={slug}
@@ -778,12 +812,12 @@ function AgentForm({
             spellcheck={false}
           />
           <span class="small muted">
-            Lowercase Latin letters, digits and dashes. The agent passes it as <code>agent</code>, and it cannot be changed later.
+            Lowercase Latin letters, digits and dashes. The agent passes it as <code>agent</code>. It can be changed later while role checks only warn.
             {needsSlug ? ' Needed here because the name has no Latin letters.' : ' Left empty, it is made from the name.'}
           </span>
         </Field>
       )}
-      {clash?.kind === 'archived' && (
+      {!agent && clash?.kind === 'archived' && (
         <div class="form-notice small" role="status">
           <p>
             The short name <code>{clash.slug}</code> belongs to the archived agent <strong>{clash.agent.name}</strong>
@@ -805,7 +839,8 @@ function AgentForm({
           </label>
           <p class="muted">
             <code>{clash.slug}</code> belonged to an agent that was deleted. Its earlier log entries, checkpoints and claimed tasks are recorded under{' '}
-            <code>{clash.slug}</code> and will show as this agent’s. Otherwise the new agent gets a numbered short name, such as <code>{clash.slug}-2</code>.
+            <code>{clash.slug}</code> and will show as this agent’s.{' '}
+            {agent ? 'Without the tick the change is refused.' : <>Otherwise the new agent gets a numbered short name, such as <code>{clash.slug}-2</code>.</>}
           </p>
         </div>
       )}

@@ -1,5 +1,5 @@
 import { all, get, type DB } from '../db/db.ts';
-import { actorLabel, LIMITS, parseEvent } from '../domain/core.ts';
+import { actorLabel, currentSlug, LIMITS, parseEvent } from '../domain/core.ts';
 import { parseFileLinks } from '../domain/files.ts';
 import { reviewCommentView, type ReviewCommentRow } from '../domain/reviews.ts';
 import { agentRequestIds, taskSummary, type TaskRow } from '../domain/tasks.ts';
@@ -87,7 +87,7 @@ function needsYou(t: InboxCandidate): { reason: NeedsYouReason; since: string } 
 /** The display name of a named agent ("Ada"), or null when the slug names no agent of this workspace. */
 function agentName(db: DB, memberId: string, slug: string | null): string | null {
   if (!slug) return null;
-  return get<{ name: string }>(db, 'SELECT name FROM agent WHERE member_id = ? AND slug = ?', memberId, slug)?.name ?? null;
+  return get<{ name: string }>(db, 'SELECT name FROM agent WHERE member_id = ? AND slug = ?', memberId, currentSlug(db, memberId, slug))?.name ?? null;
 }
 
 /** Who created the task, for "from Ada · Grok" on an Inbox row; null when the owner created it. */

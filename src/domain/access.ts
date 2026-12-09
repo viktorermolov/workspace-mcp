@@ -465,7 +465,9 @@ export function resolveNamedAgent(db: DB, actor: Actor, agentRef: string | undef
     return undefined;
   }
   const mode = getEnforcement(db, actor.memberId);
-  const a = get<{ id: string; slug: string; client_id: string; archived_at: string | null }>(db, 'SELECT id, slug, client_id, archived_at FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)', actor.memberId, ref, ref);
+  // A former short name (#457) names the agent it belongs to; the records then use the present one.
+  const a = get<{ id: string; slug: string; client_id: string; archived_at: string | null }>(db, 'SELECT id, slug, client_id, archived_at FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)', actor.memberId, ref, ref)
+    ?? get<{ id: string; slug: string; client_id: string; archived_at: string | null }>(db, 'SELECT a.id, a.slug, a.client_id, a.archived_at FROM agent_slug_alias al JOIN agent a ON a.id = al.agent_id WHERE al.member_id = ? AND al.slug = ?', actor.memberId, ref);
   const problem = !a
     ? { code: 'agent_not_found', message: `agent not found: ${ref}` }
     : a.archived_at

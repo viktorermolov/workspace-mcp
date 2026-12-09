@@ -355,3 +355,12 @@ export function actorLabel(r: { actor_kind?: string | null; connection_name?: st
   const conn = r.agent ? `${r.connection_name || 'agent'}: ${r.agent}` : r.connection_name || 'agent';
   return r.claimed_role ? `${conn} as ${r.claimed_role}` : conn;
 }
+/** SQL for the present short name behind a recorded one: a former short name gives its agent's current one (#457). */
+export const currentSlugSql = (member: string, slug: string) =>
+  `COALESCE((SELECT x.slug FROM agent_slug_alias al JOIN agent x ON x.id = al.agent_id WHERE al.member_id = ${member} AND al.slug = ${slug}), ${slug})`;
+
+/** The present short name behind a recorded one (#457). */
+export function currentSlug(db: DB, memberId: string, slug: string): string {
+  return get<{ slug: string }>(db, 'SELECT x.slug FROM agent_slug_alias al JOIN agent x ON x.id = al.agent_id WHERE al.member_id = ? AND al.slug = ?', memberId, slug)?.slug ?? slug;
+}
+

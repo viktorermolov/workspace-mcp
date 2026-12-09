@@ -112,11 +112,11 @@ describe('agents on a platform', () => {
     for (const a of made) await owner.json(`/api/owner/agents/${a.id}`, { method: 'DELETE' });
   });
 
-  it('a slug stays with its agent: it cannot be changed, and a removed agent with history does not hand it on', async () => {
+  it('a slug stays with its agent: a removed agent with history does not hand it on (renaming is in agent-rename-457)', async () => {
     const tmp = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Temp', platform: grokId, roles: ['developer'] } });
-    const renamed = await owner.fetch('/api/owner/agents', { json: { id: tmp.id, rev: tmp.rev, slug: 'temp-2' } });
+    const renamed = await owner.fetch('/api/owner/agents', { json: { id: tmp.id, rev: tmp.rev, slug: 'Temp 2' } });
     assert.equal(renamed.status, 400);
-    assert.match(((await renamed.json()) as { message: string }).message, /slug cannot be changed/);
+    assert.match(((await renamed.json()) as { message: string }).message, /slug must be lowercase/);
     // Sending the same slug back is not a change.
     const same = await owner.json<AgentView & { unchanged?: boolean }>('/api/owner/agents', { json: { id: tmp.id, rev: tmp.rev, slug: 'temp' } });
     assert.equal(same.unchanged, true);

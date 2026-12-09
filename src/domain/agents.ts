@@ -1,6 +1,6 @@
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
-import { addWarning, agentMayTake, assertCanManageAgents, assertMayChangeSoleAgent, roleByRef, soleAgent, syncPlatformRoles } from './access.ts';
-import { checkLen, checkRev, currentBody, DomainError, idempotent, invalid, LIMITS, newId, notFound, recordEvent, slugify, type Actor } from './core.ts';
+import { addWarning, agentMayTake, assertCanManageAgents, assertMayChangeSoleAgent, getEnforcement, roleByRef, soleAgent, syncPlatformRoles } from './access.ts';
+import { checkLen, checkRev, currentBody, currentSlug, DomainError, idempotent, invalid, LIMITS, newId, notFound, recordEvent, slugify, type Actor } from './core.ts';
 import { documentView, findRules, type DocumentRow, type RoleRow } from './entities.ts';
 
 /**
@@ -47,14 +47,23 @@ export function agentListActivity(db: DB, memberId: string, slugs: string[]): Ma
   const out = new Map<string, AgentListActivity>(slugs.map((slug) => [slug, { last_activity_at: null, current_tasks: [], current_task_count: 0 }]));
   if (!slugs.length) return out;
   const placeholders = slugs.map(() => '?').join(',');
-  for (const row of all<{ agent: string; at: string }>(
+  // The log keeps an agent's former short names (#457); fold them into the present one.
+  const recorded = new Map<string, string>(slugs.map((slug) => [slug, slug]));
+  for (const row of all<{ slug: string; current: string }>(
     db,
-    `SELECT agent, max(at) AS at FROM event WHERE member_id = ? AND agent IN (${placeholders}) GROUP BY agent`,
+    `SELECT al.slug, x.slug AS current FROM agent_slug_alias al JOIN agent x ON x.id = al.agent_id WHERE al.member_id = ? AND x.slug IN (${placeholders})`,
     memberId,
     ...slugs,
+  )) recorded.set(row.slug, row.current);
+  const recordedList = [...recorded.keys()];
+  for (const row of all<{ agent: string; at: string }>(
+    db,
+    `SELECT agent, max(at) AS at FROM event WHERE member_id = ? AND agent IN (${recordedList.map(() => '?').join(',')}) GROUP BY agent`,
+    memberId,
+    ...recordedList,
   )) {
-    const cur = out.get(row.agent);
-    if (cur) cur.last_activity_at = row.at;
+    const cur = out.get(recorded.get(row.agent)!);
+    if (cur && (!cur.last_activity_at || row.at > cur.last_activity_at)) cur.last_activity_at = row.at;
   }
   for (const row of all<{ claimed_agent: string; id: string; title: string }>(
     db,
@@ -74,7 +83,21 @@ export function agentListActivity(db: DB, memberId: string, slugs: string[]): Ma
 }
 
 export function findAgent(db: DB, memberId: string, ref: string): AgentRow | undefined {
-  return get<AgentRow>(db, 'SELECT * FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)', memberId, ref, ref);
+  return get<AgentRow>(db, 'SELECT * FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)', memberId, ref, ref)
+    ?? get<AgentRow>(db, 'SELECT a.* FROM agent_slug_alias al JOIN agent a ON a.id = al.agent_id WHERE al.member_id = ? AND al.slug = ?', memberId, ref);
+}
+
+/** The short names an agent had before its present one, oldest first (#457). */
+export function formerSlugs(db: DB, agentId: string): string[] {
+  return all<{ slug: string }>(db, 'SELECT slug FROM agent_slug_alias WHERE agent_id = ? ORDER BY renamed_at, slug', agentId).map((r) => r.slug);
+}
+
+/**
+ * The short names the log and the versions may record an agent under: its present one and its former ones.
+ * The log is append-only, so a rename leaves earlier entries under the old short name (#457).
+ */
+export function recordedSlugs(db: DB, a: Pick<AgentRow, 'id' | 'slug'>): string[] {
+  return [a.slug, ...formerSlugs(db, a.id)];
 }
 
 export function requireAgent(db: DB, memberId: string, ref: string): AgentRow {
@@ -96,6 +119,7 @@ export function agentView(db: DB, a: AgentRow) {
   return {
     id: a.id,
     slug: a.slug,
+    former_slugs: formerSlugs(db, a.id),
     name: a.name,
     capacity: a.capacity,
     platform: a.client_id ? { id: a.client_id, name: c?.name ?? a.client_id, active: !!c && !c.revoked_at } : null,
@@ -112,6 +136,7 @@ export function agentView(db: DB, a: AgentRow) {
 function agentSnapshot(db: DB, a: AgentRow) {
   const v = agentView(db, a);
   return {
+    slug: v.slug,
     name: v.name,
     platform: v.platform?.name ?? null,
     platform_id: v.platform?.id ?? null,
@@ -172,7 +197,7 @@ export interface SaveAgentInput {
   /** Required on create over MCP; optional for the owner in the dashboard. */
   idempotency_key?: string;
   /**
-   * Owner only, on create with `slug`: give a new agent the slug of a deleted agent whose history is
+   * Owner only, on create with `slug` (or when renaming to it, #457): give an agent the slug of a deleted agent whose history is
    * recorded under it. That history (log, checkpoints, claimed tasks) then reads as the new agent's (#453).
    */
   reuse_slug?: boolean;
@@ -255,8 +280,9 @@ function setRoles(db: DB, agentId: string, roles: { id: string }[]): void {
 
 /**
  * The log, checkpoints and claims record an agent by its slug, so a slug belongs to one agent for good:
- * it cannot be changed, and the slug of a removed agent that has history is not given to a new one (#141)
- * unless the owner explicitly gives it back with `reuse_slug` (#453).
+ * the slug of a removed agent that has history is not given to a new one (#141) unless the owner explicitly
+ * gives it back with `reuse_slug` (#453). The slug can change while role checks are in warn mode (#457); the
+ * old one then stays with the agent as a former short name (`agent_slug_alias`) and is never given to another.
  */
 function slugHasHistory(db: DB, memberId: string, slug: string): boolean {
   return !!get(db, 'SELECT 1 FROM agent_slug_history WHERE member_id = ? AND slug = ? LIMIT 1', memberId, slug);
@@ -268,7 +294,8 @@ const slugTaken = (db: DB, memberId: string, slug: string) => !!findAgent(db, me
 export function removedAgentSlugs(db: DB, memberId: string): string[] {
   return all<{ slug: string }>(
     db,
-    'SELECT h.slug FROM agent_slug_history h WHERE h.member_id = ? AND NOT EXISTS (SELECT 1 FROM agent a WHERE a.member_id = h.member_id AND a.slug = h.slug) ORDER BY h.slug',
+    `SELECT h.slug FROM agent_slug_history h WHERE h.member_id = ? AND NOT EXISTS (SELECT 1 FROM agent a WHERE a.member_id = h.member_id AND a.slug = h.slug)
+       AND NOT EXISTS (SELECT 1 FROM agent_slug_alias al WHERE al.member_id = h.member_id AND al.slug = h.slug) ORDER BY h.slug`,
     memberId,
   ).map((r) => r.slug);
 }
@@ -285,6 +312,50 @@ function freeSlug(db: DB, memberId: string, name: string): string {
   if (!slugTaken(db, memberId, base)) return base;
   for (let n = 2; n < 1000; n++) if (!slugTaken(db, memberId, `${base}-${n}`)) return `${base}-${n}`;
   throw new DomainError('conflict', `could not find a free slug for "${name}"; pass slug`);
+}
+
+/**
+ * The short name may change while role checks are in warn mode (#457); once they are enforced it is locked.
+ * The new one follows the rules for a new agent's: format (checked by the caller), not taken, not an archived
+ * agent's, and not a removed agent's unless the owner gives it back with `reuse_slug`. One of this agent's
+ * own former short names may be taken again.
+ */
+function assertMayRename(db: DB, actor: Actor, a: AgentRow, slug: string, reuseSlug: boolean): void {
+  if (getEnforcement(db, actor.memberId) === 'enforce') {
+    throw new DomainError('forbidden', `an agent's short name is locked while role checks are enforced: "${a.slug}" stays. Switch role checks back to warning mode to change it`);
+  }
+  const other = findAgent(db, actor.memberId, slug);
+  if (other && other.id !== a.id) {
+    if (other.archived_at) throw new DomainError('conflict', `the archived agent "${other.name}" has the slug "${slug}"; restore it, or choose another slug`, { agent_id: other.id, archived: true });
+    throw new DomainError('conflict', `the slug "${slug}" is already used by the agent "${other.name}"`, { agent_id: other.id });
+  }
+  if (other || !slugHasHistory(db, actor.memberId, slug)) return;
+  if (!reuseSlug) {
+    throw new DomainError('conflict', `the slug "${slug}" belonged to a removed agent and its history is recorded under it; choose another slug, or the owner can give it back with reuse_slug`, { slug, removed: true });
+  }
+  if (actor.kind !== 'owner') throw new DomainError('forbidden', 'only the owner can give a deleted agent\'s short name to another agent, in the dashboard');
+}
+
+/**
+ * Moves what the workspace records under an agent's short name to the new one, in the transaction of the
+ * rename. The old short name stays with the agent as an alias, so the append-only log and the versions, which
+ * keep the old short name, still show on it, and nobody else can take the old one (#457).
+ */
+function renameRecordedSlug(db: DB, a: AgentRow, from: string, to: string, at: string): void {
+  run(db, 'DELETE FROM agent_slug_alias WHERE member_id = ? AND slug = ?', a.member_id, to);
+  run(db, 'INSERT INTO agent_slug_alias (member_id, slug, agent_id, renamed_at) VALUES (?,?,?,?)', a.member_id, from, a.id, at);
+  for (const [table, column] of [
+    ['task', 'claimed_agent'],
+    ['task', 'creator_agent'],
+    ['task_comment', 'agent'],
+    ['checkpoint', 'agent'],
+    ['review_reply', 'agent'],
+    ['review_comment', 'agent'],
+  ] as const) {
+    run(db, `UPDATE ${table} SET ${column} = ? WHERE member_id = ? AND ${column} = ?`, to, a.member_id, from);
+  }
+  run(db, 'UPDATE document SET synced_by = ? WHERE member_id = ? AND synced_by = ?', `agent:${to}`, a.member_id, `agent:${from}`);
+  run(db, 'UPDATE project SET stage_updated_by = ? WHERE member_id = ? AND stage_updated_by = ?', `agent:${to}`, a.member_id, `agent:${from}`);
 }
 
 export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: { reverts_event_id: number }) {
@@ -354,8 +425,12 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
         changed.push('capacity');
       }
     }
-    if (input.slug !== undefined && input.slug !== a.slug) {
-      throw invalid(`an agent's slug cannot be changed: its history, checkpoints and claims are recorded under "${a.slug}". Change the name, or remove the agent and add a new one`);
+    const renamedFrom = input.slug !== undefined && input.slug !== a.slug ? a.slug : undefined;
+    if (renamedFrom) {
+      assertMayRename(db, actor, a, input.slug!, input.reuse_slug === true);
+      sets.push('slug = ?');
+      vals.push(input.slug!);
+      changed.push('slug');
     }
     const moved = input.platform !== undefined && input.platform !== a.client_id;
     // A verified orchestrator may manage an exclusively bound agent, unless one of its exclusive roles
@@ -404,8 +479,10 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
       }
     }
     if (changed.length === 0) return { ...agentView(db, a), unchanged: true };
+    const at = now();
     sets.push('rev = rev + 1', 'updated_at = ?');
-    vals.push(now(), a.id);
+    vals.push(at, a.id);
+    if (renamedFrom) renameRecordedSlug(db, a, renamedFrom, input.slug!, at);
     run(db, `UPDATE agent SET ${sets.join(', ')} WHERE id = ?`, ...vals);
     if (changed.includes('roles') || moved) {
       syncPlatformRoles(db, actor, a.client_id, { reason: moved ? 'agent_moved' : 'agent_roles_changed', agent: a.slug });
@@ -417,6 +494,7 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
     recordEvent(db, actor, 'agent', a.id, 'agent.updated', `Agent "${view.name}" updated: ${changed.join(', ')}`, {
       changed,
       slug: view.slug,
+      ...(renamedFrom ? { previous_slug: renamedFrom, irreversible: true } : {}),
       platform: view.platform?.name ?? null,
       roles: view.roles.map((r) => r.slug),
       before,
@@ -476,6 +554,7 @@ export function deleteAgent(db: DB, actor: Actor, ref: string) {
     // Webhooks that target this agent go with it (#464), as a role's webhooks go with the role; deliveries cascade.
     const webhooks = all<{ id: string }>(db, 'SELECT id FROM webhook WHERE agent_id = ?', a.id).map((w) => w.id);
     run(db, 'DELETE FROM webhook WHERE agent_id = ?', a.id);
+    run(db, 'DELETE FROM agent_slug_alias WHERE agent_id = ?', a.id);
     run(db, 'DELETE FROM agent WHERE id = ?', a.id);
     syncPlatformRoles(db, actor, a.client_id, { reason: 'agent_deleted', agent: a.slug });
     recordEvent(db, actor, 'agent', a.id, 'agent.deleted', `Agent "${a.name}" removed`, {
@@ -639,9 +718,9 @@ export function agentOverview(db: DB, memberId: string, ref: string, includeHist
   ) : undefined;
   const recent = includeHistory ? all<{ id: number; at: string; claimed_role: string | null; entity_type: string; entity_id: string | null; action: string; summary: string }>(
     db,
-    'SELECT id, at, claimed_role, entity_type, entity_id, action, summary FROM event WHERE member_id = ? AND agent = ? ORDER BY id DESC LIMIT 20',
+    `SELECT id, at, claimed_role, entity_type, entity_id, action, summary FROM event WHERE member_id = ? AND agent IN (${recordedSlugs(db, a).map(() => '?').join(',')}) ORDER BY id DESC LIMIT 20`,
     memberId,
-    a.slug,
+    ...recordedSlugs(db, a),
   ) : [];
   return {
     ...agentView(db, a),

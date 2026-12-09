@@ -85,6 +85,7 @@ describe('role checks on writes', () => {
         [36, 'document-sync'],
         [37, 'project-kind'],
         [38, 'platform-roles-derived'],
+        [39, 'agent-slug-alias'],
       ],
     );
   });

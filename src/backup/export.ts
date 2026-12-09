@@ -36,6 +36,7 @@ const TABLES: { name: string; member: boolean; order: string }[] = [
   { name: 'role', member: true, order: 'created_at, id' },
   { name: 'setup_notes_history', member: true, order: 'id' },
   { name: 'agent', member: true, order: 'created_at, id' },
+  { name: 'agent_slug_alias', member: true, order: 'slug' },
   { name: 'agent_role', member: false, order: 'agent_id, role_id' },
   { name: 'role_link', member: true, order: 'created_at, id' },
   { name: 'project', member: true, order: 'created_at, id' },
