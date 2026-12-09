@@ -2,7 +2,7 @@ import { all, type DB } from '../db/db.ts';
 import { ftsQuery, invalid } from '../domain/core.ts';
 import { search, type SearchPart } from '../domain/views.ts';
 
-const kinds = ['task', 'document', 'role', 'agent'] as const;
+const kinds = ['task', 'document', 'role', 'agent', 'project', 'routine'] as const;
 type Kind = (typeof kinds)[number];
 const pageSize = 12;
 const maxQueryLength = 200;
@@ -20,28 +20,29 @@ function matchWords(text: string, tokens: string[]): SearchPart[] {
   })).filter((part) => part.text.length > 0);
 }
 
-function searchAgents(db: DB, memberId: string, tokens: string[], cursor?: string) {
+function searchAgents(db: DB, memberId: string, tokens: string[], includeArchived: boolean, cursor?: string) {
   // Keep agent lookup owner-only without adding agents to the shared MCP search index.
   const offset = cursor === undefined ? 0 : Number(cursor);
   if (!Number.isSafeInteger(offset) || offset < 0 || (cursor !== undefined && !/^\d+$/.test(cursor))) {
     throw invalid('Invalid search cursor.');
   }
-  const candidates = all<{ id: string; name: string; slug: string }>(
-    db, 'SELECT id, name, slug FROM agent WHERE member_id = ? AND archived_at IS NULL ORDER BY name COLLATE NOCASE, slug, id', memberId,
+  const candidates = all<{ id: string; name: string; slug: string; archived_at: string | null }>(
+    db, 'SELECT id, name, slug, archived_at FROM agent WHERE member_id = ? AND (? OR archived_at IS NULL) ORDER BY name COLLATE NOCASE, slug, id',
+    memberId, includeArchived ? 1 : 0,
   );
   const hits = candidates.filter((a) => {
     const haystack = words(a.name + ' ' + a.slug);
     return tokens.every((token) => haystack.some((word) => word.startsWith(token)));
   });
   return {
-    results: hits.slice(offset, offset + pageSize).map((a) => ({ type: 'agent', id: a.id, title: a.name, snippet: '@' + a.slug, snippet_parts: matchWords('@' + a.slug, tokens) })),
+    results: hits.slice(offset, offset + pageSize).map((a) => ({ type: 'agent', id: a.id, title: a.name, archived: a.archived_at !== null, snippet: '@' + a.slug, snippet_parts: matchWords('@' + a.slug, tokens) })),
     total: hits.length,
     total_exact: true,
     next_cursor: offset + pageSize < hits.length ? String(offset + pageSize) : null,
   };
 }
 
-export function ownerWorkspaceSearch(db: DB, memberId: string, input: { query?: string; type?: string; cursor?: string }) {
+export function ownerWorkspaceSearch(db: DB, memberId: string, input: { query?: string; type?: string; cursor?: string; includeArchived?: boolean }) {
   const query = input.query?.trim() ?? '';
   if (query.length > maxQueryLength) throw invalid('Search queries must be at most 200 characters.');
   const type = input.type;
@@ -55,8 +56,8 @@ export function ownerWorkspaceSearch(db: DB, memberId: string, input: { query?: 
   return {
     groups: selected.map((kind) => {
       const page = kind === 'agent'
-        ? searchAgents(db, memberId, tokens, input.cursor)
-        : search(db, memberId, { query, types: [kind], cursor: input.cursor, limit: pageSize }, undefined, 'parts');
+        ? searchAgents(db, memberId, tokens, !!input.includeArchived, input.cursor)
+        : search(db, memberId, { query, types: [kind], include_archived: input.includeArchived, cursor: input.cursor, limit: pageSize }, undefined, 'parts');
       return { type: kind, results: page.results.map((hit) => ({ ...hit, title_parts: matchWords(hit.title, tokens) })), total: page.total, total_exact: page.total_exact, next_cursor: page.next_cursor };
     }),
   };
