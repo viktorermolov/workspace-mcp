@@ -77,6 +77,7 @@ describe('role checks on writes', () => {
         [28, 'routine-run-fields'],
         [29, 'agent-capacity'],
         [30, 'review-comment-agent'],
+        [31, 'file-links'],
       ],
     );
   });

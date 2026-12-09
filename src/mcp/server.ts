@@ -3,6 +3,7 @@ import * as z from 'zod';
 import type { DB } from '../db/db.ts';
 import { assertOwnerOrOrchestrator, assertStartRole, attachWarnings, resolveAgentActor, resolveNamedAgent, roleByRef, runWithWarnings, savePlatform, soleAgent, setPlatformRoles, setRoleRoutesTasks } from '../domain/access.ts';
 import { DomainError, getVersion, LIMITS, MAX_RESPONSE_CHARS, type Actor } from '../domain/core.ts';
+import { MAX_FILE_LINKS, MAX_FILE_URL } from '../domain/files.ts';
 import { assertCanManageAgents, saveAgent, setAgentArchived } from '../domain/agents.ts';
 import { assertCanReadPlatform, canReadPlatform, registryAgent, registryPlatform } from '../domain/agent-registry.ts';
 import { saveDocument, saveProject, saveRole, setArchived, updateRules } from '../domain/entities.ts';
@@ -38,6 +39,13 @@ const rev = z.number().int().positive().describe('The rev you last read (the con
 const idem = z.string().min(1).max(200).describe('Optional key that makes a create safe to retry.');
 const agentArg = z.string().max(200).optional().describe('Your agent slug (from start, data.agents), so the log shows which agent on this platform made the change.');
 const note = z.string().max(LIMITS.shortText).describe('Optional note stored with the new version.');
+/** Google Drive file links (#455): the workspace keeps the link and its name, never the file. */
+const fileLinks = z
+  .array(z.object({
+    title: z.string().min(1).max(LIMITS.title).describe('What the file is, e.g. "Q3 report".'),
+    url: z.string().min(1).max(MAX_FILE_URL).describe('https link on drive.google.com or docs.google.com (Drive file, Docs, Sheets, Slides, folder).'),
+  }).strict())
+  .max(MAX_FILE_LINKS);
 
 /** Larger results must be paginated or fetched by id. */
 export { MAX_RESPONSE_CHARS };
@@ -475,7 +483,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     'save_document',
     {
       title: 'Create or update a document',
-      description: 'Create (omit id) or update (id + rev) a Markdown document attached to the workspace, a project or a role. Every body change is a new version.',
+      description: 'Create (omit id) or update (id + rev) a Markdown document attached to the workspace, a project or a role. Every body change is a new version. files attaches Google Drive file links (the server stores only the links).',
       inputSchema: z.object({
         id: id.optional(),
         rev: rev.optional(),
@@ -483,6 +491,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         kind: z.string().max(100).optional().describe('Free-form: decision, research, note...'),
         body: z.string().max(LIMITS.document).optional(),
         attach_to: z.object({ type: z.enum(['workspace', 'project', 'role']), id: id.optional() }).optional(),
+        files: fileLinks.nullable().optional().describe('Google Drive file links. Replaces the whole list; null or [] clears it; omitted leaves it unchanged.'),
         note: note.optional(),
         claimed_role: z.string().max(200).optional(), agent: agentArg,
         idempotency_key: idem.optional(),
@@ -517,7 +526,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     'save_task',
     {
       title: 'Create or update a task',
-      description: 'Create (omit id) or update (id + rev) a task: status, role, project, parent, dependencies, priority, due date, result, blocking reason, reviewer, owner Mine flag, and an optional GitHub issue link. Tasks in a project get a short number (#KEY-N). Progress is computed from subtask statuses (checklist = subtasks). The link is not copied from the description. Use claim_task to take an open task. This does not write to GitHub.',
+      description: 'Create (omit id) or update (id + rev) a task: status, role, project, parent, dependencies, priority, due date, result, blocking reason, reviewer, owner Mine flag, an optional GitHub issue link, and Google Drive file links (files; the server stores only the links). Tasks in a project get a short number (#KEY-N). Progress is computed from subtask statuses (checklist = subtasks). The link is not copied from the description. Use claim_task to take an open task. This does not write to GitHub.',
       inputSchema: z.object({
         id: id.optional(),
         rev: rev.optional(),
@@ -540,6 +549,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
           number: z.number().int().positive().nullable().optional(),
           url: z.string().max(LIMITS.shortText).nullable().optional().describe('Issue URL the agent sets. A github.com /issues/N URL also supplies repo and number.'),
         }).strict().nullable().optional().describe('Structured GitHub issue link. Null clears it. Omitted leaves it unchanged. Not inferred from description, and nothing is written to GitHub.'),
+        files: fileLinks.nullable().optional().describe('Google Drive file links to hand over with the task. Replaces the whole list; null or [] clears it; omitted leaves it unchanged.'),
         claimed_role: z.string().max(200).optional(), agent: agentArg,
         idempotency_key: idem.optional(),
       }),
@@ -567,8 +577,8 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     'comment_task',
     {
       title: 'Comment on a task',
-      description: 'Add a comment to a task (progress, a question, a hand-off note).',
-      inputSchema: z.object({ id, body: z.string().min(1).max(LIMITS.comment), claimed_role: z.string().max(200).optional(), agent: agentArg, idempotency_key: idem.optional() }),
+      description: 'Add a comment to a task (progress, a question, a hand-off note). files attaches Google Drive file links to the comment (the server stores only the links).',
+      inputSchema: z.object({ id, body: z.string().min(1).max(LIMITS.comment), files: fileLinks.optional().describe('Google Drive file links for this comment.'), claimed_role: z.string().max(200).optional(), agent: agentArg, idempotency_key: idem.optional() }),
       annotations: WRITE,
     },
     writeWrap(claimed, ({ claimed_role: _c, ...input }, actor) => commentTask(db, actor, input)),

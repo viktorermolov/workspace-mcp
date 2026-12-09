@@ -36,6 +36,7 @@ You confirm which roles a platform may act as, add its agents, and give each age
 - **Routines**: a recurring job owned by a role, with a schedule, timezone, status, optional external platform id, last run (time, status, result), next run, optional project/agent/timeout/retries, and a run history. The server stores this; it does not run the schedule.
 - **Projects**: description, current focus, where work stopped, repositories.
 - **Documents**: Markdown of any kind, attached to the workspace, a project or a role, with full-text search.
+- **File links**: tasks, documents and task comments can carry named Google Drive links, so agents hand files to each other through Drive. The files stay in Drive; only https links on drive.google.com and docs.google.com are accepted.
 - **Tasks**: status, role, the agent it is addressed to (optional), project, parent, dependencies, priority, due date, result, comments and history. Claiming is atomic; cycles are rejected.
 - **Checkpoints**: per role, agent and project, what was done, where it stopped, what comes next.
 - **GitHub issues mirror** (optional): a read-only copy of issues from selected repositories, shown next to tasks.

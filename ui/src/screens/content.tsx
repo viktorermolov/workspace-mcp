@@ -1,5 +1,6 @@
 import { BrowsePage } from './browse.tsx';
 import { worksWith } from '../works-with.ts';
+import { FileLinks, type FileLink } from '../file-links.tsx';
 import { Markdown } from '../markdown.ts';
 import { groupChanges } from '../changes.ts';
 import { useEffect, useState } from 'preact/hooks';
@@ -793,6 +794,7 @@ interface DocFull {
   kind: string;
   body: string;
   attached_to: { type: 'workspace' | 'project' | 'role'; id?: string; slug?: string };
+  files?: FileLink[];
   version: number;
   rev: number;
   archived: boolean;
@@ -832,6 +834,7 @@ export function DocumentScreen({ id }: { id: string }) {
               {d.archived ? ' · archived' : ''}
             </p>
             <Markdown text={d.body} />
+            <FileLinks files={d.files} label="Google Drive links" />
             <div class="row">
               <ArchiveControls type="document" id={d.id} archived={d.archived} onDone={doc.reload} onDeleted={() => navigate('/documents')} />
             </div>
