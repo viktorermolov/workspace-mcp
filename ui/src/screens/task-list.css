@@ -32,6 +32,10 @@
 .task-state.state-done i { background: var(--state-done); }
 .task-state.state-cancelled i { background: var(--state-cancelled); }
 .task-clear-filters { min-height: var(--control-h); }
+/* Six filters share one row at 1280 (spec 3.5): a narrower basis than the shared 10rem, never narrower than an option. */
+@media (min-width: 900px) {
+  .ui-filter-controls[aria-label='Task filters'] select { flex-basis: 8rem; }
+}
 .task-filter-chips { display: none; }
 .task-empty { display: grid; justify-items: start; gap: var(--sp-3); margin: 0 0 var(--section-gap); }
 .task-empty .empty { margin: 0; }

@@ -257,7 +257,7 @@ test('the task list shows what a task waits for under any filter, and Back keeps
   await expect(page.getByRole('heading', { name: 'Draft the intro' })).toBeVisible();
   await page.getByRole('link', { name: 'Back to Tasks', exact: true }).click();
   await expect(page).toHaveURL(/\/tasks\?role=writer$/);
-  await expect(page.getByRole('combobox', { name: 'Role', exact: true })).toHaveValue('writer');
+  await expect(page.getByRole('combobox', { name: 'Role', exact: true, includeHidden: true })).toHaveValue('writer');
   await expect(page.locator('.task-row .task-title', { hasText: 'Review the intro' })).toHaveCount(0);
 });
 

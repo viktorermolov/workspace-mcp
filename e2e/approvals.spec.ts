@@ -169,7 +169,7 @@ test('Inbox keeps review threads, their drafts, legacy links and change links on
       await page.goto(`${env.base}/tasks/${task.id}`);
       // The item's activity is in the task's "⋯" menu (#368); the page is the same.
       await page.getByRole('button', { name: 'More actions' }).click();
-      await page.getByRole('link', { name: 'Activity', exact: true }).click();
+      await page.locator('#task-menu').getByRole('link', { name: 'Activity', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'History of one item' })).toBeVisible();
       const rows = page.locator('.log > li');
       await expect(rows).toHaveCount(50);

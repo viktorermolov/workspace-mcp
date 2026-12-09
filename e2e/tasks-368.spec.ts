@@ -61,7 +61,7 @@ test('Tasks without modes: grouped list, filters, old addresses and the one-page
     const ids = await seed(env, owner);
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: env.base })));
     const toggle = page.locator('.ui-filter-toggle');
-    const filters = page.getByRole('group', { name: 'Task filters' });
+    const filters = page.getByRole('group', { name: 'Task filters', includeHidden: true });
     const open = async () => {
       if (phone && (await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
     };
@@ -70,7 +70,7 @@ test('Tasks without modes: grouped list, filters, old addresses and the one-page
     };
     const choose = async (name: string, option: string | { label: string }) => {
       await open();
-      await filters.getByRole('combobox', { name, exact: true }).selectOption(option);
+      await filters.getByRole('combobox', { name, exact: true, includeHidden: true }).selectOption(option);
       await done();
     };
 
@@ -79,7 +79,7 @@ test('Tasks without modes: grouped list, filters, old addresses and the one-page
       await expect(page.getByRole('heading', { name: 'Tasks', exact: true, level: 1 })).toBeVisible();
       await expect(groups(page)).toHaveText(['Blocked', 'In review', 'In progress', 'Open']);
       await expect(page.locator('.task-group .ui-section-count')).toHaveText(['1', '1', '1', '2']);
-      await expect(filters.getByRole('combobox', { name: 'Status', exact: true })).toHaveValue('open');
+      await expect(filters.getByRole('combobox', { name: 'Status', exact: true, includeHidden: true })).toHaveValue('open');
       for (const gone of ['Task view', 'Task scope', 'Kanban statuses']) await expect(page.getByRole('group', { name: gone })).toHaveCount(0);
       for (const gone of ['Kanban', 'Dependencies', 'List', 'Mine', 'All']) await expect(page.getByRole('button', { name: gone, exact: true })).toHaveCount(0);
       await expect(row(page, 'Collect quotes')).toHaveCount(0);
@@ -128,13 +128,13 @@ test('Tasks without modes: grouped list, filters, old addresses and the one-page
 
     await test.step('each filter has its plain options, and filters narrow the list without changing its layout', async () => {
       await open();
-      await expect(filters.getByRole('combobox', { name: 'Status', exact: true }).locator('option')).toHaveText(
+      await expect(filters.getByRole('combobox', { name: 'Status', exact: true, includeHidden: true }).locator('option')).toHaveText(
         ['Open (5)', 'Blocked (1)', 'In review (1)', 'In progress (1)', 'Done (1)', 'Cancelled (1)', 'All statuses (7)'],
       );
-      await expect(filters.getByRole('combobox', { name: 'Project', exact: true }).locator('option')).toHaveText(['All projects', 'Atlas launch', 'No project']);
-      await expect(filters.getByRole('combobox', { name: 'Assigned to', exact: true }).locator('option')).toHaveText(['Anyone', 'Ada', 'No agent']);
-      await expect(filters.getByRole('combobox', { name: 'Role', exact: true }).locator('option')).toHaveText(['Any role', 'Editor', 'Writer', 'No role']);
-      await expect(filters.getByRole('combobox', { name: 'Created by', exact: true }).locator('option')).toHaveText(['Anyone', 'You', 'Any agent', 'Ada']);
+      await expect(filters.getByRole('combobox', { name: 'Project', exact: true, includeHidden: true }).locator('option')).toHaveText(['All projects', 'Atlas launch', 'No project']);
+      await expect(filters.getByRole('combobox', { name: 'Assigned to', exact: true, includeHidden: true }).locator('option')).toHaveText(['Anyone', 'Ada', 'No agent']);
+      await expect(filters.getByRole('combobox', { name: 'Role', exact: true, includeHidden: true }).locator('option')).toHaveText(['Any role', 'Editor', 'Writer', 'No role']);
+      await expect(filters.getByRole('combobox', { name: 'Created by', exact: true, includeHidden: true }).locator('option')).toHaveText(['Anyone', 'You', 'Any agent', 'Ada']);
       await expect(filters.getByRole('checkbox', { name: 'Show archived' })).not.toBeChecked();
       await expect(filters.getByRole('button', { name: 'Clear filters' })).toHaveCount(0);
       if (phone) {

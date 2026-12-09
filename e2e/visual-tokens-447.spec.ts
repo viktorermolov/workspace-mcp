@@ -148,7 +148,8 @@ test.describe('visual tokens and shared components (#447)', () => {
 
     // The same capitalised word wherever a status is printed, not only in the pills.
     await page.goto(`${server.base}/tasks?status=all`);
-    const statusFilter = page.getByRole('combobox', { name: 'Status', exact: true });
+    // On a phone the filters sit in the closed Filters sheet; the options are read there.
+    const statusFilter = page.getByRole('combobox', { name: 'Status', exact: true, includeHidden: true });
     for (const [, status, word] of STATUSES) {
       await expect(page.locator(`.task-state.state-${status}`).first()).toHaveText(word);
       await expect(statusFilter.locator(`option[value="${status}"]`)).toHaveText(new RegExp(`^${word} \\(\\d+\\)$`));

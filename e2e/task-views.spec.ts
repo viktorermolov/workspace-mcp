@@ -26,7 +26,7 @@ test('owner tasks: grouped list, inline status with validation and audit, and de
     await page.goto(server.base + '/tasks');
     await expect(page.getByText(emptyCopy)).toBeVisible();
     await expect(page.getByText(filteredCopy)).toHaveCount(0);
-    const listStatus = page.getByRole('combobox', { name: 'Status', exact: true });
+    const listStatus = page.getByRole('combobox', { name: 'Status', exact: true, includeHidden: true });
     await expect(listStatus.locator('option[value="open"]')).toHaveText('Open (0)');
     if (!desktop) {
       await page.locator('.ui-filter-toggle').click();
@@ -257,7 +257,7 @@ test('owner tasks: grouped list, inline status with validation and audit, and de
       await expect(ben).toContainText('Assigned to Ben');
       // Only High and Urgent are tagged on a row (spec 3.5).
       await expect(ben.locator('.task-priority')).toHaveCount(0);
-      const agents = page.getByRole('combobox', { name: 'Assigned to', exact: true });
+      const agents = page.getByRole('combobox', { name: 'Assigned to', exact: true, includeHidden: true });
       await choose(page, desktop, 'Assigned to', { label: 'Ava' });
       await expect(page).toHaveURL(/agent=ava/);
       await expect(ava).toBeVisible();
@@ -268,7 +268,7 @@ test('owner tasks: grouped list, inline status with validation and audit, and de
       await expect(ben).toHaveCount(0);
 
       await choose(page, desktop, 'Assigned to', '-');
-      const roleFilter = page.getByRole('combobox', { name: 'Role', exact: true });
+      const roleFilter = page.getByRole('combobox', { name: 'Role', exact: true, includeHidden: true });
       await choose(page, desktop, 'Role', 'old-role');
       await expect(roleFilter.locator('optgroup[label="Archived"] option')).toHaveText('Old role (archived)');
       await expect(page.getByRole('link', { name: /Task of archived role/ })).toContainText('No agent assigned');
