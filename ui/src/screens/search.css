@@ -61,3 +61,5 @@
   border-radius: 2px;
 }
 .workspace-search-list span { font-size: 0.875rem; }
+.workspace-search-archive { display: inline-flex; min-height: 44px; align-items: center; gap: .45rem; cursor: pointer; }
+.workspace-search-list .badge { width: fit-content; }
