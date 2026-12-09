@@ -23,6 +23,15 @@ async function seed(env: TestEnv, owner: Browser) {
     await call(client, 'comment_task', { id: draft.id, body: 'First draft is in the description.', ...WHO });
     const headline = await create({ title: 'Write the headline', parent_id: draft.id, project: 'atlas', role: 'writer', due_date: '2026-12-12' });
     const dates = await create({ title: 'Choose the launch date', project: 'atlas', role: 'writer', status: 'in_progress', priority: 'urgent' });
+    // A long conversation: the composer starts well below the start of the Conversation section.
+    for (let n = 1; n <= 12; n++) {
+      await call(client, 'comment_task', {
+        id: dates.id,
+        body: `Option ${n}: a weekday in the second week of the month works for the venue, the speakers and the press list, `
+          + 'but the printer needs ten working days for the flyers, so the date has to be fixed before the end of this week.',
+        ...WHO,
+      });
+    }
     const page = await create({ title: 'Publish the page', project: 'atlas', role: 'writer', status: 'blocked', blocking_reason: 'Needs the domain key' });
     const copy = await create({ title: 'Check the copy', role: 'editor', status: 'in_review', depends_on: [draft.id] });
     await create({ title: 'Collect quotes', project: 'atlas', role: 'writer', status: 'done' });
@@ -39,6 +48,24 @@ const noSideScroll = async (page: Page) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 const groups = (page: Page) => page.locator('.task-group h2');
 const row = (page: Page, title: string) => page.locator('.task-row').filter({ has: page.locator('.task-title', { hasText: title }) });
+
+/** "New task": the header button on a computer, a 56 px "+" above the tab bar on a phone, on every state of the list. */
+async function expectNewTask(page: Page, phone: boolean) {
+  const fab = page.locator('.task-list-fab');
+  if (phone) {
+    await expect(fab).toBeVisible();
+    await expect(fab).toBeInViewport({ ratio: 1 });
+    const box = (await fab.boundingBox())!;
+    const tabbar = (await page.locator('nav.tabbar').boundingBox())!;
+    expect(box.width).toBe(56);
+    expect(box.height).toBe(56);
+    expect(box.y + box.height).toBeLessThanOrEqual(tabbar.y);
+    await expect(fab).toHaveAccessibleName('New task');
+  } else {
+    await expect(fab).toBeHidden();
+    await expect(page.locator('.page-actions').getByRole('button', { name: 'New task' })).toBeVisible();
+  }
+}
 
 async function capture(page: Page, name: string) {
   const shots = process.env.SCREENSHOT_DIR;
@@ -176,6 +203,8 @@ test('Tasks without modes: grouped list, filters, old addresses and the one-page
         await expect(chips.getByRole('button')).toHaveText([/Project: No project/, /Assigned to: No agent/, /Role: Editor/]);
         await chips.getByRole('button', { name: 'Remove filter Role: Editor' }).click();
         await expect(page).toHaveURL(`${env.base}/tasks?project=-&agent=-`);
+        // The pressed chip is gone; focus moves to the chip before it, not to the page.
+        await expect(chips.getByRole('button', { name: 'Remove filter Assigned to: No agent' })).toBeFocused();
         await expect(toggle).toHaveText('Filters (2)');
         await noSideScroll(page);
         await capture(page, 'chips');
@@ -187,9 +216,23 @@ test('Tasks without modes: grouped list, filters, old addresses and the one-page
       await filters.getByRole('button', { name: 'Clear filters' }).click();
       await expect(page).toHaveURL(`${env.base}/tasks`);
       await expect(groups(page)).toHaveText(['Blocked', 'In review', 'In progress', 'Open']);
+      // "Clear filters" is gone; focus moves to the Filters button on a phone, to the first filter on a computer.
+      if (phone) await expect(toggle).toBeFocused();
+      else await expect(filters.getByRole('combobox', { name: 'Status', exact: true })).toBeFocused();
       if (phone) {
         await expect(toggle).toHaveText('Filters');
         await done();
+        // Removing the first chip focuses the chip that takes its place; removing the last focuses the Filters button.
+        await choose('Project', '-');
+        await choose('Role', 'editor');
+        const chips = page.getByRole('list', { name: 'Active filters' });
+        await chips.getByRole('button', { name: 'Remove filter Project: No project' }).click();
+        await expect(page).toHaveURL(`${env.base}/tasks?role=editor`);
+        await expect(chips.getByRole('button', { name: 'Remove filter Role: Editor' })).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(page).toHaveURL(`${env.base}/tasks`);
+        await expect(chips).toHaveCount(0);
+        await expect(toggle).toBeFocused();
       }
 
       await choose('Status', 'done');
@@ -197,6 +240,10 @@ test('Tasks without modes: grouped list, filters, old addresses and the one-page
       await expect(groups(page)).toHaveText(['Done']);
       await choose('Status', 'all');
       await expect(groups(page)).toHaveText(['Blocked', 'In review', 'In progress', 'Open', 'Done', 'Cancelled']);
+      // A cancelled task's title is struck through (spec 4.4); other titles are not.
+      await expect(row(page, 'Print flyers').locator('.task-title')).toHaveCSS('text-decoration-line', 'line-through');
+      await expect(row(page, 'Collect quotes').locator('.task-title')).toHaveCSS('text-decoration-line', 'none');
+      await expect(row(page, 'Draft the announcement').locator('.task-title')).toHaveCSS('text-decoration-line', 'none');
       await open();
       await filters.getByRole('checkbox', { name: 'Show archived' }).check();
       await done();
@@ -205,9 +252,12 @@ test('Tasks without modes: grouped list, filters, old addresses and the one-page
       await choose('Status', 'cancelled');
       await choose('Project', '-');
       await expect(page.getByText('No tasks match these filters.')).toBeVisible();
+      await expectNewTask(page, phone);
       await page.locator('.task-empty').getByRole('button', { name: 'Clear filters' }).click();
       await expect(page).toHaveURL(`${env.base}/tasks`);
       await expect(groups(page)).toHaveText(['Blocked', 'In review', 'In progress', 'Open']);
+      if (phone) await expect(toggle).toBeFocused();
+      else await expect(filters.getByRole('combobox', { name: 'Status', exact: true })).toBeFocused();
     });
 
     await test.step('old addresses of the removed views open the list or the Inbox', async () => {
@@ -285,7 +335,16 @@ test('Tasks without modes: grouped list, filters, old addresses and the one-page
       // Edit opens the form as a section of the same page; Cancel returns to reading.
       await page.getByRole('button', { name: 'Edit', exact: true }).click();
       await expect(page.getByRole('region', { name: 'Edit task' }).getByLabel('Title')).toHaveValue('Draft the announcement');
+      // The Edit button is gone while the form is open; focus moves into the form.
+      await expect(page.getByRole('region', { name: 'Edit task' }).getByLabel('Title')).toBeFocused();
       await expect(conversation).toBeVisible();
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(page.getByRole('region', { name: 'Edit task' })).toHaveCount(0);
+      // "Change dependencies" opens the same form with focus on Depends on.
+      await page.getByRole('button', { name: 'Change dependencies' }).click();
+      const dependsOn = page.getByRole('region', { name: 'Edit task' }).getByLabel('Depends on');
+      await expect(dependsOn).toBeFocused();
+      await expect(dependsOn).toBeInViewport();
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(page.getByRole('region', { name: 'Edit task' })).toHaveCount(0);
 
@@ -302,7 +361,29 @@ test('Tasks without modes: grouped list, filters, old addresses and the one-page
       await expect(more).toBeFocused();
     });
 
-    await test.step('#conversation scrolls to the conversation and focuses the composer', async () => {
+    await test.step('#conversation scrolls to the composer, with the newest comment above it, and focuses it', async () => {
+      // A task with a long conversation: the composer is far below the start of the Conversation section.
+      await page.goto(`${env.base}/tasks/${ids.dates}#conversation`);
+      const long = page.getByRole('region', { name: 'Conversation' });
+      const latest = long.locator('.comments > li').last();
+      await expect(latest).toContainText('Option 12:');
+      const box = page.getByRole('textbox', { name: 'Add a comment' });
+      await expect(box).toBeFocused();
+      await expect(box).toBeInViewport({ ratio: 1 });
+      await expect(long.getByRole('button', { name: 'Comment', exact: true })).toBeInViewport({ ratio: 1 });
+      await expect(latest).toBeInViewport();
+      // The conversation's heading has scrolled away: the page went to the composer, not to the section start.
+      await expect(long.getByRole('heading', { name: 'Conversation' })).not.toBeInViewport();
+      if (phone) {
+        // Not hidden behind the tab bar.
+        const tabbar = (await page.locator('nav.tabbar').boundingBox())!;
+        await expect.poll(async () => {
+          const b = (await long.locator('form').boundingBox())!;
+          return b.y + b.height;
+        }).toBeLessThanOrEqual(tabbar.y);
+      }
+      await capture(page, 'conversation-long');
+
       await page.goto(`${env.base}/tasks/${ids.draft}#conversation`);
       const composer = page.getByRole('textbox', { name: 'Add a comment' });
       await expect(composer).toBeFocused();
@@ -317,6 +398,27 @@ test('Tasks without modes: grouped list, filters, old addresses and the one-page
       await noSideScroll(page);
       await capture(page, 'conversation');
     });
+  } finally {
+    await env.close();
+  }
+});
+
+test('the phone "+" is on the empty Tasks page, and leads to a new task (#368)', async ({ page, context }, info) => {
+  const phone = info.project.name === 'phone';
+  await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
+  const env = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
+  try {
+    const owner = (await registerOwner(env)).browser;
+    await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: env.base })));
+    await page.goto(`${env.base}/tasks`);
+    await expect(page.getByText('No tasks yet. Tasks you or a connected agent create appear here.')).toBeVisible();
+    await expect(page.locator('.task-empty').getByRole('button', { name: 'New task' })).toBeVisible();
+    await expectNewTask(page, phone);
+    await capture(page, 'empty');
+    if (phone) await page.locator('.task-list-fab').click();
+    else await page.locator('.page-actions').getByRole('button', { name: 'New task' }).click();
+    await expect(page).toHaveURL(`${env.base}/tasks/new`);
+    await expect(page.getByRole('heading', { name: 'New task', level: 1 })).toBeVisible();
   } finally {
     await env.close();
   }

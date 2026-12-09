@@ -20,6 +20,8 @@
 .task-row.depth-2 > a { padding-left: calc(var(--sp-4) + 32px); }
 .task-row.depth-3 > a, .task-row.depth-4 > a { padding-left: calc(var(--sp-4) + 48px); }
 .task-row .task-title { overflow-wrap: anywhere; }
+/* A cancelled task's title is struck through (spec 4.4). */
+.task-row.state-cancelled .task-title { text-decoration: line-through; }
 .task-row-line { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0; row-gap: 2px; }
 .task-row-line .badge { margin-left: var(--sp-2); }
 .task-row-line.task-deps { display: block; }

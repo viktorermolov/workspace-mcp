@@ -103,7 +103,7 @@ function TaskRow({ t, depth, deps, agentName, creatorName, projectName }: {
   return (
     <ListRow
       href={`/tasks/${enc(t.id)}`}
-      class={`task-row depth-${Math.min(depth, 4)}`}
+      class={`task-row depth-${Math.min(depth, 4)} state-${t.status}`}
       title={<span class="task-title">{t.title}</span>}
       trailing={loud ? <TaskPriority level={t.priority} /> : undefined}
       meta={<>
@@ -251,7 +251,26 @@ export function TasksScreen() {
     lastListUrl = filtersUrl(next);
     replaceUrl(lastListUrl);
   };
-  const clear = () => update(DEFAULT_FILTERS);
+  // A chip's ✕ and "Clear filters" remove the button that was pressed. Focus then moves to the chip that took
+  // its place (or the one before it), else to the Filters button, or the first filter where that button is hidden.
+  const refocus = useRef<number | 'filters' | null>(null);
+  const chipList = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const want = refocus.current;
+    if (want === null) return;
+    refocus.current = null;
+    const shown = (el: HTMLElement | null | undefined): el is HTMLElement => !!el && el.getClientRects().length > 0;
+    const chipButtons = [...(chipList.current?.querySelectorAll<HTMLElement>('button') ?? [])];
+    const chip = typeof want === 'number' ? chipButtons[Math.min(want, chipButtons.length - 1)] : undefined;
+    const bar = document.querySelector('[aria-label="Task filters"]')?.closest('.ui-filter-bar');
+    const toggle = bar?.querySelector<HTMLElement>('.ui-filter-toggle');
+    const first = bar?.querySelector<HTMLElement>('.ui-filter-controls select, .ui-filter-controls input');
+    [chip, toggle, first].find(shown)?.focus();
+  });
+  const clear = () => {
+    refocus.current = 'filters';
+    update(DEFAULT_FILTERS);
+  };
   const active = activeFilterCount({ ...f }, { status: DEFAULT_FILTERS.status });
   // Counts beside the statuses are workspace totals, so they show only while no other filter narrows the list.
   const countSuffix = (statuses: string[]) => {
@@ -342,10 +361,10 @@ export function TasksScreen() {
         {active > 0 && <button type="button" class="linkish task-clear-filters" onClick={clear}>Clear filters</button>}
       </FilterBar>
       {chips.length > 0 && (
-        <ul class="task-filter-chips" aria-label="Active filters">
-          {chips.map((c) => (
+        <ul ref={chipList} class="task-filter-chips" aria-label="Active filters">
+          {chips.map((c, i) => (
             <li key={c.text}>
-              <button type="button" aria-label={`Remove filter ${c.text}`} onClick={() => update(c.reset)}>
+              <button type="button" aria-label={`Remove filter ${c.text}`} onClick={() => { refocus.current = i; update(c.reset); }}>
                 {c.text} <span aria-hidden="true">✕</span>
               </button>
             </li>
@@ -447,6 +466,17 @@ export function TaskScreen({ id }: { id: string }) {
   const choices = useChoices();
   const t = task.data;
   const [editing, setEditing] = useState(isNew || q.has('edit'));
+  // "Edit" and "Change dependencies" disappear when the form opens, so focus moves into the form (Title or Depends on).
+  const focusOnOpen = useRef<FormFocus | null>(null);
+  const edit = (field: FormFocus) => {
+    focusOnOpen.current = field;
+    setEditing(true);
+  };
+  const takeFocus = () => {
+    const field = focusOnOpen.current;
+    focusOnOpen.current = null;
+    return field;
+  };
   // The form's parent and dependency pickers need the task list; load it only while the form is open.
   const all = useData(() => (isNew || editing ? api<Tree>('/tasks?archived=0') : Promise.resolve(undefined)), [isNew, editing]);
   const agents = choices.data?.agents ?? [];
@@ -469,17 +499,18 @@ export function TaskScreen({ id }: { id: string }) {
         void task.reload();
       }}
       onCancel={isNew ? () => navigate(lastListUrl) : stopEditing}
+      takeFocus={takeFocus}
     />
   );
   return (
     <Page title={isNew ? 'New task' : (t?.title ?? 'Task')} back={lastListUrl}
       actions={t && !editing ? <div class="task-detail-actions">
-        <Button onClick={() => setEditing(true)}>Edit</Button>
+        <Button onClick={() => edit('title')}>Edit</Button>
         <TaskMenu task={t} onChange={task.reload} />
       </div> : undefined}>
       {isNew ? form : (
         <Loading error={task.error} loading={task.loading}>
-          {t && <TaskPage task={t} agents={agents} form={editing ? form : null} onEdit={() => setEditing(true)} onChange={task.reload}
+          {t && <TaskPage task={t} agents={agents} form={editing ? form : null} onEdit={() => edit('depends_on')} onChange={task.reload}
             projectName={choices.data?.projects.find((p) => p.slug === t.project)?.name} />}
         </Loading>
       )}
@@ -535,6 +566,8 @@ function noAgentLabel(roleAgents: number): string {
   return 'no agent';
 }
 
+type FormFocus = 'title' | 'depends_on';
+
 function TaskForm({
   task,
   defaults,
@@ -544,6 +577,7 @@ function TaskForm({
   others,
   onSaved,
   onCancel,
+  takeFocus,
 }: {
   task?: TaskFull;
   defaults: { project: string; parent_id: string };
@@ -553,7 +587,15 @@ function TaskForm({
   others: TaskSummary[];
   onSaved: (t: { id: string }) => void;
   onCancel: () => void;
+  /** The field to focus when the form opens from a button that the form replaces; asked once. */
+  takeFocus?: () => FormFocus | null;
 }) {
+  const titleField = useRef<HTMLInputElement>(null);
+  const dependsField = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    const want = takeFocus?.();
+    (want === 'depends_on' ? dependsField : want === 'title' ? titleField : null)?.current?.focus();
+  }, []);
   const depIds = (task?.depends_on ?? []).map((d) => (typeof d === 'string' ? d : d.id));
   const [f, setF] = useState({
     title: task?.title ?? '',
@@ -599,7 +641,7 @@ function TaskForm({
   return (
     <form class="stack" onSubmit={save}>
       <Field label="Title">
-        <input value={f.title} onInput={set('title')} required maxLength={300} />
+        <input ref={titleField} value={f.title} onInput={set('title')} required maxLength={300} />
       </Field>
       <Field label="Description">
         <textarea value={f.description} onInput={set('description')} rows={5} />
@@ -693,6 +735,7 @@ function TaskForm({
       )}
       <Field label="Depends on" hint="Tasks that must be finished first.">
         <select
+          ref={dependsField}
           multiple
           size={Math.min(6, Math.max(3, others.length))}
           value={f.depends_on as unknown as string}
@@ -911,12 +954,14 @@ function TaskComments({ task, agents, onChange }: { task: TaskFull; agents: Agen
   const [earlier, setEarlier] = useState<TaskComment[]>([]);
   const [cursor, setCursor] = useState<string | null>(task.comments_cursor);
   const composer = useRef<HTMLTextAreaElement>(null);
-  // Inbox rows open `#conversation`: the page scrolls to the comments and focuses the composer (spec 3.2, 3.6),
-  // also when the anchor changes on a task page that is already open.
+  const composerForm = useRef<HTMLFormElement>(null);
+  // Inbox rows open `#conversation`: the page scrolls to the composer, with the newest comment just above it,
+  // and focuses it (spec 3.2, 3.6), also when the anchor changes on a task page that is already open.
   useEffect(() => {
     const open = () => {
       if (location.hash !== '#conversation') return;
-      document.getElementById('conversation')?.scrollIntoView({ block: 'start' });
+      const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      composerForm.current?.scrollIntoView({ block: 'end', behavior: still ? 'auto' : 'smooth' });
       composer.current?.focus({ preventScroll: true });
     };
     open();
@@ -967,7 +1012,8 @@ function TaskComments({ task, agents, onChange }: { task: TaskFull; agents: Agen
         ))}
       </ul>
       <form
-        class="stack"
+        ref={composerForm}
+        class="stack task-composer"
         onSubmit={(e) => {
           e.preventDefault();
           void act.run(() => post(`/tasks/${enc(task.id)}/comment`, { body: comment })).then((r) => {

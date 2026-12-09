@@ -94,7 +94,11 @@
 .task-relations ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
 .task-relations li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--tap); }
 .task-relations p { margin: 0; }
+/* `#conversation` scrolls the composer to the bottom of the screen, the newest comment just above it (spec 3.6). */
+.task-composer { scroll-margin-bottom: var(--sp-4); }
 @media (max-width: 899px) {
+  /* The phone's tab bar covers the bottom of the screen, so the composer stops above it. */
+  .task-composer { scroll-margin-bottom: calc(var(--tabbar-h) + var(--sp-4) + env(safe-area-inset-bottom)); }
   /* Phone: Status, Project and Assigned to; the rest behind "More details" (spec 3.6). */
   .task-detail-facts:not(.show-more) > .task-fact-more { display: none; }
   .task-more-facts { display: inline-flex; align-items: center; min-height: var(--tap); }
