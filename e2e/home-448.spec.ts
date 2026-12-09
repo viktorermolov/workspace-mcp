@@ -7,6 +7,8 @@ import { call, connectAgent, registerOwner, startService, type Browser, type Tes
 
 type Client = Awaited<ReturnType<typeof connectAgent>>['client'];
 const WHO = { claimed_role: 'writer', agent: 'ada' };
+/** Writer has three agents, so a new Writer task names one or, as here, any of them (#181). */
+const ANY = { for_agent: '*' };
 const PLATFORM = 'Example platform';
 
 /** Ada, Bea and Cleo on one platform, all taking the Writer role. */
@@ -30,20 +32,20 @@ const pause = () => new Promise((done) => setTimeout(done, 15));
 async function seed(env: TestEnv, owner: Browser, client: Client) {
   await owner.json('/api/owner/projects', { json: { name: 'Atlas launch', slug: 'atlas', stage: 'on_staging', live_version: '1.2.0', next_version: '1.3.0' } });
   await owner.json('/api/owner/projects', { json: { name: 'Beacon', slug: 'beacon', stage: 'idea' } });
-  await call(client, 'save_task', { title: 'Choose the launch date', role: 'writer', project: 'atlas', for_owner: true, ...WHO });
+  await call(client, 'save_task', { title: 'Choose the launch date', role: 'writer', project: 'atlas', for_owner: true, ...ANY, ...WHO });
   await pause();
-  await call(client, 'save_task', { title: 'Pick the venue', role: 'writer', project: 'atlas', for_owner: true, ...WHO });
+  await call(client, 'save_task', { title: 'Pick the venue', role: 'writer', project: 'atlas', for_owner: true, ...ANY, ...WHO });
   await pause();
-  const replied = await call<{ id: string }>(client, 'save_task', { title: 'Draft the announcement', role: 'writer', project: 'atlas', ...WHO });
+  const replied = await call<{ id: string }>(client, 'save_task', { title: 'Draft the announcement', role: 'writer', project: 'atlas', ...ANY, ...WHO });
   await owner.json(`/api/owner/tasks/${replied.id}/comment`, { json: { body: 'Keep it short.' } });
   await call(client, 'comment_task', { id: replied.id, body: 'Shortened to 120 words.', ...WHO });
   await pause();
   const role = await owner.json<{ id: string }>('/api/owner/entity/role/writer');
   const thread = await owner.json<{ id: string }>('/api/owner/reviews', { json: { target_type: 'role', target_id: role.id, field: 'instruction', body: 'Name the reviewer.' } });
   await call(client, 'reply_review_comment', { id: thread.id, body: 'Added a reviewer line.', status: 'answered', ...WHO });
-  await call(client, 'save_task', { title: 'Publish the page', role: 'writer', project: 'atlas', status: 'blocked', blocking_reason: 'Needs the domain key', ...WHO });
-  await owner.json('/api/owner/tasks', { json: { title: 'Review the copy', role: 'writer', project: 'atlas', status: 'in_review' } });
-  await owner.json('/api/owner/tasks', { json: { title: 'Ship the teaser', role: 'writer', project: 'atlas', status: 'done' } });
+  await call(client, 'save_task', { title: 'Publish the page', role: 'writer', project: 'atlas', status: 'blocked', blocking_reason: 'Needs the domain key', ...ANY, ...WHO });
+  await owner.json('/api/owner/tasks', { json: { title: 'Review the copy', role: 'writer', project: 'atlas', status: 'in_review', ...ANY } });
+  await owner.json('/api/owner/tasks', { json: { title: 'Ship the teaser', role: 'writer', project: 'atlas', status: 'done', ...ANY } });
   const press = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Write the press release', role: 'writer', project: 'atlas', for_agent: '*' } });
   await call(client, 'claim_task', { id: press.id, ...WHO });
 
@@ -162,7 +164,8 @@ test('Home: Waiting for you, tiles, Projects, Agents now and Routines in the ord
         await expect(rows.nth(0)).toContainText('On staging');
         await expect(rows.nth(0)).toContainText('Live 1.2.0 · Staging 1.3.0');
         await expect(rows.nth(0)).toContainText('6 open · 1 done');
-        await expect(rows.nth(0)).toContainText('86%');
+        // Progress is done / (open + done) (spec principle 6): 1 of 7.
+        await expect(rows.nth(0)).toContainText('14%');
         await expect(rows.nth(1)).toContainText('Idea');
         await expect(rows.nth(1)).toContainText('No tasks yet');
         await expect(projects.getByRole('link', { name: 'Atlas launch', exact: true })).toHaveAttribute('href', '/projects/atlas');
