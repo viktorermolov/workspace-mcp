@@ -95,7 +95,7 @@ A workflow on the default branch records the commit status from that verdict ont
 After merge, the release workflow publishes from `master`. A success recorded for the commit that is the tip of `master` dispatches the release workflow on `master` only when `package.json` on that commit names a 0.x version. Version 1.0.0 and every later version, including a prerelease such as `1.0.0-rc.1`, are never auto-started: the status is still recorded, and the log says a manual release dispatch is required. Dispatching `release.yml` for those versions requires release approval first. A failure, or a success on any other SHA, does not dispatch either.
 
 1. Open the release pull request with the version and changelog edits in place, or open it as a draft and mark it ready after the edits.
-2. Follow the [merging rules](../AGENTS.md#merge-gate). QA reviews the pull request and posts only the one-line comment "QA review passed". Do not edit that comment, and do not write the commit status by hand.
+2. Follow the [merging rules](../AGENTS.md#merge-gate). The notify workflow leaves one handoff comment on the release pull request and mentions no account. QA reviews the pull request and posts only the one-line comment "QA review passed". Do not edit that comment, and do not write the commit status by hand.
 3. Do not merge other pull requests until the release workflow has created the draft Release. A later commit with a different tree requires its own PASS at the new head SHA.
 
 ### Expedited hotfix QA

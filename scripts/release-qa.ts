@@ -185,8 +185,11 @@ function mergedPullHead(sha: string): string | null {
 function comments(issue: number): Comment[] {
   return list<Comment>(`${repoPath()}/issues/${issue}/comments?per_page=100`);
 }
+const handoffMarker = '<!-- workspace-mcp-release-review -->';
+/** Posts `message` unless the bot already left a comment with this marker. Comments from the older per-event markers (`<!-- workspace-mcp-release-review:<event> -->`) count too. */
 function commentOnce(issue: number, marker: string, message: string): void {
-  if (!comments(issue).some((c) => c.user.login === bot && c.body.startsWith(marker))) {
+  const family = marker.replace(/ -->$/, '');
+  if (!comments(issue).some((c) => c.user.login === bot && c.body.startsWith(family))) {
     write('POST', `${repoPath()}/issues/${issue}/comments`, { body: `${marker}\n\n${message}` });
   }
 }
@@ -333,9 +336,11 @@ function command(args: string[]): void {
       const files = list<FileChange>(`${repoPath()}/pulls/${a}/files?per_page=100`);
       if (!isReleasePR(files)) break;
       const repo = process.env.GITHUB_REPOSITORY!;
-      const owner = repo.split('/')[0];
-      commentOnce(Number(a), `<!-- workspace-mcp-release-review:${b} -->`,
-        `@${owner}: this release PR needs QA. Review the PR, then post a new comment on it whose body is exactly \`QA review passed\`. Do not edit that comment. The release QA workflow records the status on the pull request's current head SHA only when a pull_request workflow run for that SHA already existed at comment time; that PASS authorizes the squash commit only when its tree is identical. See [release QA](https://github.com/${repo}/blob/master/docs/releases.md#release-qa).`);
+      // One handoff comment per release PR, whichever event arrives first. The comment
+      // mentions no account: QA is a fresh agent session, and QA_LOGIN is only the login
+      // its verdict is posted from.
+      commentOnce(Number(a), handoffMarker,
+        `This release PR needs QA from a fresh independent reviewer. Review the PR, then post a new comment on it whose body is exactly \`QA review passed\`. Do not edit that comment. The release QA workflow records the status on the pull request's current head SHA only when a pull_request workflow run for that SHA already existed at comment time; that PASS authorizes the squash commit only when its tree is identical. See [release QA](https://github.com/${repo}/blob/master/docs/releases.md#release-qa).`);
       break;
     }
     case 'record':
