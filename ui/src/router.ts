@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useLayoutEffect, useState } from 'preact/hooks';
 
 /** Minimal history router: the server answers every interface path with index.html. */
 const listeners = new Set<() => void>();
@@ -47,7 +47,9 @@ export function navigate(to: string, replace = false): void {
 
 export function useLocation(): { path: string; query: URLSearchParams } {
   const [, force] = useState(0);
-  useEffect(() => {
+  // A layout effect subscribes before any child's ordinary effect runs, so a redirect made by a child
+  // on the first render (an old address) still re-renders the shell.
+  useLayoutEffect(() => {
     const f = () => force((n) => n + 1);
     listeners.add(f);
     window.addEventListener('popstate', f);
