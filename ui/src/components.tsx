@@ -5,7 +5,7 @@
  */
 import './components.css';
 import type { ComponentChildren } from 'preact';
-import { useEffect, useId, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useId, useRef, useState } from 'preact/hooks';
 import { filterButtonLabel } from './pills.ts';
 
 /**
@@ -106,6 +106,68 @@ export function FilterBar({ label, active = 0, children }: { label: string; acti
         <button type="button" class="btn btn-primary ui-filter-done" onClick={close}>
           Done
         </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The "⋯" menu of a page header (spec 3.4, 3.6): less frequent actions behind one button. The first item
+ * takes focus when it opens. It closes on Escape, on a click outside, when focus moves on past it (Tab), when
+ * a link in it is followed, and when an action reports it is done through the `close` that `children` gets
+ * as a function; an action that fails leaves it open, so its error stays next to the button. Escape and a
+ * finished action return focus to the "⋯" button.
+ */
+export function OverflowMenu({ label = 'More actions', children }: {
+  label?: string;
+  children: ComponentChildren | ((close: () => void) => ComponentChildren);
+}) {
+  const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const wrap = useRef<HTMLDivElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  /** Closes the menu; focus returns to the toggle unless it already moved somewhere else on the page. */
+  const close = useCallback((returnFocus = true) => {
+    setOpen(false);
+    const active = document.activeElement;
+    if (returnFocus && (!active || active === document.body || !!menu.current?.contains(active))) toggle.current?.focus();
+  }, []);
+  const closeAfterAction = useCallback(() => close(), [close]);
+  useEffect(() => {
+    if (!open) return;
+    menu.current?.querySelector<HTMLElement>('a, button')?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    const onClick = (e: MouseEvent) => {
+      if (!wrap.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('click', onClick);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('click', onClick);
+    };
+  }, [open]);
+  // Focus that leaves for another control outside the menu closes it. Focus going nowhere (a tap on a
+  // button some browsers do not focus, or the window losing focus) is left to the click-outside rule.
+  const onFocusOut = (e: FocusEvent) => {
+    const next = e.relatedTarget as Node | null;
+    if (open && next && !wrap.current?.contains(next)) close(false);
+  };
+  // Following a link in the menu is its action.
+  const onMenuClick = (e: MouseEvent) => {
+    if ((e.target as HTMLElement).closest('a[href]')) close(false);
+  };
+  return (
+    <div ref={wrap} class="ui-menu" onFocusOut={onFocusOut}>
+      <button ref={toggle} type="button" class="btn btn-default ui-menu-toggle" aria-label={label} aria-expanded={open}
+        aria-controls={menuId} onClick={() => setOpen(!open)}>
+        <span aria-hidden="true">⋯</span>
+      </button>
+      <div ref={menu} id={menuId} class="ui-menu-items" hidden={!open} onClick={onMenuClick}>
+        {typeof children === 'function' ? children(closeAfterAction) : children}
       </div>
     </div>
   );

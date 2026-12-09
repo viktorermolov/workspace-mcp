@@ -278,11 +278,12 @@ test('a task and a project read first, with the form behind Edit', async () => {
   await page.goto('/projects/website');
   await expect(page.getByRole('heading', { name: 'Website' })).toBeVisible();
   await expect(page.getByRole('heading', { name: /^Description/ })).toBeVisible();
-  await expect(page.locator('.project-view').getByText('Focus')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Current focus' })).toBeVisible();
+  await expect(page.locator('.project-focus')).toContainText('Launch page');
   await expect(page.getByLabel('Name')).toHaveCount(0);
   const over = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth));
   expect(over).toBe(0);
-  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByRole('button', { name: 'Edit project' }).click();
   await expect(page.getByLabel('Name')).toHaveValue('Website');
 });
 

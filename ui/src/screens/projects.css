@@ -1,0 +1,153 @@
+/* Projects (spec 3.3) and Project (spec 3.4), #355 and #441. Tokens only. */
+
+/* ---------- Projects: a table-like list on a computer, one card per project on a phone ---------- */
+.project-table {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.project-table-head,
+.project-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) 9.5rem minmax(0, 1.2fr) minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.4fr) 1rem;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-4);
+}
+.project-table-head {
+  font: var(--type-caption);
+  color: var(--muted);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+.project-table-head::after { content: ''; }
+.project-rows { list-style: none; margin: 0; padding: 0; }
+.project-row + .project-row { border-top: 1px solid var(--border); }
+/* The whole row is the project link (spec 3.3): the name's link stretches over the row, and the task counts'
+   own link sits above it. */
+.project-row {
+  position: relative;
+  min-height: var(--row-min);
+  color: var(--text);
+  font: var(--type-small);
+}
+.project-row:hover { background: var(--surface-2); }
+.project-row > span { min-width: 0; overflow-wrap: anywhere; }
+.project-row-link { color: inherit; text-decoration: none; }
+.project-row-link::after { content: ''; position: absolute; inset: 0; }
+.project-row-link:hover { text-decoration: none; }
+.project-row-link:focus-visible { outline: none; }
+.project-row-link:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
+.project-cell-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.project-cell-name strong { font: var(--type-body); font-weight: 600; }
+.project-cell-set, .project-cell-owner { color: var(--muted); }
+.project-set-short { display: none; color: var(--muted); }
+.project-row-chevron { color: var(--muted); font-size: 1.3rem; line-height: 1; }
+.project-progress {
+  display: grid;
+  grid-template-columns: minmax(3rem, 1fr) auto;
+  align-items: center;
+  gap: 2px var(--sp-2);
+}
+.project-progress-counts { grid-column: 1 / -1; justify-self: start; position: relative; z-index: 1; color: var(--accent-ink); }
+.project-progress progress {
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.project-progress progress::-webkit-progress-bar { background: var(--surface-2); }
+.project-progress progress::-webkit-progress-value { background: var(--accent-ink); }
+.project-progress progress::-moz-progress-bar { background: var(--accent-ink); }
+.project-progress-percent { font: var(--type-caption); font-variant-numeric: tabular-nums; color: var(--muted); }
+.project-empty { display: grid; justify-items: start; gap: var(--sp-3); }
+
+@media (max-width: 899px) {
+  /* Phone card (spec 3.3): line 1 name and stage, line 2 version and "set …", line 3 progress. */
+  .project-table-head { display: none; }
+  .project-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'name stage' 'version version' 'tasks tasks';
+    gap: var(--sp-1) var(--sp-3);
+    padding: var(--sp-3) var(--sp-4);
+  }
+  .project-cell-name { grid-area: name; }
+  .project-cell-stage { grid-area: stage; justify-self: end; }
+  .project-cell-version { grid-area: version; color: var(--muted); }
+  .project-cell-tasks { grid-area: tasks; }
+  .project-cell-owner, .project-cell-set, .project-row-chevron { display: none; }
+  .project-set-short { display: inline; }
+  .project-cell-version:has(.project-set-short) .project-no-version { display: none; }
+  .project-progress { grid-template-columns: auto minmax(3rem, 1fr) auto; }
+  /* A tap target of at least 44 px for the counts link (spec 4.3). */
+  .project-progress-counts { grid-column: auto; display: inline-flex; align-items: center; min-height: var(--tap); }
+}
+
+/* ---------- Project page ---------- */
+.project-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.project-actions > .btn { min-height: var(--tap); }
+.project-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-3);
+}
+/* Phone: one column in the order of spec 3.4, which is also the order of the markup, so reading and Tab order
+   follow what is seen. */
+.project-page { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.project-lead, .project-side { min-width: 0; }
+.project-facts { margin: 0 0 var(--section-gap); padding-block: var(--sp-2); }
+.project-fact-list { margin: 0; }
+.project-fact-list > div {
+  display: grid;
+  grid-template-columns: minmax(6.25rem, 38%) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--sp-2);
+  padding-block: var(--sp-2);
+}
+.project-fact-list > div + div { border-top: 1px solid var(--border); }
+.project-fact-list dt { color: var(--muted); font: var(--type-small); }
+.project-fact-list dd { margin: 0; min-width: 0; }
+.project-focus-text { margin: 0; }
+.project-task-group + .project-task-group { margin-top: var(--sp-3); }
+.project-task-group h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-2);
+  font: var(--type-small);
+  font-weight: 600;
+  color: var(--muted);
+}
+.project-more, .project-comment-link { margin: var(--sp-3) 0 0; }
+.project-form-stage { display: grid; gap: var(--sp-3); }
+@media (min-width: 640px) {
+  .project-form-stage { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+}
+@media (min-width: 1100px) {
+  /* Computer: Status note, Current focus, Open tasks and Description on the left (8/12); Facts, Routines,
+     Documents and GitHub issues on the right (4/12). Grid areas place the sections without reordering them.
+     The last row is flexible: the side sections (which span it) grow into it, so the description follows the
+     open tasks and the side sections follow the facts, each column at its own height. */
+  .project-page {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr);
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas:
+      'lead facts'
+      'lead side'
+      'description side';
+    column-gap: var(--section-gap);
+    align-items: start;
+  }
+  .project-facts { grid-area: facts; }
+  .project-lead { grid-area: lead; }
+  .project-side { grid-area: side; }
+  .project-description { grid-area: description; }
+}

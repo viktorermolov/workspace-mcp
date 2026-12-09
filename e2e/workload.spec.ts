@@ -122,12 +122,17 @@ test('roles and agents show real workload in their existing owner screens', asyn
           }
         });
         await page.goto(`${env.base}/projects/${project.slug}`);
-        await expect(page.getByRole('heading', { name: 'Open tasks (52)' })).toBeVisible();
-        await expect(page.getByText('2 more open tasks')).toBeVisible();
-        await expect(page.getByText('2 more documents')).toBeVisible();
-        await expect(page.locator('.facts').getByRole('link', { name: '@development' })).toHaveAttribute('href', '/roles/development');
-        await expect(page.getByRole('link', { name: 'All tasks of this project' })).toHaveAttribute('href', '/tasks?project=preview-project');
-        await page.getByRole('link', { name: 'All project documents' }).click();
+        const openTasks = page.locator('.project-tasks');
+        await expect(openTasks.getByRole('heading', { name: 'Open tasks', exact: true })).toBeVisible();
+        await expect(openTasks.locator('.ui-section-head .ui-section-count')).toHaveText('52');
+        await expect(openTasks.getByRole('link', { name: /Assigned fixture/ })).toHaveCount(10);
+        await expect(page.getByText('Showing 10 of 52 open tasks.')).toBeVisible();
+        const documents = page.locator('.project-documents');
+        await expect(documents.locator('.ui-section-head .ui-section-count')).toHaveText('52');
+        await expect(documents.getByRole('link', { name: /Document fixture/ })).toHaveCount(10);
+        await expect(page.locator('.project-facts').getByRole('link', { name: 'Development' })).toHaveAttribute('href', '/roles/development');
+        await expect(page.getByRole('link', { name: 'All tasks in Preview project' })).toHaveAttribute('href', '/tasks?project=preview-project');
+        await page.getByRole('link', { name: 'All documents' }).click();
         await expect(page.getByRole('heading', { name: 'Project documents · Preview project' })).toBeVisible();
         await expect(page.getByRole('link', { name: /Document fixture/ })).toHaveCount(50);
         await page.getByRole('link', { name: 'Next page' }).click();
@@ -137,7 +142,7 @@ test('roles and agents show real workload in their existing owner screens', asyn
         await expect(page.getByRole('link', { name: /Document fixture/ })).toHaveCount(50);
         await page.getByRole('link', { name: 'Back to Preview project', exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`/projects/${project.slug}$`));
-        await page.getByRole('link', { name: 'All tasks of this project' }).click();
+        await page.getByRole('link', { name: 'All tasks in Preview project' }).click();
         await expect(page.getByRole('link', { name: /Assigned fixture/ })).toHaveCount(52);
 
         await page.goto(`${env.base}/agents/${ada.slug}`);

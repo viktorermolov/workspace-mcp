@@ -47,3 +47,48 @@ export function agentActivityPage(db: DB, memberId: string, ref: string, offset:
   return { name: a.name, ...chunk(all<{ id: number; at: string; claimed_role: string | null; entity_type: string; entity_id: string | null; action: string; summary: string }>(db,
     'SELECT id, at, claimed_role, entity_type, entity_id, action, summary FROM event WHERE member_id = ? AND agent = ? ORDER BY id DESC LIMIT ? OFFSET ?', memberId, a.slug, PAGE_SIZE + 1, offset), offset) };
 }
+
+/** Open statuses in the order the project page groups them: Blocked, In review, In progress, Open (spec 3.4). */
+const OPEN_GROUP_ORDER = "CASE t.status WHEN 'blocked' THEN 0 WHEN 'in_review' THEN 1 WHEN 'in_progress' THEN 2 ELSE 3 END";
+const PROJECT_PAGE_ROWS = 10;
+
+/**
+ * What the owner's project page shows beside the project itself (redesign spec 3.4, #355): the open tasks
+ * grouped Blocked, In review, In progress, Open (up to 10, with the count per status), the project's
+ * routines, and the open GitHub issues of the repositories mapped to it. One request for the page.
+ */
+export function projectPagePreview(db: DB, memberId: string, id: string) {
+  const byStatus = all<{ status: string; n: number }>(db,
+    `SELECT t.status, count(*) AS n FROM task t WHERE t.member_id = ? AND t.project_id = ? AND ${OPEN} GROUP BY t.status`, memberId, id);
+  const open_task_preview = all<{ id: string; title: string; status: string; priority: string; short_id: string | null; for_agent: string | null; agent_name: string | null }>(db,
+    `SELECT t.id, t.title, t.status, t.priority,
+            CASE WHEN t.number IS NOT NULL AND p.key IS NOT NULL THEN p.key || '-' || t.number END AS short_id,
+            a.slug AS for_agent, a.name AS agent_name
+       FROM task t JOIN project p ON p.id = t.project_id
+       LEFT JOIN agent a ON a.id = t.agent_id AND a.member_id = t.member_id
+      WHERE t.member_id = ? AND t.project_id = ? AND ${OPEN}
+      ORDER BY ${OPEN_GROUP_ORDER}, t.updated_at DESC, t.id LIMIT ?`, memberId, id, PROJECT_PAGE_ROWS);
+  const routines = all<{ id: string; name: string; schedule: string; status: string; last_run_status: string | null; last_run_at: string | null }>(db,
+    `SELECT id, name, schedule, status, last_run_status, last_run_at FROM routine
+      WHERE member_id = ? AND project_id = ? AND archived_at IS NULL ORDER BY name COLLATE NOCASE, id LIMIT ?`, memberId, id, PROJECT_PAGE_ROWS);
+  const repos = get<{ n: number }>(db, 'SELECT count(*) AS n FROM github_repo WHERE member_id = ? AND project_id = ?', memberId, id)!.n;
+  const issueWhere = "i.member_id = ? AND r.project_id = ? AND i.state = 'open'";
+  const issues = repos ? all<{ id: string; number: number; title: string; url: string; repo: string; updated_at: string }>(db,
+    `SELECT i.id, i.number, i.title, i.url, r.full_name AS repo, i.updated_at
+       FROM github_issue i JOIN github_repo r ON r.id = i.repo_id
+      WHERE ${issueWhere} ORDER BY i.updated_at DESC, i.id LIMIT ?`, memberId, id, PROJECT_PAGE_ROWS) : [];
+  return {
+    ...projectPreviewCounts(db, memberId, id),
+    open_by_status: Object.fromEntries(byStatus.map((r) => [r.status, r.n])),
+    open_task_preview,
+    routines,
+    routines_total: get<{ n: number }>(db, 'SELECT count(*) AS n FROM routine WHERE member_id = ? AND project_id = ? AND archived_at IS NULL', memberId, id)!.n,
+    github: {
+      repos,
+      open_issues_total: repos
+        ? get<{ n: number }>(db, `SELECT count(*) AS n FROM github_issue i JOIN github_repo r ON r.id = i.repo_id WHERE ${issueWhere}`, memberId, id)!.n
+        : 0,
+      issues,
+    },
+  };
+}

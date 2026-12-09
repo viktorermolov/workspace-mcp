@@ -181,3 +181,23 @@
     display: inline-flex;
   }
 }
+
+/* ---------- OverflowMenu: the header's "⋯" ---------- */
+.ui-menu { position: relative; }
+.ui-menu-toggle.btn { min-width: var(--tap); min-height: var(--tap); font-size: 1.2rem; line-height: 1; }
+.ui-menu-items {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--sp-1));
+  z-index: 5;
+  display: grid;
+  gap: var(--sp-1);
+  min-width: 13rem;
+  padding: var(--sp-2);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sheet);
+}
+.ui-menu-items[hidden] { display: none; }
+.ui-menu-items .btn { justify-content: flex-start; width: 100%; min-height: var(--tap); }
