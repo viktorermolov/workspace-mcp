@@ -13,8 +13,10 @@ name: release
 #            platforms, SBOM and provenance, signs it with cosign (keyless) and verifies the signature
 #            (bound to this workflow on master and to this commit); only then tags it vX.Y.Z and X.Y.Z,
 #            and `latest` only when this is the highest version
-#   release  creates a DRAFT GitHub Release for this commit with the notes from CHANGELOG.md; the git tag vX.Y.Z
-#            is created on this commit when the draft is published by hand (after the deploy)
+#   release  creates the GitHub Release for this commit with the notes from CHANGELOG.md, which also creates the
+#            git tag vX.Y.Z on this commit
+#   publish-draft  only for a version that an earlier run left as a draft Release (the workflow used to stop at a
+#            draft): re-checks QA authorization and the signature of the draft's commit and publishes it
 # Nothing is tagged, in git or in the registry, until every check has passed and the image is signed.
 on:
   push:
@@ -44,6 +46,7 @@ jobs:
       version: ${{ steps.check.outputs.version }}
       tag: ${{ steps.check.outputs.tag }}
       previous: ${{ steps.check.outputs.previous }}
+      draft: ${{ steps.check.outputs.draft }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,10 +74,11 @@ jobs:
           if grep -qxF "${TAG} false" <<<"$RELEASES"; then
             skip "${TAG} is already released; nothing to do. A published version is never rebuilt."
           fi
-          # The last job leaves a draft Release (published by hand), so a draft means this version is fully built,
-          # signed and tagged in the registry: later pushes must not try to release it again.
+          # An earlier version of this workflow left a draft Release after the build, so a draft means this version is
+          # fully built, signed and tagged in the registry: it is never rebuilt, and publish-draft publishes it.
           if grep -qxF "${TAG} true" <<<"$RELEASES"; then
-            skip "${TAG} is built and waits as a draft Release to be published by hand; nothing to do. A built version is never rebuilt."
+            echo "draft=true" >> "$GITHUB_OUTPUT"
+            skip "${TAG} is built and waits as a draft Release; publish-draft publishes it. A built version is never rebuilt."
           fi
           # From here on package.json names an unreleased version, so this commit is meant to be its release,
           # and anything inconsistent stops it loudly instead of skipping it.
@@ -350,8 +354,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # The Release is created as a DRAFT here; the git tag is created on this commit only when the draft is
-          # published by hand. If the tag appeared meanwhile, it must be on this commit.
+          # Creating the Release creates the git tag on this commit. If the tag appeared meanwhile (a re-run after a
+          # failure), it must be on this commit.
           # matching-refs answers 200 with a list, so an API error fails this step instead of reading as "no tag".
           REFS="$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/${TAG}" --jq '.[].ref')"
           if grep -qxF "refs/tags/${TAG}" <<<"$REFS"; then
@@ -376,12 +380,67 @@ jobs:
             echo
             echo "Digest: \`${DIGEST}\`"
           } > "$NOTES"
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --title "$TAG" \
-            --notes-file "$NOTES" --latest="$LATEST"
-          # A draft has no git tag yet: check the draft itself.
-          DRAFT="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish \
-            --jq '"\(.isDraft) \(.targetCommitish)"')"
-          [ "$DRAFT" = "true ${GITHUB_SHA}" ] \
-            || { echo "::error::the draft Release ${TAG} is '${DRAFT}', expected 'true ${GITHUB_SHA}'"; exit 1; }
-          echo "### ${TAG} (draft, publish by hand)" >> "$GITHUB_STEP_SUMMARY"
-          echo "Publish it with Set as the latest release = ${LATEST}." >> "$GITHUB_STEP_SUMMARY"
+          # A re-run after the Release was created (but before this step ended) must not create it twice.
+          if ! gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" \
+              --notes-file "$NOTES" --latest="$LATEST"
+          fi
+          [ "$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TAG}" --jq .sha)" = "$GITHUB_SHA" ] \
+            || { echo "::error::the tag ${TAG} was not created on ${GITHUB_SHA}"; exit 1; }
+          echo "### ${TAG} released" >> "$GITHUB_STEP_SUMMARY"
+
+  publish-draft:
+    needs: guard
+    if: needs.guard.outputs.draft == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # publishing a Release creates its git tag
+      packages: read
+      statuses: read
+    env:
+      VERSION: ${{ needs.guard.outputs.version }}
+      TAG: ${{ needs.guard.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Publish the draft Release of a built, signed version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          # The draft names the commit it was built from. That commit, not the current master tip, is released.
+          read -r IS_DRAFT TARGET < <(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"${TAG}\") | \"\(.draft) \(.target_commitish)\"" | head -n 1)
+          [ "$IS_DRAFT" = "true" ] || { echo "::error::no draft Release ${TAG}"; exit 1; }
+          [[ "$TARGET" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the draft ${TAG} has no commit SHA target: ${TARGET}"; exit 1; }
+          git merge-base --is-ancestor "$TARGET" refs/remotes/origin/master \
+            || { echo "::error::${TARGET} is not a commit on master."; exit 1; }
+          [ "$(git show "${TARGET}:package.json" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')" = "$VERSION" ] \
+            || { echo "::error::package.json at ${TARGET} does not name ${VERSION}."; exit 1; }
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            [ "$(git rev-parse "refs/tags/${TAG}^{commit}")" = "$TARGET" ] \
+              || { echo "::error::the git tag ${TAG} is not on ${TARGET}"; exit 1; }
+          fi
+          node scripts/release-qa.ts authorize "$TARGET"
+          # The image under the version tag must be the one this workflow signed for that commit.
+          cosign verify \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/heads/master" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-github-workflow-sha "$TARGET" \
+            "${IMAGE}:${VERSION}" >/dev/null
+          RELEASED="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq '.[] | select(.draft | not) | select(.prerelease | not) | .tag_name')"
+          EXISTING="$(scripts/ghcr.sh tags "$GITHUB_REPOSITORY")"
+          LATEST="$(printf '%s\n%s\n' "$RELEASED" "$EXISTING" | node scripts/release-version.ts is-highest "$VERSION")"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest="$LATEST"
+          [ "$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TAG}" --jq .sha)" = "$TARGET" ] \
+            || { echo "::error::the tag ${TAG} was not created on ${TARGET}"; exit 1; }
+          echo "### ${TAG} published from the draft (commit ${TARGET})" >> "$GITHUB_STEP_SUMMARY"
