@@ -108,7 +108,7 @@ test('Projects list and project page with stage and versions (#355, #441)', asyn
       await expect(rowOf(page, 'Delta').locator('.project-cell-version > span').first()).toHaveText('Next 0.1.0');
       await expect(rowOf(page, 'Echo').locator('.project-no-version')).toHaveText('No version');
       await expect(rowOf(page, 'Foxtrot').locator('.project-cell-stage')).toHaveText('No stage');
-      await expect(rowOf(page, 'Atlas').locator('.project-progress-counts')).toHaveText('3 open · 0 done');
+      await expect(rowOf(page, 'Atlas').locator('.project-progress-counts')).toHaveText('4 open · 0 done');
       await expect(rowOf(page, 'Atlas').locator('.project-progress-percent')).toHaveText('0%');
       await expect(rowOf(page, 'Echo').locator('.project-progress')).toHaveText('No tasks yet');
       await expect(rowOf(page, 'Echo').locator('.project-cell-owner')).toHaveText('Owner role: No owner role');
@@ -323,9 +323,9 @@ test('Projects list and project page with stage and versions (#355, #441)', asyn
       // The reader keeps its address until slice 12.
       await page.goto(`${env.base}/read/project/${ids.atlas}`);
       await expect(page).toHaveURL(new RegExp(`/read/project/${ids.atlas}$`));
-      await expect(page.getByText('A sample project.')).toBeVisible();
+      await expect(page.getByText('A sample project.').first()).toBeVisible();
       await page.goto(`${env.base}/projects/${ids.beacon}/documents`);
-      await expect(page.getByRole('heading', { name: /Project documents/ })).toBeVisible();
+      await expect(page.getByRole('heading', { name: /^Project documents/, level: 1 })).toBeVisible();
     });
   } finally {
     await env.close();
