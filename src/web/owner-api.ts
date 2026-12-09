@@ -18,7 +18,7 @@ import { createReviewComment, getReviewComment, listReviewComments, listSetupNot
 import { changes, ENTITY_TYPES, getEntity, search, type EntityType } from '../domain/views.ts';
 import { log } from '../util/log.ts';
 import { changeFeed, mapView, ownerAuditPage, taskTree } from './owner-views.ts';
-import { ownerInbox, reviewTargetTitle, taskInboxState } from './inbox.ts';
+import { ownerInbox, reviewTargetTitle, taskInboxState, withAgentNames } from './inbox.ts';
 import { workspaceOverview } from './overview.ts';
 import { ownerWorkspaceSearch } from './workspace-search.ts';
 import { projectList } from './project-list.ts';
@@ -473,7 +473,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.get('/reviews/counts', (c) => c.json(reviewCounts(db, actor(c).memberId)));
   api.get('/reviews/:id', (c) => {
     const memberId = actor(c).memberId;
-    const review = getReviewComment(db, memberId, c.req.param('id'));
+    const review = withAgentNames(db, memberId, getReviewComment(db, memberId, c.req.param('id')));
     return c.json({ ...review, target_title: reviewTitle(memberId, review.target_type, review.target_id) });
   });
   api.get('/reviews', (c) => {
@@ -495,9 +495,10 @@ export function createOwnerApi(deps: OwnerApiDeps) {
       limit: Number.isFinite(limit) ? limit : undefined,
       offset: Number.isFinite(offset) ? offset : undefined,
     });
-    if (q.target_id) return c.json(page);
+    const comments = page.comments.map((review) => withAgentNames(db, memberId, review));
+    if (q.target_id) return c.json({ ...page, comments });
     const titles = new Map<string, string | null>();
-    return c.json({ ...page, comments: page.comments.map((review) => {
+    return c.json({ ...page, comments: comments.map((review) => {
       const key = review.target_type + ':' + review.target_id;
       if (!titles.has(key)) titles.set(key, reviewTitle(memberId, review.target_type, review.target_id));
       return { ...review, target_title: titles.get(key) ?? null };

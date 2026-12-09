@@ -59,8 +59,10 @@ const enc = encodeURIComponent;
 
 function taskRow(t: NeedsYouTask, kind: 'for_you' | 'reply'): WaitingRow {
   // The same agent, named the same way, as the Inbox row of this task ("From Ada · Grok", "Reply from Ada · Grok").
+  // "X asked" starts the sentence with the agent's label, so an unnamed agent reads "An agent · Grok asked".
   const agent = taskRowAgent(t, kind);
-  const why = agent?.reply ? `Reply from ${agent.label}` : agent ? `${agent.label} asked` : kind === 'reply' ? 'Reply from an agent' : 'An agent asked';
+  const asker = taskRowAgent(t, kind, { start: true });
+  const why = agent?.reply ? `Reply from ${agent.label}` : asker ? `${asker.label} asked` : kind === 'reply' ? 'Reply from an agent' : 'An agent asked';
   return {
     key: `task-${t.id}`,
     // Rows that wait on the owner open the conversation (spec 3.2, 3.6), as in the Inbox.

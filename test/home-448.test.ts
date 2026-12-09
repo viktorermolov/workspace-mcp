@@ -17,8 +17,11 @@ describe('Home: Waiting for you (#448, spec 3.1)', () => {
   it('names an agent as the Inbox does: display name, then platform (principle 5)', () => {
     assert.equal(agentLabel('Ada', 'ada', 'Grok'), 'Ada · Grok');
     assert.equal(agentLabel(null, 'ada', null), 'ada');
-    assert.equal(agentLabel(null, null, 'Grok'), 'An agent · Grok');
-    assert.equal(agentLabel(null, null, null), 'An agent');
+    // An unknown agent reads naturally mid-sentence, and capitalised only where the label starts one (#481).
+    assert.equal(agentLabel(null, null, 'Grok'), 'an agent · Grok');
+    assert.equal(agentLabel(null, null, null), 'an agent');
+    assert.equal(agentLabel(null, null, 'Grok', { start: true }), 'An agent · Grok');
+    assert.equal(agentLabel(null, 'ada', 'Grok', { start: true }), 'ada · Grok');
   });
 
   it('names the agent the Inbox row names: the creator for a task for you, the last commenter for a reply', () => {

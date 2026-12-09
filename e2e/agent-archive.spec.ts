@@ -96,7 +96,7 @@ test('the owner archives an agent on its page and restores it from the archived 
         await page.goto(`${env.base}/inbox#${created.id}`);
         await expect(page.getByRole('region', { name: 'Linked thread' })).toBeVisible();
         const card = page.locator('.comment-card, li, article').filter({ hasText: 'Add one example per guide.' }).first();
-        await expect(card).toContainText('Example platform: ada as @lead');
+        await expect(card).toContainText('Ada · Example platform as @lead');
         await expect(card).not.toContainText('you ·');
         await shot(page, 'review-comment-agent');
       });
