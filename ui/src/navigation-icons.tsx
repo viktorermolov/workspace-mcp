@@ -1,6 +1,8 @@
+import { OUTLINED_NAV_ICONS } from './workspace-nav-icons.ts';
+
 export { WORKSPACE_NAV_ICONS } from './workspace-nav-icons.ts';
 
-export function NavigationIcon({ d, outlined = false }: { d: string; outlined?: boolean }) {
+export function NavigationIcon({ d, outlined = OUTLINED_NAV_ICONS.has(d) }: { d: string; outlined?: boolean }) {
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
       <path d={d} fill="currentColor" fill-rule={outlined ? 'evenodd' : undefined} />

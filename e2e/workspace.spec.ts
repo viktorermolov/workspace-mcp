@@ -42,6 +42,13 @@ async function go(name: string) {
   return page.locator('main').getByRole('link', { name: new RegExp(`^${name}`) }).click();
 }
 
+/** Team map is reached from the Team page's actions until slice 9 folds it into Team (#365). */
+async function goMap() {
+  await go('Team');
+  await page.locator('.page-actions').getByRole('link', { name: 'Team map', exact: true }).click();
+  await expect(page).toHaveURL(/\/map$/);
+}
+
 /** Sideways overflow, in pixels, of the page and of the Map graph (0 means no horizontal scrolling). */
 async function mapOverflow() {
   return page.evaluate(() => {
@@ -62,18 +69,19 @@ test('first-time setup registers the owner passkey', async () => {
   await page.getByRole('button', { name: 'Create passkey' }).click();
   await expect(page.getByRole('heading', { name: 'Workspace is ready' })).toBeVisible();
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page).toHaveURL(/\/connections\?welcome=1/);
+  await expect(page).toHaveURL(/\/settings\/platforms\?welcome=1/);
   await expect(page.getByRole('heading', { name: 'Platforms' })).toBeVisible();
   const welcome = page.locator('.notice');
   await expect(welcome.getByText(/Step 2 of setup/)).toBeVisible();
-  await expect(welcome.getByRole('link', { name: 'Overview', exact: true })).toHaveAttribute('href', '/');
+  await expect(welcome.getByRole('link', { name: 'Home', exact: true })).toHaveAttribute('href', '/');
   await expect(page.getByText(`${server.base}/mcp`, { exact: true })).toBeVisible();
   const creds = await cdp.send('WebAuthn.getCredentials', { authenticatorId });
   expect(creds.credentials).toHaveLength(1);
 });
 
 test('sign out and sign in again with the passkey', async () => {
-  await go('More');
+  await go('Settings');
+  await expect(page).toHaveURL(/\/settings$/);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/login$/);
   await page.goto('/tasks');
@@ -84,7 +92,7 @@ test('sign out and sign in again with the passkey', async () => {
 });
 
 test('the empty map explains how to start', async () => {
-  await go('Team map');
+  await goMap();
   await expect(page.getByText('No roles yet.')).toBeVisible();
 });
 
@@ -114,7 +122,7 @@ test('owner creates roles, a project and a task', async () => {
   await page.getByRole('button', { name: /^(Create|Save)/ }).click();
   await expect(page.getByRole('heading', { name: 'Draft the intro' })).toBeVisible();
 
-  await go('Team map');
+  await goMap();
   await expect(page.locator('.graph')).toBeVisible();
   // The tree card of a role carries its open-task count; the details are on the role page.
   await expect(page.locator('.graph-card[data-slug="writer"]')).toContainText('1 open');
@@ -142,7 +150,7 @@ test('the map lays a parent and child out as a tree, including at 390×844', asy
   });
   expect(routineRes.ok, `create routine: ${routineRes.status} ${routineRes.text}`).toBeTruthy();
 
-  await go('Team map');
+  await goMap();
   const graph = page.locator('.graph');
   await expect(graph).toBeVisible();
   await expect(graph).toHaveAttribute('data-layout', 'tree');
@@ -235,7 +243,7 @@ test('the task list shows what a task waits for under any filter, and Back keeps
 
   await draft.getByRole('link').click();
   await expect(page.getByRole('heading', { name: 'Draft the intro' })).toBeVisible();
-  await page.getByRole('link', { name: 'Back', exact: true }).click();
+  await page.getByRole('link', { name: 'Back to Tasks', exact: true }).click();
   await expect(page).toHaveURL(/\/tasks\?role=writer$/);
   await expect(page.getByLabel('Role')).toHaveValue('writer');
   await expect(page.locator('li.task .task-title', { hasText: 'Review the intro' })).toHaveCount(0);
@@ -284,7 +292,7 @@ test('documents keep versions; compare and restore', async () => {
   page.once('dialog', (d) => d.accept());
   await page.locator('.versions li').filter({ hasText: 'v1' }).getByRole('button', { name: 'Restore' }).click();
   await expect(page.locator('.versions li').filter({ hasText: 'v3' }).getByText('current')).toBeVisible();
-  await page.getByRole('link', { name: 'Back', exact: true }).click();
+  await page.getByRole('link', { name: 'Back to Style guide', exact: true }).click();
   await expect(page.getByText('No jargon.')).toBeVisible();
 });
 
@@ -457,7 +465,7 @@ test('an AI platform connects through the consent screen', async () => {
   const { url } = await newAuthorization(redirect);
   await page.goto(url);
   await approveAndCatchRedirect('Agent on my phone', redirect);
-  await page.goto('/connections');
+  await page.goto('/settings/platforms');
   await expect(page.locator('.list li').filter({ hasText: 'Agent on my phone' })).toBeVisible();
 });
 
@@ -494,12 +502,12 @@ test('a connection name typed as soon as the consent screen shows is kept', asyn
   await page.getByRole('button', { name: 'Approve' }).click();
   await back;
   await page.waitForURL((u) => u.href.startsWith(redirect));
-  await page.goto('/connections');
+  await page.goto('/settings/platforms');
   await expect(page.locator('.list li').filter({ hasText: 'Typed right away' })).toBeVisible();
 });
 
 test('a signed-out authorization goes through sign-in to consent', async () => {
-  await go('More');
+  await go('Settings');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/login$/);
   const redirect = 'http://127.0.0.1:9/second';
@@ -513,7 +521,7 @@ test('a signed-out authorization goes through sign-in to consent', async () => {
 });
 
 test('an agent is added under its platform and has a page of its own, reachable from the map', async () => {
-  await page.goto('/connections');
+  await page.goto('/settings/platforms');
   const platform = page.locator('.list li').filter({ hasText: 'Agent on my phone' });
   // An agent can take only roles confirmed for its platform, so before that the form offers none.
   await platform.getByRole('button', { name: 'Add an agent' }).click();
@@ -530,11 +538,12 @@ test('an agent is added under its platform and has a page of its own, reachable 
   await platform.getByRole('button', { name: 'Add agent' }).click();
   await expect(platform.getByRole('link', { name: 'Ada' })).toBeVisible();
 
-  await page.goto('/agents');
+  await page.goto('/team');
   // Roster row accessible name includes @slug / roles / platform; match the row link, not exact "Ada".
   await page.getByRole('list', { name: 'Agents' }).locator('a.agent-roster-row').filter({ hasText: 'Ada' }).click();
   await expect(page).toHaveURL(/\/agents\/ada$/);
-  await expect(page.locator('a.back')).toHaveAttribute('href', '/agents');
+  await expect(page.locator('a.back')).toHaveAttribute('href', '/team');
+  await expect(page.locator('a.back')).toHaveAccessibleName('Back to Team');
   await expect(page.getByRole('heading', { name: 'Instructions', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Documents (1)', exact: true })).toBeVisible();
   // Earlier serial tests create a workspace document ("Style guide"), which applies to every agent.
@@ -588,7 +597,7 @@ test('the owner sets, sees and clears role bindings', async () => {
 });
 
 test('connections can be revoked', async () => {
-  await page.goto('/connections');
+  await page.goto('/settings/platforms');
   const row = page.locator('.list li').filter({ hasText: 'Second agent' });
   page.once('dialog', (d) => d.accept());
   await row.getByRole('button', { name: 'Revoke' }).click();
@@ -596,12 +605,12 @@ test('connections can be revoked', async () => {
 });
 
 test('passkeys, backups and export screens work', async () => {
-  await page.goto('/passkeys');
+  await page.goto('/settings/passkeys');
   await expect(page.locator('.list li')).toHaveCount(1);
   await page.getByRole('button', { name: 'Add on another device' }).click();
   await expect(page.getByText('One-time code')).toBeVisible();
 
-  await page.goto('/data');
+  await page.goto('/settings/data');
   await expect(page.getByText(/the latest 3 backups of each kind are kept: before migration, before restore, and before import/i)).toBeVisible();
   await page.getByRole('button', { name: 'Back up now' }).click();
   await expect(page.getByText(/Backup .* created\./)).toBeVisible();
@@ -642,7 +651,7 @@ test('log shows owner actions and the theme can be switched', async () => {
   } finally {
     if (prev) await page.setViewportSize(prev);
   }
-  await page.goto('/more');
+  await page.goto('/settings');
   await page.getByRole('radio', { name: 'Dark' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.reload();
@@ -655,9 +664,10 @@ test('the GitHub screen default role and assigners fit a 390×844 phone', async 
   const prev = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 844 });
   try {
-    await go('More');
-    await page.getByRole('link', { name: /GitHub issues/ }).click();
-    await expect(page.getByRole('heading', { name: 'GitHub issues' })).toBeVisible();
+    await go('Settings');
+    await page.locator('main').getByRole('link', { name: /^GitHub/ }).click();
+    await expect(page).toHaveURL(/\/settings\/github$/);
+    await expect(page.getByRole('heading', { name: 'GitHub', exact: true })).toBeVisible();
     await page.getByLabel('Personal access token').fill(server.githubToken);
     await page.getByRole('button', { name: 'Connect' }).click();
     await expect(page.getByText(/Connected as/)).toBeVisible();
@@ -897,19 +907,19 @@ test('the map shows a large team as a vertical card tree with no sideways scroll
 
 test('navigation fits the screen and the page breaks no content security rule', async () => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible();
   if (isPhone()) {
     await expect(page.locator('nav.tabbar')).toBeVisible();
     await expect(page.locator('nav.sidebar')).toBeHidden();
-    await expect(page.locator('nav.tabbar a > span:first-of-type')).toHaveText(['Overview', 'Tasks', 'Team map', 'Changes', 'More']);
+    await expect(page.locator('nav.tabbar a > span:first-of-type')).toHaveText(['Home', 'Inbox', 'Projects', 'Team', 'More']);
     for (const tab of await page.locator('nav.tabbar a').all()) {
       expect((await tab.boundingBox())?.height).toBeGreaterThanOrEqual(44);
       expect((await tab.boundingBox())?.width).toBeGreaterThanOrEqual(44);
     }
     const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(await overflow()).toBeLessThanOrEqual(1);
-    // The More screen shows long addresses (MCP endpoint, source code); they must wrap, not widen the page.
-    await go('More');
+    // Settings shows long addresses (MCP endpoint, source code); they must wrap, not widen the page.
+    await go('Settings');
     await expect(page.getByRole('link', { name: /github\.com/ })).toBeVisible();
     expect(await overflow()).toBeLessThanOrEqual(1);
   } else {
@@ -917,6 +927,7 @@ test('navigation fits the screen and the page breaks no content security rule', 
     await expect(page.locator('nav.tabbar')).toBeHidden();
     await expect(page.locator('nav.sidebar').getByRole('link', { name: 'Projects' })).toBeVisible();
     await expect(page.locator('nav.sidebar').getByRole('link', { name: 'Reviews' })).toHaveCount(0);
+    await expect(page.locator('nav.sidebar').getByRole('link', { name: 'Inbox', exact: true })).toBeVisible();
   }
   expect(cspErrors).toEqual([]);
 });
@@ -961,7 +972,7 @@ test('the owner can compensate an audit entry from the log', async () => {
 });
 
 test('muted Map cards keep open-task counts legible in light mode', async () => {
-  await go('Team map');
+  await goMap();
   const originalTheme = await page.evaluate(() => localStorage.getItem('theme'));
   await page.evaluate(() => localStorage.setItem('theme', 'light'));
   try {

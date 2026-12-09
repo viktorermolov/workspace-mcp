@@ -1,62 +1,155 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { WORKSPACE_NAV_ICONS } from '../ui/src/workspace-nav-icons.ts';
+import { OUTLINED_NAV_ICONS, WORKSPACE_NAV_ICONS } from '../ui/src/workspace-nav-icons.ts';
 import {
+  ACTIVITY,
+  backLabelFor,
   DESKTOP_NAV,
+  DESKTOP_NAV_SECONDARY,
+  DOCUMENTS,
+  HOME,
+  INBOX,
   isNavActive,
   MOBILE_TABS,
   MORE,
+  MORE_ROWS,
   PROJECTS,
-  TEAM_MAP,
+  redirectFor,
+  SETTINGS,
+  SETTINGS_PAGES,
+  TASKS,
+  TEAM,
   withinPath,
 } from '../ui/src/workspace-nav.ts';
 
-describe('workspace navigation', () => {
-  it('puts Team map in the desktop sidebar after Projects and before Routines', () => {
-    assert.deepEqual(
-      DESKTOP_NAV.map((item) => [item.href, item.label]),
-      [
-        ['/', 'Overview'],
-        ['/tasks', 'Tasks'],
-        ['/projects', 'Projects'],
-        ['/map', 'Team map'],
-        ['/routines', 'Routines'],
-        ['/changes', 'Changes'],
-      ],
-    );
+const pairs = (items: { href: string; label: string }[]) => items.map((item) => [item.href, item.label]);
+
+describe('workspace navigation (#365, #369, redesign spec 2.2–2.3)', () => {
+  it('lists the desktop destinations in the spec order, Activity and Settings below the rule, Personal absent', () => {
+    assert.deepEqual(pairs(DESKTOP_NAV), [
+      ['/', 'Home'],
+      ['/inbox', 'Inbox'],
+      ['/projects', 'Projects'],
+      ['/tasks', 'Tasks'],
+      ['/team', 'Team'],
+      ['/routines', 'Routines'],
+      ['/documents', 'Documents'],
+    ]);
+    assert.deepEqual(pairs(DESKTOP_NAV_SECONDARY), [
+      ['/log', 'Activity'],
+      ['/settings', 'Settings'],
+    ]);
+    const labels = [...DESKTOP_NAV, ...DESKTOP_NAV_SECONDARY].map((item) => item.label);
+    assert.ok(!labels.includes('Personal'));
+    assert.ok(!labels.includes('More'));
   });
 
-  it('gives Team map a mobile tab slot and keeps Routines under More', () => {
-    assert.deepEqual(
-      MOBILE_TABS.map((item) => [item.href, item.label]),
-      [
-        ['/', 'Overview'],
-        ['/tasks', 'Tasks'],
-        ['/map', 'Team map'],
-        ['/changes', 'Changes'],
-        ['/more', 'More'],
-      ],
-    );
-    assert.ok(MORE.also?.includes('/routines'));
-    assert.ok(!MORE.also?.includes('/map'));
+  it('gives the phone tab bar Home, Inbox, Projects, Team and More, with Tasks first under More', () => {
+    assert.deepEqual(pairs(MOBILE_TABS), [
+      ['/', 'Home'],
+      ['/inbox', 'Inbox'],
+      ['/projects', 'Projects'],
+      ['/team', 'Team'],
+      ['/more', 'More'],
+    ]);
+    assert.deepEqual(pairs(MORE_ROWS), [
+      ['/tasks', 'Tasks'],
+      ['/routines', 'Routines'],
+      ['/documents', 'Documents'],
+      ['/log', 'Activity'],
+      ['/settings', 'Settings'],
+    ]);
+    for (const row of MORE_ROWS) assert.ok(row.description, `${row.label} has a one-line description`);
   });
 
-  it('uses the restored hierarchy glyph for Team map', () => {
-    assert.equal(TEAM_MAP.icon, WORKSPACE_NAV_ICONS.map);
-    assert.match(WORKSPACE_NAV_ICONS.map, /M12 3a3 3 0 1 1 0 6/);
+  it('lists the Settings subpages under /settings with their page titles', () => {
+    assert.deepEqual(pairs(SETTINGS_PAGES), [
+      ['/settings/platforms', 'Platforms'],
+      ['/settings/access', 'Agent access'],
+      ['/settings/github', 'GitHub'],
+      ['/settings/webhooks', 'Webhooks'],
+      ['/settings/data', 'Export and backups'],
+      ['/settings/passkeys', 'Passkeys'],
+    ]);
+    for (const page of SETTINGS_PAGES) assert.ok(page.description, `${page.label} has a one-line description`);
   });
 
-  it('marks only Team map active on /map, and More active on /routines', () => {
-    assert.equal(isNavActive('/map', TEAM_MAP), true);
-    assert.equal(isNavActive('/map', MORE), false);
-    assert.equal(isNavActive('/routines', MORE), true);
-    assert.equal(isNavActive('/routines/abc', MORE), true);
-    assert.equal(withinPath('/map', '/more'), false);
+  it('marks one tab active for every page, with More for the pages that have no tab', () => {
+    const activeTabs = (path: string) => MOBILE_TABS.filter((tab) => isNavActive(path, tab)).map((tab) => tab.label);
+    assert.deepEqual(activeTabs('/'), ['Home']);
+    assert.deepEqual(activeTabs('/inbox'), ['Inbox']);
+    assert.deepEqual(activeTabs('/projects/p1'), ['Projects']);
+    assert.deepEqual(activeTabs('/team'), ['Team']);
+    assert.deepEqual(activeTabs('/agents/ada'), ['Team']);
+    assert.deepEqual(activeTabs('/roles/writer'), ['Team']);
+    assert.deepEqual(activeTabs('/map'), ['Team']);
+    for (const path of ['/more', '/tasks', '/tasks/t1', '/routines/r1', '/documents', '/documents/d1', '/rules', '/read/rules', '/log', '/settings', '/settings/passkeys']) {
+      assert.deepEqual(activeTabs(path), ['More'], path);
+    }
   });
 
-  it('keeps Projects inactive on the Documents & rules hub', () => {
+  it('marks one sidebar item active, and none on /more', () => {
+    const all = [...DESKTOP_NAV, ...DESKTOP_NAV_SECONDARY];
+    const active = (path: string) => all.filter((item) => isNavActive(path, item)).map((item) => item.label);
+    assert.deepEqual(active('/tasks/t1'), ['Tasks']);
+    assert.deepEqual(active('/documents/d1'), ['Documents']);
+    assert.deepEqual(active('/rules'), ['Documents']);
+    assert.deepEqual(active('/log'), ['Activity']);
+    assert.deepEqual(active('/settings/access'), ['Settings']);
+    assert.deepEqual(active('/history/project/p1'), ['Projects']);
+    assert.deepEqual(active('/more'), []);
     assert.equal(isNavActive('/documents', PROJECTS), false);
-    assert.equal(isNavActive('/documents', MORE), true);
-    assert.equal(isNavActive('/documents/doc_1', MORE), true);
+    assert.equal(withinPath('/map', '/more'), false);
+    assert.equal(withinPath('/settings-old', '/settings'), false);
+  });
+
+  it('draws outline glyphs with the even-odd rule and keeps the filled ones as they were', () => {
+    assert.equal(HOME.icon, WORKSPACE_NAV_ICONS.overview);
+    assert.equal(TEAM.icon, WORKSPACE_NAV_ICONS.roles);
+    for (const item of [INBOX, DOCUMENTS, ACTIVITY, SETTINGS, ...SETTINGS_PAGES]) assert.ok(OUTLINED_NAV_ICONS.has(item.icon), item.label);
+    for (const item of [HOME, PROJECTS, TASKS, TEAM, MORE]) assert.ok(!OUTLINED_NAV_ICONS.has(item.icon), item.label);
+  });
+});
+
+describe('redirects of old paths (redesign spec 2.1)', () => {
+  it('opens Inbox for Approvals links, keeping query and permalink', () => {
+    assert.equal(redirectFor('/changes', '', ''), '/inbox');
+    assert.equal(redirectFor('/changes', '?tab=changes', '#change-12'), '/inbox?tab=changes#change-12');
+    assert.equal(redirectFor('/changes', '?status=open', '#rc_1'), '/inbox?status=open#rc_1');
+    assert.equal(redirectFor('/reviews', '?status=open&tab=reviews', '#rc_1'), '/inbox?status=open#rc_1');
+  });
+
+  it('opens Team for the agent list and Team at #roles for the role list', () => {
+    assert.equal(redirectFor('/agents', '', ''), '/team');
+    assert.equal(redirectFor('/agents', '?tab=roles', ''), '/team#roles');
+    assert.equal(redirectFor('/roles', '', ''), '/team#roles');
+    assert.equal(redirectFor('/agents/ada', '', ''), null);
+    assert.equal(redirectFor('/roles/writer', '', ''), null);
+    assert.equal(redirectFor('/roles/new', '', ''), null);
+  });
+
+  it('moves the settings pages under /settings and keeps the setup welcome', () => {
+    assert.equal(redirectFor('/connections', '?welcome=1', ''), '/settings/platforms?welcome=1');
+    assert.equal(redirectFor('/github', '', ''), '/settings/github');
+    assert.equal(redirectFor('/webhooks', '', ''), '/settings/webhooks');
+    assert.equal(redirectFor('/data', '', ''), '/settings/data');
+    assert.equal(redirectFor('/passkeys', '', ''), '/settings/passkeys');
+  });
+
+  it('leaves paths alone whose new page does not exist yet', () => {
+    for (const path of ['/', '/log', '/map', '/read', '/read/rules', '/read/role/r1', '/read/document/d1', '/more', '/tasks', '/inbox', '/team', '/settings']) {
+      assert.equal(redirectFor(path, '?x=1', '#y'), null, path);
+    }
+  });
+});
+
+describe('back link labels', () => {
+  it('labels a fallback list path with its page title', () => {
+    assert.equal(backLabelFor('/tasks?status=open'), 'Tasks');
+    assert.equal(backLabelFor('/team#roles'), 'Team');
+    assert.equal(backLabelFor('/settings'), 'Settings');
+    assert.equal(backLabelFor('/log'), 'Activity');
+    assert.equal(backLabelFor('/'), 'Home');
+    assert.equal(backLabelFor('/projects/p1'), undefined);
   });
 });

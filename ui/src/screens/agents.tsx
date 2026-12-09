@@ -44,8 +44,9 @@ function ArchivedAgents({ agents, onRestored }: { agents: AgentItem[]; onRestore
 }
 
 export function AgentsAndRolesScreen() {
-  const { path, query } = useLocation();
-  const rolesTab = path === '/roles' || query.get('tab') === 'roles';
+  const { query } = useLocation();
+  // The Roles list opens at `/team#roles`; `?tab=roles` is the address it had before (#365).
+  const rolesTab = location.hash === '#roles' || query.get('tab') === 'roles';
   const agents = useData(() => api<{ agents: AgentItem[] }>('/agents'));
   const roles = useData(() => api<{ roles: unknown[] }>('/choices'));
   const workload = useWorkload();
@@ -55,18 +56,22 @@ export function AgentsAndRolesScreen() {
     void agents.reload();
     void workload.reload();
   };
-  return <Page title="Agents & roles" header="roles" actions={rolesTab ? <a class="btn btn-primary" href="/roles/new">New role</a> : undefined}>
+  return <Page title="Team" header="team" actions={<>
+    {/* The Team map stays reachable until the Team slice replaces it with this page's sections (spec 2.4). */}
+    <a class="btn btn-default" href="/map">Team map</a>
+    {rolesTab && <a class="btn btn-primary" href="/roles/new">New role</a>}
+  </>}>
     <nav class="segmented agent-roster-tabs" aria-label="Roster view">
-      <a href="/agents" class={rolesTab ? undefined : 'on'} aria-current={rolesTab ? undefined : 'page'}>
+      <a href="/team" class={rolesTab ? undefined : 'on'} aria-current={rolesTab ? undefined : 'page'}>
         Agents{agents.data && <span class="agent-roster-count">{active.length}</span>}
       </a>
-      <a href="/agents?tab=roles" class={rolesTab ? 'on' : undefined} aria-current={rolesTab ? 'page' : undefined}>
+      <a href="/team#roles" class={rolesTab ? 'on' : undefined} aria-current={rolesTab ? 'page' : undefined}>
         Roles{roles.data && <span class="agent-roster-count">{roles.data.roles.length}</span>}
       </a>
     </nav>
     {rolesTab ? <RolesList workload={workload} /> : <Loading loading={agents.loading} error={agents.error}>
       {agents.data && (!agents.data.agents.length ? <Empty>
-        No agents yet. They appear once a platform is connected; connect one under <a href="/connections">Platforms</a>.
+        No agents yet. They appear once a platform is connected; connect one under <a href="/settings/platforms">Platforms</a>.
       </Empty> : <>
         {!active.length ? <Empty>All agents are archived. Restore one below.</Empty> : <div class="agent-roster">
           <div class="agent-roster-columns" aria-hidden="true"><span>Agent</span><span>Roles</span><span>Workload</span><span>Platform</span></div>

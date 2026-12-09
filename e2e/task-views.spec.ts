@@ -170,7 +170,7 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
     await expect(graph.getByRole('region', { name: 'Selected task' })).toContainText('Sketch dashboard cards');
     await expect(graph.getByRole('region', { name: 'Dependent tasks' })).toContainText('Build dashboard cards');
     await graph.getByRole('link', { name: /Sketch dashboard cards/ }).click();
-    await page.getByRole('link', { name: 'Back', exact: true }).click();
+    await page.getByRole('link', { name: 'Back to Tasks', exact: true }).click();
     await expect(page).toHaveURL(/view=dependencies/);
 
     await test.step('task detail renders parent, both edge directions, ownership and bounded remainders', async () => {
@@ -236,7 +236,7 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
       await tabs.getByRole('link', { name: 'History', exact: true }).click();
       await expect(page).toHaveURL(new RegExp('/log\\?entity_type=task&entity_id=' + focus.id + '$'));
       await expect(page.getByRole('heading', { name: 'History of one item' })).toBeVisible();
-      await page.getByRole('link', { name: 'Back', exact: true }).click();
+      await page.getByRole('link', { name: 'Back to Detailed task sample', exact: true }).click();
       await expect(page).toHaveURL(new RegExp('/tasks/' + focus.id + '$'));
       const parent = page.getByText(/^Parent:/);
       await expect(parent.getByRole('link', { name: 'Parent task example' })).toHaveAttribute('href', '/tasks/' + root.id);

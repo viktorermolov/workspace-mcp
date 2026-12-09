@@ -142,7 +142,7 @@ export function MapScreen() {
       <Loading error={error} loading={loading}>
         {data && !data.roles.length && (
           <Empty>
-            No roles yet. Ask a connected agent to fill the workspace (it calls <code>start</code> and gets instructions), or add a role under <a href="/roles">Roles</a>.
+            No roles yet. Ask a connected agent to fill the workspace (it calls <code>start</code> and gets instructions), or add a role under <a href="/team#roles">Team</a>.
           </Empty>
         )}
         {data && data.roles.length > 0 && (
@@ -161,7 +161,7 @@ export function MapScreen() {
                       </div>
                       {p.agents.length === 0 ? (
                         <p class="small muted">
-                          No agents recorded. <a href="/connections">Add one</a>
+                          No agents recorded. <a href="/settings/platforms">Add one</a>
                         </p>
                       ) : (
                         <ul class="plain platform-agents">

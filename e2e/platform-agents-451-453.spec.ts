@@ -42,7 +42,7 @@ test('Platforms: unsaved role ticks are shown, archived roles do not block saves
       await create('archive', { type: 'role', id: retired.id });
       await create(`agents/${encodeURIComponent(duet.id)}/restore`, {});
 
-      await page.goto(`${env.base}/connections`);
+      await page.goto(`${env.base}/settings/platforms`);
       const platform = page.locator('.list li').filter({ hasText: 'Example platform' }).first();
       const platformRoles = platform.locator('.connection-roles:not(.agents)');
       const agents = platform.locator('.connection-roles.agents');

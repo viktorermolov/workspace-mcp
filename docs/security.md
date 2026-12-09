@@ -49,7 +49,7 @@ Agents do not need the owner's approval to edit. Instead:
 - Working rules, role instructions, documents and project descriptions are versioned. Every change creates a new immutable version with its author (connection and claimed role, or the owner), time and note.
 - A rollback creates a new version. Nothing is erased.
 - No MCP tool changes or deletes a version or a log entry.
-- The **Changes** screen lists everything the owner has not reviewed yet, with edits to working rules and role instructions first, because they change the behaviour of every later session.
+- The **Inbox → Changes** screen lists everything the owner has not reviewed yet, with edits to working rules and role instructions first, because they change the behaviour of every later session.
 
 ### Instructions and data are kept apart
 
@@ -168,9 +168,9 @@ Rate limits are per client address and are kept in memory, so they reset on rest
 | Threat | Mitigation | Residual risk |
 | --- | --- | --- |
 | Someone on the internet calls `/mcp` without a token or with a stolen expired one | Every call needs a valid, unexpired, resource-bound token from an approved connection; refresh tokens are hashed at rest | A token stolen while valid works until it expires or the connection is revoked. |
-| A platform account of the owner is compromised | Revoke the connection; review and roll back its changes on **Changes** | The attacker can read the whole workspace until revoked. |
+| A platform account of the owner is compromised | Revoke the connection; review and roll back its changes on **Inbox → Changes** | The attacker can read the whole workspace until revoked. |
 | A malicious client registers and asks for access | Registration is rate limited; the owner must sign in with a passkey and approve on the consent screen, which shows the client name and redirect address | An owner who approves a look-alike client gives it access. Check the redirect address. |
-| Prompt injection through a task, document, comment or mirrored issue | Instructions and data are separated in every response and the rules say content is data; no tool reaches outside the workspace; every change is logged and reversible | An agent may still follow injected text within the workspace. Review **Changes**, especially edits to rules and instructions. |
+| Prompt injection through a task, document, comment or mirrored issue | Instructions and data are separated in every response and the rules say content is data; no tool reaches outside the workspace; every change is logged and reversible | An agent may still follow injected text within the workspace. Review **Inbox → Changes**, especially edits to rules and instructions. |
 | An agent damages or wipes content | Versions are immutable, rollback is one tap, MCP cannot delete permanently or edit history | Archived items and non-versioned fields (task status, comments) are restored by hand from the log or a backup. |
 | Cross-site request forgery against the owner session | Same-origin check on every owner change; `SameSite=Lax` session cookies; `frame-ancestors 'none'` | None known. |
 | Script injection into the web interface | Strict CSP without inline scripts; Markdown is rendered only as interface elements, never by inserting HTML; link schemes are allow-listed after decoding; `scripts/check-tree.sh` rejects HTML insertion APIs in `ui/` | None known. |

@@ -220,7 +220,7 @@ export function RoleScreen({ id }: { id: string }) {
   return (
     <Page
       title={isNew ? 'New role' : (r?.name ?? 'Role')}
-      back="/roles"
+      back={{ href: '/team#roles', label: 'Team' }}
       actions={
         r ? (
           <>
@@ -251,7 +251,7 @@ export function RoleScreen({ id }: { id: string }) {
                 </>
               ) : (
                 <span class="muted">
-                  No agent takes this role yet. <a href="/connections">Add one under its platform</a>
+                  No agent takes this role yet. <a href="/settings/platforms">Add one under its platform</a>
                 </span>
               )}
               {r.parent && (
@@ -378,7 +378,7 @@ export function RoleScreen({ id }: { id: string }) {
             <a class="btn btn-default" href={`/tasks?role=${enc(r.slug)}`}>
               Tasks of this role
             </a>
-            <ArchiveControls type="role" id={r.id} archived={r.archived} onDone={role.reload} onDeleted={() => navigate('/roles')} />
+            <ArchiveControls type="role" id={r.id} archived={r.archived} onDone={role.reload} onDeleted={() => navigate('/team#roles')} />
           </div>
         )}
       </Loading>
@@ -544,7 +544,7 @@ export function ProjectsScreen() {
   const choices = useData(() => api<{ roles: { slug: string; name: string }[] }>('/choices'));
   return (
     <Page
-      title="Projects and documents" header="projects"
+      title="Projects" header="projects"
       actions={
         <Button kind="primary" onClick={() => navigate('/projects/new')}>
           New project
@@ -979,7 +979,7 @@ export function HistoryScreen({ type, id }: { type: VType; id?: string }) {
   const name = type === 'rules' ? (entity.data?.title ?? 'Working rules') : (entity.data?.name ?? entity.data?.title ?? type);
   const who = (v: VersionInfo) => (v.author?.connection ? `${v.author.connection}${v.author.role ? ` as @${v.author.role}` : ''}` : 'you');
   return (
-    <Page title={`History: ${name}`} back={back}>
+    <Page title={`History: ${name}`} back={{ href: back, label: entity.data ? name : undefined }}>
       <Loading error={versions.error} loading={versions.loading}>
         {!list.length && <Empty>No versions yet.</Empty>}
         {list.length > 0 && (
@@ -1094,11 +1094,11 @@ export function entityHref(type: string, id: string | null): string | null {
     case 'rules':
       return `/read/rules/${enc(id)}`;
     case 'connection':
-      return '/connections';
+      return '/settings/platforms';
     case 'webhook':
-      return '/webhooks';
+      return '/settings/webhooks';
     case 'github':
-      return '/github';
+      return '/settings/github';
     default:
       return null;
   }

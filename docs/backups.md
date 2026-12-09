@@ -19,7 +19,7 @@ A backup is made with SQLite's own online backup API, never by copying the live 
 | Before a restore | `pre-restore` | the newest 3 `pre-restore` backups, separately from the rotation |
 | Before an import | `pre-import` | the newest 3 `pre-import` backups, separately from the rotation |
 
-Files are named `workspace-<UTC timestamp>-<reason>.sqlite` and live in `DATA_DIR/backups/`. The web interface (**More → Export and backups**) lists them and lets you download each one.
+Files are named `workspace-<UTC timestamp>-<reason>.sqlite` and live in `DATA_DIR/backups/`. The web interface (**Settings → Export and backups**) lists them and lets you download each one.
 
 Backups on the same disk do not protect against losing the disk. Copy them off the machine regularly:
 
@@ -109,7 +109,7 @@ docker compose run --rm workspace cli check-export /data/workspace-export.zip
 
 Import goes into an **empty** workspace only (no roles, projects, documents, tasks, working rules, or a GitHub mirror), so it can never mix two workspaces. It verifies the checksums in the manifest, refuses a format version newer than it knows, and makes a `pre-import` backup first. The search index is rebuilt from the imported current state, including mirrored GitHub issues: a later incremental sync would not reindex issues it skips as unchanged.
 
-- In the web interface: on **More → Export and backups**, **Import** appears while the workspace is empty. Upload the zip (up to 100 MB).
+- In the web interface: on **Settings → Export and backups**, **Import** appears while the workspace is empty. Upload the zip (up to 100 MB).
 - Offline: copy the zip into the volume, then `cli import`:
 
 ```sh

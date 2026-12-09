@@ -2,6 +2,8 @@ import { NavigationIcon, WORKSPACE_NAV_ICONS, SearchIcon } from './navigation-ic
 import type { ButtonHTMLAttributes, ComponentChildren } from 'preact';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { ApiError, post } from './api.ts';
+import { cameFrom } from './router.ts';
+import { backLabelFor } from './workspace-nav.ts';
 
 /** Loads data on mount and whenever `deps` change; `reload` runs it again. */
 export function useData<T>(load: () => Promise<T>, deps: unknown[] = []) {
@@ -80,37 +82,67 @@ export function Time({ at }: { at: string | null | undefined }) {
   );
 }
 
-const HEADER_SUBTITLE = {
-  overview: 'Your workspace at a glance',
-  tasks: 'One list of tasks across projects',
-  projects: 'Projects and their documents',
-  documents: 'Working rules, role instructions and documents',
-  routines: 'Recurring processes and automation',
-  changes: 'Reviews and changes that need your input',
-  roles: 'Browse workspace agents and roles',
-  search: 'Find items across your workspace',
+const HEADER = {
+  home: { icon: WORKSPACE_NAV_ICONS.home, subtitle: 'Your workspace at a glance' },
+  tasks: { icon: WORKSPACE_NAV_ICONS.tasks, subtitle: 'One list of tasks across projects' },
+  projects: { icon: WORKSPACE_NAV_ICONS.projects, subtitle: 'Projects and their documents' },
+  documents: { icon: WORKSPACE_NAV_ICONS.documents, subtitle: 'Working rules, role instructions and documents' },
+  routines: { icon: WORKSPACE_NAV_ICONS.routines, subtitle: 'Recurring processes and automation' },
+  inbox: { icon: WORKSPACE_NAV_ICONS.inbox, subtitle: 'Reviews and changes that need your input' },
+  team: { icon: WORKSPACE_NAV_ICONS.team, subtitle: 'Browse workspace agents and roles' },
+  search: { icon: '', subtitle: 'Find items across your workspace' },
 } as const;
 
+/**
+ * Where a back link goes when the owner opened the page directly: a path, or a path with the title of
+ * the page it opens. A known list path is labelled with its title without being told.
+ */
+export type BackTarget = string | { href: string; label?: string };
+
+/**
+ * "‹ {page}" back to the page the owner came from, labelled with that page's title; when the page was
+ * opened directly, back to `fallback` (redesign spec, section 3 conventions).
+ */
+function BackLink({ fallback }: { fallback: BackTarget }) {
+  const target = typeof fallback === 'string' ? { href: fallback } : fallback;
+  const came = cameFrom();
+  const viaHistory = !!came.from;
+  const href = viaHistory ? came.from! : target.href;
+  const label = (viaHistory ? came.fromTitle || backLabelFor(came.from!) : target.label ?? backLabelFor(target.href)) || '';
+  return (
+    <a
+      class="back page-back"
+      href={href}
+      aria-label={label ? `Back to ${label}` : 'Back'}
+      onClick={(e) => {
+        if (!viaHistory || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        // Going back through history returns to the exact page, scroll position and filters the owner left.
+        e.preventDefault();
+        history.go(-Math.max(1, came.depth ?? 1));
+      }}
+    >
+      <span class="page-back-mark" aria-hidden="true">‹</span>
+      <span class="page-back-label">{label}</span>
+    </a>
+  );
+}
+
 export function Page({ title, actions, children, back, header }: {
-  title: string; actions?: ComponentChildren; children: ComponentChildren; back?: string; header?: keyof typeof HEADER_SUBTITLE;
+  title: string; actions?: ComponentChildren; children: ComponentChildren; back?: BackTarget; header?: keyof typeof HEADER;
 }) {
   useEffect(() => {
     document.title = `${title} · Workspace`;
   }, [title]);
   return (
     <section class="page">
+      {back && <BackLink fallback={back} />}
       <header class={`page-head${header ? ' page-head-featured' : ''}`}>
-        {back && (
-          <a class="back" href={back} aria-label="Back">
-            ‹
-          </a>
-        )}
         {header
           ? <div class="page-title-group">
               <span class="page-icon">{header === 'search'
                 ? <SearchIcon />
-                : <NavigationIcon d={WORKSPACE_NAV_ICONS[header]} />}</span>
-              <div><h1>{title}</h1><p class="page-subtitle">{HEADER_SUBTITLE[header]}</p></div>
+                : <NavigationIcon d={HEADER[header].icon} />}</span>
+              <div><h1>{title}</h1><p class="page-subtitle">{HEADER[header].subtitle}</p></div>
             </div>
           : <h1>{title}</h1>}
         {actions && <div class="page-actions">{actions}</div>}

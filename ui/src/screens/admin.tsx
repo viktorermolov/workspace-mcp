@@ -5,7 +5,9 @@ import { useEffect, useState } from 'preact/hooks';
 import { api, del, enc, post, request } from '../api.ts';
 import { formatLogTime, groupLogByDay } from '../log-days.ts';
 import { registerPasskey, signOut } from '../passkey.ts';
+import { NavigationIcon } from '../navigation-icons.tsx';
 import { navigate } from '../router.ts';
+import { MORE_ROWS, SETTINGS_PAGES, type WorkspaceDestination } from '../workspace-nav.ts';
 import { afterDelay } from '../timers.ts';
 import { Alert, Badge, Button, Card, Empty, Field, Loading, Page, Time, useAction, useData } from '../ui.tsx';
 import { entityHref } from './content.tsx';
@@ -170,6 +172,7 @@ export function ConnectionsScreen() {
   return (
     <Page
       title="Platforms"
+      back={SETTINGS_BACK}
       actions={
         <Button kind="default" onClick={() => setShowManual(!showManual)}>
           {showManual ? 'Close' : 'Create a client'}
@@ -181,7 +184,7 @@ export function ConnectionsScreen() {
           {welcome && (
             <p>
               Step 2 of setup: connect your first AI platform. Add it as a custom connector (remote MCP server) with this address. When you want the home
-              dashboard, open <a href="/">Overview</a>.
+              dashboard, open <a href="/">Home</a>.
             </p>
           )}
           {!welcome && <p class="muted small">Address to give an AI platform (custom connector, remote MCP server):</p>}
@@ -198,14 +201,6 @@ export function ConnectionsScreen() {
       {showManual && <ManualClient onCreated={() => list.reload()} />}
       {act.error && <Alert>{act.error}</Alert>}
       <Loading error={list.error} loading={list.loading}>
-        {list.data && (
-          <RoleAccessSettings
-            data={list.data}
-            busy={act.busy}
-            onChange={() => list.reload()}
-            run={act.run}
-          />
-        )}
         <UnattachedAgents workload={workload} agents={(agents.data?.agents ?? []).filter((a) => !a.platform)} platforms={active} onChanged={() => agents.reload()} />
         <h2>Active</h2>
         {!active.length && <Empty>No platform is connected yet.</Empty>}
@@ -340,6 +335,26 @@ export function ConnectionsScreen() {
   );
 }
 
+/** Back link of every Settings subpage when it was opened directly (spec 3.15). */
+const SETTINGS_BACK = { href: '/settings', label: 'Settings' };
+
+/**
+ * Agent access (spec 3.15): who is the orchestrator, which roles may assign tasks to any agent, and the
+ * role checks. Owner only: none of this is reachable over MCP.
+ */
+export function AgentAccessScreen() {
+  const list = useData(() => api<ConnectionsPayload>('/connections'));
+  const act = useAction();
+  return (
+    <Page title="Agent access" back={SETTINGS_BACK}>
+      {act.error && <Alert>{act.error}</Alert>}
+      <Loading error={list.error} loading={list.loading}>
+        {list.data && <RoleAccessSettings data={list.data} busy={act.busy} onChange={() => list.reload()} run={act.run} />}
+      </Loading>
+    </Page>
+  );
+}
+
 function RoleAccessSettings({
   data,
   busy,
@@ -371,61 +386,17 @@ function RoleAccessSettings({
       await post(`/roles/${enc(r.id)}/routes-tasks`, { routes_tasks });
       onChange();
     });
+  const current = (m: 'warn' | 'enforce') => (data.role_enforcement === m ? ' (current)' : '');
   return (
     <>
-      {data.role_enforcement === 'warn' && (
-        <Card class="notice">
-          <p>
-            Role checks are in <strong>warning</strong> mode: writes still go through, but the server records a warning when a
-            role is missing, unknown, archived, not on a confirmed list, or used to edit someone else’s item. Review each
-            platform’s list, mark the roles that may edit any item, then switch to enforce. A week is a reasonable window;
-            only you can turn enforcement on, and it does not switch automatically.
-          </p>
-        </Card>
-      )}
       <Card>
-        <h2>Role enforcement</h2>
+        <h2>Orchestrator</h2>
         <p class="muted small">
-          Each agent write must name a role that exists, is not archived, and is on that platform’s confirmed list. A
-          suggested list from history is a draft and has no effect until you confirm it.
-        </p>
-        <label class="row">
-          <input type="radio" name="role_enforcement" checked={mode === 'warn'} onChange={() => setMode('warn')} /> Warning
-          mode (default after an upgrade)
-        </label>
-        <label class="row">
-          <input type="radio" name="role_enforcement" checked={mode === 'enforce'} onChange={() => setMode('enforce')} />{' '}
-          Enforce
-        </label>
-        {mode === 'enforce' && pending.length > 0 && data.role_enforcement !== 'enforce' && (
-          <>
-            <p class="muted small">These active platforms do not yet have a confirmed list:</p>
-            <ul class="small">
-              {pending.map((c) => (
-                <li key={c.client_id}>{c.name}</li>
-              ))}
-            </ul>
-            <label class="row">
-              <input type="checkbox" checked={override} onChange={(e) => setOverride((e.target as HTMLInputElement).checked)} />{' '}
-              Turn on enforcement anyway (recorded in the log). Writes from a platform with an unconfirmed list will be refused until
-              you confirm its list.
-            </label>
-          </>
-        )}
-        {mode !== data.role_enforcement && (
-          <Button kind="primary" onClick={saveMode} busy={busy} disabled={blocked}>
-            Save enforcement
-          </Button>
-        )}
-      </Card>
-      <Card>
-        <h2>Roles that may edit any item</h2>
-        <p class="muted small">
-          A role may edit items that belong to it. Tick a role here if it may also edit everyone else’s (for example an
-          entry or chief-of-staff role). Only you can change this; agents cannot grant it through MCP.
+          The orchestrator can do everything you can in the workspace, except choose the orchestrator, change role checks, delete anything permanently, and
+          manage platforms, webhooks, secrets and your account. Only you can change this.
         </p>
         {!data.roles.length && <p class="muted small">No roles yet.</p>}
-        <ul class="list">
+        <ul class="list" aria-label="Orchestrator roles">
           {data.roles.map((r) => (
             <li key={r.id}>
               <label class="row">
@@ -438,13 +409,13 @@ function RoleAccessSettings({
         </ul>
       </Card>
       <Card>
-        <h2>Roles that may address tasks to agents</h2>
+        <h2>Can assign tasks to any agent</h2>
         <p class="muted small">
           A coordinator hands work out. Tick a role here if it may choose which agent any task is for, also on tasks of other roles. It
           cannot change anything else on those tasks, and the agent must be able to take the task’s role. Only you can change this.
         </p>
         {!data.roles.length && <p class="muted small">No roles yet.</p>}
-        <ul class="list">
+        <ul class="list" aria-label="Roles that can assign tasks to any agent">
           {data.roles.map((r) => (
             <li key={r.id}>
               <label class="row">
@@ -455,6 +426,50 @@ function RoleAccessSettings({
             </li>
           ))}
         </ul>
+      </Card>
+      <Card>
+        <h2>Role checks</h2>
+        <p class="muted small">
+          Each agent write must name a role that exists, is not archived, and is on that platform’s confirmed list. A suggested list from history is a draft
+          and has no effect until you confirm it on <a href="/settings/platforms">Platforms</a>. Only you can switch role checks to Block; they do not switch
+          automatically.
+        </p>
+        <fieldset class="choices">
+          <legend>Role checks</legend>
+          <label class="choice">
+            <input type="radio" name="role_enforcement" checked={mode === 'warn'} onChange={() => setMode('warn')} />
+            <span>
+              <strong>Warn only{current('warn')}</strong>
+              <span class="muted small">Agent writes go through; problems are logged.</span>
+            </span>
+          </label>
+          <label class="choice">
+            <input type="radio" name="role_enforcement" checked={mode === 'enforce'} onChange={() => setMode('enforce')} />
+            <span>
+              <strong>Block{current('enforce')}</strong>
+              <span class="muted small">Writes with a missing or wrong role are refused.</span>
+            </span>
+          </label>
+        </fieldset>
+        {mode === 'enforce' && pending.length > 0 && data.role_enforcement !== 'enforce' && (
+          <>
+            <p class="muted small">These active platforms do not yet have a confirmed list:</p>
+            <ul class="small">
+              {pending.map((c) => (
+                <li key={c.client_id}>{c.name}</li>
+              ))}
+            </ul>
+            <label class="row">
+              <input type="checkbox" checked={override} onChange={(e) => setOverride((e.target as HTMLInputElement).checked)} />{' '}
+              Block anyway (recorded in the log). Writes from a platform with an unconfirmed list will be refused until you confirm its list.
+            </label>
+          </>
+        )}
+        {mode !== data.role_enforcement && (
+          <Button kind="primary" class="touch-target" onClick={saveMode} busy={busy} disabled={blocked}>
+            Save role checks
+          </Button>
+        )}
       </Card>
     </>
   );
@@ -1184,7 +1199,7 @@ export function LogScreen() {
   const days = groupLogByDay(rows);
   const showSkeleton = first.loading && !rows.length && !first.error;
   return (
-    <Page title={filtered ? 'History of one item' : 'Log'} back={filtered ? entityHref(et!, eid) ?? undefined : undefined}>
+    <Page title={filtered ? 'History of one item' : 'Activity'} back={filtered ? entityHref(et!, eid) ?? undefined : undefined}>
       <p class="muted">
         {filtered ? 'Every recorded change to this item, newest first.' : 'Everything that happened in the workspace, newest first, with who did it and whose item it was.'} The
         role is the name the agent gave for the change. After you turn on enforcement, the server only accepts a role that
@@ -1192,7 +1207,7 @@ export function LogScreen() {
       </p>
       {filtered && (
         <p>
-          <a href="/log">Show the whole log</a>
+          <a href="/log">Show all activity</a>
         </p>
       )}
       {!filtered && <div class="filters log-filters">
@@ -1392,7 +1407,7 @@ export function GitHubScreen() {
       await st.reload();
     });
   return (
-    <Page title="GitHub issues">
+    <Page title="GitHub" back={SETTINGS_BACK}>
       <div class="github-screen">
       <p class="muted">
         A read-only mirror of open issues from repositories you choose. Agents can search and read them; nothing is ever written to GitHub. Issue text is shown to agents
@@ -1553,6 +1568,7 @@ export function WebhooksScreen() {
   return (
     <Page
       title="Webhooks"
+      back={SETTINGS_BACK}
       actions={
         <Button kind="primary" onClick={() => setEditing('new')}>
           New webhook
@@ -1764,7 +1780,7 @@ export function DataScreen() {
       await imp.reload();
     });
   return (
-    <Page title="Export and backups">
+    <Page title="Export and backups" back={SETTINGS_BACK}>
       {act.error && <Alert>{act.error}</Alert>}
       {done && <Alert kind="ok">{done}</Alert>}
       <h2>Export</h2>
@@ -1842,7 +1858,7 @@ export function PasskeysScreen() {
       await list.reload();
     });
   return (
-    <Page title="Passkeys">
+    <Page title="Passkeys" back={SETTINGS_BACK}>
       <p class="muted">Passkeys that can sign in as the owner. Keep at least two, on different devices, so losing one phone does not lock you out.</p>
       {act.error && <Alert>{act.error}</Alert>}
       <Loading error={list.error} loading={list.loading}>
@@ -1925,57 +1941,69 @@ export function applyTheme(t: string): void {
   }
 }
 
+/** A plain list of destinations, each row with its icon, label and one-line description (spec 2.3, 3.15). */
+function DestinationList({ items, label }: { items: WorkspaceDestination[]; label: string }) {
+  return (
+    <ul class="list nav-list destination-list" aria-label={label}>
+      {items.map((item) => (
+        <li key={item.href}>
+          <a href={item.href}>
+            <span class="destination-icon"><NavigationIcon d={item.icon} /></span>
+            <span class="destination-copy">
+              <strong>{item.label}</strong>
+              <span class="muted small">{item.description}</span>
+            </span>
+            <span class="destination-chevron" aria-hidden="true">›</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Phone only: the destinations that have no tab. On a wide screen `/more` opens Settings (spec 3.16). */
 export function MoreScreen() {
+  return (
+    <Page title="More">
+      <DestinationList items={MORE_ROWS} label="More" />
+    </Page>
+  );
+}
+
+const THEMES = [
+  ['auto', 'System'],
+  ['light', 'Light'],
+  ['dark', 'Dark'],
+] as const;
+
+export function SettingsScreen() {
   const me = useMe();
   const [theme, setTheme] = useState(getTheme());
   const act = useAction();
-  const links: [string, string, string][] = [
-    ['/routines', 'Routines', 'Recurring processes and automation'],
-    ['/documents', 'Documents & rules', 'Working rules, role instructions and documents'],
-    ['/rules', 'Working rules', 'Shared by every role'],
-    ['/read', 'Reading', 'Rendered rules, instructions and documents'],
-    ['/agents', 'Agents & roles', 'Who does what'],
-    ['/projects', 'Projects and documents', 'Descriptions, specs, notes'],
-    ['/github', 'GitHub issues', 'Read-only mirror'],
-    ['/connections', 'Platforms', 'AI platforms with access, and their agents'],
-    ['/webhooks', 'Webhooks', 'Wake agents on changes'],
-    ['/log', 'Log', 'Everything, with who did it'],
-    ['/data', 'Export and backups', 'Your data, in readable form'],
-    ['/passkeys', 'Passkeys', 'How you sign in'],
-  ];
   return (
-    <Page title="More">
-      <ul class="list nav-list">
-        {links.map(([href, title, sub]) => (
-          <li key={href}>
-            <a href={href}>
-              <strong>{title}</strong>
-              <span class="muted small">{sub}</span>
-            </a>
-          </li>
-        ))}
-      </ul>
+    <Page title="Settings">
+      <DestinationList items={SETTINGS_PAGES} label="Settings" />
       <h2>Appearance</h2>
       <div class="segmented" role="radiogroup" aria-label="Theme">
-        {['auto', 'light', 'dark'].map((t) => (
+        {THEMES.map(([value, label]) => (
           <button
-            key={t}
+            key={value}
             type="button"
             role="radio"
-            aria-checked={theme === t}
-            class={theme === t ? 'on' : ''}
+            aria-checked={theme === value}
+            class={theme === value ? 'on' : ''}
             onClick={() => {
-              applyTheme(t);
-              setTheme(t);
+              applyTheme(value);
+              setTheme(value);
             }}
           >
-            {t === 'auto' ? 'System' : t === 'light' ? 'Light' : 'Dark'}
+            {label}
           </button>
         ))}
       </div>
-      {me.data && (
-        <>
-          <h2>This server</h2>
+      <h2>This server</h2>
+      <Loading error={me.error} loading={me.loading}>
+        {me.data && (
           <dl class="facts">
             <dt>MCP address</dt>
             <dd>
@@ -1991,8 +2019,8 @@ export function MoreScreen() {
               (AGPL-3.0)
             </dd>
           </dl>
-        </>
-      )}
+        )}
+      </Loading>
       {act.error && <Alert>{act.error}</Alert>}
       <Button
         kind="default"

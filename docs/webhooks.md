@@ -1,6 +1,6 @@
 # Webhooks
 
-A webhook wakes an agent when something happens to its role, for example when a task is assigned to it. Webhooks are off by default. The owner configures them in the web interface (**More → Webhooks**), and the orchestrator (a confirmed role allowed to edit any item) can manage them through MCP; see [Managing webhooks through MCP](#managing-webhooks-through-mcp).
+A webhook wakes an agent when something happens to its role, for example when a task is assigned to it. Webhooks are off by default. The owner configures them in the web interface (**Settings → Webhooks**), and the orchestrator (a confirmed role allowed to edit any item) can manage them through MCP; see [Managing webhooks through MCP](#managing-webhooks-through-mcp).
 
 The request carries only a signal: which events happened, for which role, and when. The receiving agent fetches the content itself through MCP (`start`, `get`, `changes`), so nothing from the workspace leaves the service in a webhook.
 

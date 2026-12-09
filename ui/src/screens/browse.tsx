@@ -20,7 +20,7 @@ export function BrowsePage<T>({ title, back, endpoint, render }: {
     else params.delete('offset');
     return params.size ? `${path}?${params}` : path;
   };
-  return <Page title={data.data ? `${title} · ${data.data.name}` : title} back={back}>
+  return <Page title={data.data ? `${title} · ${data.data.name}` : title} back={{ href: back, label: data.data?.name }}>
     <Loading error={data.error} loading={data.loading}>
       {data.data && <>
         {render(data.data.items)}

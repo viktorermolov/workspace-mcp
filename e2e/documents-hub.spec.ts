@@ -60,7 +60,7 @@ test('Documents & rules hub lists, filters, states and screenshots (#357)', asyn
     await page.goto(`${env.base}/documents`);
     await list.getByRole('link', { name: /Launch guide/ }).click();
     await expect(page).toHaveURL(/\/documents\/doc_/);
-    await page.getByRole('link', { name: 'Back', exact: true }).click();
+    await page.getByRole('link', { name: 'Back to Documents', exact: true }).click();
     await expect(page).toHaveURL(/\/documents$/);
 
     for (const theme of ['light', 'dark'] as const) {

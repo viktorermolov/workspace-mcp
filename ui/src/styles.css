@@ -223,7 +223,7 @@ code.big {
   font-size: 0.72rem;
   position: relative;
   text-decoration: none;
-  min-height: 56px;
+  min-height: 64px;
 }
 .tabbar a > span {
   white-space: nowrap;
@@ -298,8 +298,8 @@ code.big {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 8px 10px;
-    min-height: 44px;
+    padding: 6px 10px;
+    min-height: 40px;
     border-radius: 8px;
     color: var(--text);
     text-decoration: none;
@@ -324,6 +324,11 @@ code.big {
     width: 20px;
     height: 20px;
     flex: none;
+  }
+  /* The rule between the primary destinations and Activity / Settings (spec 2.2). */
+  .side-rule {
+    margin: 8px 10px;
+    border-top: 1px solid var(--border);
   }
   .side-group {
     margin: 9px 10px 3px;
@@ -372,7 +377,7 @@ code.big {
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: 65px;
+    min-height: 56px;
     margin-left: 232px;
     padding: 8px 32px;
     background: var(--surface);
@@ -392,6 +397,18 @@ code.big {
   }
   .desktop-topbar .workspace-search-entry:hover, .desktop-topbar .workspace-search-entry.on {
     border-color: var(--accent);
+  }
+  .workspace-search-placeholder {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+  }
+  .topbar-bell.on {
+    background: var(--nav-active-bg);
+    color: var(--nav-active-text);
   }
   .desktop-topbar kbd {
     color: var(--muted);
@@ -457,6 +474,32 @@ code.big {
   line-height: 1;
   padding: 0 6px 4px 0;
   text-decoration: none;
+}
+/* "‹ {page}" above a detail page's title: back to the page the owner came from. */
+a.back.page-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 44px;
+  margin: -8px 0 0;
+  padding: 0 8px 0 0;
+  font-size: 1rem;
+  line-height: 1.25;
+}
+.page-back-mark {
+  font-size: 1.6rem;
+  line-height: 1;
+  margin-top: -3px;
+}
+.page-back-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.page-back + .page-head {
+  margin-top: 0;
 }
 .section-head {
   display: flex;
@@ -1152,6 +1195,59 @@ table.diag tr.bad td {
 }
 .nav-list strong {
   font-weight: 600;
+}
+/* More and the Settings index: icon, label with a one-line description, chevron (spec 2.3, 3.15). */
+.list.destination-list > li > a {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+}
+.destination-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+}
+.destination-icon svg {
+  width: 20px;
+  height: 20px;
+}
+.destination-copy {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.destination-chevron {
+  flex: none;
+  color: var(--muted);
+  font-size: 1.3rem;
+}
+fieldset.choices {
+  gap: 4px;
+  margin: 10px 0;
+}
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 0;
+}
+.choice input {
+  margin-top: 4px;
+}
+.choice > span {
+  display: grid;
+  gap: 2px;
+}
+.btn.touch-target {
+  min-height: 44px;
 }
 
 /* ---------- map ---------- */

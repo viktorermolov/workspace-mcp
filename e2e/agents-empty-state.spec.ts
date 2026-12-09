@@ -2,7 +2,7 @@ import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
-/** Exact /agents empty state copy (#386). */
+/** Exact Team (/team) empty state copy (#386). */
 const AGENTS_EMPTY =
   'No agents yet. They appear once a platform is connected; connect one under Platforms.';
 
@@ -13,7 +13,7 @@ async function setTheme(page: Page, theme: 'light' | 'dark') {
   }, theme);
 }
 
-test('/agents empty state explains platforms and links to /connections', async ({ context, page }, info) => {
+test('Team empty state explains platforms and links to Settings › Platforms', async ({ context, page }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: path.resolve('dist/ui') } });
@@ -22,14 +22,14 @@ test('/agents empty state explains platforms and links to /connections', async (
     await context.addCookies([...browser.cookies].map(([name, value]) => ({ name, value, url: env.base })));
 
     for (const theme of ['light', 'dark'] as const) {
-      await page.goto(`${env.base}/agents`);
+      await page.goto(`${env.base}/team`);
       await setTheme(page, theme);
       await page.reload();
 
       const empty = page.locator('.empty').filter({ hasText: AGENTS_EMPTY });
       await expect(empty).toBeVisible();
       await expect(empty).toHaveText(AGENTS_EMPTY);
-      await expect(empty.getByRole('link', { name: 'Platforms' })).toHaveAttribute('href', '/connections');
+      await expect(empty.getByRole('link', { name: 'Platforms' })).toHaveAttribute('href', '/settings/platforms');
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 
       if (process.env.EMPTY_STATE_CAPTURE === '1') {

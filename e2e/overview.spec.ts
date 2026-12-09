@@ -29,13 +29,13 @@ test('Overview shows loading, explains errors and retries to the real empty work
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(totals.getByRole('link', { name: 'Open tasks 0' })).toBeVisible();
     await expect(page.getByText('No roles or tasks yet.')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'View roles' })).toHaveAttribute('href', '/roles');
+    await expect(page.getByRole('link', { name: 'View roles' })).toHaveAttribute('href', '/team#roles');
     await expect(page.getByText('No routines yet.')).toBeVisible();
     await expect(loading).toHaveCount(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
 
     if (info.project.name === 'phone') {
-      const activeTab = page.locator('.tabbar').getByRole('link', { name: 'Overview', exact: true });
+      const activeTab = page.locator('.tabbar').getByRole('link', { name: 'Home', exact: true });
       await expect(activeTab).toHaveAttribute('aria-current', 'page');
       const ratio = await activeTab.evaluate((tab) => {
         const luminance = (color: string) => {
@@ -112,10 +112,10 @@ test.describe('Overview progress and tile hrefs', () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(phone ? 375 : 1280);
     }
     const metrics = page.getByRole('navigation', { name: 'Workspace totals' });
-    const agentsTile = metrics.getByRole('link', { name: /^Agents/ });
+    const agentsTile = metrics.getByRole('link', { name: /^Team/ });
     const agentGlyph = agentsTile.locator('svg');
     const routineTile = page.getByRole('link', { name: 'Active 1' });
-    await expect(agentsTile).toHaveAttribute('href', '/agents');
+    await expect(agentsTile).toHaveAttribute('href', '/team');
     await expect(metrics.getByRole('link', { name: /^Projects/ })).toHaveAttribute('href', '/projects');
     await expect(metrics.getByRole('link', { name: /^Open tasks/ })).toHaveAttribute('href', '/tasks');
     await expect(metrics.getByRole('link', { name: /^Routines/ })).toHaveAttribute('href', '/routines');
@@ -130,8 +130,8 @@ test.describe('Overview progress and tile hrefs', () => {
     await expect(page.getByRole('link', { name: /^Errors/ })).toHaveCount(0);
 
     await agentsTile.click();
-    await expect(page).toHaveURL(/\/agents$/);
-    await expect(page.getByRole('heading', { name: 'Agents & roles', exact: true, level: 1 })).toBeVisible();
+    await expect(page).toHaveURL(/\/team$/);
+    await expect(page.getByRole('heading', { name: 'Team', exact: true, level: 1 })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Roster view' }).getByRole('link', { name: /^Agents/ })).toHaveAttribute('aria-current', 'page');
     await page.goBack();
     await expect(page.getByRole('navigation', { name: 'Workspace totals' })).toBeVisible();
@@ -175,11 +175,11 @@ test.describe('Overview progress and tile hrefs', () => {
     for (const theme of ['dark', 'light']) {
       await page.evaluate((theme) => localStorage.setItem('theme', theme), theme);
       for (const [path, title, action, navHref] of [
-        ['/', 'Overview', '', '/'], ['/tasks', 'Tasks', 'New task', '/tasks'],
-        ['/projects', 'Projects and documents', 'New project', '/projects'],
+        ['/', 'Home', '', '/'], ['/tasks', 'Tasks', 'New task', '/tasks'],
+        ['/projects', 'Projects', 'New project', '/projects'],
         ['/routines', 'Routines', 'New routine', '/routines'],
-        ['/changes', 'Approvals', '', '/changes'], ['/roles', 'Agents & roles', 'New role', '/agents'],
-        ['/agents', 'Agents & roles', '', '/agents'],
+        ['/inbox', 'Inbox', '', '/inbox'], ['/team#roles', 'Team', 'New role', '/team'],
+        ['/team', 'Team', '', '/team'],
         ['/search', 'Search', '', '/search'],
       ]) {
         await page.goto(server.base + path);
@@ -234,7 +234,7 @@ test.describe('Overview progress and tile hrefs', () => {
           expect(Math.abs(tab.y + tab.height - 812)).toBeLessThanOrEqual(1);
         }
         if (process.env.HEADER_CAPTURE === '1') {
-          const screen = path === '/' ? 'overview' : path.slice(1);
+          const screen = path === '/' ? 'home' : path.slice(1).replace('#', '-');
           await page.screenshot({ path: `docs/screenshots/271/${screen}-${info.project.name}-${theme}.png`, fullPage: false });
         }
       }
@@ -257,20 +257,20 @@ test.describe('Overview progress and tile hrefs', () => {
     // paths must exist in ROUTES in ui/src/main.tsx. A rendered tile missing from this table fails the count check.
     // Atlas remains from the shared progress setup, so it is part of the expected tile set.
     const tiles = [
-      { scope: 'totals', name: /^Projects/, href: '/projects', heading: 'Projects and documents' },
-      { scope: 'totals', name: /^Agents/, href: '/agents', heading: 'Agents & roles' },
+      { scope: 'totals', name: /^Projects/, href: '/projects', heading: 'Projects', level: 1 },
+      { scope: 'totals', name: /^Team/, href: '/team', heading: 'Team', level: 1 },
       { scope: 'totals', name: /^Open tasks/, href: '/tasks', heading: 'Tasks' },
       { scope: 'totals', name: /^Routines/, href: '/routines', heading: 'Routines' },
       { scope: 'shortcuts', name: 'Tasks', exact: true, href: '/tasks', heading: 'Tasks' },
       { scope: 'shortcuts', name: 'Routines', exact: true, href: '/routines', heading: 'Routines' },
-      { scope: 'shortcuts', name: 'Changes', exact: true, href: '/changes?tab=changes', heading: 'Approvals' },
+      { scope: 'shortcuts', name: 'Inbox', exact: true, href: '/inbox', heading: 'Inbox', level: 1 },
       { scope: 'routineTiles', name: /^Active/, href: '/routines?status=enabled', heading: 'Routines' },
       { scope: 'routineTiles', name: /^Paused/, href: '/routines?status=paused', heading: 'Routines' },
       { scope: 'workStatus', name: /^Open \d/, href: '/tasks?status=open', heading: 'Tasks' },
       { scope: 'workStatus', name: /^In progress/, href: '/tasks?status=in_progress', heading: 'Tasks' },
       { scope: 'workStatus', name: /^Blocked/, href: '/tasks?status=blocked', heading: 'Tasks' },
       { scope: 'workStatus', name: /^In review/, href: '/tasks?status=in_review', heading: 'Tasks' },
-      { scope: 'attention', name: /^Pending reviews/, href: '/changes', heading: 'Approvals' },
+      { scope: 'attention', name: /^Pending reviews/, href: '/inbox', heading: 'Inbox', level: 1 },
       { scope: 'projects', name: /Workspace dashboard/, href: `/projects/${fixture.projectId}`, heading: 'Workspace dashboard' },
       { scope: 'projects', name: /Empty project/, href: `/projects/${fixture.emptyId}`, heading: 'Empty project' },
       { scope: 'projects', name: /Atlas/, href: `/projects/${fixture.atlasId}`, heading: 'Atlas' },
@@ -303,7 +303,8 @@ test.describe('Overview progress and tile hrefs', () => {
       await expect(page.getByRole('navigation', { name: 'Workspace totals' })).toBeVisible();
       await tileLink(tile).click();
       await expect(page).toHaveURL(server.base + tile.href);
-      await expect(page.getByRole('heading', { name: tile.heading, exact: true })).toBeVisible();
+      // Label = page title (#365): a destination's h1 is its label. Projects also has an h2 "Projects" list.
+      await expect(page.getByRole('heading', { name: tile.heading, exact: true, ...('level' in tile ? { level: tile.level } : {}) })).toBeVisible();
       await page.goto(server.base);
     }
   });

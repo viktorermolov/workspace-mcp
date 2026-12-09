@@ -7,7 +7,7 @@ import { FileLinks, type FileLink } from '../file-links.tsx';
 import { Markdown } from '../markdown.ts';
 import { useMemo, useState } from 'preact/hooks';
 import { api, enc, post } from '../api.ts';
-import { navigate } from '../router.ts';
+import { navigate, replaceUrl } from '../router.ts';
 import { DependencyGraph, KanbanView } from './task-views.tsx';
 import { Alert, ArchiveControls, Badge, Button, Card, Empty, Field, label, Loading, Page, TaskStatusPill, Time, useAction, useData } from '../ui.tsx';
 
@@ -190,7 +190,7 @@ export function TasksScreen() {
     const p = new URLSearchParams(location.search);
     if (v) p.set(k, v);
     else p.delete(k);
-    history.replaceState(null, '', `/tasks${p.size ? `?${p}` : ''}`);
+    replaceUrl(`/tasks${p.size ? `?${p}` : ''}`);
     lastListUrl = listUrl();
   };
 

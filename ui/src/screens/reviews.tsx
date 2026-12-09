@@ -254,7 +254,7 @@ export function ReviewsScreen() {
       <Loading error={list.error} loading={list.loading}>
         {list.data && !list.data.comments.length && (
           <Empty>
-            No review comments in this filter. Only you start a review: open a document in <a href="/projects">Projects and documents</a>, tap a paragraph and choose Add comment.
+            No review comments in this filter. Only you start a review: open a document in <a href="/documents">Documents</a>, tap a paragraph and choose Add comment.
           </Empty>
         )}
         <div class="review-list">

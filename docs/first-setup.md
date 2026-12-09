@@ -17,7 +17,7 @@ There is no password. You sign in with the passkey, to the web interface and whe
 
 A code works once and expires after 30 minutes. If it has expired, or you are not sure who has seen it, ask for a new one with the same command; it works while the service runs, with no restart, and the previous code stops working. After your passkey exists, no setup code can be issued any more (a lost passkey is replaced with a recovery code, see below).
 
-Add a second passkey right away, so you do not lose access if a device is lost: **More → Passkeys**, then **Add a passkey on this device** (for another password manager or a security key on the same device) or **Add on another device** (shows a one-time code to enter at `/setup` on the other device).
+Add a second passkey right away, so you do not lose access if a device is lost: **Settings → Passkeys**, then **Add a passkey on this device** (for another password manager or a security key on the same device) or **Add on another device** (shows a one-time code to enter at `/setup` on the other device).
 
 ## 2. Connect your first AI platform
 
@@ -49,13 +49,13 @@ To reconnect a platform later, start the connection again from the product and a
 The workspace starts empty. Either:
 
 - tell the connected agent: *"This is my workspace. Call `start` and fill it from what you know about me: working rules, roles, projects, documents and open tasks."* The agent sees instructions for an empty workspace in `start` and builds it through MCP; or
-- create roles, projects, documents and tasks yourself in the web interface, and write the working rules under **More → Working rules**.
+- create roles, projects, documents and tasks yourself in the web interface, and write the working rules under **Documents → Rules → Working rules**.
 
 For each new platform afterwards, connect it and say: *"This is my workspace, call `start` with your role and continue from there."* A ready-made instruction to paste into a platform is in [agent-instruction.md](agent-instruction.md).
 
 ## 4. Watch what agents change
 
-Agents change the workspace directly, without asking you. The **Changes** tab shows everything changed since your last visit: who, when and exactly what, line by line, with a one-tap rollback. Changes to working rules and role instructions come first, because they change how every later session behaves. **Mark all reviewed** clears the list. After a very busy stretch (more than 200 changes) the screen shows the oldest ones first; marking them reviewed shows the next ones, so nothing is skipped.
+Agents change the workspace directly, without asking you. The **Changes** tab of the **Inbox** shows everything changed since your last visit: who, when and exactly what, line by line, with a one-tap rollback. Changes to working rules and role instructions come first, because they change how every later session behaves. **Mark all reviewed** clears the list. After a very busy stretch (more than 200 changes) the screen shows the oldest ones first; marking them reviewed shows the next ones, so nothing is skipped.
 
 ## If you lose your passkey
 
@@ -67,4 +67,4 @@ docker compose exec workspace cli recovery-code
 
 The service keeps running.
 
-Open `https://<your address>/setup`, enter the code and register a new passkey for the same owner. The workspace and its connections are unchanged; remove the lost passkey under **More → Passkeys**.
+Open `https://<your address>/setup`, enter the code and register a new passkey for the same owner. The workspace and its connections are unchanged; remove the lost passkey under **Settings → Passkeys**.

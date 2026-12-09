@@ -49,7 +49,7 @@ test('the owner archives an agent on its page and restores it from the archived 
       });
 
       await test.step('the roster hides it until archived agents are shown, and restores it', async () => {
-        await page.goto(`${env.base}/agents`);
+        await page.goto(`${env.base}/team`);
         const roster = page.getByRole('navigation', { name: 'Roster view' });
         await expect(roster.getByRole('link', { name: 'Agents 1' })).toBeVisible();
         const list = page.getByRole('list', { name: 'Agents', exact: true });
@@ -76,7 +76,7 @@ test('the owner archives an agent on its page and restores it from the archived 
           target_type: 'role', target_id: writing.id, field: 'instruction', body: 'Add one example per guide.', line_start: 2, line_end: 2,
           claimed_role: 'lead', agent: 'ada',
         });
-        await page.goto(`${env.base}/changes`);
+        await page.goto(`${env.base}/inbox`);
         const card = page.locator('.comment-card, li, article').filter({ hasText: 'Add one example per guide.' }).first();
         await expect(card).toContainText('Example platform: ada as @lead');
         await expect(card).not.toContainText('you ·');

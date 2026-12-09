@@ -104,7 +104,7 @@ Full schemas and behaviour: [docs/tools.md](docs/tools.md).
 
 Same process and container. Owner only. Assets served locally (no CDN). Phone first; light and dark themes. Internal endpoints under the owner session; no public REST API.
 
-Screens include: Overview, Tasks (tree, filters, Kanban views), Projects and documents, Documents hub, Team map, Routines, Changes / Approvals (reviews), Agents, GitHub, Log, Platforms/connections with diagnostics, webhooks with delivery log, backups, export/import, passkeys, sign-in, consent and setup.
+Screens include: Home, Inbox (reviews and changes), Projects, Tasks (tree, filters, Kanban views), Team (agents and roles) with the Team map, Routines, Documents, Activity (log), More (phone), and Settings with Platforms (connections with diagnostics), Agent access, GitHub, webhooks with delivery log, export and backups, and passkeys; sign-in, consent and setup.
 
 ## 8. Webhooks
 

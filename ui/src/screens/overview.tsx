@@ -52,7 +52,7 @@ export function OverviewScreen() {
     <nav class="overview-tools" aria-label="Workspace shortcuts">
       <Shortcut href="/tasks" label="Tasks" icon="tasks" description="Tasks &amp; dependencies" />
       <Shortcut href="/routines" label="Routines" icon="routines" description="Recent runs" />
-      <Shortcut href="/changes?tab=changes" label="Changes" icon="changes" description="Review log" />
+      <Shortcut href="/inbox" label="Inbox" icon="inbox" description="Reviews and changes" />
     </nav>
   </section>;
   const activity = data ? (
@@ -76,19 +76,19 @@ export function OverviewScreen() {
         <h2>Needs your attention</h2>
         {data.attention.reviews + data.attention.changes === 0 ? (
           <Empty>
-            Nothing needs a decision: no replies are waiting and no changes are unreviewed. Start a review from a document in <a href="/projects">Projects and documents</a>.
+            Nothing needs a decision: no replies are waiting and no changes are unreviewed. Start a review from a document in <a href="/documents">Documents</a>.
           </Empty>
         ) : (
           <ul class="overview-rows">
-            {data.attention.reviews > 0 && <li><a href="/changes"><span>Pending reviews</span><strong>{data.attention.reviews}</strong></a></li>}
-            {data.attention.changes > 0 && <li><a href="/changes?tab=changes"><span>Unreviewed changes</span><strong>{data.attention.changes}</strong></a></li>}
+            {data.attention.reviews > 0 && <li><a href="/inbox"><span>Pending reviews</span><strong>{data.attention.reviews}</strong></a></li>}
+            {data.attention.changes > 0 && <li><a href="/inbox?tab=changes"><span>Unreviewed changes</span><strong>{data.attention.changes}</strong></a></li>}
           </ul>
         )}
       </Card>
     </div>
   ) : null;
   return (
-    <Page title="Overview" header="overview">
+    <Page title="Home" header="home">
       {loading ? (
         <div class="overview overview-loading" aria-busy="true" aria-label="Loading overview">
           <div class="overview-counts" aria-hidden="true">
@@ -103,7 +103,7 @@ export function OverviewScreen() {
         <div class="overview">
           <nav class="overview-counts" aria-label="Workspace totals">
             <Count href="/projects" label="Projects" icon="projects" value={data.totals.projects} />
-            <Count href="/agents" label="Agents" icon="agents" value={data.totals.agents} />
+            <Count href="/team" label="Team" icon="agents" value={data.totals.agents} />
             <Count href="/tasks" label="Open tasks" icon="tasks" value={data.totals.open_tasks} />
             <Count href="/routines" label="Routines" icon="routines" value={data.totals.routines} />
           </nav>
@@ -111,7 +111,7 @@ export function OverviewScreen() {
           {data.totals.roles === 0 && data.totals.open_tasks === 0 && data.statuses.done === 0 && data.statuses.cancelled === 0 && (
             <Card>
               <Empty>No roles or tasks yet.</Empty>
-              <div class="overview-links"><a href="/roles">View roles</a><a href="/tasks">View tasks</a></div>
+              <div class="overview-links"><a href="/team#roles">View roles</a><a href="/tasks">View tasks</a></div>
             </Card>
           )}
           {compact && activity}
