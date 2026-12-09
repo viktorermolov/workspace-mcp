@@ -3,14 +3,23 @@ import { expect, test, type Page } from '@playwright/test';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
 const OVERVIEW_LEAD = 'Nothing needs a decision: no replies are waiting and no changes are unreviewed.';
-const WAITING_LEAD = 'Nothing is waiting for your decision.';
-const FILTER_LEAD = 'No review comments in this filter.';
+const INBOX_EMPTY = "Nothing is waiting for you. Agents' questions, replies to your comments and changes to rules will appear here.";
+const RESOLVED_EMPTY = 'No resolved threads yet. Threads you resolve in Inbox are kept here.';
 
 async function setTheme(page: Page, theme: 'light' | 'dark') {
   await page.evaluate((value) => {
     localStorage.setItem('theme', value);
     document.documentElement.setAttribute('data-theme', value);
   }, theme);
+}
+
+/** Inbox empty states (spec 3.2): one sentence that says what will appear, with no action. */
+async function expectInboxEmpty(page: Page, text: string) {
+  const empty = page.locator('.empty').filter({ hasText: text });
+  await expect(empty).toBeVisible();
+  await expect(empty).toHaveText(text);
+  await expect(empty.getByRole('link')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 }
 
 async function expectEmptyCopy(page: Page, lead: string) {
@@ -21,7 +30,7 @@ async function expectEmptyCopy(page: Page, lead: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 }
 
-test('Inbox and Home empty states explain how to start a review', async ({ context, page }, info) => {
+test('Inbox and Home empty states say what will appear there', async ({ context, page }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: path.resolve('dist/ui') } });
@@ -43,7 +52,8 @@ test('Inbox and Home empty states explain how to start a review', async ({ conte
 
       await page.goto(`${env.base}/inbox`);
       await setTheme(page, theme);
-      await expectEmptyCopy(page, WAITING_LEAD);
+      await expectInboxEmpty(page, INBOX_EMPTY);
+      await expect(page.getByRole('link', { name: 'Resolved threads', exact: true })).toHaveAttribute('href', '/inbox/resolved');
       if (process.env.EMPTY_STATE_CAPTURE === '1') {
         await page.screenshot({
           path: `docs/screenshots/361/reviews-waiting-${info.project.name}-${theme}.png`,
@@ -51,12 +61,12 @@ test('Inbox and Home empty states explain how to start a review', async ({ conte
         });
       }
 
-      await page.goto(`${env.base}/inbox?status=open`);
+      await page.goto(`${env.base}/inbox/resolved`);
       await setTheme(page, theme);
-      await expectEmptyCopy(page, FILTER_LEAD);
+      await expectInboxEmpty(page, RESOLVED_EMPTY);
       if (process.env.EMPTY_STATE_CAPTURE === '1') {
         await page.screenshot({
-          path: `docs/screenshots/361/reviews-filter-${info.project.name}-${theme}.png`,
+          path: `docs/screenshots/361/reviews-resolved-${info.project.name}-${theme}.png`,
           fullPage: false,
         });
       }

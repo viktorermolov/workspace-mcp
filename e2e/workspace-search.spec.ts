@@ -21,7 +21,8 @@ test('workspace search: shell entry, keyboard, grouped results, filters, links a
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
     const { member_id: memberId } = await owner.json<{ member_id: string }>('/api/owner/me');
     run(server.svc.db, 'UPDATE member SET name = ? WHERE id = ?', 'Morgan Chen', memberId);
-    tx(server.svc.db, () => recordEvent(server.svc.db, { kind: 'agent', memberId, role: 'atlas-editor' }, 'role', role.id, 'role.updated', 'Editor role updated.'));
+    // The badge counts what needs the owner (#370): an agent's change to a role's instruction.
+    tx(server.svc.db, () => recordEvent(server.svc.db, { kind: 'agent', memberId, role: 'atlas-editor' }, 'role', role.id, 'role.instruction_updated', 'Editor instruction changed.'));
     await test.step('check both shell themes using the existing signed-in owner', () => verifyShell(page, server.base, phone));
 
     await connectAgent(server, owner, 'Synthetic platform');

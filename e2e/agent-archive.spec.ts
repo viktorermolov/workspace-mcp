@@ -72,11 +72,14 @@ test('the owner archives an agent on its page and restores it from the archived 
 
       await test.step('a review comment by the orchestrator names its agent, not the owner', async () => {
         await create(`roles/${encodeURIComponent(lead.id)}/edit-any`, { edit_any: true });
-        await call(client, 'create_review_comment', {
+        const created = await call<{ id: string }>(client, 'create_review_comment', {
           target_type: 'role', target_id: writing.id, field: 'instruction', body: 'Add one example per guide.', line_start: 2, line_end: 2,
           claimed_role: 'lead', agent: 'ada',
         });
-        await page.goto(`${env.base}/inbox`);
+        // Inbox sections list only threads waiting on the owner or the owner's own (3.2); a thread's
+        // address still opens it there as a linked thread (#370).
+        await page.goto(`${env.base}/inbox#${created.id}`);
+        await expect(page.getByRole('region', { name: 'Linked thread' })).toBeVisible();
         const card = page.locator('.comment-card, li, article').filter({ hasText: 'Add one example per guide.' }).first();
         await expect(card).toContainText('Example platform: ada as @lead');
         await expect(card).not.toContainText('you ·');

@@ -6,19 +6,24 @@ import { agentRequestIds, taskSummary, type TaskRow } from '../domain/tasks.ts';
 import { CRITICAL_ACTIONS } from './owner-views.ts';
 
 /**
- * The owner's Inbox (#446, redesign spec 2.5 and 3.2). "Needs you" holds exactly what the badge
+ * The owner's Inbox (#446, #370, redesign spec 2.5 and 3.2). "Needs you" holds exactly what the badge
  * counts: tasks for the owner where an agent spoke last, agent replies on tasks the owner commented
  * on, answered review threads, and unseen changes to working rules and role instructions. Each
- * section lists at most LIMITS.listMax items, longest waiting first, with its exact total.
+ * section lists at most LIMITS.listMax items, longest waiting first, with its exact total. Blocked
+ * tasks, Waiting on agents and Other changes are listed too, without counting in the badge, so the
+ * Inbox page needs one request.
  */
 
 const EXCERPT = 280;
 const FINISHED = ['done', 'cancelled'];
+/** How many of the other (not rule) changes the Inbox shows: the newest ones (spec 3.2, Other changes). */
+const OTHER_CHANGES_SHOWN = 10;
 
 type InboxCandidate = TaskRow & {
   owner_last: number | null;
   agent_last: number | null;
   read_last: number | null;
+  agent_last_id: string | null;
   agent_last_at: string | null;
   agent_last_body: string | null;
   agent_last_files: string | null;
@@ -40,7 +45,7 @@ const time = (at: string | null) => (at ? Date.parse(at) : Number.NaN);
  */
 function candidates(db: DB, memberId: string, scope: string, ...vals: unknown[]): InboxCandidate[] {
   return all<InboxCandidate>(db, `
-    SELECT c.*, ac.created_at AS agent_last_at, ac.body AS agent_last_body, ac.files AS agent_last_files, ac.agent AS agent_last_agent,
+    SELECT c.*, ac.id AS agent_last_id, ac.created_at AS agent_last_at, ac.body AS agent_last_body, ac.files AS agent_last_files, ac.agent AS agent_last_agent,
       ac.claimed_role AS agent_last_role, ac.connection_name AS agent_last_connection
     FROM (
       SELECT t.*,
@@ -78,24 +83,79 @@ function needsYou(t: InboxCandidate): { reason: NeedsYouReason; since: string } 
   return null;
 }
 
+/** The display name of a named agent ("Ada"), or null when the slug names no agent of this workspace. */
+function agentName(db: DB, memberId: string, slug: string | null): string | null {
+  if (!slug) return null;
+  return get<{ name: string }>(db, 'SELECT name FROM agent WHERE member_id = ? AND slug = ?', memberId, slug)?.name ?? null;
+}
+
+/** Who created the task, for "from Ada · Grok" on an Inbox row; null when the owner created it. */
+function taskOrigin(db: DB, t: TaskRow) {
+  if (t.created_by_kind === 'owner') return null;
+  const platform = t.created_by_connection
+    ? get<{ name: string }>(db, 'SELECT name FROM connection WHERE client_id = ?', t.created_by_connection)?.name ?? null
+    : null;
+  return { agent: t.creator_agent, name: agentName(db, t.member_id, t.creator_agent), platform, role: t.created_by_role };
+}
+
+const projectName = (db: DB, t: TaskRow) =>
+  t.project_id ? get<{ name: string }>(db, 'SELECT name FROM project WHERE id = ?', t.project_id)?.name ?? null : null;
+
 function inboxTaskRow(db: DB, t: InboxCandidate, since: string | null, agentRequest: boolean) {
   return {
     ...taskSummary(db, t, agentRequest),
+    project_name: projectName(db, t),
+    from: taskOrigin(db, t),
     waiting_since: since,
     owner_read_at: t.owner_read_at,
     owner_read_up_to: t.owner_read_comment_id,
     description: excerpt(t.description),
     latest_agent_comment: t.agent_last == null ? null : {
+      // The comment the row shows, which "Mark as read" sends as up_to (#370).
+      id: t.agent_last_id,
       body: excerpt(t.agent_last_body ?? ''),
       // Google Drive links on that comment (#455), so a reply that is mostly a shared file is not lost.
       files: parseFileLinks(t.agent_last_files),
       agent: t.agent_last_agent,
+      agent_name: agentName(db, t.member_id, t.agent_last_agent),
       claimed_role: t.agent_last_role,
       connection_name: t.agent_last_connection,
       created_at: t.agent_last_at,
     },
   };
 }
+
+/** Blocked tasks, longest blocked first (by their last change), with the blocking reason (spec 3.2). Not counted in the badge. */
+function blockedTasks(db: DB, memberId: string) {
+  const where = "member_id = ? AND archived_at IS NULL AND status = 'blocked'";
+  const total = get<{ n: number }>(db, `SELECT count(*) AS n FROM task WHERE ${where}`, memberId)!.n;
+  const rows = all<TaskRow>(db, `SELECT * FROM task WHERE ${where} ORDER BY julianday(updated_at), id LIMIT ?`, memberId, LIMITS.listMax);
+  const requests = agentRequestIds(db, rows);
+  return {
+    total,
+    items: rows.map((t) => ({
+      ...taskSummary(db, t, requests.has(t.id)),
+      project_name: projectName(db, t),
+      from: taskOrigin(db, t),
+      blocking_reason: t.blocking_reason,
+      waiting_since: t.updated_at,
+    })),
+  };
+}
+
+type ChangeEvent = ReturnType<typeof parseEvent>;
+const changeItem = (e: ChangeEvent) => ({
+  id: e.id,
+  at: e.at,
+  by: actorLabel(e),
+  agent: e.agent ?? null,
+  claimed_role: e.claimed_role,
+  action: e.action,
+  entity_type: e.entity_type,
+  entity_id: e.entity_id,
+  summary: e.summary,
+  version: (e.data as { version?: number }).version ?? null,
+});
 
 /** Inbox state of one task for its owner page: when it was read, up to which comment, and why it is in Needs you. */
 export function taskInboxState(db: DB, memberId: string, taskId: string) {
@@ -176,18 +236,17 @@ export function ownerInbox(db: DB, memberId: string) {
   const ruleTotal = get<{ n: number }>(db, `SELECT count(*) AS n ${unseen}`, memberId, ...CRITICAL_ACTIONS)!.n;
   const ruleItems = all<Record<string, unknown>>(db, `SELECT e.* ${unseen} ORDER BY e.id LIMIT ?`, memberId, ...CRITICAL_ACTIONS, LIMITS.listMax)
     .map(parseEvent)
-    .map((e) => ({
-      id: e.id,
-      at: e.at,
-      by: actorLabel(e),
-      agent: e.agent ?? null,
-      claimed_role: e.claimed_role,
-      action: e.action,
-      entity_type: e.entity_type,
-      entity_id: e.entity_id,
-      summary: e.summary,
-      version: (e.data as { version?: number }).version ?? null,
-    }));
+    .map(changeItem);
+  // Every other change by agents since the owner's watermark: the exact count and the newest few. "Mark all
+  // changes as seen" moves the one watermark (`member.last_review_event_id`) to `seen_up_to`, the newest event
+  // when the Inbox was read, so a change that arrives later stays unseen.
+  const other = `FROM event e JOIN member m ON m.id = e.member_id
+    WHERE m.id = ? AND e.id > m.last_review_event_id AND e.actor_kind <> 'owner' AND e.action NOT IN (${placeholders})`;
+  const otherTotal = get<{ n: number }>(db, `SELECT count(*) AS n ${other}`, memberId, ...CRITICAL_ACTIONS)!.n;
+  const otherItems = all<Record<string, unknown>>(db, `SELECT e.* ${other} ORDER BY e.id DESC LIMIT ?`, memberId, ...CRITICAL_ACTIONS, OTHER_CHANGES_SHOWN)
+    .map(parseEvent)
+    .map(changeItem);
+  const seenUpTo = get<{ id: number | null }>(db, 'SELECT max(id) AS id FROM event WHERE member_id = ?', memberId)!.id ?? 0;
 
   const tasksForYou = { total: forYou.length, items: shownForYou.map(({ t, since }) => row(t, since)) };
   const taskReplies = { total: replies.length, items: shownReplies.map(({ t, since }) => row(t, since)) };
@@ -200,9 +259,11 @@ export function ownerInbox(db: DB, memberId: string) {
       review_replies: reviewReplies,
       rule_changes: { total: ruleTotal, items: ruleItems },
     },
+    blocked_tasks: blockedTasks(db, memberId),
     waiting_on_agents: {
       tasks: { total: waiting.length, items: shownWaiting.map((t) => row(t, null)) },
       review_threads: reviewThreads(db, memberId, 'open'),
     },
+    other_changes: { total: otherTotal, items: otherItems, seen_up_to: seenUpTo },
   };
 }

@@ -3,10 +3,10 @@ import { expect, test } from '@playwright/test';
 import { tx } from '../src/db/db.ts';
 import { recordEvent } from '../src/domain/core.ts';
 import { saveProject, saveRole, updateRules } from '../src/domain/entities.ts';
-import { createReviewComment } from '../src/domain/reviews.ts';
+import { createReviewComment, replyReviewComment } from '../src/domain/reviews.ts';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
-test('Inbox preserves legacy review links and owner decisions across separate Reviews and Changes tabs', async ({ context, page }, info) => {
+test('Inbox keeps review threads, their drafts, legacy links and change links on one page (#370)', async ({ context, page }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: path.resolve('dist/ui') } });
@@ -21,98 +21,92 @@ test('Inbox preserves legacy review links and owner decisions across separate Re
     });
     const change = tx(env.svc.db, () => recordEvent(env.svc.db, { kind: 'agent', memberId, role: 'writer' }, 'role', role.id, 'role.updated', 'Checklist was updated.'));
 
-    const views = page.getByRole('navigation', { name: 'Inbox views' });
-    const reviewsTab = views.getByRole('link', { name: 'Reviews', exact: true });
-    const changesTab = views.getByRole('link', { name: 'Changes', exact: true });
+    const waiting = page.getByRole('region', { name: 'Waiting on agents' });
+    const other = page.locator('#changes');
     const changeSummary = page.getByText('Checklist was updated.', { exact: true });
+    const card = page.locator(`#${review.id}`);
 
+    // Home's attention links open the one Inbox page: the owner's open thread waits on agents, the change is under Other changes.
     await page.goto(env.base);
     await page.getByRole('link', { name: /Pending reviews/ }).click();
-    await expect(reviewsTab).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByText('Please clarify the checklist.')).toBeVisible();
+    await expect(page).toHaveURL(/\/inbox$/);
+    await expect(page.getByRole('navigation', { name: 'Inbox views' })).toHaveCount(0);
+    await expect(waiting.locator('.ui-section-count')).toHaveText('1');
+    await expect(card).toHaveCount(0);
+    await waiting.getByRole('button', { name: /what agents still have to answer/ }).click();
+    await expect(card.getByText('Please clarify the checklist.')).toBeVisible();
     await expect(changeSummary).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Unreviewed changes' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Mark all reviewed' })).toHaveCount(0);
     await page.goBack();
     await page.getByRole('link', { name: /Unreviewed changes/ }).click();
-    await expect(page).toHaveURL(/\/inbox\?tab=changes$/);
-    await expect(changesTab).toHaveAttribute('aria-current', 'page');
+    await expect(page).toHaveURL(/\/inbox#changes$/);
+    await expect(other.getByRole('button', { name: '1 other change by agents since you last looked' })).toBeVisible();
+    await other.getByRole('button', { name: /other change by agents/ }).click();
     await expect(changeSummary).toBeVisible();
-    await expect(page.getByText('Please clarify the checklist.')).toHaveCount(0);
 
     const changeFragment = `change-${change.id}`;
-    // Approvals links from before the Inbox (#365) open the same item there.
-    for (const [path, inbox] of [[`/changes?tab=feed#${changeFragment}`, `/inbox?tab=feed#${changeFragment}`], [`/changes#${changeFragment}`, `/inbox#${changeFragment}`]]) {
-      await page.goto(env.base + path);
-      await expect(page).toHaveURL(env.base + inbox);
-      await expect(changesTab).toHaveAttribute('aria-current', 'page');
-      await expect(page.locator(`#${changeFragment}`)).toContainText('Checklist was updated.');
+    // Approvals links from before the Inbox (#365) open the Other changes section.
+    for (const legacy of [`/changes?tab=feed#${changeFragment}`, `/changes#${changeFragment}`, `/inbox?tab=changes`]) {
+      await page.goto(env.base + legacy);
+      await expect(page).toHaveURL(`${env.base}/inbox#changes`);
+      await expect(other.getByRole('button', { name: /other change by agents/ })).toBeVisible();
     }
 
+    // A thread permalink opens its section, expanded, even from the old Reviews address.
     await page.goto(`${env.base}/reviews?status=open#${review.id}`);
-    await expect(page).toHaveURL(new RegExp(`/inbox\\?status=open#${review.id}$`));
+    await expect(page).toHaveURL(`${env.base}/inbox#${review.id}`);
     await expect(page.getByRole('heading', { name: 'Inbox', exact: true, level: 1 })).toBeVisible();
-    const card = page.locator(`#${review.id}`);
     await expect(card.getByText('Please clarify the checklist.')).toBeVisible();
-    const segments = page.getByRole('navigation', { name: 'Review status' });
-    await expect(segments.getByRole('link', { name: 'Waiting', exact: true })).toHaveAccessibleDescription('1 item');
-    expect(await segments.locator('.segment').evaluateAll((nodes) =>
-      new Set(nodes.map((node) => node.getBoundingClientRect().y)).size)).toBe(1);
-    if (phone) expect(await segments.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
+    await expect(page.getByRole('navigation', { name: 'Review status' })).toHaveCount(0);
     const reviewTarget = card.getByRole('link', { name: 'Writer' });
     await expect(reviewTarget).toHaveAttribute('href', `/read/role/${role.id}`);
     if (phone) expect((await reviewTarget.boundingBox())?.height).toBeGreaterThanOrEqual(44);
 
+    await page.goto(`${env.base}/inbox`);
+    await waiting.getByRole('button', { name: /what agents still have to answer/ }).click();
     const reply = card.getByRole('textbox', { name: 'Reply' });
     await expect(reply).toHaveCount(0);
     await card.getByRole('button', { name: 'Reply', exact: true }).click();
     await expect(reply).toBeFocused();
     await expect(reply).toHaveCSS('font-size', '16px');
     await reply.fill('Checklist updated.');
+    // The Inbox reloads after another action on the page; the open card keeps its draft meanwhile and after.
     let release!: () => void;
     let requested!: () => void;
     const delayed = new Promise<void>((resolve) => { release = resolve; });
-    const requestedWaiting = new Promise<void>((resolve) => { requested = resolve; });
-    const waitingUrl = (url: URL) => url.pathname === '/api/owner/reviews' && url.searchParams.get('status') === 'open,answered';
-    await page.route(waitingUrl, async (route) => {
+    const requestedInbox = new Promise<void>((resolve) => { requested = resolve; });
+    const inboxUrl = (url: URL) => url.pathname === '/api/owner/inbox';
+    await page.route(inboxUrl, async (route) => {
       requested();
       await delayed;
       await route.continue();
     });
     try {
-      await page.getByRole('link', { name: 'Waiting' }).click();
-      await requestedWaiting;
+      page.once('dialog', (dialog) => void dialog.accept());
+      await other.getByRole('button', { name: 'Mark all changes as seen' }).click();
+      await requestedInbox;
       await expect(reply).toHaveValue('Checklist updated.');
     } finally {
       release();
     }
-    await expect(page.getByRole('region', { name: 'Reviews', exact: true })).toHaveAttribute('aria-busy', 'false');
+    await expect(other).toHaveCount(0);
     await expect(reply).toHaveValue('Checklist updated.');
-    await page.unroute(waitingUrl);
+    await page.unroute(inboxUrl);
     await card.getByRole('button', { name: 'Send reply', exact: true }).click();
     await expect(card.getByText('Checklist updated.')).toBeVisible();
     await card.getByRole('button', { name: 'Resolve' }).click();
     await expect(card).toHaveCount(0);
-    await expect(segments.getByRole('link', { name: 'Waiting', exact: true })).toHaveAccessibleDescription('0 items');
-
-    await expect(page.getByText('Nothing is waiting for your decision.')).toBeVisible();
-    await expect(changeSummary).toHaveCount(0);
-    await changesTab.click();
-    await expect(page.getByRole('heading', { name: 'Unreviewed changes' })).toBeVisible();
-    await expect(changeSummary).toBeVisible();
-    await page.getByRole('button', { name: 'Mark all reviewed' }).click();
-    await expect(page.getByText('Nothing new since your last review.')).toBeVisible();
-    await reviewsTab.click();
-    await expect(page.getByText('Nothing is waiting for your decision.')).toBeVisible();
-
+    await expect(page.getByText("Nothing is waiting for you. Agents' questions, replies to your comments and changes to rules will appear here.")).toBeVisible();
 
     await test.step('compact cards fit, actions are paired, and long comments can be expanded', async () => {
-      const another = saveRole(env.svc.db, actor, { name: 'Release reviewer', instruction: 'Check the sign-off list.' });
-      const brief = createReviewComment(env.svc.db, actor, { target_type: 'role', target_id: another.id, field: 'instruction', body: 'Please check the sign-off list.' });
-      const long = createReviewComment(env.svc.db, actor, { target_type: 'role', target_id: another.id, field: 'instruction', body: 'Line one.\nLine two.\nLine three.\nLine four.\nLine five.' });
+      const writer = { kind: 'agent' as const, memberId, role: 'writer' };
+      const brief = createReviewComment(env.svc.db, actor, { target_type: 'role', target_id: role.id, field: 'instruction', body: 'Please check the sign-off list.' });
+      const long = createReviewComment(env.svc.db, actor, { target_type: 'role', target_id: role.id, field: 'instruction', body: 'Line one.\nLine two.\nLine three.\nLine four.\nLine five.' });
+      for (const c of [brief, long]) replyReviewComment(env.svc.db, writer, { id: c.id, body: 'Done.', status: 'answered' });
       await page.goto(env.base + '/inbox');
+      await expect(page.getByRole('region', { name: 'Replies to your comments' }).locator('.ui-section-count')).toHaveText('2');
       const first = page.locator('#' + brief.id), second = page.locator('#' + long.id);
       for (const item of [first, second]) {
+        await item.scrollIntoViewIfNeeded();
         await expect(item).toBeInViewport({ ratio: 0.98 });
         const left = await item.getByRole('button', { name: 'Reply', exact: true }).boundingBox();
         const right = await item.getByRole('button', { name: 'Resolve', exact: true }).boundingBox();
@@ -130,13 +124,20 @@ test('Inbox preserves legacy review links and owner decisions across separate Re
       await expect(first).toHaveCount(0);
     });
 
+    // A resolved thread is kept on Resolved threads, and its permalink still opens it in Inbox.
+    await page.getByRole('link', { name: 'Resolved threads', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Resolved threads', exact: true, level: 1 })).toBeVisible();
+    await expect(page.locator('.review-card')).toHaveCount(3);
     await page.goto(`${env.base}/inbox#${review.id}`);
+    await expect(page.getByRole('heading', { name: 'Linked thread' })).toBeVisible();
     await expect(card.getByText('resolved', { exact: true })).toBeVisible();
     await card.getByRole('button', { name: 'Reopen' }).click();
+    // Reopened, the thread waits on agents again: its section opens for the permalink.
+    await expect(waiting.locator('.ui-section-count')).toHaveText('1');
+    await expect(card).toHaveCount(1);
+    await expect(page.getByRole('heading', { name: 'Linked thread' })).toHaveCount(0);
     await expect(card.getByText('open', { exact: true })).toBeVisible();
-    await reviewsTab.click();
-    await expect(page).toHaveURL(/\/inbox$/);
-    const targets = await page.locator('.approvals-tabs a, .approvals-filters a, .approvals .review-card button').evaluateAll((nodes) =>
+    const targets = await page.locator('.inbox .review-card button, .inbox-summary').evaluateAll((nodes) =>
       nodes.map((el) => el.getBoundingClientRect().height));
     expect(targets.every((height) => height >= 44)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
@@ -146,7 +147,7 @@ test('Inbox preserves legacy review links and owner decisions across separate Re
     const writer = { kind: 'agent' as const, memberId, role: 'writer' };
     updateRules(env.svc.db, writer, { id: named.id, rev: named.rev, text: 'Verify the launch checklist.' });
     const summary = 'Atlas checklist updated to version 2';
-    for (const path of ['/inbox?tab=changes', '/log']) {
+    for (const path of ['/inbox', '/log']) {
       await page.goto(env.base + path);
       const link = page.getByRole('link', { name: summary, exact: true });
       await expect(link).toHaveAttribute('href', `/read/rules/${named.id}`);
@@ -154,6 +155,9 @@ test('Inbox preserves legacy review links and owner decisions across separate Re
       await expect(page.getByRole('heading', { name: 'Atlas checklist', exact: true })).toBeVisible();
       await expect(page.locator('.md').getByText('Verify the launch checklist.', { exact: true })).toBeVisible();
     }
+    await page.goto(env.base + '/inbox');
+    await expect(page.getByRole('region', { name: 'Changes to rules and instructions' }).getByRole('link', { name: 'See what changed' }))
+      .toHaveAttribute('href', `/history/rules/${named.id}`);
 
     await test.step('item history starts newest and the next page contains only older events', async () => {
       const task = await browser.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Event paging fixture' } });

@@ -81,7 +81,7 @@ export function OverviewScreen() {
         ) : (
           <ul class="overview-rows">
             {data.attention.reviews > 0 && <li><a href="/inbox"><span>Pending reviews</span><strong>{data.attention.reviews}</strong></a></li>}
-            {data.attention.changes > 0 && <li><a href="/inbox?tab=changes"><span>Unreviewed changes</span><strong>{data.attention.changes}</strong></a></li>}
+            {data.attention.changes > 0 && <li><a href="/inbox#changes"><span>Unreviewed changes</span><strong>{data.attention.changes}</strong></a></li>}
           </ul>
         )}
       </Card>

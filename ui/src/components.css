@@ -17,8 +17,10 @@
   margin: 0 0 var(--sp-3);
   min-width: 0;
 }
-.ui-section-head h2 {
+.ui-section-head h2,
+.ui-section-head h3 {
   margin: 0;
+  font: var(--type-section);
   min-width: 0;
   overflow-wrap: anywhere;
 }

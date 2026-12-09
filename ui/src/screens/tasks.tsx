@@ -5,7 +5,8 @@ import './task-detail.css';
 import './task-list.css';
 import { FileLinks, type FileLink } from '../file-links.tsx';
 import { Markdown } from '../markdown.ts';
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { inboxChanged } from '../inbox-events.ts';
 import { api, enc, post } from '../api.ts';
 import { navigate, replaceUrl } from '../router.ts';
 import { DependencyGraph, KanbanView } from './task-views.tsx';
@@ -349,6 +350,8 @@ interface TaskFull extends TaskSummary {
   comments: TaskComment[];
   comments_total: number;
   comments_cursor: string | null;
+  /** Why the task is in Inbox "Needs you", or null (#446). */
+  needs_you?: 'task_for_you' | 'reply' | null;
 }
 
 interface TaskComment {
@@ -719,12 +722,27 @@ function TaskDetails({ task: t, agents, projectName, tab }: { task: TaskFull; ag
 function TaskComments({ task, onChange }: { task: TaskFull; onChange: () => void }) {
   const [comment, setComment] = useState('');
   const act = useAction();
+  const read = useAction();
   const older = useAction();
   const [earlier, setEarlier] = useState<TaskComment[]>([]);
   const [cursor, setCursor] = useState<string | null>(task.comments_cursor);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  // Inbox rows open `#conversation`: the page scrolls to the comments and focuses the composer (spec 3.2, 3.6).
+  useEffect(() => {
+    if (location.hash !== '#conversation') return;
+    document.getElementById('conversation')?.scrollIntoView({ block: 'start' });
+    composer.current?.focus({ preventScroll: true });
+  }, []);
+  // Read up to the newest comment shown: one that arrives while the page is open stays unread (#446).
+  const markRead = () =>
+    read.run(async () => {
+      await post(`/tasks/${enc(task.id)}/read`, { up_to: task.comments.at(-1)?.id ?? null });
+      inboxChanged();
+      onChange();
+    });
   return (
-    <>
-      <h2>Comments</h2>
+    <section id="conversation" class="task-conversation" aria-labelledby="task-conversation-title">
+      <h2 id="task-conversation-title">Comments</h2>
       {task.comments.length === 0 && <Empty>No comments yet.</Empty>}
       {cursor && (
         <Button
@@ -762,19 +780,28 @@ function TaskComments({ task, onChange }: { task: TaskFull; onChange: () => void
           void act.run(() => post(`/tasks/${enc(task.id)}/comment`, { body: comment })).then((r) => {
             if (r) {
               setComment('');
+              inboxChanged();
               onChange();
             }
           });
         }}
       >
         <Field label="Add a comment">
-          <textarea value={comment} rows={3} onInput={(e) => setComment((e.target as HTMLTextAreaElement).value)} />
+          <textarea ref={composer} value={comment} rows={3} onInput={(e) => setComment((e.target as HTMLTextAreaElement).value)} />
         </Field>
         {act.error && <Alert>{act.error}</Alert>}
-        <Button type="submit" busy={act.busy} disabled={!comment.trim()}>
-          Comment
-        </Button>
+        {read.error && <Alert>{read.error}</Alert>}
+        <div class="row wrap task-composer-actions">
+          <Button type="submit" busy={act.busy} disabled={!comment.trim()}>
+            Comment
+          </Button>
+          {task.needs_you && (
+            <Button busy={read.busy} onClick={() => void markRead()}>
+              Mark as read
+            </Button>
+          )}
+        </div>
       </form>
-    </>
+    </section>
   );
 }

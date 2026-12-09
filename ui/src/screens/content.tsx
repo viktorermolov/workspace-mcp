@@ -2,7 +2,6 @@ import { BrowsePage } from './browse.tsx';
 import { worksWith } from '../works-with.ts';
 import { FileLinks, type FileLink } from '../file-links.tsx';
 import { Markdown } from '../markdown.ts';
-import { groupChanges } from '../changes.ts';
 import { useEffect, useState } from 'preact/hooks';
 import { api, enc, post, searchAll } from '../api.ts';
 import { navigate } from '../router.ts';
@@ -1062,32 +1061,7 @@ export function HistoryScreen({ type, id }: { type: VType; id?: string }) {
   );
 }
 
-// ---------------------------------------------------------------- changes since the last visit
-
-interface ChangeItem {
-  id: number;
-  at: string;
-  by: string;
-  claimed_role?: string | null;
-  owner_role?: string | null;
-  whose?: string | null;
-  action: string;
-  entity_type: string;
-  entity_id: string | null;
-  summary: string;
-  critical: boolean;
-  versioned: { type: VType; id: string | null; version: number } | null;
-  diff: { from: number; to: number; added: number; removed: number; lines: DiffLine[]; truncated: boolean } | null;
-}
-interface Feed {
-  history_pruned_through?: number;
-  last_review_event_id: number;
-  latest_event_id: number;
-  review_up_to: number;
-  has_more: boolean;
-  items: ChangeItem[];
-}
-
+/** The page of a workspace item, for links in the Inbox and the log. */
 export function entityHref(type: string, id: string | null): string | null {
   if (!id) return type === 'rules' ? '/rules' : null;
   switch (type) {
@@ -1112,157 +1086,6 @@ export function entityHref(type: string, id: string | null): string | null {
     default:
       return null;
   }
-}
-
-export function useChangesFeed() {
-  return useData(() => api<Feed>('/changes'));
-}
-
-export function ChangesFeedPanel({
-  feed, onReviewed,
-}: {
-  feed: ReturnType<typeof useChangesFeed>;
-  onReviewed?: () => void;
-}) {
-  const act = useAction();
-  const f = feed.data;
-  const markReviewed = () =>
-    act.run(async () => {
-      await post('/changes/reviewed', { up_to: f!.review_up_to });
-      await feed.reload();
-      onReviewed?.();
-    });
-  const undo = (c: ChangeItem) => {
-    if (!c.versioned || !c.diff) return;
-    const target = c.diff.from;
-    if (!confirm(target === 0 ? 'This was the first version; restoring is not possible. Archive the item instead.' : `Restore version ${target}? A new version is added; history stays.`)) return;
-    if (target === 0) return;
-    void act.run(async () => {
-      const ent = await api<{ rev: number }>(`/entity/${c.versioned!.type}${c.versioned!.id ? `/${enc(c.versioned!.id)}` : ''}`);
-      await post('/rollback', { type: c.versioned!.type, id: c.versioned!.id ?? undefined, to_version: target, rev: ent.rev });
-      await feed.reload();
-      onReviewed?.();
-    });
-  };
-  const critical = f?.items.filter((i) => i.critical) ?? [];
-  const other = f?.items.filter((i) => !i.critical) ?? [];
-  const Item = ({ c }: { c: ChangeItem }) => {
-    const href = entityHref(c.entity_type, c.entity_id);
-    return (
-      <li id={`change-${c.id}`} class={`change ${c.critical ? 'critical' : ''}`}>
-        <div class="change-head">
-          <span>{href ? <a href={href}>{c.summary}</a> : c.summary}</span>
-          <span class="small muted">
-            {c.by}
-            {c.whose ? ` · ${c.whose}` : ''} · <Time at={c.at} />
-          </span>
-        </div>
-        {c.diff && (
-          <>
-            <Diff lines={c.diff.lines} truncated={c.diff.truncated} />
-            <div class="row">
-              {c.diff.from > 0 && (
-                <Button kind="default" onClick={() => undo(c)} busy={act.busy}>
-                  Roll back to v{c.diff.from}
-                </Button>
-              )}
-              {c.versioned && (
-                <a class="btn btn-quiet" href={histHref(c.versioned.type, c.versioned.id ?? undefined)}>
-                  History
-                </a>
-              )}
-            </div>
-          </>
-        )}
-      </li>
-    );
-  };
-  return (
-    <div class="changes-panel">
-      <div class="row wrap">
-        <p class="muted">What agents changed since you last marked changes as reviewed. Edits to working rules and role instructions come first.</p>
-        {f && f.items.length > 0 && (
-          <Button kind="primary" onClick={markReviewed} busy={act.busy}>
-            {f.has_more ? 'Mark these reviewed' : 'Mark all reviewed'}
-          </Button>
-        )}
-      </div>
-      {act.error && <Alert>{act.error}</Alert>}
-      {feed.error && (
-        <div class="stack">
-          <Alert kind="error">{feed.error}</Alert>
-          <div><Button busy={feed.loading} onClick={feed.reload}>Try again</Button></div>
-        </div>
-      )}
-      {!feed.error && feed.loading && !f && <p class="muted" role="status">Loading changes…</p>}
-      {!feed.error && <>
-        {f?.history_pruned_through && <Alert kind="info">Some earlier log entries were archived by the server operator. This page lists the retained changes.</Alert>}
-        {f && !f.items.length && <Empty>Nothing new since your last review.</Empty>}
-        {critical.length > 0 && (
-          <>
-            <h2>Rules and role instructions</h2>
-            <ul class="changes">
-              {critical.map((c) => (
-                <Item key={c.id} c={c} />
-              ))}
-            </ul>
-          </>
-        )}
-        {other.length > 0 && (
-          <>
-            <h2>Everything else</h2>
-            <ul class="changes">
-              {groupChanges(other).map((g) =>
-                g.length === 1 ? (
-                  <Item key={g[0]!.id} c={g[0]!} />
-                ) : (
-                  <li key={g[0]!.id} class="change">
-                    <div class="change-head">
-                      <span class="small muted">{g.length} changes to one item</span>
-                    </div>
-                    <ul class="change-events">
-                      {g.map((c) => {
-                        const href = entityHref(c.entity_type, c.entity_id);
-                        return (
-                          <li key={c.id} id={`change-${c.id}`}>
-                            <div class="change-head">
-                              <span>{href ? <a href={href}>{c.summary}</a> : c.summary}</span>
-                              <span class="small muted">
-                                {c.by}
-                                {c.whose ? ` · ${c.whose}` : ''} · <Time at={c.at} />
-                              </span>
-                            </div>
-                            {c.diff && (
-                              <>
-                                <Diff lines={c.diff.lines} truncated={c.diff.truncated} />
-                                <div class="row">
-                                  {c.diff.from > 0 && (
-                                    <Button kind="default" onClick={() => undo(c)} busy={act.busy}>
-                                      Roll back to v{c.diff.from}
-                                    </Button>
-                                  )}
-                                  {c.versioned && (
-                                    <a class="btn btn-quiet" href={histHref(c.versioned.type, c.versioned.id ?? undefined)}>
-                                      History
-                                    </a>
-                                  )}
-                                </div>
-                              </>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </li>
-                ),
-              )}
-            </ul>
-          </>
-        )}
-        {f?.has_more && <p class="muted small">These are the oldest unreviewed changes. Mark them reviewed to see the next ones, or open the log.</p>}
-      </>}
-    </div>
-  );
 }
 
 export function Notice({ children }: { children: preact.ComponentChildren }) {
