@@ -156,7 +156,10 @@ test.describe('visual tokens and shared components (#447)', () => {
     await page.getByRole('group', { name: 'Task view' }).getByRole('button', { name: 'Kanban', exact: true }).click();
     for (const [, status, word] of STATUSES) {
       await expect(page.locator(`.task-board-lane[data-status="${status}"]`)).toHaveAttribute('aria-label', word);
-      await expect(page.locator(`.task-board-switch button[aria-controls="task-lane-${status}"] span`).first()).toHaveText(word);
+      const switchWord = page.locator(`.task-board-switch button[aria-controls="task-lane-${status}"] span`).first();
+      await expect(switchWord).toHaveText(word);
+      // innerText applies CSS text-transform, so this checks the word as displayed.
+      expect(await switchWord.evaluate((el) => (el as HTMLElement).innerText.trim())).toBe(word);
     }
     await page.goto(`${server.base}/tasks/${ids.waiting}`);
     await expect(page.getByText(/^Waits for:/)).toContainText('Check the sample export (Blocked)');

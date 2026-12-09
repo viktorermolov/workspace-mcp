@@ -12,7 +12,7 @@
   .task-board-switch .btn {
     min-width: 0; padding: .25rem; gap: .25rem; font-size: .8rem; line-height: 1.2; white-space: normal;
   }
-  .task-board-switch .btn span:first-child { text-transform: capitalize; overflow-wrap: anywhere; }
+  .task-board-switch .btn span:first-child { overflow-wrap: anywhere; }
   .task-board-switch-count { font-weight: 700; font-variant-numeric: tabular-nums; }
   .task-board-lane:not(.is-active) { display: none; }
 }
