@@ -106,9 +106,12 @@ function scopeSql(scope: RequestScope): { sql: string; vals: unknown[] } {
   if ('project' in scope) return { sql: ' AND t.project_id = ?', vals: [scope.project] };
   if ('asked_by' in scope) return { sql: ' AND t.creator_agent = ?', vals: [scope.asked_by] };
   if ('asked_of' in scope) {
-    // Asked of an agent: addressed to it, or to a role it takes when the request names no agent.
+    // Asked of an agent: addressed to it, or to a role it takes when the request names no agent. An archived
+    // agent keeps its role rows but stops taking roles, so only requests addressed to it by name stay.
     return {
-      sql: ' AND (t.agent_id = ? OR (t.agent_id IS NULL AND t.role_id IN (SELECT role_id FROM agent_role WHERE agent_id = ?)))',
+      sql:
+        ' AND (t.agent_id = ? OR (t.agent_id IS NULL AND t.role_id IN (SELECT ar.role_id FROM agent_role ar' +
+        ' JOIN agent a ON a.id = ar.agent_id WHERE ar.agent_id = ? AND a.archived_at IS NULL)))',
       vals: [scope.asked_of, scope.asked_of],
     };
   }

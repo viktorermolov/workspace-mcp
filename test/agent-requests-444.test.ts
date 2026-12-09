@@ -147,3 +147,54 @@ describe('requests between agents on the owner pages (#444)', () => {
     assert.equal((await owner.json<{ requests: List }>(`/api/owner/entity/project/${projectId}`)).requests.total, 0);
   });
 });
+
+// Example data only: made-up agents on example platforms.
+describe('archived agents and the list cap (#444)', () => {
+  let env: TestEnv;
+  let owner: Browser;
+  let grok: Client;
+  const ada = { claimed_role: 'lead', agent: 'ada' };
+  const agentPage = (slug: string) => owner.json<{ requests: { asked_by: List; asked_of: List } }>(`/api/owner/agents/${slug}`);
+
+  before(async () => {
+    env = await startService();
+    owner = (await registerOwner(env)).browser;
+    for (const [name, slug] of [['Lead', 'lead'], ['Builder', 'builder']]) {
+      await owner.json('/api/owner/roles', { json: { name, slug } });
+    }
+    grok = (await connectAgent(env, owner, 'Grok')).client;
+    await connectAgent(env, owner, 'Home server');
+    const list = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
+    const id = (n: string) => list.connections.find((c) => c.name === n)!.client_id;
+    await owner.json(`/api/owner/connections/${encodeURIComponent(id('Grok'))}/roles`, { json: { roles: ['lead'], confirm: true } });
+    await owner.json(`/api/owner/connections/${encodeURIComponent(id('Home server'))}/roles`, { json: { roles: ['builder'], confirm: true } });
+    await owner.json('/api/owner/agents', { json: { name: 'Ada', platform: id('Grok'), roles: ['lead'] } });
+    await owner.json('/api/owner/agents', { json: { name: 'Hal', platform: id('Home server'), roles: ['builder'] } });
+  });
+  after(() => env.close());
+
+  it('drops role-addressed requests from an archived agent\'s page and keeps those addressed to it by name', async () => {
+    await call(grok, 'save_task', { title: 'Any builder: fix the cache', role: 'builder', for_agent: '*', ...ada });
+    await call(grok, 'save_task', { title: 'Build the parser', role: 'builder', for_agent: 'hal', ...ada });
+    assert.deepEqual((await agentPage('hal')).requests.asked_of.items.map((r) => r.title), ['Any builder: fix the cache', 'Build the parser']);
+
+    await owner.json('/api/owner/agents/hal/archive', { json: {} });
+    const askedOf = (await agentPage('hal')).requests.asked_of;
+    assert.deepEqual(askedOf.items.map((r) => r.title), ['Build the parser'], 'an archived agent stops taking roles');
+    assert.equal(askedOf.total, 1);
+    const roleOnly = (await owner.json<{ requests: List }>('/api/owner/team')).requests.items.filter((r) => r.title === 'Any builder: fix the cache');
+    assert.equal(roleOnly.length, 1, 'the role-addressed request is still open on the Team page');
+  });
+
+  it('shows at most 10 open requests with the exact total', async () => {
+    const existing = (await owner.json<{ requests: List }>('/api/owner/team')).requests.total;
+    for (let i = existing; i < 11; i++) await call(grok, 'save_task', { title: `Ask ${i}`, role: 'builder', for_agent: '*', ...ada });
+    const { requests } = await owner.json<{ requests: List }>('/api/owner/team');
+    assert.equal(requests.total, 11);
+    assert.equal(requests.items.length, 10);
+    assert.equal((await owner.json<{ agent_requests: { open: number } }>('/api/owner/overview')).agent_requests.open, 11);
+    const askedBy = (await agentPage('ada')).requests.asked_by;
+    assert.equal(askedBy.total, 11);
+    assert.equal(askedBy.items.length, 10);
+  });
+});
