@@ -207,22 +207,11 @@ Expected: both services running again and the public health check answering.
 
 ## Updating
 
-```sh
-cd ~/workspace-mcp
-docker tag workspace-mcp:local workspace-mcp:previous
-git fetch --tags origin
-git checkout master && git pull --ff-only      # or: git checkout vX.Y.Z
-docker compose build workspace
-docker compose up -d --force-recreate workspace
-docker compose logs --tail 30 workspace
-curl -s http://127.0.0.1:8080/healthz; echo
-```
+Update a production install only to a published release. A commit on `master` that is not its own release has not been through the release workflow's full CI on that commit, image smoke test, upgrade test from the previous release and signing. To put such a commit into production, cut a release first ([AGENTS.md](../AGENTS.md#releases)) and install that release; do not build `master` instead.
 
-Expected: a `listening` line in the log and the new version in the health check. If the release changes the database, the log first shows `backup before migration` with the name of the backup.
+### With a published image
 
-After upgrading to 0.2.0 (or later, the first time role checks are present): open **Settings → Platforms**, review each connection's suggested role list and confirm it; then, under **Settings → Agent access**, tick the orchestrator roles and switch role checks to **Block** when you are ready. Role checks stay in warning mode until you do. After enforcement is on, a newly approved connection cannot write until you confirm its role list. See the 0.2.0 notes in [CHANGELOG.md](../CHANGELOG.md) and [security.md](security.md).
-
-With a published image (`WORKSPACE_IMAGE` set in `.env`), read the release notes first, check the new version's signature as in [Step 5](#step-5-build-and-start-the-service), then:
+This is the usual way (`WORKSPACE_IMAGE` set in `.env`). Read the release notes first and check the new version's signature as in [Step 5](#step-5-build-and-start-the-service). The git tag `vX.Y.Z` exists only once the release's draft GitHub Release is published; to check a release before that, set `SHA` to the release commit (the draft Release's target) instead of reading it from the tag. Then:
 
 ```sh
 cd ~/workspace-mcp
@@ -233,6 +222,27 @@ docker compose up -d --force-recreate workspace
 docker compose logs --tail 30 workspace
 curl -s http://127.0.0.1:8080/healthz; echo
 ```
+
+Expected: a `listening` line in the log and the new version in the health check. If the release changes the database, the log first shows `backup before migration` with the name of the backup.
+
+### From source
+
+Only for an install that builds its own image (no `WORKSPACE_IMAGE` in `.env`). Check out a release tag, not `master`:
+
+```sh
+cd ~/workspace-mcp
+docker tag workspace-mcp:local workspace-mcp:previous
+git fetch --tags origin
+git checkout vX.Y.Z
+docker compose build workspace
+docker compose up -d --force-recreate workspace
+docker compose logs --tail 30 workspace
+curl -s http://127.0.0.1:8080/healthz; echo
+```
+
+Expected: a `listening` line in the log and the new version in the health check. If the release changes the database, the log first shows `backup before migration` with the name of the backup.
+
+After upgrading to 0.2.0 (or later, the first time role checks are present): open **Settings → Platforms**, review each connection's suggested role list and confirm it; then, under **Settings → Agent access**, tick the orchestrator roles and switch role checks to **Block** when you are ready. Role checks stay in warning mode until you do. After enforcement is on, a newly approved connection cannot write until you confirm its role list. See the 0.2.0 notes in [CHANGELOG.md](../CHANGELOG.md) and [security.md](security.md).
 
 ## Rolling back
 
