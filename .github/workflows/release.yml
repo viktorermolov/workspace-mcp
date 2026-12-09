@@ -417,9 +417,10 @@ jobs:
           set -euo pipefail
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
           # The draft names the commit it was built from. That commit, not the current master tip, is released.
-          read -r IS_DRAFT TARGET < <(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-            --jq ".[] | select(.tag_name == \"${TAG}\") | \"\(.draft) \(.target_commitish)\"" | head -n 1)
-          [ "$IS_DRAFT" = "true" ] || { echo "::error::no draft Release ${TAG}"; exit 1; }
+          DRAFT="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"${TAG}\") | \"\(.draft) \(.target_commitish)\"" | sed -n 1p)"
+          read -r IS_DRAFT TARGET <<<"$DRAFT" || true
+          [ "${IS_DRAFT:-}" = "true" ] || { echo "::error::no draft Release ${TAG}"; exit 1; }
           [[ "$TARGET" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the draft ${TAG} has no commit SHA target: ${TARGET}"; exit 1; }
           git merge-base --is-ancestor "$TARGET" refs/remotes/origin/master \
             || { echo "::error::${TARGET} is not a commit on master."; exit 1; }

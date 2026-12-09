@@ -211,7 +211,7 @@ Update a production install only to a published release. A commit on `master` th
 
 ### With a published image
 
-This is the usual way (`WORKSPACE_IMAGE` set in `.env`). Read the release notes first and check the new version's signature as in [Step 5](#step-5-build-and-start-the-service). The git tag `vX.Y.Z` exists only once the release's draft GitHub Release is published; to check a release before that, set `SHA` to the release commit (the draft Release's target) instead of reading it from the tag. Then:
+This is the usual way (`WORKSPACE_IMAGE` set in `.env`). Read the release notes first and check the new version's signature as in [Step 5](#step-5-build-and-start-the-service). The release workflow creates the git tag `vX.Y.Z` on the release commit together with the GitHub Release; if the tag is not there yet, set `SHA` to the release commit (the Release's target) instead of reading it from the tag. Then:
 
 ```sh
 cd ~/workspace-mcp
