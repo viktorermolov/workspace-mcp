@@ -1,5 +1,5 @@
 import { all, get, type DB } from '../db/db.ts';
-import { requireAgent } from '../domain/agents.ts';
+import { recordedSlugs, requireAgent } from '../domain/agents.ts';
 import { requireProject } from '../domain/entities.ts';
 import { openAgentRequests } from './agent-requests.ts';
 
@@ -10,12 +10,14 @@ const TAKEN = 't.claimed_agent = ? AND (t.agent_id IS NULL OR t.agent_id <> ?)';
 const PROJECT_DOC = "member_id = ? AND scope_type = 'project' AND scope_id = ? AND archived_at IS NULL";
 
 export function agentPreviewCounts(db: DB, memberId: string, id: string, slug: string) {
+  const slugs = recordedSlugs(db, { id, slug });
   return {
     // Open requests between agents this agent asked, and those asked of it (spec 3.8, #444).
     requests: { asked_by: openAgentRequests(db, memberId, { asked_by: slug }), asked_of: openAgentRequests(db, memberId, { asked_of: id }) },
     tasks_for_agent_total: get<{ n: number }>(db, `SELECT count(*) AS n FROM task t WHERE t.member_id = ? AND ${OPEN} AND ${ASSIGNED}`, memberId, id)!.n,
     tasks_claimed_total: get<{ n: number }>(db, `SELECT count(*) AS n FROM task t WHERE t.member_id = ? AND ${OPEN} AND ${TAKEN}`, memberId, slug, id)!.n,
-    recent_total: get<{ n: number }>(db, 'SELECT count(*) AS n FROM event WHERE member_id = ? AND agent = ?', memberId, slug)!.n,
+    // The log keeps an agent's former short names (#457).
+    recent_total: get<{ n: number }>(db, `SELECT count(*) AS n FROM event WHERE member_id = ? AND agent IN (${slugs.map(() => '?').join(',')})`, memberId, ...slugs)!.n,
   };
 }
 
@@ -48,7 +50,8 @@ export function agentTaskPage(db: DB, memberId: string, ref: string, taken: bool
 export function agentActivityPage(db: DB, memberId: string, ref: string, offset: number) {
   const a = requireAgent(db, memberId, ref);
   return { name: a.name, ...chunk(all<{ id: number; at: string; claimed_role: string | null; entity_type: string; entity_id: string | null; action: string; summary: string }>(db,
-    'SELECT id, at, claimed_role, entity_type, entity_id, action, summary FROM event WHERE member_id = ? AND agent = ? ORDER BY id DESC LIMIT ? OFFSET ?', memberId, a.slug, PAGE_SIZE + 1, offset), offset) };
+    `SELECT id, at, claimed_role, entity_type, entity_id, action, summary FROM event WHERE member_id = ? AND agent IN (${recordedSlugs(db, a).map(() => '?').join(',')}) ORDER BY id DESC LIMIT ? OFFSET ?`,
+    memberId, ...recordedSlugs(db, a), PAGE_SIZE + 1, offset), offset) };
 }
 
 /** Open statuses in the order the project page groups them: Blocked, In review, In progress, Open (spec 3.4). */

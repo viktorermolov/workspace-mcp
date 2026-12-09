@@ -4,6 +4,7 @@ import {
   checkLen,
   checkRev,
   currentBody,
+  currentSlug,
   currentVersionNumber,
   DomainError,
   idempotent,
@@ -747,7 +748,7 @@ export function actorFromRef(db: DB, memberId: string, ref: string | null): Stag
       db,
       'SELECT a.name, c.name AS platform FROM agent a LEFT JOIN connection c ON c.client_id = a.client_id WHERE a.member_id = ? AND a.slug = ?',
       memberId,
-      ref.slice('agent:'.length),
+      currentSlug(db, memberId, ref.slice('agent:'.length)),
     );
     return stageSetter(ref, a?.name ?? null, a?.platform ?? null);
   }

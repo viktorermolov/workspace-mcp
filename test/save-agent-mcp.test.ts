@@ -184,7 +184,7 @@ describe('save_agent over MCP for the coordinator', () => {
     assert.equal(other.slug, 'keytwo');
   });
 
-  it('updates name and platform, assigns and removes roles with a full list, and refuses a stale rev or a slug change', async () => {
+  it('updates name and platform, assigns and removes roles with a full list, and refuses a stale rev or a malformed slug', async () => {
     const subject = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Mira', platform: grokId, roles: ['developer'] } });
     const stale = rowOf(env.svc.db, 'mira');
     await assert.rejects(
@@ -193,8 +193,8 @@ describe('save_agent over MCP for the coordinator', () => {
     );
     assert.deepEqual(rowOf(env.svc.db, 'mira'), stale);
     await assert.rejects(
-      call(grok, 'save_agent', asCoord({ id: subject.id, rev: subject.rev, slug: 'mira-2' })),
-      (e) => err(e).error === 'invalid' && /slug cannot be changed/.test(err(e).message),
+      call(grok, 'save_agent', asCoord({ id: subject.id, rev: subject.rev, slug: 'Mira 2' })),
+      (e) => err(e).error === 'invalid' && /slug must be lowercase/.test(err(e).message),
     );
     assert.deepEqual(rowOf(env.svc.db, 'mira'), stale);
     const named = await call<AgentView>(grok, 'save_agent', asCoord({ id: subject.id, rev: subject.rev, name: 'Mira L.', platform: otherId, roles: ['developer', 'intern'] }));

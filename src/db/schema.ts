@@ -1149,4 +1149,21 @@ WHERE NOT EXISTS (
 );
 `,
   },
+  // #457: while role checks are in warn mode an agent's short name can change. The log and the versions are
+  // append-only and keep the old short name, so the agent keeps it as an alias: it still finds that history,
+  // it is not given to another agent, and it still names the agent in a call.
+  {
+    id: 39,
+    name: 'agent-slug-alias',
+    sql: `
+CREATE TABLE agent_slug_alias (
+  member_id TEXT NOT NULL REFERENCES member(id),
+  slug TEXT NOT NULL,
+  agent_id TEXT NOT NULL REFERENCES agent(id) ON DELETE CASCADE,
+  renamed_at TEXT NOT NULL,
+  PRIMARY KEY (member_id, slug)
+) WITHOUT ROWID;
+CREATE INDEX agent_slug_alias_agent ON agent_slug_alias (agent_id);
+`,
+  },
 ];

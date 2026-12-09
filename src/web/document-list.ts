@@ -1,4 +1,5 @@
 import { all, get, type DB } from '../db/db.ts';
+import { currentSlug } from '../domain/core.ts';
 import {
   actorFromRef,
   documentSyncCutoff,
@@ -34,7 +35,7 @@ export function versionAuthor(db: DB, memberId: string, versionRowId: number | n
         db,
         'SELECT a.name, c.name AS platform FROM agent a LEFT JOIN connection c ON c.client_id = a.client_id WHERE a.member_id = ? AND a.slug = ?',
         memberId,
-        v.agent,
+        currentSlug(db, memberId, v.agent),
       )
     : undefined;
   return { kind: 'agent', agent: v.agent, name: a?.name ?? null, platform: a?.platform ?? v.connection_name };

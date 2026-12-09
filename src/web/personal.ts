@@ -1,5 +1,6 @@
 import { all, get, type DB } from '../db/db.ts';
 import { listAgents } from '../domain/agents.ts';
+import { currentSlugSql } from '../domain/core.ts';
 import { taskSummaries, type TaskRow } from '../domain/tasks.ts';
 import { OWNER_ONLY_ACTIONS } from '../domain/views.ts';
 
@@ -112,7 +113,7 @@ export function personalView(db: DB, memberId: string) {
   // (a task marked read, a document confirmed unchanged) change nothing and are left out.
   const activity = ids.length ? all<{ id: number; at: string; actor_kind: PersonalWho['kind']; agent: string | null; agent_name: string | null; connection_name: string | null; entity_type: string; entity_id: string | null; action: string; summary: string }>(db, `
     SELECT e.id, e.at, e.actor_kind, e.agent, a.name AS agent_name, e.connection_name, e.entity_type, e.entity_id, e.action, e.summary
-    FROM event e LEFT JOIN agent a ON a.member_id = e.member_id AND a.slug = e.agent
+    FROM event e LEFT JOIN agent a ON a.member_id = e.member_id AND a.slug = ${currentSlugSql('e.member_id', 'e.agent')}
     WHERE e.member_id = ? AND e.action NOT IN (${OWNER_ONLY_ACTIONS.map(() => '?').join(',')}) AND (
       (e.entity_type = 'project' AND e.entity_id ${inProjects})
       OR (e.entity_type = 'task' AND e.entity_id IN (SELECT t.id FROM task t WHERE t.member_id = e.member_id AND t.project_id ${inProjects}))

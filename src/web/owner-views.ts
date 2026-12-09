@@ -1,7 +1,7 @@
 import { auditEntryCanRollback } from '../domain/audit-rollback.ts';
 import { all, get, type DB } from '../db/db.ts';
 import { editedWhoseLabel } from '../domain/access.ts';
-import { agentListActivity } from '../domain/agents.ts';
+import { agentListActivity, findAgent, recordedSlugs } from '../domain/agents.ts';
 import { actorLabel, DomainError, parseEvent, type VersionedType } from '../domain/core.ts';
 import { listRoles, roleLinks, type RoleRow } from '../domain/entities.ts';
 import { taskSummaries, type TaskRow } from '../domain/tasks.ts';
@@ -469,7 +469,7 @@ const AUDIT_FIELDS: Record<string, readonly string[]> = {
   'connection.renamed': ['name'],
   'connection.settings_updated': ['name', 'sole_agent'],
   'agent.created': ['name', 'platform', 'state'],
-  'agent.updated': ['name', 'platform', 'state'],
+  'agent.updated': ['slug', 'name', 'platform', 'state'],
   'agent.archived': ['name', 'platform', 'state'],
   'agent.restored': ['name', 'platform', 'state'],
   'connection.sole_agent_updated': ['sole_agent'],
@@ -527,7 +527,14 @@ export function ownerAuditPage(db: DB, memberId: string, before: number, limit: 
   if (filter.actor_kind) (clauses.push('actor_kind = ?'), args.push(filter.actor_kind));
   if (filter.who === 'me') clauses.push("actor_kind = 'owner'");
   else if (filter.who === 'system') clauses.push("actor_kind = 'system'");
-  else if (filter.who?.startsWith('agent:')) (clauses.push("actor_kind = 'agent' AND agent = ?"), args.push(filter.who.slice(6)));
+  else if (filter.who?.startsWith('agent:')) {
+    // The log keeps an agent's former short names (#457): filter on all of them.
+    const ref = filter.who.slice(6);
+    const found = findAgent(db, memberId, ref);
+    const slugs = found ? recordedSlugs(db, found) : [ref];
+    clauses.push(`actor_kind = 'agent' AND agent IN (${slugs.map(() => '?').join(',')})`);
+    args.push(...slugs);
+  }
   else if (filter.who) throw new DomainError('invalid', 'who must be me, system or agent:<slug>');
   if (filter.what) {
     const types = AUDIT_WHAT[filter.what];
