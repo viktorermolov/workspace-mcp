@@ -112,4 +112,26 @@
   .task-page:not(.is-editing) > .task-facts { grid-column: 2; grid-row: 1; }
   .task-page:not(.is-editing) > .task-main { grid-column: 1; grid-row: 1; }
   .task-dependencies { grid-template-columns: 1fr 1fr; }
+  /* A request between agents: the banner sits over the left column; the facts span both rows. The second row
+     is flexible, so a tall facts card grows it, never the banner's row (#444). */
+  .task-page.has-request:not(.is-editing) { grid-template-rows: auto 1fr; }
+  .task-page.has-request:not(.is-editing) > .task-request { grid-column: 1; grid-row: 1; }
+  .task-page.has-request:not(.is-editing) > .task-main { grid-row: 2; }
+  .task-page.has-request:not(.is-editing) > .task-facts { grid-row: 1 / span 2; }
 }
+
+/* The request banner (spec 3.6, #444): who asked whom and who it waits on; colour backs the words, never replaces them. */
+.task-request {
+  margin: 0;
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--text);
+  font: var(--type-small);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.task-request-answered { border-left-color: var(--success); background: var(--success-soft); }
+.task-request-cancelled { border-left-color: var(--neutral); background: var(--surface-2); }

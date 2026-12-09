@@ -55,11 +55,11 @@ You confirm which roles a platform may act as, add its agents, and give each age
 
 Phone first, with light and dark themes that follow the system unless Settings › Appearance sets one, served by the same container with no CDN. On a phone the tab bar holds **Home**, **Inbox**, **Projects**, **Team** and **More**; on a computer the sidebar lists every destination:
 
-- **Home**: the first things waiting for you, open work counts, projects with stage, version and progress, agents active now and routines (failing and next runs).
+- **Home**: the first things waiting for you, open work counts, projects with stage, version and progress, agents active now with how many requests between agents are waiting, and routines (failing and next runs).
 - **Inbox**: everything waiting for you (tasks for you, replies, rule changes), blocked tasks, what agents still have to answer and other changes since your last visit; resolved threads are kept on their own page.
-- **Projects**: view and edit, version history, line-by-line comparison, rollback.
-- **Tasks**: one list grouped by status, with plain filters (status, project, assigned to, role, created by, archived) and the mirrored issues. A task is one page: its facts with the status changed in place, checklist, dependencies, result and its conversation.
-- **Team**: your agents grouped by the platform they run on, with what each is working on and its free slots, archived agents to restore, and your roles in their reporting line. Every role and every agent has a page of its own.
+- **Projects**: view and edit, version history, line-by-line comparison, rollback. A project's page lists its open requests between agents.
+- **Tasks**: one list grouped by status, with plain filters (status, project, assigned to, role, created by, archived) and the mirrored issues. A task is one page: its facts with the status changed in place, checklist, dependencies, result and its conversation; a task that one agent asked of another opens with a banner naming who asked whom and who it waits on.
+- **Team**: your agents grouped by the platform they run on, with what each is working on and its free slots, archived agents to restore, open requests between agents (longest waiting first, with who each waits on), and your roles in their reporting line. Every role and every agent has a page of its own; an agent's page lists the open requests it asked and those asked of it.
 - **Routines**, **Documents** (working rules, role instructions and documents) and **Activity** (the log).
 - **Settings**: platforms with their agents, role lists and connection diagnostics; agent access (orchestrator, task assignment, role checks); GitHub (a read-only token, repositories mapped to projects, sync status); webhooks with their delivery log; export, backups and import; passkeys; appearance.
 

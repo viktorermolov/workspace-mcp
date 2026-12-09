@@ -3,7 +3,8 @@ import { groupAgentDocuments, type AgentDocumentItem } from '../agent-documents.
 import { agentRoleLabel } from '../agent-role-label.ts';
 import { api, enc, post } from '../api.ts';
 import { Markdown } from '../markdown.ts';
-import { OverflowMenu } from '../components.tsx';
+import { OverflowMenu, RequestRows, Section } from '../components.tsx';
+import type { RequestList } from '../request-line.ts';
 import { Alert, Button, Empty, Loading, Page, StatusPill, TaskStatusPill, Time, useAction, useData } from '../ui.tsx';
 import { useLocation } from '../router.ts';
 import { BrowsePage } from './browse.tsx';
@@ -54,6 +55,8 @@ interface AgentOverview {
   tasks_claimed: AgentTask[];
   last_checkpoint: { id: string; done: string; stopped_at: string; next: string; created_at: string; role: string; project: string | null } | null;
   recent: AgentEvent[];
+  /** Open requests between agents this agent asked, and those asked of it (#444). */
+  requests: { asked_by: RequestList; asked_of: RequestList };
 }
 
 const ADDRESSED_EMPTY = (
@@ -234,6 +237,26 @@ function DocumentsSection({ documents }: { documents: AgentDocumentItem[] }) {
 
 /** One agent: where it runs, the roles it may take, its instructions and documents, its tasks, its last checkpoint and what it did last. */
 /** The question before archiving an agent (spec 3.8: "Archive agent" asks first). */
+/**
+ * Requests (spec 3.8, #444): the open requests between agents this agent asked, and those asked of it (addressed
+ * to it, or to a role it takes when no agent is named).
+ */
+function RequestsSection({ requests }: { requests: AgentOverview['requests'] }) {
+  const part = (title: string, list: RequestList, none: string) => (
+    <div class="agent-requests-part">
+      <h3>{title} <span class="ui-section-count">{list.total}</span></h3>
+      {list.items.length ? <RequestRows label={title} requests={list.items} /> : <p class="muted small">{none}</p>}
+      {list.total > list.items.length && <p class="muted small">Showing {list.items.length} of {list.total} open requests.</p>}
+    </div>
+  );
+  return (
+    <Section id="requests" title="Requests" class="agent-requests">
+      {part('Asked by this agent', requests.asked_by, 'This agent has no open request to other agents.')}
+      {part('Asked of this agent', requests.asked_of, 'No open request from another agent is waiting for this agent.')}
+    </Section>
+  );
+}
+
 export function archiveAgentQuestion(name: string): string {
   return `Archive ${name}? It stops taking roles and tasks until you restore it. Its tasks and history stay.`;
 }
@@ -319,6 +342,7 @@ export function AgentScreen({ id }: { id: string }) {
                 )}{' '}
                 <span class="muted">· @{a.slug}</span>
               </p>
+              <RequestsSection requests={a.requests} />
               <div class="section-head">
                 <h2>Assigned roles</h2>
               </div>

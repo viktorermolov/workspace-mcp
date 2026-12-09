@@ -1,6 +1,6 @@
 import { all, get, type DB } from '../db/db.ts';
 import { reviewCounts } from '../domain/reviews.ts';
-import { agentRequestSql } from '../domain/tasks.ts';
+import { openAgentRequestSql } from '../domain/tasks.ts';
 
 const PREVIEW_LIMIT = 8;
 type TaskStatus = 'open' | 'in_progress' | 'blocked' | 'in_review' | 'done' | 'cancelled';
@@ -57,8 +57,7 @@ export function overviewCounts(db: DB, memberId: string) {
 
   // Requests between agents (spec 3.7, #446) that are not done or cancelled.
   const agentRequests = get<{ total: number }>(db, `
-    SELECT count(*) AS total FROM task t
-    WHERE t.member_id = ? AND t.archived_at IS NULL AND t.status NOT IN ('done','cancelled') AND ${agentRequestSql('t')}`, memberId)!.total;
+    SELECT count(*) AS total FROM task t WHERE t.member_id = ? AND ${openAgentRequestSql('t')}`, memberId)!.total;
 
   const reviews = reviewCounts(db, memberId);
   return {

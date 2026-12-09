@@ -11,6 +11,7 @@ import { navigate, replaceUrl } from '../router.ts';
 import { FilterBar, ListRow, Section } from '../components.tsx';
 import { Alert, ArchiveControls, Badge, Button, Card, Empty, Field, label, Loading, Page, TaskStatusPill, Time, useAction, useData } from '../ui.tsx';
 import { activeFilterCount, taskStatusWord } from '../pills.ts';
+import { requestBannerText, type AgentRequest } from '../request-line.ts';
 
 export const STATUSES = ['open', 'in_progress', 'blocked', 'in_review', 'done', 'cancelled'];
 export const PRIORITIES = ['low', 'normal', 'high', 'urgent'];
@@ -427,6 +428,8 @@ export function TasksScreen() {
 type TaskRelation = { id: string; title: string; status: string };
 
 interface TaskFull extends TaskSummary {
+  /** The request between agents this task is (#444), or null when it is not one. Owner API only. */
+  request?: AgentRequest | null;
   description: string;
   result: string;
   blocking_reason: string;
@@ -878,7 +881,11 @@ function TaskPage({ task: t, agents, projectName, form, onEdit, onChange }: {
       <code class="muted small">{t.id}</code>
     </div>
     {t.parent_task && <p class="small task-parent">Subtask of <a href={`/tasks/${enc(t.parent_task.id)}`}>{t.parent_task.title}</a></p>}
-    <div class={`task-page${form ? ' is-editing' : ''}`}>
+    <div class={`task-page${form ? ' is-editing' : ''}${t.request && !form ? ' has-request' : ''}`}>
+      {/* Spec 3.6: the request banner comes first, above the facts on a phone and over the left column on a computer. */}
+      {t.request && !form && (
+        <p class={`task-request task-request-${t.request.state}`} role="note">{requestBannerText(t.request)}</p>
+      )}
       {!form && (
         <aside class="card task-facts" aria-label="Facts">
           <dl class={`task-detail-facts${moreFacts ? ' show-more' : ''}`} id="task-facts">

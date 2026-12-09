@@ -25,6 +25,7 @@ import { projectList } from './project-list.ts';
 import { agentActivityPage, agentPreviewCounts, agentTaskPage, projectDocumentPage, projectPagePreview } from './owner-previews.ts';
 import { ownerWorkload } from './workload.ts';
 import { teamView } from './team.ts';
+import { taskAgentRequest } from './agent-requests.ts';
 import { createBackup, listBackups, backupPath, pruneBackups, SAFETY_BACKUPS_PER_KIND } from '../backup/backup.ts';
 import { buildExport, importExport, isWorkspaceEmpty } from '../backup/export.ts';
 import type { GithubSync } from '../github/sync.ts';
@@ -325,7 +326,8 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     const data = getEntity(db, actor(c).memberId, type, id, { cursor: c.req.query('cursor') || undefined });
     if (type === 'task' && typeof data.id === 'string') {
       // Owner-only facts (#446): when the owner marked it read, and why it is in Inbox "Needs you".
-      const inbox = taskInboxState(db, actor(c).memberId, data.id);
+      // The request between agents this task is, for the banner (spec 3.6, #444); null when it is not one.
+      const inbox = { ...taskInboxState(db, actor(c).memberId, data.id), request: taskAgentRequest(db, actor(c).memberId, data.id) };
       if ('parent_id' in data && typeof data.parent_id === 'string') {
         const parent = get<{ id: string; title: string }>(db,
           'SELECT id, title FROM task WHERE member_id = ? AND id = ?', actor(c).memberId, data.parent_id);

@@ -114,7 +114,8 @@ test('Home: Waiting for you, tiles, Projects, Agents now and Routines in the ord
 
       await test.step('sections in priority order; sections without data yet are absent', async () => {
         await expect(home.getByRole('heading', { level: 2 })).toHaveText(['Waiting for you', 'Projects', 'Agents now', 'Routines']);
-        // Requests between agents (slice 11) and Personal (slice 13) have no data yet, so they are not rendered.
+        // Personal (slice 13) has no data yet, so it is not rendered; no request between agents is open here,
+        // so Agents now has no requests line (#444).
         await expect(page.getByRole('heading', { name: 'Personal' })).toHaveCount(0);
         await expect(page.getByText(/requests? between agents/)).toHaveCount(0);
         await expect(page.getByRole('navigation', { name: 'Workspace totals' })).toHaveCount(0);

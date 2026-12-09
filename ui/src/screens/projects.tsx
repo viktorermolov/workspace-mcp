@@ -2,7 +2,8 @@ import './projects.css';
 import { useMemo, useRef, useState } from 'preact/hooks';
 import { api, enc, post } from '../api.ts';
 import { BrowsePage } from './browse.tsx';
-import { FilterBar, ListRow, OverflowMenu, Section } from '../components.tsx';
+import { FilterBar, ListRow, OverflowMenu, RequestRows, Section } from '../components.tsx';
+import type { RequestList } from '../request-line.ts';
 import { Markdown } from '../markdown.ts';
 import { activeFilterCount, stagePill, taskStatusWord } from '../pills.ts';
 import {
@@ -200,6 +201,8 @@ interface ProjectFull {
   open_task_preview: { id: string; title: string; status: string; priority: string; short_id: string | null; for_agent: string | null; agent_name: string | null }[];
   routines: { id: string; name: string; schedule: string; status: string; last_run_status: string | null; last_run_at: string | null }[];
   routines_total: number;
+  /** Open requests between agents in this project (#444). */
+  requests: RequestList;
   github: { repos: number; open_issues_total: number; issues: { id: string; number: number; title: string; url: string; repo: string; updated_at: string }[] };
 }
 
@@ -216,7 +219,7 @@ export function ProjectDocumentsScreen({ id }: { id: string }) {
 
 /**
  * A project (spec 3.4): header with the stage, then Facts, Status note, Current focus, Open tasks grouped by
- * status, Routines, Documents, GitHub issues and the Description. Two columns on a computer, one on a phone.
+ * status, open requests between agents, Routines, Documents, GitHub issues and the Description. Two columns on a computer, one on a phone.
  * "Edit project" opens the form on the same page.
  */
 export function ProjectScreen({ id }: { id: string }) {
@@ -341,6 +344,14 @@ function ProjectPage({ p, roleName }: { p: ProjectFull; roleName: (slug: string)
           )) : <Empty>No open tasks. Use New task to add one.</Empty>}
           {p.open_tasks_total > p.open_task_preview.length && (
             <p class="muted small project-more">Showing {p.open_task_preview.length} of {p.open_tasks_total} open tasks.</p>
+          )}
+        </Section>
+        <Section title="Requests between agents" count={p.requests.total} class="project-requests">
+          {p.requests.items.length
+            ? <RequestRows label={`Requests between agents in ${p.name}`} requests={p.requests.items} showProject={false} />
+            : <Empty>No open requests between agents in this project.</Empty>}
+          {p.requests.total > p.requests.items.length && (
+            <p class="muted small project-more">Showing {p.requests.items.length} of {p.requests.total} open requests.</p>
           )}
         </Section>
       </div>

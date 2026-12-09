@@ -99,3 +99,8 @@
 .team-role-title { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
 .team-role-meta { display: grid; gap: 2px; }
 .team-role-archived .ui-list-row-copy strong { color: var(--muted); }
+
+/* ---------- Requests between agents, above Roles in the second column (#444) ---------- */
+.team-side { display: grid; gap: var(--section-gap); align-content: start; min-width: 0; }
+.team-side > .ui-section { margin: 0; }
+.team-more { margin: var(--sp-2) 0 0; }

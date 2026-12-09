@@ -252,16 +252,17 @@ test('Projects list and project page with stage and versions (#355, #441)', asyn
       await expect(page.getByRole('link', { name: 'Comment on a paragraph' })).toHaveAttribute('href', `/read/project/${ids.atlas}`);
 
       const box = async (cls: string) => (await page.locator(cls).boundingBox())!;
-      const order = ['.project-facts', '.project-status', '.project-focus', '.project-tasks', '.project-routines', '.project-documents', '.project-description'];
-      const [factsBox, status, focus, open, routines, docs, description] = await Promise.all(order.map(box));
+      // Requests between agents (#444) follows Open tasks in the left column.
+      const order = ['.project-facts', '.project-status', '.project-focus', '.project-tasks', '.project-requests', '.project-routines', '.project-documents', '.project-description'];
+      const [factsBox, status, focus, open, requests, routines, docs, description] = await Promise.all(order.map(box));
       // The markup is in the phone order of spec 3.4 at every width; only the layout differs (WCAG 1.3.2).
       expect(await page.evaluate((sel) => {
         const all = [...document.querySelectorAll<HTMLElement>(sel.join(', '))];
         return all.map((el) => sel.findIndex((s) => el.matches(s)));
       }, order)).toEqual(order.map((_, k) => k));
       if (phone) {
-        // One column in the spec's order: Facts, Status note, Current focus, Open tasks, Routines, Documents, Description.
-        const ys = [factsBox, status, focus, open, routines, docs, description].map((b) => b.y);
+        // One column in the spec's order: Facts, Status note, Current focus, Open tasks, Requests, Routines, Documents, Description.
+        const ys = [factsBox, status, focus, open, requests, routines, docs, description].map((b) => b.y);
         expect([...ys].sort((a, b) => a - b)).toEqual(ys);
 
         // Tab order follows what is seen, top to bottom (WCAG 2.4.3).
@@ -287,16 +288,17 @@ test('Projects list and project page with stage and versions (#355, #441)', asyn
         expect(docs.x).toBeGreaterThan(open.x + open.width - 1);
         expect(focus.y).toBeGreaterThan(status.y);
         expect(description.y).toBeGreaterThan(open.y);
-        // Each column at its own height: the side sections follow the facts, the description the open tasks.
+        // Each column at its own height: the side sections follow the facts, the description the requests under the open tasks.
         expect(routines.x).toBeGreaterThan(open.x + open.width - 1);
         expect(routines.y).toBeGreaterThan(factsBox.y + factsBox.height - 1);
         expect(routines.y).toBeLessThan(open.y + open.height);
-        expect(description.y - (open.y + open.height)).toBeLessThanOrEqual(32);
+        expect(requests.y - (open.y + open.height)).toBeLessThanOrEqual(32);
+        expect(description.y - (requests.y + requests.height)).toBeLessThanOrEqual(32);
         // A tall right column (many documents and issues) must not push the description away from the open tasks.
         await page.locator('.project-side').evaluate((el) => { (el as HTMLElement).style.minHeight = '1600px'; });
-        const [tallOpen, tallDescription, tallSide] = await Promise.all(['.project-tasks', '.project-description', '.project-side'].map(box));
+        const [tallRequests, tallDescription, tallSide] = await Promise.all(['.project-requests', '.project-description', '.project-side'].map(box));
         expect(tallSide.height).toBeGreaterThanOrEqual(1600);
-        expect(tallDescription.y - (tallOpen.y + tallOpen.height)).toBeLessThanOrEqual(32);
+        expect(tallDescription.y - (tallRequests.y + tallRequests.height)).toBeLessThanOrEqual(32);
         await page.locator('.project-side').evaluate((el) => { (el as HTMLElement).style.minHeight = ''; });
       }
       await noSideScroll(page);

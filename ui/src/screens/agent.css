@@ -111,3 +111,8 @@
   gap: var(--sp-2);
 }
 .agent-actions .btn { min-height: var(--tap); }
+
+/* Requests (spec 3.8, #444): asked by and asked of this agent, one under the other. */
+.agent-requests-part + .agent-requests-part { margin-top: var(--sp-4); }
+.agent-requests-part h3 { display: flex; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-2); font: var(--type-body); font-weight: 600; }
+.agent-requests-part p { margin: 0; }

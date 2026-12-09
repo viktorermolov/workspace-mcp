@@ -209,3 +209,8 @@
 }
 .ui-menu-items[hidden] { display: none; }
 .ui-menu-items .btn { justify-content: flex-start; width: 100%; min-height: var(--tap); }
+
+/* ---------- RequestLine: a request between agents (spec 3.7, #444) ---------- */
+.ui-request-line { overflow-wrap: anywhere; }
+.ui-request-who { color: var(--text); }
+.ui-request-waiting { color: var(--muted); }

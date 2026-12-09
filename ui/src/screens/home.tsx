@@ -4,6 +4,7 @@ import { api, enc } from '../api.ts';
 import { ListRow, Section } from '../components.tsx';
 import { agentsNow, routineRows, waitingForYou, workingOn, type TeamAgent } from '../home.ts';
 import { versionLine } from '../project-stage.ts';
+import { requestsWaitingText } from '../request-line.ts';
 import { navigate } from '../router.ts';
 import { Button, Empty, Page, StagePill, StatusPill, Time, useData } from '../ui.tsx';
 import type { InboxData } from './inbox.tsx';
@@ -13,7 +14,7 @@ import { Progress, type ProjectListRow } from './projects.tsx';
  * Home (redesign spec 3.1, #448): in ten seconds, what needs the owner and where each project and agent stands.
  * Read-only. Each section loads on its own from the endpoint of the page it summarises (Inbox, Tasks and Routines
  * counts, Projects, Team), four requests in parallel with no per-item requests, so one failing section leaves
- * the others on screen. Sections whose data does not exist yet (requests between agents, Personal) are absent.
+ * the others on screen. Sections whose data does not exist yet (Personal) are absent.
  */
 
 type ActiveStatus = 'open' | 'in_progress' | 'blocked' | 'in_review';
@@ -30,7 +31,11 @@ interface Overview {
   };
 }
 
-interface Team { agents: (TeamAgent & { platform: { name: string } | null })[] }
+interface Team {
+  agents: (TeamAgent & { platform: { name: string } | null })[];
+  /** Open requests between agents (#444); Home shows only the count. */
+  requests: { total: number };
+}
 
 type Loaded<T> = ReturnType<typeof useData<T>>;
 
@@ -181,7 +186,7 @@ function AgentsNow({ team }: { team: Loaded<Team> }) {
   return (
     <Section title="Agents now" count={team.data ? now.length : undefined} class="home-agents" showAll={{ href: '/team', label: 'Team' }}>
       <SectionBody data={team} thing="agents">
-        {() => now.length === 0 ? (
+        {(d) => <>{now.length === 0 ? (
           <div class="home-empty">
             <Empty>No agent has been active in the last 24 hours.</Empty>
             <a href="/team">Team</a>
@@ -201,6 +206,11 @@ function AgentsNow({ team }: { team: Loaded<Team> }) {
             })}
           </ul>
         )}
+        {/* Requests between agents that are waiting (spec 3.1, #444): shown only when there are some. */}
+        {d.requests.total > 0 && (
+          <p class="home-requests"><a href="/team#requests">{requestsWaitingText(d.requests.total)}</a></p>
+        )}
+        </>}
       </SectionBody>
     </Section>
   );
