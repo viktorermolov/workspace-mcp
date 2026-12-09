@@ -1,6 +1,6 @@
 # Workspace MCP: product specification
 
-Shipped state of this repository on `master`. Current version: **0.14.0** (`package.json`). Behaviour detail lives in [README.md](README.md), [docs/tools.md](docs/tools.md), [docs/architecture.md](docs/architecture.md) and the other pages under `docs/`.
+Shipped state of this repository on `master`. Current version: **0.15.0** (`package.json`). Behaviour detail lives in [README.md](README.md), [docs/tools.md](docs/tools.md), [docs/architecture.md](docs/architecture.md) and the other pages under `docs/`.
 
 ## 1. Purpose
 
