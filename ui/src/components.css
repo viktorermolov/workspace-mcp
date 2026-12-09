@@ -214,3 +214,89 @@
 .ui-request-line { overflow-wrap: anywhere; }
 .ui-request-who { color: var(--text); }
 .ui-request-waiting { color: var(--muted); }
+
+/* ---------- SyncLine and the stale dot (spec 3.9, 3.7, #443) ---------- */
+.ui-sync {
+  font: var(--type-small);
+  color: var(--muted);
+}
+.ui-sync-stale {
+  color: var(--warn);
+  font-weight: 600;
+}
+.ui-sync-stale .ui-sync-who {
+  color: var(--muted);
+  font-weight: 400;
+}
+.ui-sync-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-right: var(--sp-1);
+  border-radius: var(--radius-pill);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font: var(--type-caption);
+  font-weight: 700;
+  vertical-align: -2px;
+}
+.ui-stale-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  font: var(--type-caption);
+  color: var(--warn);
+}
+.ui-stale-dot-mark {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--warn);
+}
+
+/* Rendered texts (#443): the version line, the paragraph menu after a tap, and the editor's Save / Cancel bar. */
+.ui-version-line {
+  margin: 0 0 var(--sp-3);
+  font: var(--type-small);
+  color: var(--muted);
+}
+.ui-text { min-width: 0; max-width: 42rem; }
+.ui-paragraph-menu,
+.ui-editor-bar {
+  position: sticky;
+  bottom: var(--sp-2);
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: var(--sp-3) 0;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sheet);
+}
+.ui-paragraph-menu > span { margin-right: auto; }
+@media (max-width: 899px) {
+  .ui-paragraph-menu,
+  .ui-editor-bar { bottom: calc(var(--tabbar-h) + var(--sp-2) + env(safe-area-inset-bottom)); }
+}
+.ui-doc-block {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0 var(--sp-3);
+}
+.ui-doc-block + .ui-doc-block { margin-top: var(--sp-2); }
+.ui-doc-block > summary {
+  display: grid;
+  gap: 2px;
+  min-height: var(--tap);
+  padding: var(--sp-2) 0;
+  cursor: pointer;
+  align-content: center;
+}
+.ui-doc-block > summary strong { font-weight: 600; }
+.ui-doc-block-meta { font: var(--type-small); color: var(--muted); }
+.ui-doc-block[open] > summary { border-bottom: 1px solid var(--border); margin-bottom: var(--sp-2); }

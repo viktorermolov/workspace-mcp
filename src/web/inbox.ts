@@ -3,6 +3,7 @@ import { actorLabel, LIMITS, parseEvent } from '../domain/core.ts';
 import { parseFileLinks } from '../domain/files.ts';
 import { reviewCommentView, type ReviewCommentRow } from '../domain/reviews.ts';
 import { agentRequestIds, taskSummary, type TaskRow } from '../domain/tasks.ts';
+import { OWNER_ONLY_ACTIONS } from '../domain/views.ts';
 import { CRITICAL_ACTIONS } from './owner-views.ts';
 
 /**
@@ -249,10 +250,12 @@ export function ownerInbox(db: DB, memberId: string) {
   // Every other change by agents since the owner's watermark: the exact count and the newest few. "Mark all
   // changes as seen" moves the one watermark (`member.last_review_event_id`) to `seen_up_to`, the newest event
   // when the Inbox was read, so a change that arrives later stays unseen.
+  // A document sync confirmation (#443) changes nothing, so it is not an "other change" either.
+  const quiet = [...CRITICAL_ACTIONS, ...OWNER_ONLY_ACTIONS];
   const other = `FROM event e JOIN member m ON m.id = e.member_id
-    WHERE m.id = ? AND e.id > m.last_review_event_id AND e.actor_kind <> 'owner' AND e.action NOT IN (${placeholders})`;
-  const otherTotal = get<{ n: number }>(db, `SELECT count(*) AS n ${other}`, memberId, ...CRITICAL_ACTIONS)!.n;
-  const otherItems = all<Record<string, unknown>>(db, `SELECT e.* ${other} ORDER BY e.id DESC LIMIT ?`, memberId, ...CRITICAL_ACTIONS, OTHER_CHANGES_SHOWN)
+    WHERE m.id = ? AND e.id > m.last_review_event_id AND e.actor_kind <> 'owner' AND e.action NOT IN (${quiet.map(() => '?').join(',')})`;
+  const otherTotal = get<{ n: number }>(db, `SELECT count(*) AS n ${other}`, memberId, ...quiet)!.n;
+  const otherItems = all<Record<string, unknown>>(db, `SELECT e.* ${other} ORDER BY e.id DESC LIMIT ?`, memberId, ...quiet, OTHER_CHANGES_SHOWN)
     .map(parseEvent)
     .map(changeItem);
   const seenUpTo = get<{ id: number | null }>(db, 'SELECT max(id) AS id FROM event WHERE member_id = ?', memberId)!.id ?? 0;

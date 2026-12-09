@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from 'preact/hooks';
 import { api, enc, post } from '../api.ts';
 import { BrowsePage } from './browse.tsx';
 import { FilterBar, ListRow, OverflowMenu, RequestRows, Section } from '../components.tsx';
+import { CommentableText } from './text-page.tsx';
 import type { RequestList } from '../request-line.ts';
 import { Markdown } from '../markdown.ts';
 import { activeFilterCount, stagePill, taskStatusWord } from '../pills.ts';
@@ -400,8 +401,11 @@ function ProjectPage({ p, roleName }: { p: ProjectFull; roleName: (slug: string)
       </div>
       <Section title={p.description_version ? `Description · version ${p.description_version}` : 'Description'} class="project-description"
         showAll={p.description_version ? { href: `/history/project/${enc(p.id)}`, label: 'Version history' } : undefined}>
-        {p.description ? <Markdown text={p.description} /> : <Empty>No description yet.</Empty>}
-        {p.description && <p class="small project-comment-link"><a href={`/read/project/${enc(p.id)}`}>Comment on a paragraph</a></p>}
+        {/* Tap a paragraph to comment on it here (#443: the project page replaces its Reading page). */}
+        {p.description
+          ? <CommentableText target="project" targetId={p.id} field="description" text={p.description} version={p.description_version}
+              versions={`/version/project/${enc(p.id)}`} currentHref={`/projects/${enc(p.id)}`} />
+          : <Empty>No description yet.</Empty>}
       </Section>
     </div>
   );

@@ -55,9 +55,16 @@ export interface ReviewComment {
 
 const who = (a: ReviewAuthor) => reviewAuthorLabel(a);
 
+/**
+ * The page where a commented text is read (#443: the text's own page, no separate reader). `version` opens
+ * that version of the text on the same page (`?v=`).
+ */
 export function readHref(type: ReviewComment['target_type'], id: string, version?: number | null): string {
   if (type === 'routine') return `/routines/${enc(id)}`;
-  const base = type === 'rules' ? (id ? `/read/rules/${enc(id)}` : '/read/rules') : `/read/${type}/${enc(id)}`;
+  const base = type === 'rules' ? (id ? `/rules/${enc(id)}` : '/rules')
+    : type === 'role' ? `/roles/${enc(id)}`
+      : type === 'project' ? `/projects/${enc(id)}`
+        : `/documents/${enc(id)}`;
   return version ? `${base}?v=${version}` : base;
 }
 
@@ -275,6 +282,11 @@ export function CommentsPane({
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+  // Choosing "Comment" on a paragraph opens the form here; the cursor goes straight into it.
+  useEffect(() => {
+    if (selected) box.current?.focus();
+  }, [selected?.start, selected?.end]);
   const shown = useMemo(() => {
     const base = filter === 'all' ? comments : filter === 'open' ? comments.filter((c) => c.status === 'open' || c.status === 'answered') : comments.filter((c) => c.status === filter);
     if (version) return base.filter((c) => c.version === version || c.anchor_version === version);
@@ -330,7 +342,7 @@ export function CommentsPane({
           </p>
           {error && <Alert kind="error">{error}</Alert>}
           <Field label="Your comment">
-            <textarea value={body} onInput={(e) => setBody((e.target as HTMLTextAreaElement).value)} rows={4} />
+            <textarea ref={box} value={body} onInput={(e) => setBody((e.target as HTMLTextAreaElement).value)} rows={4} />
           </Field>
           <Button kind="primary" type="submit" busy={busy} disabled={!body.trim()}>
             Add comment

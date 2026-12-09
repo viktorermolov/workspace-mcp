@@ -1,6 +1,7 @@
 import { all, type DB } from '../db/db.ts';
 import { listAgents } from '../domain/agents.ts';
 import { agentWorkloadById } from '../domain/agent-load.ts';
+import { documentSyncCutoff } from '../domain/entities.ts';
 import { openAgentRequests } from './agent-requests.ts';
 
 export interface TeamPlatform {
@@ -28,6 +29,8 @@ export interface TeamRole {
   open: number;
   /** Documents attached to this role, not archived. */
   documents: number;
+  /** Of those, how many no agent has synced for `DOCUMENT_SYNC_STALE_DAYS` days ("Documents not synced", #443). */
+  documents_stale: number;
 }
 
 /**
@@ -59,14 +62,17 @@ export function teamView(db: DB, memberId: string) {
   )) {
     agentsByRole.set(row.role_id, [...(agentsByRole.get(row.role_id) ?? []), { slug: row.slug, name: row.name, platform: row.platform }]);
   }
-  const roles: TeamRole[] = all<{ id: string; slug: string; name: string; area: string; parent_id: string | null; edit_any: number; archived_at: string | null; open: number; documents: number }>(
+  const roles: TeamRole[] = all<{ id: string; slug: string; name: string; area: string; parent_id: string | null; edit_any: number; archived_at: string | null; open: number; documents: number; documents_stale: number }>(
     db,
     `SELECT r.id, r.slug, r.name, r.area, r.parent_id, r.edit_any, r.archived_at,
        (SELECT count(*) FROM task t WHERE t.member_id = r.member_id AND t.role_id = r.id AND t.archived_at IS NULL
           AND t.status NOT IN ('done', 'cancelled')) AS open,
        (SELECT count(*) FROM document d WHERE d.member_id = r.member_id AND d.scope_type = 'role' AND d.scope_id = r.id
-          AND d.archived_at IS NULL) AS documents
+          AND d.archived_at IS NULL) AS documents,
+       (SELECT count(*) FROM document d WHERE d.member_id = r.member_id AND d.scope_type = 'role' AND d.scope_id = r.id
+          AND d.archived_at IS NULL AND d.synced_at IS NOT NULL AND d.synced_at < ?) AS documents_stale
      FROM role r WHERE r.member_id = ? ORDER BY r.name COLLATE NOCASE, r.slug`,
+    documentSyncCutoff(),
     memberId,
   ).map((r) => ({
     id: r.id,
@@ -79,6 +85,7 @@ export function teamView(db: DB, memberId: string) {
     agents: agentsByRole.get(r.id) ?? [],
     open: r.open,
     documents: r.documents,
+    documents_stale: r.documents_stale,
   }));
 
   return {

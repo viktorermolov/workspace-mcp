@@ -1,3 +1,5 @@
+import type { Actor } from './sync-line.ts';
+
 /** Document shape returned on the agent detail payload (#385). */
 export interface AgentDocumentItem {
   id: string;
@@ -7,6 +9,10 @@ export interface AgentDocumentItem {
   version: number;
   archived: boolean;
   updated_at: string;
+  /** The sync line (#443): when an agent last saved or confirmed this copy, and whether that is too long ago. */
+  synced_at?: string | null;
+  synced_by?: Actor | null;
+  sync_stale?: boolean;
   attached_to:
     | { type: 'workspace' }
     | { type: 'role' | 'project'; id: string; slug: string; name: string };

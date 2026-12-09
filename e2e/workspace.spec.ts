@@ -177,7 +177,8 @@ test('Team lists a child role under its parent, including at 390×844', async ()
   await roles.getByRole('link', { name: /^Writer/ }).click();
   await expect(page).toHaveURL(/\/roles\/writer$/);
   await expect(page.locator('.routine-item').filter({ hasText: 'Morning check' })).toBeVisible();
-  await expect(page.locator('.role-view')).toContainText('reports to Editor');
+  // #443: the reporting line opens its own line on the role page, so it starts with a capital.
+  await expect(page.locator('.role-view')).toContainText('Reports to Editor');
   await expect(page.locator('.works-with')).toHaveText('is delegated to by @editor');
   await page.goto('/roles/editor');
   await expect(page.locator('.works-with')).toContainText('@writer reports to it');
@@ -303,10 +304,11 @@ test('documents keep versions; compare and restore', async () => {
   await expect(page.getByRole('heading', { name: 'Style guide' })).toBeVisible();
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByLabel(/^Text/).fill('Short sentences.\nPlain words.');
-  await page.getByRole('button', { name: 'Save new version' }).click();
+  // #443: the editor's bar says Save / Cancel, and the header link is "Version history".
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Plain words.')).toBeVisible();
 
-  await page.getByRole('link', { name: 'History' }).click();
+  await page.getByRole('link', { name: 'Version history' }).click();
   await expect(page.getByRole('heading', { name: 'History: Style guide' })).toBeVisible();
   const diff = page.locator('.diff');
   await expect(diff.locator('.diff-line.del')).toContainText('No jargon.');
@@ -319,10 +321,13 @@ test('documents keep versions; compare and restore', async () => {
 });
 
 test('working rules are edited and versioned', async () => {
+  // #443: /rules renders the rules; Edit turns the page into the editor, and the version line follows a save.
   await page.goto('/rules');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByLabel(/^Rules/).fill('Write in English on GitHub.');
-  await page.getByRole('button', { name: 'Save new version' }).click();
-  await expect(page.getByLabel(/^Rules · version 1/)).toBeVisible();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.ui-version-line')).toContainText('Version 1');
+  await expect(page.locator('.md').getByText('Write in English on GitHub.')).toBeVisible();
 });
 
 /** PKCE authorization request for a client registered through dynamic registration. */
@@ -716,7 +721,8 @@ test('a temporary server error while loading shows a message and a way to try ag
   await expect(page).toHaveURL(/\/tasks$/);
 });
 
-test('reading pages, history and compare work at 390×844', async () => {
+test('document and rules pages render their text, open past versions and replace Reading, at 390×844', async () => {
+  // #443: Reading is gone. The document page renders its text by default; /read addresses redirect.
   const previous = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 844 });
 
@@ -741,8 +747,7 @@ test('reading pages, history and compare work at 390×844', async () => {
   );
   await page.getByRole('button', { name: 'Create document' }).click();
   await expect(page.getByRole('heading', { name: 'Reading sample' })).toBeVisible();
-  await page.getByRole('link', { name: 'Read', exact: true }).click();
-  await expect(page).toHaveURL(/\/read\/document\//);
+  await expect(page).toHaveURL(/\/documents\/doc_/);
   await expect(page.getByRole('heading', { name: 'Sample heading' })).toBeVisible();
   const good = page.getByRole('link', { name: 'Example' });
   await expect(good).toHaveAttribute('href', 'https://example.com/ok');
@@ -754,40 +759,39 @@ test('reading pages, history and compare work at 390×844', async () => {
   await expect(md.getByRole('img')).toHaveCount(0);
   await expect(md.getByRole('link', { name: 'Diagram' })).toBeVisible();
   await expect(md.locator('table')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Edit', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
   const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(await overflow()).toBeLessThanOrEqual(1);
-  await expect(page.locator('.read-layout')).toHaveCSS('display', 'block');
 
   await page.goto('/read');
-  await expect(page.getByRole('heading', { name: 'Reading', exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: /Working rules/ })).toBeVisible();
-  await expect(page.getByRole('link', { name: /Reading sample/ })).toBeVisible();
-  await expect(page.getByRole('link', { name: /Style guide/ })).toBeVisible();
-  await expect(page.getByRole('link', { name: /Website/ })).toBeVisible();
-  await expect(page.getByRole('link', { name: /Writer/ })).toBeVisible();
+  await expect(page).toHaveURL(/\/documents$/);
+  await expect(page.getByRole('heading', { name: 'Documents', exact: true })).toBeVisible();
+  const list = page.getByRole('list', { name: 'Documents' });
+  await expect(list.getByRole('link', { name: /Working rules/ })).toBeVisible();
+  await expect(list.getByRole('link', { name: /Reading sample/ })).toBeVisible();
+  await expect(list.getByRole('link', { name: /Style guide/ })).toBeVisible();
+  await expect(list.getByRole('link', { name: /Writer/ })).toBeVisible();
   expect(await overflow()).toBeLessThanOrEqual(1);
 
-  await page.getByRole('link', { name: /Style guide/ }).click();
-  await expect(page).toHaveURL(/\/read\/document\//);
+  await list.getByRole('link', { name: /Style guide/ }).click();
+  await expect(page).toHaveURL(/\/documents\/doc_/);
   await expect(page.locator('.md').getByText('No jargon.')).toBeVisible();
-  const history = page.locator('#history');
-  await expect(history.getByRole('heading', { name: 'History' })).toBeVisible();
-  await expect(history.locator('.diff-line.del, .diff-line.add').first()).toBeVisible();
-  await history.getByRole('link', { name: 'Open', exact: true }).first().click();
-  await expect(page).toHaveURL(/[?&]v=/);
-  await expect(page.getByText(/You are viewing version/)).toBeVisible();
+  const docUrl = page.url();
+  await page.goto(`${docUrl}?v=2`);
+  await expect(page.getByText(/You are viewing version 2/)).toBeVisible();
+  await expect(page.locator('.md').first().getByText('Plain words.')).toBeVisible();
   await page.getByRole('link', { name: 'Open the current version' }).click();
   await expect(page).not.toHaveURL(/[?&]v=/);
   await expect(page.locator('.md').getByText('No jargon.')).toBeVisible();
   expect(await overflow()).toBeLessThanOrEqual(1);
 
-  await page.goto('/rules');
-  await page.getByRole('link', { name: 'Read', exact: true }).click();
-  await expect(page).toHaveURL(/\/read\/rules$/);
-  await expect(page.locator('.md').getByText('Write in English on GitHub.')).toBeVisible();
-  await page.getByRole('link', { name: 'Edit', exact: true }).click();
+  await page.goto('/read/rules');
   await expect(page).toHaveURL(/\/rules$/);
+  await expect(page.locator('.md').getByText('Write in English on GitHub.')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.getByLabel(/^Rules/)).toHaveValue('Write in English on GitHub.');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.locator('.md').getByText('Write in English on GitHub.')).toBeVisible();
 
   if (previous) await page.setViewportSize(previous);
 });
@@ -804,11 +808,12 @@ test('review comments work at 390×844', async () => {
   await page.getByLabel(/^Text/).fill('Please greet the reader by name.\n\nKeep the closing short.');
   await page.getByRole('button', { name: 'Create document' }).click();
   await expect(page.getByRole('heading', { name: 'Comments sample' })).toBeVisible();
-  await page.getByRole('link', { name: 'Read', exact: true }).click();
-  await expect(page).toHaveURL(/\/read\/document\//);
+  // #443: comments are made on the document page itself: tap a paragraph, then "Comment" in its menu.
   const block = page.locator('.md-commentable [data-lines]').filter({ hasText: 'Please greet the reader by name.' }).first();
   await expect(block).toBeVisible();
   await block.click();
+  await page.getByRole('toolbar', { name: 'Paragraph' }).getByRole('button', { name: 'Comment' }).click();
+  await expect(page.getByLabel('Your comment')).toBeFocused();
   await page.getByLabel('Your comment').fill('Please use the reader\'s name in the greeting.');
   await page.getByRole('button', { name: 'Add comment' }).click();
   await expect(page.locator('.review-card .review-body').getByText('Please use the reader\'s name in the greeting.')).toBeVisible();
@@ -826,12 +831,9 @@ test('review comments work at 390×844', async () => {
   await expect(page.locator('.review-card').getByText('Done — the greeting now uses the name.')).toBeVisible();
 
   // Re-anchor runs on open and answered comments (resolved ones stay as they were).
-  await page.getByRole('link', { name: 'Edit', exact: true }).click();
-  await expect(page).toHaveURL(/\/documents\//);
-  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByLabel(/^Text/).fill('A completely different document with no overlapping sentences.');
-  await page.getByRole('button', { name: 'Save new version' }).click();
-  await page.getByRole('link', { name: 'Read', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('.review-card').getByText('outdated')).toBeVisible();
   await expect(page.locator('.review-card').getByText('answered', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'All' }).click();

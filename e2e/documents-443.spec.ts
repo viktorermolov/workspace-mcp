@@ -1,0 +1,198 @@
+import { expect, test, type Page } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { run } from '../src/db/db.ts';
+import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
+
+const DAY = 86_400_000;
+
+/** Picks a Documents filter: in the row on a computer, in the "Filters" sheet on a phone. */
+async function pick(page: Page, phone: boolean, apply: () => Promise<unknown>) {
+  if (phone) {
+    const toggle = page.locator('.ui-filter-toggle');
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  }
+  await apply();
+  if (phone) await page.locator('.ui-filter-done').click();
+}
+
+test('Documents, document, rules and role pages with sync lines, and the Reading redirects (#443)', async ({ page, context }, info) => {
+  test.setTimeout(120_000);
+  const phone = info.project.name === 'phone';
+  await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
+  const server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
+  try {
+    const owner = (await registerOwner(server)).browser;
+    await owner.json('/api/owner/roles', { json: { name: 'Writer', slug: 'writer', instruction: 'Write launch copy.\n\nKeep it short.' } });
+    const { client } = await connectAgent(server, owner, 'Example platform');
+    const { connections } = await owner.json<{ connections: { client_id: string }[] }>('/api/owner/connections');
+    const platform = connections[0]!.client_id;
+    await owner.json(`/api/owner/connections/${encodeURIComponent(platform)}/roles`, { json: { roles: ['writer'], confirm: true } });
+    await owner.json('/api/owner/agents', { json: { name: 'Ada', platform, roles: ['writer'] } });
+    let handbook: string;
+    let notes: string;
+    try {
+      handbook = (await call<{ id: string }>(client, 'save_document', {
+        title: 'Writer handbook', kind: 'guide', body: 'Use plain words.\n\nOne idea per sentence.', attach_to: { type: 'role', id: 'writer' },
+      })).id;
+      const saved = await call<{ id: string; rev: number }>(client, 'save_document', { title: 'Launch notes', kind: 'note', body: 'The launch is on Friday.' });
+      notes = saved.id;
+      // Saving the same body again only confirms the copy: the sync moves, the version does not.
+      const again = await call<{ version: number; unchanged?: boolean }>(client, 'save_document', { id: notes, rev: saved.rev, body: 'The launch is on Friday.' });
+      expect(again.unchanged).toBe(true);
+      expect(again.version).toBe(1);
+    } finally {
+      await client.close();
+    }
+    await owner.json('/api/owner/projects', { json: { name: 'Atlas', slug: 'atlas' } });
+    await owner.json('/api/owner/documents', { json: { title: 'Atlas brief', kind: 'spec', body: 'Ship the export.', attach_to: { type: 'project', id: 'atlas' } } });
+    // The handbook's copy was last confirmed three weeks ago.
+    run(server.svc.db, 'UPDATE document SET synced_at = ? WHERE id = ?', new Date(Date.now() - 21 * DAY).toISOString(), handbook);
+    await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
+    const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+
+    // Documents: every text agents work from, with what it is attached to and the sync warning.
+    await page.goto(`${server.base}/documents`);
+    await expect(page.getByRole('heading', { name: 'Documents', exact: true, level: 1 })).toBeVisible();
+    await expect(page.locator('.page-actions').getByRole('button', { name: 'New document' })).toBeVisible();
+    const list = page.getByRole('list', { name: 'Documents' });
+    const row = (title: string | RegExp) => list.getByRole('link', { name: title });
+    await expect(row(/Writer handbook/)).toContainText('Role: Writer');
+    await expect(row(/Writer handbook/)).toContainText('Not synced for 21 days');
+    await expect(row(/Launch notes/)).toContainText('Workspace');
+    await expect(row(/Launch notes/)).not.toContainText('Not synced');
+    await expect(row(/Atlas brief/)).toContainText('Project: Atlas');
+    await expect(row(/Atlas brief/)).toContainText('Updated by you');
+    await expect(row(/^Writer/).filter({ hasText: 'Role instruction' })).toHaveAttribute('href', '/roles/writer');
+    expect((await row(/Launch notes/).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await overflow()).toBeLessThanOrEqual(1);
+
+    await pick(page, phone, () => page.getByRole('combobox', { name: 'Type', exact: true }).selectOption({ label: 'Role instructions' }));
+    await expect(page).toHaveURL(/\/documents\?type=instructions$/);
+    await expect(row(/Role instruction/)).toBeVisible();
+    await expect(row(/Launch notes/)).toHaveCount(0);
+    await pick(page, phone, async () => {
+      await page.getByRole('combobox', { name: 'Type', exact: true }).selectOption({ label: 'All' });
+      await page.getByRole('combobox', { name: 'Project', exact: true }).selectOption({ label: 'Atlas' });
+    });
+    await expect(page).toHaveURL(/\/documents\?project=atlas$/);
+    await expect(row(/Atlas brief/)).toBeVisible();
+    await expect(row(/Launch notes/)).toHaveCount(0);
+    await page.goto(`${server.base}/documents?type=rules&project=atlas`);
+    await expect(page.locator('.empty')).toHaveText('Nothing matches these filters.');
+
+    await owner.json('/api/owner/archive', { json: { type: 'document', id: notes } });
+    await page.goto(`${server.base}/documents`);
+    await expect(row(/Launch notes/)).toHaveCount(0);
+    await pick(page, phone, () => page.getByLabel('Show archived').check());
+    await expect(page).toHaveURL(/archived=1/);
+    await expect(row(/Launch notes/)).toContainText('Archived');
+    await owner.json('/api/owner/archive', { json: { type: 'document', id: notes, restore: true } });
+
+    // The document page renders the text, its version and sync lines; Edit is the same page.
+    await page.goto(`${server.base}/documents/${handbook}`);
+    await expect(page.getByRole('heading', { name: 'Writer handbook', level: 1 })).toBeVisible();
+    await expect(page.locator('.ui-version-line')).toContainText('Version 1 · updated by');
+    await expect(page.locator('.ui-doc-sync')).toContainText('Not synced for 21 days');
+    await expect(page.locator('.md').getByText('One idea per sentence.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Version history' })).toHaveAttribute('href', `/history/document/${handbook}`);
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await expect(page.getByRole('button', { name: 'Archive document' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.locator('.md-commentable [data-lines]').filter({ hasText: 'Use plain words.' }).click();
+    await page.getByRole('toolbar', { name: 'Paragraph' }).getByRole('button', { name: 'Comment' }).click();
+    await expect(page.getByLabel('Your comment')).toBeFocused();
+    await page.getByLabel('Your comment').fill('Add an example.');
+    await page.getByRole('button', { name: 'Add comment' }).click();
+    await expect(page.locator('.review-card .review-body').getByText('Add an example.')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(page.getByRole('group', { name: 'Editor' }).getByRole('button', { name: 'Save', exact: true })).toBeVisible();
+    await page.getByLabel(/^Text/).fill('Use plain words.\n\nOne idea per sentence.\n\nRead it aloud.');
+    // Leaving with unsaved input asks first; dismissing keeps the editor.
+    page.once('dialog', (d) => void d.dismiss());
+    await page.getByRole('link', { name: /Back to/ }).first().click();
+    await expect(page.getByLabel(/^Text/)).toBeVisible();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('.ui-version-line')).toContainText('Version 2 · updated by you');
+    // An owner's save is not an agent's sync: the warning stays.
+    await expect(page.locator('.ui-doc-sync')).toContainText('Not synced for 21 days');
+    await page.goto(`${server.base}/documents/${handbook}?v=1`);
+    await expect(page.getByText('You are viewing version 1.')).toBeVisible();
+    await expect(page.locator('.md').first().getByText('Read it aloud.')).toHaveCount(0);
+
+    await page.goto(`${server.base}/documents/${notes}`);
+    await expect(page.locator('.ui-doc-sync')).toContainText(/Synced by .+/);
+
+    // The role page: its documentation in one place.
+    await page.goto(`${server.base}/roles/writer`);
+    await expect(page.getByRole('heading', { name: 'Writer', exact: true, level: 1 })).toBeVisible();
+    await expect(page.locator('.role-facts')).toContainText('@writer');
+    await expect(page.locator('.role-taken')).toContainText('Ada');
+    const instruction = page.locator('.role-instruction');
+    await expect(instruction.locator('.ui-version-line')).toContainText('Version 1 · updated by');
+    await expect(instruction.locator('.md').getByText('Keep it short.')).toBeVisible();
+    const block = page.locator('.role-documents details').filter({ hasText: 'Writer handbook' });
+    await expect(block.locator('summary')).toContainText('guide · version 2');
+    await expect(block.locator('summary')).toContainText('Not synced for 21 days');
+    await block.locator('summary').click();
+    await expect(block.getByText('Read it aloud.')).toBeVisible();
+    await expect(block.getByRole('link', { name: 'Open', exact: true })).toHaveAttribute('href', `/documents/${handbook}`);
+    expect(await overflow()).toBeLessThanOrEqual(1);
+
+    // Team marks the role whose documents went unsynced.
+    await page.goto(`${server.base}/team#roles`);
+    await expect(page.getByRole('list', { name: 'Roles', exact: true }).getByRole('link', { name: /^Writer/ })).toContainText('Documents not synced');
+
+    // The agent page groups its documents with their sync lines.
+    await page.goto(`${server.base}/agents/ada`);
+    const groups = page.locator('.agent-doc-groups');
+    await expect(groups.locator('.agent-doc-group').filter({ hasText: 'Role · Writer' })).toContainText('Not synced for 21 days');
+    await expect(groups.locator('.agent-doc-group').filter({ hasText: 'Workspace' })).toContainText(/Synced by/);
+
+    // The rules page renders the rules; Reading's addresses open the new pages.
+    for (const [from, to] of [
+      ['/read', '/documents'],
+      ['/read/rules', '/rules'],
+      ['/read/role/writer', '/roles/writer'],
+      [`/read/document/${handbook}?v=1`, `/documents/${handbook}?v=1`],
+    ] as const) {
+      await page.goto(server.base + from);
+      await expect(page).toHaveURL(server.base + to);
+    }
+    await expect(page.getByText('You are viewing version 1.')).toBeVisible();
+    await page.goto(`${server.base}/rules`);
+    await expect(page.getByRole('heading', { name: 'Working rules', level: 1 })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
+    // Reading is no longer a destination.
+    await expect(page.getByRole('link', { name: 'Reading', exact: true })).toHaveCount(0);
+
+    // Optional screenshots for review: CI sets SCREENSHOT_DIR outside the repository and uploads it.
+    const shots = process.env.SCREENSHOT_DIR;
+    if (shots) {
+      mkdirSync(shots, { recursive: true });
+      const captures = [
+        ['documents', '/documents', null],
+        ['document', `/documents/${handbook}`, null],
+        ['role', '/roles/writer', '.role-documents'],
+        ['team-roles', '/team#roles', '#roles'],
+        ['agent-documents', '/agents/ada', '.agent-doc-groups'],
+      ] as const;
+      const width = page.viewportSize()!.width;
+      for (const [name, url, focus] of captures) {
+        await page.goto(server.base + url);
+        await expect(page.locator('main h1')).toBeVisible();
+        // The top of the page, then the affected section when it starts below the fold.
+        for (const part of focus ? ['top', 'section'] : ['top']) {
+          if (part === 'section') await page.locator(focus!).first().scrollIntoViewIfNeeded();
+          for (const theme of ['light', 'dark'] as const) {
+            await page.evaluate((mode) => document.documentElement.setAttribute('data-theme', mode), theme);
+            await page.screenshot({ path: join(shots, `443-${name}${part === 'section' ? '-section' : ''}-${width}-${theme}.png`), fullPage: false });
+          }
+        }
+      }
+    }
+  } finally {
+    await server.close();
+  }
+});

@@ -649,7 +649,7 @@ export interface ProjectRow {
   stage: ProjectStage | null;
   live_version: string | null;
   next_version: string | null;
-  /** When the stage last changed, and who changed it (see `stageSetterRef`). */
+  /** When the stage last changed, and who changed it (see `actorRef`). */
   stage_updated_at: string | null;
   stage_updated_by: string | null;
   archived_at: string | null;
@@ -695,8 +695,11 @@ function assertStagingVersion(stage: ProjectStage | null, nextVersion: string | 
   }
 }
 
-/** Stored reference to who set the stage: the owner, the system, a named agent, or an agent connection. */
-function stageSetterRef(actor: Actor): string {
+/**
+ * Stored reference to who did something (set a project's stage, synced a document): the owner, the
+ * system, a named agent, or an agent connection.
+ */
+export function actorRef(actor: Actor): string {
   if (actor.kind === 'owner' || actor.kind === 'system') return actor.kind;
   if (actor.agent) return `agent:${actor.agent}`;
   return actor.connectionId ? `connection:${actor.connectionId}` : 'agent';
@@ -720,7 +723,8 @@ export function stageSetter(ref: string | null, agentName: string | null, platfo
   return { kind: 'agent', agent, name: agent ? agentName : null, platform };
 }
 
-function stageSetterOf(db: DB, memberId: string, ref: string | null): StageSetter | null {
+/** Who a stored `actorRef` names, with the agent's display name and platform looked up. */
+export function actorFromRef(db: DB, memberId: string, ref: string | null): StageSetter | null {
   if (!ref) return null;
   if (ref.startsWith('agent:')) {
     const a = get<{ name: string; platform: string | null }>(
@@ -796,7 +800,7 @@ export function projectView(db: DB, p: ProjectRow, withDescription = true) {
     live_version: p.live_version,
     next_version: p.next_version,
     stage_updated_at: p.stage_updated_at,
-    stage_updated_by: stageSetterOf(db, p.member_id, p.stage_updated_by),
+    stage_updated_by: actorFromRef(db, p.member_id, p.stage_updated_by),
     rev: p.rev,
     archived: !!p.archived_at,
     created_at: p.created_at,
@@ -898,7 +902,7 @@ export function saveProject(db: DB, actor: Actor, input: SaveProjectInput) {
           liveIn ?? null,
           nextIn ?? null,
           stage ? at : null,
-          stage ? stageSetterRef(actor) : null,
+          stage ? actorRef(actor) : null,
           at,
           at,
         );
@@ -961,7 +965,7 @@ export function saveProject(db: DB, actor: Actor, input: SaveProjectInput) {
     if (stageNext !== p.stage) {
       // Who and when are set only when the stage itself changes, not on a version-only edit.
       sets.push('stage = ?', 'stage_updated_at = ?', 'stage_updated_by = ?');
-      vals.push(stageNext, now(), stageSetterRef(actor));
+      vals.push(stageNext, now(), actorRef(actor));
       changed.push('stage');
     }
     if (liveNext !== p.live_version) {
@@ -1028,6 +1032,32 @@ export interface DocumentRow {
   archived_at: string | null;
   created_at: string;
   updated_at: string;
+  /** When an agent last saved this document, changed or not (#443); null when no agent has. */
+  synced_at: string | null;
+  /** Which agent did (see `actorRef`). */
+  synced_by: string | null;
+}
+
+/**
+ * A document an agent keeps in the workspace is stale when no agent has saved (confirmed) it for this many
+ * days (redesign spec 3.9, #443). One constant, so it can be changed later in one place.
+ */
+export const DOCUMENT_SYNC_STALE_DAYS = 14;
+const DAY_MS = 86_400_000;
+
+/**
+ * True when an agent synced the document once but not in the last `DOCUMENT_SYNC_STALE_DAYS` days. A document
+ * no agent ever saved (only the owner wrote it) is not an agent's copy, so it is never stale; neither is an
+ * archived one.
+ */
+export function documentSyncStale(d: Pick<DocumentRow, 'synced_at' | 'archived_at'>, at = Date.now()): boolean {
+  if (!d.synced_at || d.archived_at) return false;
+  return at - Date.parse(d.synced_at) > DOCUMENT_SYNC_STALE_DAYS * DAY_MS;
+}
+
+/** The cutoff time for `documentSyncStale` in SQL: a `synced_at` before it is stale. */
+export function documentSyncCutoff(at = Date.now()): string {
+  return new Date(at - DOCUMENT_SYNC_STALE_DAYS * DAY_MS).toISOString();
 }
 
 /** Search text of a document: its title, current body and file links (#455). */
@@ -1060,6 +1090,10 @@ export function documentView(db: DB, d: DocumentRow, withBody = true) {
     archived: !!d.archived_at,
     created_at: d.created_at,
     updated_at: d.updated_at,
+    // #443: when an agent last saved it (changed or confirmed unchanged), who, and whether that is too long ago.
+    synced_at: d.synced_at,
+    synced_by: actorFromRef(db, d.member_id, d.synced_by),
+    sync_stale: documentSyncStale(d),
   };
 }
 
@@ -1097,9 +1131,10 @@ export function saveDocument(db: DB, actor: Actor, input: SaveDocumentInput) {
         if (scope.type !== 'workspace') assertCanEdit(db, actor, createOwner, { what: 'document' });
         const id = newId('doc');
         const at = now();
+        const agentSave = actor.kind === 'agent';
         run(
           db,
-          'INSERT INTO document (id, member_id, title, kind, scope_type, scope_id, files, rev, created_at, updated_at) VALUES (?,?,?,?,?,?,?,1,?,?)',
+          'INSERT INTO document (id, member_id, title, kind, scope_type, scope_id, files, rev, created_at, updated_at, synced_at, synced_by) VALUES (?,?,?,?,?,?,?,1,?,?,?,?)',
           id,
           actor.memberId,
           input.title.trim(),
@@ -1109,6 +1144,8 @@ export function saveDocument(db: DB, actor: Actor, input: SaveDocumentInput) {
           storeFileLinks(files ?? []),
           at,
           at,
+          agentSave ? at : null,
+          agentSave ? actorRef(actor) : null,
         );
         addVersion(db, actor, 'document', id, input.body ?? '', input.note);
         const d = requireDocument(db, actor.memberId, id);
@@ -1156,9 +1193,29 @@ export function saveDocument(db: DB, actor: Actor, input: SaveDocumentInput) {
       ver = addVersion(db, actor, 'document', d.id, input.body, input.note).number;
       changed.push('body');
     }
-    if (changed.length === 0) return { ...documentView(db, d), unchanged: true };
+    // Every agent save syncs the document (#443), even one that changes nothing: that confirms the agent's copy
+    // is current. An unchanged save keeps rev, updated_at and the version (nothing changed), but records the
+    // sync time and agent and logs it, in this same transaction. The owner's saves never count as a sync.
+    const agentSave = actor.kind === 'agent';
+    if (changed.length === 0) {
+      if (!agentSave) return { ...documentView(db, d), unchanged: true };
+      run(db, 'UPDATE document SET synced_at = ?, synced_by = ? WHERE id = ?', now(), actorRef(actor), d.id);
+      const synced = requireDocument(db, actor.memberId, d.id);
+      recordEvent(db, actor, 'document', d.id, 'document.synced', `Document "${d.title}" confirmed unchanged`, withOwnerRole(db, documentOwnerRoleId(db, d), {
+        version: currentVersionNumber(db, d.current_version),
+        scope_type: d.scope_type,
+        scope_id: d.scope_id,
+      }));
+      return { ...documentView(db, synced), unchanged: true };
+    }
+    const at = now();
     sets.push('rev = rev + 1', 'updated_at = ?');
-    vals.push(now(), d.id);
+    vals.push(at);
+    if (agentSave) {
+      sets.push('synced_at = ?', 'synced_by = ?');
+      vals.push(at, actorRef(actor));
+    }
+    vals.push(d.id);
     run(db, `UPDATE document SET ${sets.join(', ')} WHERE id = ?`, ...vals);
     const updated = requireDocument(db, actor.memberId, d.id);
     indexDocument(db, updated);

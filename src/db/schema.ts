@@ -1095,4 +1095,27 @@ ALTER TABLE project ADD COLUMN stage_updated_at TEXT;
 ALTER TABLE project ADD COLUMN stage_updated_by TEXT;
 `,
   },
+  // #443: when an agent last saved (synced) a document, and which agent, so the dashboard can show a stale
+  // copy. synced_by is 'agent:<slug>', 'connection:<client_id>' or 'agent'. Existing documents take the
+  // time and author of their latest create or update by an agent that the log still holds; documents only
+  // the owner wrote stay null (never synced by an agent).
+  {
+    id: 36,
+    name: 'document-sync',
+    sql: `
+ALTER TABLE document ADD COLUMN synced_at TEXT;
+ALTER TABLE document ADD COLUMN synced_by TEXT;
+UPDATE document SET
+  synced_at = (SELECT e.at FROM event e
+    WHERE e.member_id = document.member_id AND e.entity_type = 'document' AND e.entity_id = document.id
+      AND e.actor_kind = 'agent' AND e.action IN ('document.created', 'document.updated')
+    ORDER BY e.id DESC LIMIT 1),
+  synced_by = (SELECT CASE WHEN e.agent IS NOT NULL THEN 'agent:' || e.agent
+      WHEN e.connection_id IS NOT NULL THEN 'connection:' || e.connection_id ELSE 'agent' END
+    FROM event e
+    WHERE e.member_id = document.member_id AND e.entity_type = 'document' AND e.entity_id = document.id
+      AND e.actor_kind = 'agent' AND e.action IN ('document.created', 'document.updated')
+    ORDER BY e.id DESC LIMIT 1);
+`,
+  },
 ];

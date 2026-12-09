@@ -7,8 +7,7 @@ import { AgentAccessScreen, applyTheme, ConnectionsScreen, DataScreen, getTheme,
 import { ConsentScreen, LoginScreen, SetupScreen } from './screens/auth.tsx';
 import { DocumentScreen, HistoryScreen, RoleScreen, RulesScreen } from './screens/content.tsx';
 import { ProjectDocumentsScreen, ProjectScreen, ProjectsScreen } from './screens/projects.tsx';
-import { DocumentsHubScreen } from './screens/documents.tsx';
-import { ReadIndex, ReadItem } from './screens/read.tsx';
+import { DocumentsScreen } from './screens/documents.tsx';
 import { InboxScreen, ResolvedThreadsScreen } from './screens/inbox.tsx';
 import { onInboxChanged } from './inbox-events.ts';
 import { AgentActivityScreen, AgentScreen, AgentTasksScreen } from './screens/agent.tsx';
@@ -37,7 +36,7 @@ const ROUTES: Route[] = [
   ['/projects', () => <ProjectsScreen />],
   ['/projects/:id/documents', (p) => <ProjectDocumentsScreen key={p.id} id={p.id!} />],
   ['/projects/:id', (p) => <ProjectScreen key={p.id} id={p.id!} />],
-  ['/documents', () => <DocumentsHubScreen />],
+  ['/documents', () => <DocumentsScreen />],
   ['/documents/:id', (p) => <DocumentScreen key={p.id} id={p.id!} />],
   ['/team', () => <TeamScreen />],
   ['/roles/:id', (p) => <RoleScreen key={p.id} id={p.id!} />],
@@ -45,12 +44,7 @@ const ROUTES: Route[] = [
   ['/agents/:id/activity', (p) => <AgentActivityScreen key={p.id} id={p.id!} />],
   ['/agents/:id', (p) => <AgentScreen key={p.id} id={p.id!} />],
   ['/rules', () => <RulesScreen />],
-  ['/read', () => <ReadIndex />],
-  ['/read/rules', () => <ReadItem type="rules" />],
-  ['/read/rules/:id', (p) => <ReadItem key={`rules/${p.id}`} type="rules" id={p.id} />],
-  ['/read/role/:id', (p) => <ReadItem key={`role/${p.id}`} type="role" id={p.id!} />],
-  ['/read/project/:id', (p) => <ReadItem key={`project/${p.id}`} type="project" id={p.id!} />],
-  ['/read/document/:id', (p) => <ReadItem key={`document/${p.id}`} type="document" id={p.id!} />],
+  ['/rules/:id', (p) => <RulesScreen key={p.id} id={p.id!} />],
   ['/routines', () => <RoutinesScreen />],
   ['/routines/:id', (p) => <RoutinesScreen key={p.id} id={p.id!} />],
   ['/history/rules', () => <HistoryScreen type="rules" />],

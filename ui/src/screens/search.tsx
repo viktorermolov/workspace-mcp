@@ -7,7 +7,7 @@ import './search.css';
 
 const categories = {
   task: { label: 'Tasks', route: '/tasks/' },
-  document: { label: 'Documents', route: '/read/document/' },
+  document: { label: 'Documents', route: '/documents/' },
   role: { label: 'Roles', route: '/roles/' },
   agent: { label: 'Agents', route: '/agents/' },
   project: { label: 'Projects', route: '/projects/' },

@@ -9,6 +9,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'preact/hooks';
 import { enc } from './api.ts';
 import { filterButtonLabel } from './pills.ts';
 import { partyName, requestWaiting, type AgentRequest } from './request-line.ts';
+import { staleWarning, syncState, type SyncFacts } from './sync-line.ts';
 import { Time } from './ui.tsx';
 
 /**
@@ -214,5 +215,36 @@ export function RequestRows({ label, requests, showProject = true }: { label: st
         />
       ))}
     </ul>
+  );
+}
+
+/**
+ * A document's sync line (spec 3.9, 4.1, #443): "Synced by Ada · Grok, 2 days ago" in muted text, or the warning
+ * "Not synced for 21 days" in the warning colour once no agent has confirmed the copy for 14 days. A document no
+ * agent ever saved says so in muted text. `staleOnly` shows only the warning (the Documents list rows).
+ */
+export function SyncLine({ doc, staleOnly = false }: { doc: SyncFacts; staleOnly?: boolean }) {
+  const s = syncState(doc);
+  if (s.kind === 'stale') {
+    return (
+      <span class="ui-sync ui-sync-stale">
+        <span class="ui-sync-mark" aria-hidden="true">!</span>
+        {staleWarning(s.days)}
+        {!staleOnly && <span class="ui-sync-who"> · last by {s.who}</span>}
+      </span>
+    );
+  }
+  if (staleOnly) return null;
+  if (s.kind === 'never') return <span class="ui-sync">Not synced by an agent yet</span>;
+  return <span class="ui-sync">Synced by {s.who}, <Time at={s.at} /></span>;
+}
+
+/** The warning dot of a Team role row whose documents are stale ("Documents not synced", spec 3.7). */
+export function StaleDot({ label = 'Documents not synced' }: { label?: string }) {
+  return (
+    <span class="ui-stale-dot">
+      <span class="ui-stale-dot-mark" aria-hidden="true" />
+      {label}
+    </span>
   );
 }

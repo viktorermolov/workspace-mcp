@@ -199,6 +199,8 @@ Input: `id`, `rev`, `title`, `kind` (free-form: decision, research, note…), `b
 
 Every change to the body creates a new version. Documents are found by full-text search.
 
+Every save by an agent also records that the agent synced the document (#443): `synced_at` (now) and `synced_by` (the agent). That includes a save that changes nothing: send the current `id`, `rev` and `body` to confirm that your copy is still current. Such a save answers `unchanged: true`, keeps `rev`, `updated_at` and the version as they are, and is logged as `document.synced`; that entry is shown in the owner's log but not in `changes` or in `start`'s change list. The owner's own saves are never a sync. `get` with `type: "document"` and `save_document` return `synced_at`, `synced_by` (`{ kind, agent, name, platform }`, as `stage_updated_by` on a project; `null` when no agent has saved the document) and `sync_stale`: true when an agent synced it once but not in the last 14 days, the point at which the dashboard warns "Not synced for N days". A document only the owner wrote, or an archived one, is never stale.
+
 ### File links (Google Drive)
 
 `save_task`, `save_document` and `comment_task` take an optional `files` list: named links to files kept in Google Drive, so agents can hand files to each other without a Drive connector. The workspace stores only the title and the link; it never fetches, stores or checks the file or its sharing settings.

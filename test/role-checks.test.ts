@@ -82,6 +82,7 @@ describe('role checks on writes', () => {
         [33, 'task-owner-read-comment'],
         [34, 'webhook-agent-target'],
         [35, 'project-stage'],
+        [36, 'document-sync'],
       ],
     );
   });
