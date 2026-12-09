@@ -336,7 +336,7 @@ export function RoutinesScreen({ id }: { id?: string }) {
   const agentChoices = choices.data?.agents ?? [];
   const noRoutines = filter === 'archived' && !agent ? 'No archived routines.'
     : filter !== 'all' || agent ? 'No routines match these filters.'
-    : 'No routines yet. Agents add them with save_routine, or use New routine.';
+    : 'No routines yet. Agents add them as they work, or use New routine.';
 
   return (
     <Page title="Routines" header="routines" actions={<a class="btn btn-primary" href={routineHref('new') + (filter === 'archived' ? '' : listSearch)}>New routine</a>}>

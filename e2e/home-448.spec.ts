@@ -275,7 +275,7 @@ test('Home empty states: each section says what will appear there (#448)', async
     await expect(page.getByRole('navigation', { name: 'At a glance' }).getByRole('link'))
       .toHaveText([/^Open tasks\s*0$/, /^Blocked\s*0$/, /^In review\s*0$/, /^Failing routines\s*0$/]);
     await expect(page.locator('.home-tile-danger')).toHaveCount(0);
-    await expect(empty('Projects')).toHaveText('No projects yet. Agents add them with save_project, or use New project.');
+    await expect(empty('Projects')).toHaveText('No projects yet. Agents add them as they work, or use New project.');
     await expect(empty('Agents now')).toHaveText('No agent has been active in the last 24 hours.');
     await expect(page.getByRole('region', { name: 'Agents now', exact: true }).locator('.home-empty').getByRole('link', { name: 'Team', exact: true }))
       .toHaveAttribute('href', '/team');

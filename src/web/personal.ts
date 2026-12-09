@@ -86,6 +86,7 @@ export function personalView(db: DB, memberId: string) {
     project_name: projectName.get(taskRows[i]!.project_id ?? '') ?? null,
     agent_name: s.for_agent ? agentNames.get(s.for_agent) ?? null : null,
     creator_name: s.from_agent ? agentNames.get(s.from_agent) ?? null : null,
+    claimed_name: s.claimed_agent ? agentNames.get(s.claimed_agent) ?? null : null,
     blocking_reason: taskRows[i]!.blocking_reason || null,
     archived: false,
   }));

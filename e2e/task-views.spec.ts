@@ -146,7 +146,7 @@ test('owner tasks: grouped list, inline status with validation and audit, and de
       await expect(page.getByRole('heading', { name: 'Detailed task sample', exact: true })).toBeVisible();
       const facts = page.locator('.task-detail-facts');
       const actions = page.locator('.task-detail-actions');
-      await expect(facts.locator('dt')).toHaveText(['Status', 'Project', 'Role', 'Assigned to', 'Created by', 'Claimed by', 'Priority', 'Created', 'Updated']);
+      await expect(facts.locator('dt')).toHaveText(['Status', 'Project', 'Role', 'Assigned to', 'Created by', 'Picked up by', 'Priority', 'Created', 'Updated']);
       const claimed = page.getByText('Bea · Sample platform as @engineering');
       const more = page.getByRole('button', { name: 'More details', exact: true });
       if (desktop) {

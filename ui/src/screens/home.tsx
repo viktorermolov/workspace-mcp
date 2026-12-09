@@ -118,7 +118,7 @@ export function HomeScreen() {
           <SectionBody data={projects} thing="projects">
             {(d) => d.projects.length === 0 ? (
               <div class="home-empty">
-                <Empty>No projects yet. Agents add them with save_project, or use New project.</Empty>
+                <Empty>No projects yet. Agents add them as they work, or use New project.</Empty>
                 <Button kind="primary" onClick={() => navigate('/projects/new')}>New project</Button>
               </div>
             ) : (

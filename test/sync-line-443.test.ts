@@ -73,7 +73,7 @@ describe('Documents page helpers (#443)', () => {
   });
 
   it('says there are no documents yet when no document is listed, and a filter message when filters hide everything', () => {
-    const spec = 'No documents yet. Agents add them with save_document, or use New document.';
+    const spec = 'No documents yet. Agents add them as they work, or use New document.';
     const none = 'Nothing matches these filters.';
     const f = (q: string) => parseDocumentsFilter(new URLSearchParams(q));
     const rules = { type: 'rules' as const };

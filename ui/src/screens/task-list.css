@@ -22,9 +22,9 @@
 .task-row .task-title { overflow-wrap: anywhere; }
 /* A cancelled task's title is struck through (spec 4.4). */
 .task-row.state-cancelled .task-title { text-decoration: line-through; }
-.task-row-line { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0; row-gap: 2px; }
+/* Inline flow, not flex: a flex item trims the spaces around its " · " separator (#440). */
+.task-row-line { display: block; }
 .task-row-line .badge { margin-left: var(--sp-2); }
-.task-row-line.task-deps { display: block; }
 .task-state { display: inline-flex; align-items: center; gap: .3rem; }
 .task-state i { width: .45rem; height: .45rem; border-radius: 50%; background: var(--state-open); flex: none; }
 /* One colour per status on every screen (redesign spec 4.4, #447). */

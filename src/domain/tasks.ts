@@ -150,6 +150,7 @@ export function taskSummary(db: DB, t: TaskRow, agentRequest?: boolean) {
     reviewer: slugOf(db, 'role', t.reviewer_role_id),
     for_owner: t.for_owner === 1,
     from_agent: t.creator_agent,
+    claimed_agent: t.claimed_agent,
     agent_request: agentRequest ?? isAgentRequest(db, t),
     number: t.number,
     short_id: taskShortId(db, t),

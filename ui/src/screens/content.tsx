@@ -299,9 +299,11 @@ export function RoleScreen({ id }: { id: string }) {
         : api<{ roles: RoleOverview[]; links: { from: string; to: string; type: string }[]; interactions: { from: string; to: string; kind: string; count: number }[] }>('/map'),
     [id],
   );
+  // The history is read by the role's id, not by the short name the address may carry: a short name was a 404 (#440).
+  const roleId = role.data?.id;
   const notesHistory = useData(
-    () => (isNew ? Promise.resolve(null) : api<SetupNotesHistory>(`/roles/${enc(id)}/setup-notes-history`)),
-    [id],
+    () => (isNew || !roleId ? Promise.resolve(null) : api<SetupNotesHistory>(`/roles/${enc(roleId)}/setup-notes-history`)),
+    [id, roleId],
   );
   // A role that was just created stays in the form, so its links and reporting line can be set at once.
   const [editing, setEditing] = useState(isNew || new URLSearchParams(location.search).has('edit'));
@@ -353,11 +355,11 @@ export function RoleScreen({ id }: { id: string }) {
               </p>
             )}
 
-            {/* Taken by (spec 3.9): the agents with their platform, in one line. */}
+            {/* Agents (spec 3.9; was "Taken by", UX review should-fix 9): the agents with their platform, in one line. */}
             <p class="role-taken small">
               {(o?.agents ?? []).length > 0 ? (
                 <>
-                  Taken by{' '}
+                  Agents:{' '}
                   {o!.agents!.map((a, i) => (
                     <span key={a.slug}>
                       {i > 0 && ', '}

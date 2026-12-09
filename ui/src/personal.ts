@@ -28,6 +28,7 @@ export interface PersonalTask {
   project_name: string | null;
   agent_name: string | null;
   creator_name: string | null;
+  claimed_name: string | null;
 }
 
 export interface PersonalAssistant {

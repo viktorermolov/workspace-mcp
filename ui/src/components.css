@@ -13,7 +13,8 @@
 .ui-section-head {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  flex-wrap: wrap;
+  gap: 0 var(--sp-2);
   margin: 0 0 var(--sp-3);
   min-width: 0;
 }
@@ -22,7 +23,8 @@
   margin: 0;
   font: var(--type-section);
   min-width: 0;
-  overflow-wrap: anywhere;
+  /* A narrow card wraps its link to the next line; a word breaks only when it cannot fit alone (#440). */
+  overflow-wrap: break-word;
 }
 .ui-section-count {
   font: var(--type-caption);

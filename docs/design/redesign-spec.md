@@ -176,7 +176,7 @@ Copy:
 
 Empty states:
 - Waiting for you: "Nothing is waiting for you." (no action).
-- Projects: "No projects yet. Agents add them with save_project, or use New project." Button "New project".
+- Projects: "No projects yet. Agents add them as they work, or use New project." Button "New project".
 - Agents now: "No agent has been active in the last 24 hours." Link "Team".
 - Routines: "No routines yet."
 - Personal (not set up): "Personal isn't set up yet." Link "Set up Personal".
@@ -231,7 +231,7 @@ Layout 375: one card per project: line 1 name + stage pill; line 2 version line 
 
 Header action: "New project".
 
-Empty: "No projects yet. Agents add them with save_project, or use New project."
+Empty: "No projects yet. Agents add them as they work, or use New project."
 
 Data: needs one list returning every non-archived work project with `open`, `done`, `stage`, `live_version`, `next_version`, `stage_updated_at`, `stage_updated_by`, `owner_role`, `updated_at` — [new API] (extend `/overview` projects or add `GET /projects`; no N+1 fetches, as #355 says) plus [new data] for stage fields.
 
@@ -357,7 +357,7 @@ Layout 1280: list (5/12) and the selected routine's detail (7/12), as today. Lay
 
 Routine detail: header with name, status, actions "Pause" / "Resume", "Edit", "Archive". Facts: Schedule, Next run, Agent, Role, Project, Timeout, Retries. "Last runs" list (result, time, expandable run log). [exists: routine_run has `ran_at`, `status`, `log`; no duration is stored, so none is shown]
 
-Empty: "No routines yet. Agents add them with save_routine, or use New routine." Button "New routine".
+Empty: "No routines yet. Agents add them as they work, or use New routine." Button "New routine".
 
 ### 3.11 Documents `/documents` and document pages
 
@@ -371,7 +371,7 @@ Header action: "New document".
 
 Document page (`/documents/:id`, `/rules`, `/rules/:id`): rendered text by default (this absorbs Reading). Header actions "Edit", "Version history", overflow "Archive". Paragraph menu "Comment". The editor is the same page with a "Save" / "Cancel" bar; nothing else on the page changes.
 
-Empty: "No documents yet. Agents add them with save_document, or use New document."
+Empty: "No documents yet. Agents add them as they work, or use New document."
 
 ### 3.12 Personal `/personal` (#442)
 

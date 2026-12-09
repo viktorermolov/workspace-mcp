@@ -126,7 +126,7 @@ export function documentsRowType(r: Pick<DocumentsRow, 'type' | 'kind' | 'is_def
   return r.kind ? `Document · ${r.kind}` : 'Document';
 }
 
-export const DOCUMENTS_EMPTY = 'No documents yet. Agents add them with save_document, or use New document.';
+export const DOCUMENTS_EMPTY = 'No documents yet. Agents add them as they work, or use New document.';
 export const DOCUMENTS_NO_MATCH = 'Nothing matches these filters.';
 
 /**
