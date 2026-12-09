@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -67,7 +67,7 @@ esac
   }
 });
 
-test('release PR notification mentions the repository owner without configured recipients', () => {
+test('release PR notification mentions nobody', () => {
   const dir = mkdtempSync(join(tmpdir(), 'workspace-release-review-'));
   const writes = join(dir, 'writes');
   try {
@@ -86,11 +86,39 @@ esac
     });
     assert.equal(result.status, 0, result.stderr);
     const posted = readFileSync(writes, 'utf8');
-    assert.match(posted, /@example: this release PR needs QA/);
+    assert.match(posted, /release PR needs QA/);
+    assert.doesNotMatch(posted, /(^|[^\w`])@[A-Za-z]/, 'the handoff must not mention any account');
     assert.match(posted, new RegExp('whose body is exactly `QA review passed`'));
     assert.doesNotMatch(posted, /## QA PASS @/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('release PR gets one notification, including after an older per-event comment', () => {
+  for (const existing of ['<!-- workspace-mcp-release-review -->', '<!-- workspace-mcp-release-review:opened -->']) {
+    const dir = mkdtempSync(join(tmpdir(), 'workspace-release-review-'));
+    const writes = join(dir, 'writes');
+    try {
+      const prior = JSON.stringify([[{ user: { login: 'github-actions[bot]' }, body: `${existing}\n\nold text` }]]);
+      writeFileSync(join(dir, 'gh'), `#!/bin/sh
+set -eu
+case "$*" in
+  *"--method POST"*) cat >> "$GH_WRITES"; echo '{}' ;;
+  *"/pulls/21/files"*) printf '%s\\n' '${JSON.stringify([releaseFiles])}' ;;
+  *"/issues/21/comments"*) printf '%s\\n' '${prior}' ;;
+  *) exit 2 ;;
+esac
+`, { mode: 0o755 });
+      const result = spawnSync(process.execPath, ['scripts/release-qa.ts', 'notify', '21', 'ready_for_review'], {
+        encoding: 'utf8',
+        env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: 'example/workspace-mcp', GH_WRITES: writes },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(existsSync(writes), false, `no second comment after ${existing}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }
 });
 

@@ -25,8 +25,10 @@ failure, and the latest status wins. The status has no creator allow-list.
 
 The notify workflow runs on `pull_request` (not `pull_request_target`, which public
 repositories block by default since 2026-12-02), checks out the base SHA so it never
-executes PR-head code, detects release metadata, and notifies the repository owner
-account. The [decision](https://github.com/viktorermolov/workspace-mcp/issues/197#issuecomment-7262344836) require QA PASS before
+executes PR-head code, detects release metadata, and posts one handoff comment per release pull request
+(whichever event arrives first; opened as draft then marked ready does not post twice).
+The comment mentions no account: QA is a fresh independent agent session, and the owner login is only
+the login its verdict is posted from. The [decision](https://github.com/viktorermolov/workspace-mcp/issues/197#issuecomment-7262344836) require QA PASS before
 every release, including hotfixes. A release PR titled `Hotfix:`
 requests expedited QA: verification of the fix plus a smoke test of the affected area in
 place of the full manual QA run. The exact-commit gate and automated checks still apply;
