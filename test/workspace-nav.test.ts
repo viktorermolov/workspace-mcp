@@ -118,11 +118,25 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3)', () => {
 });
 
 describe('redirects of old paths (redesign spec 2.1)', () => {
-  it('opens Inbox for Approvals links, keeping query and permalink', () => {
-    assert.equal(redirectFor('/changes', '', ''), '/inbox');
-    assert.equal(redirectFor('/changes', '?tab=changes', '#change-12'), '/inbox?tab=changes#change-12');
-    assert.equal(redirectFor('/changes', '?status=open', '#rc_1'), '/inbox?status=open#rc_1');
-    assert.equal(redirectFor('/reviews', '?status=open&tab=reviews', '#rc_1'), '/inbox?status=open#rc_1');
+  it('opens Inbox for Approvals links: changes at #changes, threads by their permalink (#370)', () => {
+    assert.equal(redirectFor('/changes', '', ''), '/inbox#changes');
+    assert.equal(redirectFor('/changes', '?tab=changes', '#change-12'), '/inbox#changes');
+    assert.equal(redirectFor('/changes', '?tab=feed', ''), '/inbox#changes');
+    assert.equal(redirectFor('/reviews', '', ''), '/inbox');
+    assert.equal(redirectFor('/reviews', '?status=open&tab=reviews', '#rc_1'), '/inbox#rc_1');
+    assert.equal(redirectFor('/reviews', '?status=resolved', '#rc_1'), '/inbox/resolved#rc_1');
+  });
+
+  it('opens the one Inbox page for the old Inbox tabs and status chips (#370)', () => {
+    assert.equal(redirectFor('/inbox', '?tab=changes', ''), '/inbox#changes');
+    assert.equal(redirectFor('/inbox', '?tab=feed', '#change-3'), '/inbox#changes');
+    assert.equal(redirectFor('/inbox', '?status=open', '#rc_1'), '/inbox#rc_1');
+    assert.equal(redirectFor('/inbox', '?status=all', ''), '/inbox');
+    assert.equal(redirectFor('/inbox', '?status=resolved', ''), '/inbox/resolved');
+    assert.equal(redirectFor('/inbox', '', '#change-3'), '/inbox#changes');
+    assert.equal(redirectFor('/inbox', '', '#rc_1'), null);
+    assert.equal(redirectFor('/inbox', '', '#changes'), null);
+    assert.equal(redirectFor('/inbox/resolved', '', ''), null);
   });
 
   it('opens Team for the agent list and Team at #roles for the role list', () => {

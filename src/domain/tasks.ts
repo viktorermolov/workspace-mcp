@@ -37,7 +37,7 @@ export interface TaskRow {
   agent_id: string | null;
   claimed_agent: string | null;
   reviewer_role_id: string | null;
-  /** Owner dashboard "Mine" filter: task is for the workspace owner. */
+  /** Task is for the workspace owner: listed in the owner's Inbox (#370). */
   for_owner: number;
   created_by_kind: string;
   created_by_connection: string | null;
@@ -330,7 +330,7 @@ export interface SaveTaskInput {
   for_agent?: string | null;
   /** Role slug that reviews the task (shown when status is in_review). Null clears it. */
   reviewer?: string | null;
-  /** When true, the task appears in the owner's Mine filter. */
+  /** When true, the task appears in the owner's Inbox. */
   for_owner?: boolean;
   parent_id?: string | null;
   depends_on?: string[];

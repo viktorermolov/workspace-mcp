@@ -46,7 +46,7 @@ You confirm which roles a platform may act as, add its agents, and give each age
 
 - **MCP.** One endpoint, `https://<your address>/mcp`, over Streamable HTTP. The entry tool `start` returns your working rules and, for the agent that calls it, the instruction of each of its roles, its open tasks, last checkpoint, routines and what changed since its previous call. Everything else is fetched by id. Calls are stateless, so reconnects and restarts change nothing. See [docs/tools.md](docs/tools.md).
 - **Agents edit directly, and nothing is lost.** Working rules, role instructions, documents and project descriptions keep every version with its author. Any two versions can be compared line by line, and a rollback is one tap. Agents cannot change history or delete anything permanently.
-- **You see what changed.** The **Inbox** lists everything agents changed since your last visit, with edits to working rules and role instructions first.
+- **You see what changed.** The **Inbox** puts agents' questions, replies to your comments and edits to working rules and role instructions in one list, and counts everything else agents changed since your last visit.
 - **Sign-in without passwords.** Platforms connect through the service's own OAuth 2.1 server (CIMD, dynamic registration or a client you create, PKCE, resource-bound tokens, rotating refresh tokens). You approve each connection with a passkey and can revoke it at any time. Every step of a connection attempt is recorded for diagnosis.
 - **Wake-ups.** A role can have a webhook that signals your agent platform when, for example, a task is assigned to the role. The request carries only ids; the agent reads the content through MCP.
 - **Portable.** Consistent backups, and export to a folder of `.md` files with a JSON file of structure, links and full history, which imports back.
@@ -56,7 +56,7 @@ You confirm which roles a platform may act as, add its agents, and give each age
 Phone first, with light and dark themes that follow the system unless Settings › Appearance sets one, served by the same container with no CDN. On a phone the tab bar holds **Home**, **Inbox**, **Projects**, **Team** and **More**; on a computer the sidebar lists every destination:
 
 - **Home**: what needs you, open work and shortcuts.
-- **Inbox**: reviews and what agents changed since your last visit, with one-tap rollback.
+- **Inbox**: everything waiting for you (tasks for you, replies, rule changes), blocked tasks, what agents still have to answer and other changes since your last visit; resolved threads are kept on their own page.
 - **Projects**: view and edit, version history, line-by-line comparison, rollback.
 - **Tasks**: a tree with dependencies and the mirrored issues, with filters.
 - **Team**: your agents and roles. Every role and every agent has a page of its own; the team map shows your platforms with their agents and the roles as a tree.

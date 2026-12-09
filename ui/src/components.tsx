@@ -12,9 +12,11 @@ import { filterButtonLabel } from './pills.ts';
  * A card with an `h2`, an optional count and an optional "Show all" link. Sections come in a fixed order
  * on a page; they are never tabs.
  */
-export function Section({ title, count, showAll, id, class: cls = '', children }: {
+export function Section({ title, count, showAll, id, level = 2, class: cls = '', children }: {
   title: string;
   count?: number;
+  /** The heading level: 2 by default, 3 for a section inside a group with its own `h2` (Inbox "Needs you"). */
+  level?: 2 | 3;
   /** Where "Show all" leads; `label` replaces the words "Show all". */
   showAll?: { href: string; label?: string };
   id?: string;
@@ -23,10 +25,11 @@ export function Section({ title, count, showAll, id, class: cls = '', children }
 }) {
   const auto = useId();
   const headingId = `${id ?? auto}-title`;
+  const Heading = level === 3 ? 'h3' : 'h2';
   return (
     <section class={`ui-section ${cls}`.trim()} id={id} aria-labelledby={headingId}>
       <header class="ui-section-head">
-        <h2 id={headingId}>{title}</h2>
+        <Heading id={headingId}>{title}</Heading>
         {count !== undefined && <span class="ui-section-count">{count}</span>}
         {showAll && <a class="ui-section-all" href={showAll.href}>{showAll.label ?? 'Show all'}</a>}
       </header>

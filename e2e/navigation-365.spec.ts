@@ -325,9 +325,11 @@ test('old addresses open their new pages, and back links return to where the own
     const task = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Check the example', project: 'example-project' } });
 
     for (const [from, to, heading] of [
-      ['/changes', '/inbox', 'Inbox'],
-      ['/changes?tab=changes', '/inbox?tab=changes', 'Inbox'],
-      ['/reviews?status=open', '/inbox?status=open', 'Inbox'],
+      // The Inbox tabs and status chips are gone (#370): each old address opens the section that replaced it.
+      ['/changes', '/inbox#changes', 'Inbox'],
+      ['/changes?tab=changes', '/inbox#changes', 'Inbox'],
+      ['/reviews?status=open', '/inbox', 'Inbox'],
+      ['/reviews?status=resolved', '/inbox/resolved', 'Resolved threads'],
       ['/agents', '/team', 'Team'],
       ['/agents?tab=roles', '/team#roles', 'Team'],
       ['/roles', '/team#roles', 'Team'],

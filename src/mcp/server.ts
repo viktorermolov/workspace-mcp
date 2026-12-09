@@ -527,7 +527,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     'save_task',
     {
       title: 'Create or update a task',
-      description: 'Create (omit id) or update (id + rev) a task: status, role, project, parent, dependencies, priority, due date, result, blocking reason, reviewer, owner Mine flag, an optional GitHub issue link, and Google Drive file links (files; the server stores only the links). Tasks in a project get a short number (#KEY-N). Progress is computed from subtask statuses (checklist = subtasks). The link is not copied from the description. Use claim_task to take an open task. This does not write to GitHub.',
+      description: 'Create (omit id) or update (id + rev) a task: status, role, project, parent, dependencies, priority, due date, result, blocking reason, reviewer, for_owner (shown in the owner\'s Inbox), an optional GitHub issue link, and Google Drive file links (files; the server stores only the links). Tasks in a project get a short number (#KEY-N). Progress is computed from subtask statuses (checklist = subtasks). The link is not copied from the description. Use claim_task to take an open task. This does not write to GitHub.',
       inputSchema: z.object({
         id: id.optional(),
         rev: rev.optional(),
@@ -538,7 +538,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         project: z.string().max(200).nullable().optional(),
         for_agent: z.string().max(200).nullable().optional().describe('Agent slug the task is addressed to (it must be able to take the task\'s role), or "*" for any agent with the role. Leave it out for a role with one agent (the task goes to that agent) or none; a role with several agents needs it.'),
         reviewer: z.string().max(200).nullable().optional().describe('Role slug or id that reviews the task, or null to clear.'),
-        for_owner: z.boolean().optional().describe('When true, the task appears in the owner Mine filter.'),
+        for_owner: z.boolean().optional().describe("When true, the task appears in the owner's Inbox."),
         parent_id: id.nullable().optional(),
         depends_on: z.array(id).max(50).optional().describe('Replaces the dependency list.'),
         priority: z.enum(PRIORITIES).optional(),

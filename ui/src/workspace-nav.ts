@@ -81,8 +81,6 @@ export function isNavActive(path: string, destination: WorkspaceDestination): bo
 
 /** Old paths that now open a page under a new path. Only paths whose destination exists are listed. */
 const MOVED: Record<string, string> = {
-  '/changes': '/inbox',
-  '/reviews': '/inbox',
   '/agents': '/team',
   '/connections': '/settings/platforms',
   '/github': '/settings/github',
@@ -92,19 +90,36 @@ const MOVED: Record<string, string> = {
 };
 
 /**
+ * The Inbox's old addresses (spec 2.1, #370): the Approvals pages `/changes` and `/reviews`, and the Inbox's own
+ * tabs and status chips from before it became one page. Changes open the Other changes section (`#changes`); a
+ * review thread keeps its `#<comment id>`; resolved threads open `/inbox/resolved`.
+ */
+function inboxRedirect(path: string, query: URLSearchParams, hash: string): string | null {
+  if (path !== '/changes' && path !== '/reviews' && path !== '/inbox') return null;
+  const tab = query.get('tab');
+  const status = query.get('status');
+  const changes = path === '/changes' || tab === 'changes' || tab === 'feed' || hash.startsWith('#change-');
+  if (changes) return '/inbox#changes';
+  if (status === 'resolved') return `/inbox/resolved${hash}`;
+  if (path === '/inbox' && !tab && !status) return null;
+  return `/inbox${hash}`;
+}
+
+/**
  * Where an old bookmark now lives, or null when the path is current. Query and fragment are kept, except
- * that `/reviews` drops its old `tab` parameter and the Roles list (`/roles`, `/agents?tab=roles`) opens
- * Team at `#roles`. Agent and role pages (`/agents/:slug`, `/roles/:slug`) keep their paths.
+ * for the Inbox's old addresses (`inboxRedirect`) and the Roles list (`/roles`, `/agents?tab=roles`), which
+ * opens Team at `#roles`. Agent and role pages (`/agents/:slug`, `/roles/:slug`) keep their paths.
  */
 export function redirectFor(path: string, search: string, hash: string): string | null {
   const query = new URLSearchParams(search);
+  const inbox = inboxRedirect(path, query, hash);
+  if (inbox !== null) return inbox;
   if (path === '/roles' || (path === '/agents' && query.get('tab') === 'roles')) {
     query.delete('tab');
     return `/team${query.size ? `?${query}` : ''}#roles`;
   }
   const to = MOVED[path];
   if (!to) return null;
-  if (path === '/reviews') query.delete('tab');
   return `${to}${query.size ? `?${query}` : ''}${hash}`;
 }
 
@@ -112,6 +127,7 @@ export function redirectFor(path: string, search: string, hash: string): string 
 const BACK_LABELS: Record<string, string> = {
   '/': 'Home',
   '/inbox': 'Inbox',
+  '/inbox/resolved': 'Resolved threads',
   '/projects': 'Projects',
   '/tasks': 'Tasks',
   '/team': 'Team',

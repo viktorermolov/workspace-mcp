@@ -8,7 +8,8 @@ import { ConsentScreen, LoginScreen, SetupScreen } from './screens/auth.tsx';
 import { DocumentScreen, HistoryScreen, ProjectDocumentsScreen, ProjectScreen, ProjectsScreen, RoleScreen, RulesScreen } from './screens/content.tsx';
 import { DocumentsHubScreen } from './screens/documents.tsx';
 import { ReadIndex, ReadItem } from './screens/read.tsx';
-import { ApprovalsScreen } from './screens/approvals.tsx';
+import { InboxScreen, ResolvedThreadsScreen } from './screens/inbox.tsx';
+import { onInboxChanged } from './inbox-events.ts';
 import { AgentActivityScreen, AgentScreen, AgentTasksScreen } from './screens/agent.tsx';
 import { AgentsAndRolesScreen } from './screens/agents.tsx';
 import { RoutinesScreen } from './screens/routines.tsx';
@@ -28,7 +29,8 @@ const STANDALONE = ['/setup', '/login', '/consent'];
 type Route = [string, (p: Record<string, string>, refresh: () => void) => preact.JSX.Element];
 const ROUTES: Route[] = [
   ['/', () => <OverviewScreen />],
-  ['/inbox', (_p, refresh) => <ApprovalsScreen onReviewed={refresh} />],
+  ['/inbox', (_p, refresh) => <InboxScreen onChanged={refresh} />],
+  ['/inbox/resolved', (_p, refresh) => <ResolvedThreadsScreen onChanged={refresh} />],
   ['/map', () => <MapScreen />],
   ['/search', () => <SearchScreen />],
   ['/tasks', () => <TasksScreen />],
@@ -87,14 +89,11 @@ function Shell({ path }: { path: string }) {
   const authed = ownerName !== null;
   const [bootError, setBootError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [pending, setPending] = useState(0);
-  const [reviews, setReviews] = useState(0);
+  // The badge is the Inbox "Needs you" count, computed by the server (spec 2.5).
+  const [unread, setUnread] = useState(0);
   const refresh = () => {
-    api<{ items: unknown[]; has_more: boolean }>('/changes')
-      .then((r) => setPending(r.has_more ? 100 : r.items.length))
-      .catch(() => undefined);
-    api<{ open: number; answered: number }>('/reviews/counts')
-      .then((r) => setReviews(r.open + r.answered))
+    api<{ count: number }>('/inbox')
+      .then((r) => setUnread(r.count))
       .catch(() => undefined);
   };
 
@@ -122,6 +121,7 @@ function Shell({ path }: { path: string }) {
   useEffect(() => {
     if (authed) void refresh();
   }, [path, authed]);
+  useEffect(() => onInboxChanged(refresh), []);
 
   if (!authed && bootError)
     return (
@@ -139,7 +139,6 @@ function Shell({ path }: { path: string }) {
     </div>
   );
 
-  const unread = pending + reviews;
   const pendingDescription = unread ? `${unread > 99 ? '99 or more' : unread} pending ${unread === 1 ? 'item' : 'items'}` : undefined;
   const badge = unread > 0 ? <span class="count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span> : null;
 

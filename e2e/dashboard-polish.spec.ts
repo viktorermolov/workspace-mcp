@@ -106,8 +106,9 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
     }
     await page.goto(server.base + '/inbox');
     await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Reviews', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('region', { name: 'Reviews' })).toBeVisible();
+    // One page heading; an empty Inbox says what will appear there (#370).
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+    await expect(page.getByText("Nothing is waiting for you. Agents' questions, replies to your comments and changes to rules will appear here.")).toBeVisible();
     await checkWidth();
 
     const { member_id: memberId } = await owner.json<{ member_id: string }>('/api/owner/me');
@@ -122,6 +123,8 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
     const actor = { kind: 'owner' as const, memberId };
     createReviewComment(server.svc.db, actor, { target_type: 'role', target_id: roleId, field: 'instruction', body: 'Confirm the release checklist.' });
     tx(server.svc.db, () => recordEvent(server.svc.db, { kind: 'agent', memberId, role: 'operator' }, 'role', roleId, 'role.updated', 'Updated the release checklist.'));
+    // The badge counts only what needs the owner (#370): an agent's change to a role's instruction does.
+    tx(server.svc.db, () => recordEvent(server.svc.db, { kind: 'agent', memberId, role: 'operator' }, 'role', roleId, 'role.instruction_updated', 'Changed the Operator instruction.'));
 
     const assertContrast = async (selector: string, under: string) => {
       const sample = page.locator(selector).first();
@@ -160,7 +163,7 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
         }
       }
       for (const [path, screen, heading] of [['/', 'overview', 'Home'], ['/routines', 'routines', 'Routines'],
-        ['/tasks', 'kanban', 'Tasks'], ['/inbox', 'approvals', 'Inbox']]) {
+        ['/tasks', 'kanban', 'Tasks'], ['/inbox', 'inbox', 'Inbox']]) {
         await page.goto(server.base + path);
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
         await expect(page.getByRole('heading', { name: heading, exact: true, level: 1 })).toBeVisible();
@@ -184,7 +187,11 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
           await assertContrast('.routine-filters .segment[aria-pressed=true]', 'body');
           await assertContrast('.page-actions .btn-primary', 'body');
         }
-        if (screen === 'approvals') await assertContrast('.approvals-tabs .segment[aria-current=page]', 'body');
+        if (screen === 'inbox') {
+          await expect(page.getByRole('heading', { name: 'Needs you', level: 2 })).toBeVisible();
+          await assertContrast('.inbox-group-head .ui-section-count', 'body');
+          await assertContrast('.inbox-summary', 'body');
+        }
         const nav = phone ? '.tabbar' : '.sidebar';
         await assertContrast('body', 'body');
         await assertContrast(`${nav} a.on`, nav);

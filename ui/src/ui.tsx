@@ -89,7 +89,7 @@ const HEADER = {
   projects: { icon: WORKSPACE_NAV_ICONS.projects, subtitle: 'Projects and their documents' },
   documents: { icon: WORKSPACE_NAV_ICONS.documents, subtitle: 'Working rules, role instructions and documents' },
   routines: { icon: WORKSPACE_NAV_ICONS.routines, subtitle: 'Recurring processes and automation' },
-  inbox: { icon: WORKSPACE_NAV_ICONS.inbox, subtitle: 'Reviews and changes that need your input' },
+  inbox: { icon: WORKSPACE_NAV_ICONS.inbox, subtitle: 'Everything waiting for you.' },
   team: { icon: WORKSPACE_NAV_ICONS.team, subtitle: 'Browse workspace agents and roles' },
   search: { icon: '', subtitle: 'Find items across your workspace' },
 } as const;

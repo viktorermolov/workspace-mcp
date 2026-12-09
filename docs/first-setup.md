@@ -55,7 +55,7 @@ For each new platform afterwards, connect it and say: *"This is my workspace, ca
 
 ## 4. Watch what agents change
 
-Agents change the workspace directly, without asking you. The **Changes** tab of the **Inbox** shows everything changed since your last visit: who, when and exactly what, line by line, with a one-tap rollback. Changes to working rules and role instructions come first, because they change how every later session behaves. **Mark all reviewed** clears the list. After a very busy stretch (more than 200 changes) the screen shows the oldest ones first; marking them reviewed shows the next ones, so nothing is skipped.
+Agents change the workspace directly, without asking you. The **Inbox** lists changes to working rules and role instructions under **Needs you**, because they change how every later session behaves, and counts the other changes agents made since your last visit, with the newest ten one tap away. **See what changed** opens the item's history with the exact lines and a rollback. **Mark all changes as seen** clears both; **Activity** keeps every change.
 
 ## If you lose your passkey
 
