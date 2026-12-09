@@ -121,6 +121,8 @@ The **Inbox** (`GET /api/owner/inbox`, one request) reads `event` after the owne
 
 `GET /api/owner/projects` (`src/web/project-list.ts`, one query; `?archived=1` adds archived projects) returns every project with its stage, live and next version, who set the stage and when, owner role and open and done task counts, sorted by stage (On staging, In development, Released, Idea, Paused, not set) and then by name. It is the data for the Projects page (redesign spec 3.3). The stage setter is stored on the project as `owner`, `system`, `agent:<slug>` or `connection:<client id>` and returned as `{ kind, agent, name, platform }`.
 
+The project page (redesign spec 3.4) reads `GET /api/owner/entity/project/:id`, which adds to the project view (`src/web/owner-previews.ts`, `projectPagePreview`) the open task count per status, up to ten open tasks ordered Blocked, In review, In progress, Open, the project's routines, and the open issues of GitHub repositories mapped to the project, so the page needs one request besides the pickers.
+
 ### Webhooks
 
 An event hook queues a delivery for each role subscription that matches, inside the change's transaction. A background loop coalesces events of a subscription for a short window into one request, signs it with HMAC-SHA256 over the timestamp and body, sends it with a total deadline per attempt, retries with backoff a limited number of times and records every attempt. See [webhooks.md](webhooks.md).

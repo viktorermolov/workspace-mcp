@@ -895,6 +895,17 @@ a.back.page-back {
   font-size: 0.8rem;
   color: var(--muted);
 }
+/* A field's own error, next to it (principle 4); the same message repeats above the form's Save button. */
+.field-error {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--danger);
+}
+.field.has-error input,
+.field.has-error select,
+.field.has-error textarea {
+  border-color: var(--danger);
+}
 input,
 select,
 textarea {

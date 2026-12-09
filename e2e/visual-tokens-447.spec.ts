@@ -168,7 +168,7 @@ test.describe('visual tokens and shared components (#447)', () => {
     const unfinished = STATUSES.filter(([, status]) => status !== 'done');
     await page.goto(`${server.base}/projects/${projectId}`);
     for (const [title, , word] of unfinished) {
-      await expect(page.locator('main .list li').filter({ has: page.getByText(title, { exact: true }) }).locator('.badge')).toHaveText(word);
+      await expect(page.locator('main .project-tasks .ui-list li').filter({ has: page.getByText(title, { exact: true }) }).locator('.status-pill')).toHaveText(word);
     }
     await page.goto(`${server.base}/roles/operator`);
     for (const [title, , word] of unfinished) {

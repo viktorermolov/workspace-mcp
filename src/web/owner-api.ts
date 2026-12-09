@@ -22,7 +22,7 @@ import { ownerInbox, reviewTargetTitle, taskInboxState } from './inbox.ts';
 import { workspaceOverview } from './overview.ts';
 import { ownerWorkspaceSearch } from './workspace-search.ts';
 import { projectList } from './project-list.ts';
-import { agentActivityPage, agentPreviewCounts, agentTaskPage, projectDocumentPage, projectPreviewCounts } from './owner-previews.ts';
+import { agentActivityPage, agentPreviewCounts, agentTaskPage, projectDocumentPage, projectPagePreview } from './owner-previews.ts';
 import { ownerWorkload } from './workload.ts';
 import { createBackup, listBackups, backupPath, pruneBackups, SAFETY_BACKUPS_PER_KIND } from '../backup/backup.ts';
 import { buildExport, importExport, isWorkspaceEmpty } from '../backup/export.ts';
@@ -333,7 +333,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
       return c.json({ ...data, ...inbox });
     }
     if (type === 'project' && 'open_tasks' in data && typeof data.id === 'string') {
-      return c.json({ ...data, ...projectPreviewCounts(db, actor(c).memberId, data.id) });
+      return c.json({ ...data, ...projectPagePreview(db, actor(c).memberId, data.id) });
     }
     // The default-rules response also lists every set, so the reading index needs no new route.
     // MCP get(type: "rules") is unchanged: it uses getEntity directly.

@@ -12,6 +12,8 @@ export interface CameFrom {
   from?: string;
   fromTitle?: string;
   depth?: number;
+  /** Position in this tab's history, so a cancelled Back or Forward can return (see `setLeaveGuard`). */
+  idx?: number;
 }
 
 export function cameFrom(): CameFrom {
@@ -29,16 +31,61 @@ export function replaceUrl(to: string): void {
   history.replaceState(history.state, '', to);
 }
 
+/**
+ * A form with unsaved input asks before the owner leaves it (redesign spec, principle 4). The guard returns
+ * true when leaving is fine: nothing is unsaved, or the owner confirmed. Only one form guards at a time.
+ */
+let leaveGuard: (() => boolean) | null = null;
+
+export function setLeaveGuard(guard: () => boolean): () => void {
+  leaveGuard = guard;
+  return () => {
+    if (leaveGuard === guard) leaveGuard = null;
+  };
+}
+
+/** True when the page may be left: no form guards it, or the owner agreed to discard the input. */
+export function confirmLeave(): boolean {
+  return !leaveGuard || leaveGuard();
+}
+
+// The browser's own Back or Forward (or a swipe back) has already moved when `popstate` fires. When the owner
+// keeps the unsaved input, this listener (added before any page's) stops the page from changing and moves
+// history back to the entry the owner was on. Each pushed entry carries its position (`idx`) for that.
+let here = historyIndex(history.state);
+let restoring = false;
+function historyIndex(state: unknown): number {
+  const idx = state && typeof state === 'object' ? (state as CameFrom).idx : undefined;
+  return typeof idx === 'number' ? idx : 0;
+}
+addEventListener('popstate', (e) => {
+  const to = historyIndex(e.state);
+  if (restoring) {
+    restoring = false;
+    e.stopImmediatePropagation();
+    return;
+  }
+  if (to === here || confirmLeave()) {
+    here = to;
+    return;
+  }
+  e.stopImmediatePropagation();
+  restoring = true;
+  history.go(here - to);
+});
+
 export function navigate(to: string, replace = false): void {
   if (to === location.pathname + location.search + location.hash) return;
+  if (!replace && !confirmLeave()) return;
   if (replace) replaceUrl(to);
   else {
-    const here = location.pathname + location.search + location.hash;
+    const current = location.pathname + location.search + location.hash;
     const samePage = new URL(to, location.href).pathname === location.pathname;
     const prev = cameFrom();
+    here = historyIndex(history.state) + 1;
     const state: CameFrom = samePage
-      ? { ...prev, depth: (prev.depth ?? 0) + 1 }
-      : { from: here, fromTitle: currentTitle(), depth: 1 };
+      ? { ...prev, depth: (prev.depth ?? 0) + 1, idx: here }
+      : { from: current, fromTitle: currentTitle(), depth: 1, idx: here };
     history.pushState(state, '', to);
   }
   window.scrollTo(0, 0);

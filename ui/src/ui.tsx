@@ -2,7 +2,7 @@ import { NavigationIcon, WORKSPACE_NAV_ICONS, SearchIcon } from './navigation-ic
 import type { ButtonHTMLAttributes, ComponentChildren } from 'preact';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { ApiError, post } from './api.ts';
-import { cameFrom } from './router.ts';
+import { cameFrom, confirmLeave, setLeaveGuard } from './router.ts';
 import { stagePill, TASK_STATUS, taskStatusPill, type PillIcon, type PillTone } from './pills.ts';
 import { backLabelFor } from './workspace-nav.ts';
 
@@ -41,6 +41,43 @@ export function message(e: unknown): string {
     return e.message;
   }
   return String(e);
+}
+
+/** The question a form with unsaved input asks before the owner leaves it (redesign spec, principle 4). */
+export const LEAVE_QUESTION = 'You have unsaved changes. Leave this page and discard them?';
+
+/**
+ * While `dirty`, leaving the page asks first: a link in the dashboard, Back (the page's or the browser's),
+ * and closing or reloading the tab. Returns `release`, which a form calls right before it leaves on purpose
+ * (after a save), so that leave does not ask.
+ */
+export function useUnsavedGuard(dirty: boolean): () => void {
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  useEffect(() => {
+    const remove = setLeaveGuard(() => {
+      if (!dirtyRef.current) return true;
+      // Once the owner agrees to discard, the input is no longer guarded: going back through history
+      // after this answer must not ask a second time.
+      const leave = confirm(LEAVE_QUESTION);
+      if (leave) dirtyRef.current = false;
+      return leave;
+    });
+    const onUnload = (e: BeforeUnloadEvent) => {
+      if (!dirtyRef.current) return;
+      e.preventDefault();
+      // Older browsers need a return value to show their own "Leave site?" dialog.
+      e.returnValue = '';
+    };
+    addEventListener('beforeunload', onUnload);
+    return () => {
+      remove();
+      removeEventListener('beforeunload', onUnload);
+    };
+  }, []);
+  return useCallback(() => {
+    dirtyRef.current = false;
+  }, []);
 }
 
 /** Runs an action with a busy flag and an error message; returns a stable runner. */
@@ -86,7 +123,7 @@ export function Time({ at }: { at: string | null | undefined }) {
 const HEADER = {
   home: { icon: WORKSPACE_NAV_ICONS.home, subtitle: 'Your workspace at a glance' },
   tasks: { icon: WORKSPACE_NAV_ICONS.tasks, subtitle: 'One list of tasks across projects' },
-  projects: { icon: WORKSPACE_NAV_ICONS.projects, subtitle: 'Projects and their documents' },
+  projects: { icon: WORKSPACE_NAV_ICONS.projects, subtitle: 'Every project, its stage, version and progress' },
   documents: { icon: WORKSPACE_NAV_ICONS.documents, subtitle: 'Working rules, role instructions and documents' },
   routines: { icon: WORKSPACE_NAV_ICONS.routines, subtitle: 'Recurring processes and automation' },
   inbox: { icon: WORKSPACE_NAV_ICONS.inbox, subtitle: 'Everything waiting for you.' },
@@ -117,7 +154,13 @@ export function BackLink({ fallback }: { fallback: BackTarget }) {
       href={href}
       aria-label={`Back to ${label}`}
       onClick={(e) => {
-        if (!viaHistory || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        // A form with unsaved input asks first (principle 4); without history the link navigates, which asks too.
+        if (!viaHistory) return;
+        if (!confirmLeave()) {
+          e.preventDefault();
+          return;
+        }
         // Going back through history returns to the exact page, scroll position and filters the owner left.
         e.preventDefault();
         history.go(-Math.max(1, came.depth ?? 1));
@@ -203,13 +246,20 @@ export function Button({ busy, children, kind = 'default', ...rest }: ButtonHTML
   );
 }
 
-export function Field({ label, hint, children }: { label: string; hint?: ComponentChildren; children: ComponentChildren }) {
+/**
+ * A labelled form control with an optional hint. `error` is shown right under the control (principle 4);
+ * give the control `aria-describedby={errorId}` and `aria-invalid` so it is read with the field.
+ */
+export function Field({ label, hint, error, errorId, children }: {
+  label: string; hint?: ComponentChildren; error?: string | null; errorId?: string; children: ComponentChildren;
+}) {
   return (
-    <div class="field">
+    <div class={`field${error ? ' has-error' : ''}`}>
       <label class="field-control">
         <span class="field-label">{label}</span>
         {children}
       </label>
+      {error && <span class="field-error" id={errorId}>{error}</span>}
       {hint && <span class="field-hint">{hint}</span>}
     </div>
   );

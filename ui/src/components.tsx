@@ -110,3 +110,44 @@ export function FilterBar({ label, active = 0, children }: { label: string; acti
     </div>
   );
 }
+
+/**
+ * The "⋯" menu of a page header (spec 3.4, 3.6): less frequent actions behind one button. Escape or a click
+ * outside closes it; the first item takes focus when it opens.
+ */
+export function OverflowMenu({ label = 'More actions', children }: { label?: string; children: ComponentChildren }) {
+  const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    menu.current?.querySelector<HTMLElement>('a, button')?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setOpen(false);
+      toggle.current?.focus();
+    };
+    const onClick = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (!menu.current?.contains(target) && !toggle.current?.contains(target)) setOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('click', onClick);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('click', onClick);
+    };
+  }, [open]);
+  return (
+    <div class="ui-menu">
+      <button ref={toggle} type="button" class="btn btn-default ui-menu-toggle" aria-label={label} aria-expanded={open}
+        aria-controls={menuId} onClick={() => setOpen(!open)}>
+        <span aria-hidden="true">⋯</span>
+      </button>
+      <div ref={menu} id={menuId} class="ui-menu-items" hidden={!open}>
+        {children}
+      </div>
+    </div>
+  );
+}
