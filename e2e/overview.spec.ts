@@ -240,7 +240,9 @@ test.describe('Home progress and link hrefs', () => {
       { root: region('Projects'), name: 'Empty project', href: '/projects/empty-project', heading: 'Empty project' },
       { root: region('Projects'), name: 'Atlas', href: '/projects/atlas', heading: 'Atlas' },
       { root: region('Projects'), name: '1 open · 0 done, tasks in Atlas', href: '/tasks?project=atlas', heading: 'Tasks', rows: 1 },
-      { root: region('Agents now'), name: 'Team', href: '/team', heading: 'Team' },
+      // No agent is active here, so Agents now shows its empty state, which links to Team too (spec 3.1).
+      { root: region('Agents now').locator('.ui-section-head'), name: 'Team', href: '/team', heading: 'Team' },
+      { root: region('Agents now').locator('.home-empty'), name: 'Team', href: '/team', heading: 'Team' },
       { root: region('Routines'), name: 'All routines', href: '/routines', heading: 'Routines' },
       // A routine opens beside the list on a computer (h2 under Routines) and as its own page on a phone (h1).
       { root: region('Routines'), name: /^Active routine example/, href: `/routines/${fixture.enabledId}`, heading: 'Active routine example', level: phone ? 1 : 2 },
