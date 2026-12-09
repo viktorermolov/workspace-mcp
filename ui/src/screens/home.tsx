@@ -2,7 +2,7 @@ import './home.css';
 import type { ComponentChildren } from 'preact';
 import { api, enc } from '../api.ts';
 import { ListRow, Section } from '../components.tsx';
-import { agentsNow, routineRows, waitingForYou, type TeamAgent } from '../home.ts';
+import { agentsNow, routineRows, waitingForYou, workingOn, type TeamAgent } from '../home.ts';
 import { versionLine } from '../project-stage.ts';
 import { navigate } from '../router.ts';
 import { Button, Empty, Page, StagePill, StatusPill, Time, useData } from '../ui.tsx';
@@ -184,16 +184,18 @@ function AgentsNow({ team }: { team: Loaded<Team> }) {
         {() => now.length === 0 ? (
           <div class="home-empty">
             <Empty>No agent has been active in the last 24 hours.</Empty>
+            <a href="/team">Team</a>
           </div>
         ) : (
           <ul class="ui-list">
             {now.map((a) => {
-              const [task, ...more] = a.current_tasks;
+              // The server lists at most three current tasks; "and N more" uses its exact count.
+              const doing = workingOn(a);
               return (
                 <ListRow key={a.slug} href={`/agents/${enc(a.slug)}`}
                   title={<>{a.name}{a.platform && <span class="home-platform"> · {a.platform.name}</span>}</>}
-                  meta={task
-                    ? <>Working on: {task.title}{more.length > 0 && ` and ${more.length} more`}</>
+                  meta={doing
+                    ? <>Working on: {doing.title}{doing.more > 0 && ` and ${doing.more} more`}</>
                     : <>Last active <Time at={a.last_activity_at} /></>} />
               );
             })}

@@ -131,8 +131,9 @@ test('Home: Waiting for you, tiles, Projects, Agents now and Routines in the ord
         const order = [...inbox.needs_you.tasks_for_you!.items, ...inbox.needs_you.task_replies!.items].map((t) => t.title!);
         expect(order).toEqual(['Choose the launch date', 'Pick the venue', 'Draft the announcement']);
         await expect(rows.locator('strong')).toHaveText(order);
-        await expect(rows.nth(0)).toContainText(`Ada (${PLATFORM}) asked · Atlas launch`);
-        await expect(rows.nth(2)).toContainText(`Reply from Ada (${PLATFORM})`);
+        // Agents are named as the Inbox names them, and the same agent: the creator of a task for you (#448).
+        await expect(rows.nth(0)).toContainText(`Ada · ${PLATFORM} asked · Atlas launch`);
+        await expect(rows.nth(2)).toContainText(`Reply from Ada · ${PLATFORM}`);
         await expect(rows.nth(0).locator('time')).toHaveAttribute('datetime', /^\d{4}-/);
         const tasks = await owner.json<{ tasks: { id: string; title: string }[] }>('/api/owner/tasks?status=open');
         const asked = tasks.tasks.find((t) => t.title === 'Choose the launch date')!;
@@ -267,12 +268,43 @@ test('Home empty states: each section says what will appear there (#448)', async
     await expect(page.locator('.home-tile-danger')).toHaveCount(0);
     await expect(empty('Projects')).toHaveText('No projects yet. Agents add them with save_project, or use New project.');
     await expect(empty('Agents now')).toHaveText('No agent has been active in the last 24 hours.');
+    await expect(page.getByRole('region', { name: 'Agents now', exact: true }).locator('.home-empty').getByRole('link', { name: 'Team', exact: true }))
+      .toHaveAttribute('href', '/team');
     await expect(empty('Routines')).toHaveText('No routines yet.');
     await noSideScroll(page);
     await capture(page, 'home-empty');
     await page.getByRole('region', { name: 'Projects', exact: true }).getByRole('button', { name: 'New project', exact: true }).click();
     await expect(page).toHaveURL(`${env.base}/projects/new`);
     await expect(page.getByRole('heading', { name: 'New project', exact: true, level: 1 })).toBeVisible();
+  } finally {
+    await env.close();
+  }
+});
+
+test('Home: an agent on more tasks than its row lists says exactly how many more (#448)', async ({ page, context }, info) => {
+  const phone = info.project.name === 'phone';
+  await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
+  const env = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
+  try {
+    const owner = (await registerOwner(env)).browser;
+    const client = await connect(env, owner);
+    try {
+      // Six tasks in progress for Ada: the server lists three per agent, so "and N more" must come from the exact count.
+      for (let i = 1; i <= 6; i++) {
+        const t = await call<{ id: string }>(client, 'save_task', { title: `Chapter ${i}`, role: 'writer', for_agent: 'ada', ...WHO });
+        await call(client, 'claim_task', { id: t.id, ...WHO });
+        await pause();
+      }
+      const team = await owner.json<{ agents: { slug: string; current_tasks: unknown[]; current_task_count: number }[] }>('/api/owner/team');
+      const ada = team.agents.find((a) => a.slug === 'ada')!;
+      expect([ada.current_tasks.length, ada.current_task_count]).toEqual([3, 6]);
+      await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: env.base })));
+      await page.goto(env.base);
+      const row = page.getByRole('region', { name: 'Agents now', exact: true }).locator('.ui-list-row').filter({ hasText: 'Ada' });
+      await expect(row).toContainText('Working on: Chapter 6 and 5 more');
+    } finally {
+      await client.close();
+    }
   } finally {
     await env.close();
   }

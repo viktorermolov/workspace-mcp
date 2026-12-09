@@ -34,15 +34,17 @@ export const MAX_AGENT_CAPACITY = 1000;
 export const AGENT_LIST_CURRENT_TASKS = 3;
 
 export type AgentCurrentTask = { id: string; title: string };
-export type AgentListActivity = { last_activity_at: string | null; current_tasks: AgentCurrentTask[] };
+/** `current_tasks` lists at most AGENT_LIST_CURRENT_TASKS; `current_task_count` is the exact number of them. */
+export type AgentListActivity = { last_activity_at: string | null; current_tasks: AgentCurrentTask[]; current_task_count: number };
 
 /**
  * Last recorded activity and current in-progress tasks for agent list rows, derived from `event`
  * and `task` (no new table). Activity is max(`event.at`) where `event.agent` matches the slug;
- * current tasks are `in_progress` rows claimed by that agent (`claimed_agent`), newest first.
+ * current tasks are `in_progress` rows claimed by that agent (`claimed_agent`), newest first, with their
+ * exact count (the list is capped, so "and N more" needs the count).
  */
 export function agentListActivity(db: DB, memberId: string, slugs: string[]): Map<string, AgentListActivity> {
-  const out = new Map(slugs.map((slug) => [slug, { last_activity_at: null as string | null, current_tasks: [] as AgentCurrentTask[] }]));
+  const out = new Map<string, AgentListActivity>(slugs.map((slug) => [slug, { last_activity_at: null, current_tasks: [], current_task_count: 0 }]));
   if (!slugs.length) return out;
   const placeholders = slugs.map(() => '?').join(',');
   for (const row of all<{ agent: string; at: string }>(
@@ -63,7 +65,9 @@ export function agentListActivity(db: DB, memberId: string, slugs: string[]): Ma
     ...slugs,
   )) {
     const cur = out.get(row.claimed_agent);
-    if (!cur || cur.current_tasks.length >= AGENT_LIST_CURRENT_TASKS) continue;
+    if (!cur) continue;
+    cur.current_task_count += 1;
+    if (cur.current_tasks.length >= AGENT_LIST_CURRENT_TASKS) continue;
     cur.current_tasks.push({ id: row.id, title: row.title });
   }
   return out;
@@ -129,7 +133,7 @@ export function listAgents(db: DB, memberId: string) {
   const activity = agentListActivity(db, memberId, rows.map((a) => a.slug));
   return rows.map((a) => {
     const extra = activity.get(a.slug)!;
-    return { ...agentView(db, a), last_activity_at: extra.last_activity_at, current_tasks: extra.current_tasks };
+    return { ...agentView(db, a), last_activity_at: extra.last_activity_at, current_tasks: extra.current_tasks, current_task_count: extra.current_task_count };
   });
 }
 

@@ -55,7 +55,7 @@ Workspace MCP is a modular monolith: one Node.js process, one SQLite file, one c
 | `src/github/` | The read-only issues mirror. |
 | `src/backup/` | Consistent backups and restore (`backup.ts`), the export format and import (`export.ts`). |
 | `src/util/` | Crypto wrappers over `node:crypto`, the JSON logger, the rate limiter. |
-| `ui/` | The web interface (Preact). `ui/src/screens/` holds the screens: overview, map, tasks and task views, projects, documents, routines, agents and agent pages, approvals (reviews and changes), search, log, platforms and administration (GitHub, webhooks, backups), sign-in, consent and setup. |
+| `ui/` | The web interface (Preact). `ui/src/screens/` holds the screens: Home, Inbox (with review threads), tasks and task views, projects, documents, routines, Team and agent pages, search, log, settings (platforms, agent access, GitHub, webhooks, backups, passkeys), sign-in, consent and setup. |
 | `test/` | Unit and integration tests (`node:test`), including a real MCP client through OAuth. |
 | `e2e/` | Playwright tests of the main interface flows with a virtual passkey. |
 | `scripts/` | Container smoke test, a check that the tree has no secrets or personal data. |

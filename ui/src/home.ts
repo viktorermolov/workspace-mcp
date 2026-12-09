@@ -3,6 +3,8 @@
  * are "Waiting for you" and why, which agents are "Agents now", and which routines the Routines card lists.
  */
 
+import { agentLabel, taskRowAgent } from './agent-label.ts';
+
 interface Who { agent: string | null; name: string | null; platform: string | null }
 
 export interface NeedsYouTask {
@@ -20,7 +22,7 @@ export interface NeedsYouThread {
   target_title?: string | null;
   updated_at: string;
   waiting_since?: string;
-  replies?: { author: { kind: string; agent?: string; connection: string | null; owner?: boolean }; created_at: string }[];
+  replies?: { author: { kind: string; agent?: string; agent_name?: string | null; connection: string | null; owner?: boolean }; created_at: string }[];
 }
 
 export interface NeedsYouChange {
@@ -43,7 +45,7 @@ export interface WaitingRow {
   key: string;
   href: string;
   title: string;
-  /** Why it is here: "Ada (Grok) asked", "Reply from Otto (Claude)", "Rules changed", "Instructions changed". */
+  /** Why it is here: "Ada · Grok asked", "Reply from Otto · Claude", "Rules changed", "Instructions changed". */
   why: string;
   project: string | null;
   /** Since when it waits for the owner. */
@@ -53,23 +55,12 @@ export interface WaitingRow {
 /** How many Needs you items Home shows (spec 3.1). */
 export const WAITING_SHOWN = 3;
 
-/** "Ada (Grok)" (principle 5), "Ada" without a known platform, or null when nothing names the agent. */
-export function agentWho(name: string | null | undefined, slug: string | null | undefined, platform: string | null | undefined): string | null {
-  const who = name || slug;
-  if (who) return platform ? `${who} (${platform})` : who;
-  return platform ? `an agent on ${platform}` : null;
-}
-
-const asked = (who: string | null) => (who ? `${who.charAt(0).toUpperCase()}${who.slice(1)} asked` : 'An agent asked');
-const replyFrom = (who: string | null) => `Reply from ${who ?? 'an agent'}`;
 const enc = encodeURIComponent;
 
 function taskRow(t: NeedsYouTask, kind: 'for_you' | 'reply'): WaitingRow {
-  const c = t.latest_agent_comment ?? null;
-  const commenter = c ? agentWho(c.agent_name, c.agent, c.connection_name) : null;
-  const creator = t.from ? agentWho(t.from.name, t.from.agent, t.from.platform) : null;
-  // For a task for you, whoever spoke last asked: the latest agent comment's author, else the agent that created it.
-  const why = kind === 'reply' ? replyFrom(commenter) : asked(c ? commenter : creator);
+  // The same agent, named the same way, as the Inbox row of this task ("From Ada · Grok", "Reply from Ada · Grok").
+  const agent = taskRowAgent(t, kind);
+  const why = agent?.reply ? `Reply from ${agent.label}` : agent ? `${agent.label} asked` : kind === 'reply' ? 'Reply from an agent' : 'An agent asked';
   return {
     key: `task-${t.id}`,
     // Rows that wait on the owner open the conversation (spec 3.2, 3.6), as in the Inbox.
@@ -87,7 +78,7 @@ function threadRow(c: NeedsYouThread): WaitingRow {
     key: `thread-${c.id}`,
     href: `/inbox#${enc(c.id)}`,
     title: c.target_title ? `Your comment on ${c.target_title}` : 'Your comment',
-    why: replyFrom(reply ? agentWho(null, reply.author.agent, reply.author.connection) : null),
+    why: `Reply from ${reply ? agentLabel(reply.author.agent_name, reply.author.agent, reply.author.connection) : 'an agent'}`,
     project: null,
     at: c.waiting_since ?? c.updated_at,
   };
@@ -122,6 +113,8 @@ export interface TeamAgent {
   platform: { name: string } | null;
   last_activity_at: string | null;
   current_tasks: { id: string; title: string }[];
+  /** Exact number of in-progress tasks; `current_tasks` lists at most three of them. */
+  current_task_count: number;
 }
 
 /** An agent counts as "now" when it has activity within this window (spec 3.1: the last 24 h). */
@@ -141,6 +134,12 @@ export function agentsNow<T extends TeamAgent>(agents: T[], now = Date.now()): T
       || (at(b) || 0) - (at(a) || 0)
       || a.name.localeCompare(b.name)
       || a.slug.localeCompare(b.slug));
+}
+
+/** What an agent row says it is doing: its newest current task, and how many more it is working on. */
+export function workingOn(a: TeamAgent): { title: string; more: number } | null {
+  const [task] = a.current_tasks;
+  return task ? { title: task.title, more: Math.max(a.current_task_count - 1, 0) } : null;
 }
 
 // ---------------------------------------------------------------- Routines
