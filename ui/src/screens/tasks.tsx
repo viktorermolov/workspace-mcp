@@ -813,7 +813,12 @@ function TaskPage({ task: t, agents, projectName, form, onEdit, onChange }: {
   const addSubtask = `/tasks/new?parent=${enc(t.id)}${t.project ? `&project=${enc(t.project)}` : ''}`;
   // The old Checklist tab opens this page at #checklist.
   useEffect(() => {
-    if (location.hash === '#checklist') document.getElementById('checklist')?.scrollIntoView({ block: 'start' });
+    const open = () => {
+      if (location.hash === '#checklist') document.getElementById('checklist')?.scrollIntoView({ block: 'start' });
+    };
+    open();
+    addEventListener('hashchange', open);
+    return () => removeEventListener('hashchange', open);
   }, []);
   return <div class="task-detail">
     <div class="task-detail-summary">
@@ -906,11 +911,17 @@ function TaskComments({ task, agents, onChange }: { task: TaskFull; agents: Agen
   const [earlier, setEarlier] = useState<TaskComment[]>([]);
   const [cursor, setCursor] = useState<string | null>(task.comments_cursor);
   const composer = useRef<HTMLTextAreaElement>(null);
-  // Inbox rows open `#conversation`: the page scrolls to the comments and focuses the composer (spec 3.2, 3.6).
+  // Inbox rows open `#conversation`: the page scrolls to the comments and focuses the composer (spec 3.2, 3.6),
+  // also when the anchor changes on a task page that is already open.
   useEffect(() => {
-    if (location.hash !== '#conversation') return;
-    document.getElementById('conversation')?.scrollIntoView({ block: 'start' });
-    composer.current?.focus({ preventScroll: true });
+    const open = () => {
+      if (location.hash !== '#conversation') return;
+      document.getElementById('conversation')?.scrollIntoView({ block: 'start' });
+      composer.current?.focus({ preventScroll: true });
+    };
+    open();
+    addEventListener('hashchange', open);
+    return () => removeEventListener('hashchange', open);
   }, []);
   // Read up to the newest comment shown: one that arrives while the page is open stays unread (#446).
   const markRead = () =>

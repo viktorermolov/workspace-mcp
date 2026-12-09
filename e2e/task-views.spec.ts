@@ -147,11 +147,6 @@ test('owner tasks: grouped list, inline status with validation and audit, and de
       const facts = page.locator('.task-detail-facts');
       const actions = page.locator('.task-detail-actions');
       await expect(facts.locator('dt')).toHaveText(['Status', 'Project', 'Role', 'Assigned to', 'Created by', 'Claimed by', 'Priority', 'Created', 'Updated']);
-      await expect(facts.getByRole('link', { name: '@engineering' })).toHaveAttribute('href', '/roles/engineering');
-      await expect(facts.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/projects/dashboard');
-      await expect(facts.locator('div').filter({ hasText: /^Assigned to/ }).locator('dd')).toHaveText('No agent');
-      await expect(facts.locator('div').filter({ hasText: /^Created by/ }).locator('dd')).toHaveText('You');
-      await expect(page.locator('.task-detail-summary')).toContainText(focus.id);
       const claimed = page.getByText('Bea · Sample platform as @engineering');
       const more = page.getByRole('button', { name: 'More details', exact: true });
       if (desktop) {
@@ -166,6 +161,11 @@ test('owner tasks: grouped list, inline status with validation and audit, and de
         await expect(claimed).toBeVisible();
         await expect(page.getByRole('button', { name: 'Fewer details', exact: true })).toHaveAttribute('aria-expanded', 'true');
       }
+      await expect(facts.getByRole('link', { name: '@engineering' })).toHaveAttribute('href', '/roles/engineering');
+      await expect(facts.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/projects/dashboard');
+      await expect(facts.locator('div').filter({ hasText: /^Assigned to/ }).locator('dd')).toHaveText('No agent');
+      await expect(facts.locator('div').filter({ hasText: /^Created by/ }).locator('dd')).toHaveText('You');
+      await expect(page.locator('.task-detail-summary')).toContainText(focus.id);
       const bodyText = page.locator('.task-detail').getByText('Confirm the layout matches the template.');
       const contrastTargets = facts.locator('dt, dd a').or(page.locator('.task-detail-summary .status-pill')).or(bodyText);
       for (const theme of ['light', 'dark']) {
