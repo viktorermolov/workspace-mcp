@@ -62,7 +62,8 @@ async function checkPhoneHeader(page: Page, parent?: string) {
   const icon = (await search.boundingBox())!;
   expect(icon.width).toBeGreaterThanOrEqual(44);
   expect(icon.height).toBeGreaterThanOrEqual(44);
-  const row = main.locator(parent ? '.page-bar' : '.page-head').filter({ has: search });
+  // `has` is matched inside each candidate row, so it takes a locator that is not rooted at `main`.
+  const row = main.locator(parent ? '.page-bar' : '.page-head').filter({ has: page.getByRole('link', { name: 'Search', exact: true }) });
   const bar = (await row.boundingBox())!;
   expect(bar.height).toBeGreaterThanOrEqual(52);
   expect(Math.abs(icon.x + icon.width - (bar.x + bar.width))).toBeLessThanOrEqual(8);
