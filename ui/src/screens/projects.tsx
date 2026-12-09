@@ -79,7 +79,7 @@ function Progress({ name, slug, open, done }: { name: string; slug: string; open
   return (
     <span class="project-progress">
       <a class="project-progress-counts" href={`/tasks?project=${enc(slug)}`}
-        aria-label={`${open} open ${open === 1 ? 'task' : 'tasks'} in ${name}, ${done} done`}>
+        aria-label={`${open} open · ${done} done, tasks in ${name}`}>
         {open} open · {done} done
       </a>
       <progress value={done} max={open + done} aria-label={`${name}: ${percent}% done`} />

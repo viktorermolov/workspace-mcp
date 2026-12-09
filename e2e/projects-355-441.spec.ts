@@ -134,10 +134,10 @@ test('Projects list and project page with stage and versions (#355, #441)', asyn
       const beacon = rowOf(page, 'Beacon');
       await expect(beacon.getByRole('link')).toHaveCount(2);
       await expect(rowOf(page, 'Echo').getByRole('link')).toHaveCount(1);
-      const counts = beacon.getByRole('link', { name: '1 open task in Beacon, 3 done', exact: true });
+      const counts = beacon.getByRole('link', { name: '1 open · 3 done, tasks in Beacon', exact: true });
       await expect(counts).toHaveAttribute('href', '/tasks?project=beacon');
       await expect(counts).toHaveText('1 open · 3 done');
-      await expect(rowOf(page, 'Atlas').getByRole('link', { name: '4 open tasks in Atlas, 0 done', exact: true }))
+      await expect(rowOf(page, 'Atlas').getByRole('link', { name: '4 open · 0 done, tasks in Atlas', exact: true }))
         .toHaveAttribute('href', '/tasks?project=atlas');
       // In the order they are seen: the project, then its tasks.
       await expect(beacon.getByRole('link')).toHaveText(['Beacon', '1 open · 3 done']);
@@ -292,6 +292,12 @@ test('Projects list and project page with stage and versions (#355, #441)', asyn
         expect(routines.y).toBeGreaterThan(factsBox.y + factsBox.height - 1);
         expect(routines.y).toBeLessThan(open.y + open.height);
         expect(description.y - (open.y + open.height)).toBeLessThanOrEqual(32);
+        // A tall right column (many documents and issues) must not push the description away from the open tasks.
+        await page.locator('.project-side').evaluate((el) => { (el as HTMLElement).style.minHeight = '1600px'; });
+        const [tallOpen, tallDescription, tallSide] = await Promise.all(['.project-tasks', '.project-description', '.project-side'].map(box));
+        expect(tallSide.height).toBeGreaterThanOrEqual(1600);
+        expect(tallDescription.y - (tallOpen.y + tallOpen.height)).toBeLessThanOrEqual(32);
+        await page.locator('.project-side').evaluate((el) => { (el as HTMLElement).style.minHeight = ''; });
       }
       await noSideScroll(page);
       await capture(page, 'page');
