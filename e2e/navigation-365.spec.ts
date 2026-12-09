@@ -296,7 +296,8 @@ test('old addresses open their new pages, and back links return to where the own
     // Came from Team's Roles tab: back returns to that tab.
     await page.goto(env.base + '/team#roles');
     await page.locator('main').getByRole('link', { name: /Writer/ }).first().click();
-    await expect(page).toHaveURL(/\/roles\/writer$/);
+    await expect(page).toHaveURL(/\/roles\/[^/?#]+$/);
+    await expect(title(page, 'Writer')).toBeVisible();
     await page.getByRole('link', { name: 'Back to Team', exact: true }).click();
     await expect(page).toHaveURL(/\/team#roles$/);
 
