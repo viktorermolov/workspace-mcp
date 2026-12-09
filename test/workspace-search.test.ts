@@ -3,15 +3,19 @@ import { test } from 'node:test';
 import { run } from '../src/db/db.ts';
 import { call, connectAgent, registerOwner, startService } from './helpers/harness.ts';
 
-test('workspace-wide search is owner-only and searches the four record kinds without archived results', async (t) => {
+test('workspace-wide search is owner-only and searches the six record kinds without archived results', async (t) => {
   const env = await startService({ adminChannel: false });
   t.after(() => env.close());
   const endpoint = '/api/owner/workspace-search';
-  assert.equal((await fetch(env.base + endpoint + '?q=atlas')).status, 401);
+  assert.equal((await fetch(env.base + endpoint + '?q=atlas&archived=1')).status, 401);
 
   const owner = (await registerOwner(env)).browser;
   const create = (kind: string, json: Record<string, unknown>) => owner.json<{ id: string }>('/api/owner/' + kind, { json });
   const role = await create('roles', { name: 'Atlas Planner', slug: 'atlas-planner' });
+  const project = await create('projects', { name: 'Atlas Migration' });
+  const routine = await create('routines', { name: 'Atlas Check', role: role.id, schedule: 'Daily' });
+  const removedRoutine = await create('routines', { name: 'Atlas Old Schedule', role: role.id, schedule: 'Weekends' });
+  await create('archive', { type: 'routine', id: removedRoutine.id });
   const task = await create('tasks', { title: 'Publish Atlas' });
   const document = await create('documents', { title: 'Launch guide', body: 'The [Atlas] rollout is due [Friday]. <b>Literal</b>.' });
   const archived = await create('tasks', { title: 'Archived Atlas task' });
@@ -29,7 +33,15 @@ test('workspace-wide search is owner-only and searches the four record kinds wit
   const { groups } = await response.json() as { groups: { type: string; results: { id: string; snippet?: string; title_parts: { text: string; match: boolean }[]; snippet_parts?: { text: string; match: boolean }[] }[] }[] };
   assert.deepEqual(groups.map((group) => [group.type, group.results.map((hit) => hit.id)]), [
     ['task', [task.id]], ['document', [document.id]], ['role', [role.id]], ['agent', [agent.id]],
+    ['project', [project.id]], ['routine', [routine.id]],
   ]);
+  for (const [type, id, active] of [
+    ['agent', retired.id, agent.id], ['task', archived.id, task.id], ['routine', removedRoutine.id, routine.id],
+  ]) {
+    const [group] = (await owner.json(endpoint + '?q=atlas&archived=1&type=' + type)).groups;
+    assert.deepEqual(group.results.map(({ id, archived }: { id: string; archived: boolean }) => [id, archived]).sort(),
+      [[id, true], [active, false]].sort());
+  }
   const docHit = groups.find((group) => group.type === 'document')!.results[0]!;
   const marks = (part: { text: string; match: boolean }[] = []) => part.filter((p) => p.match).map((p) => p.text);
   assert.deepEqual(marks(docHit.snippet_parts), ['Atlas']);
@@ -42,7 +54,7 @@ test('workspace-wide search is owner-only and searches the four record kinds wit
   const search = await call<any>(client, 'search', { query: 'atlas' });
   const mcpDoc = search.results.find((hit: { id: string }) => hit.id === document.id);
   assert.equal(mcpDoc?.snippet, 'The [[Atlas]] rollout is due [Friday]. <b>Literal</b>.', 'MCP keeps the original bracketed format');
-  assert.ok(!('snippet_parts' in mcpDoc), 'MCP keeps the original result fields');
+  assert.ok(!('snippet_parts' in mcpDoc) && !('archived' in mcpDoc), 'MCP keeps the original result fields');
   assert.ok(!search.results.some((hit: { type: string }) => hit.type === 'agent'), 'do not add owner agent data to MCP search');
 
   const seeded = await create('documents', { title: 'Sentinel test', body: 'Original literal passage' });
@@ -56,7 +68,7 @@ test('workspace-wide search is owner-only and searches the four record kinds wit
   assert.deepEqual(await owner.json(endpoint), { groups: [] });
   assert.equal((await owner.fetch(endpoint + '?q=!!!')).status, 400);
   assert.equal((await owner.fetch(endpoint + '?q=' + 'q'.repeat(201))).status, 400);
-  assert.equal((await owner.fetch(endpoint + '?q=atlas&type=project')).status, 400);
+  assert.equal((await owner.fetch(endpoint + '?q=atlas&type=unknown')).status, 400);
   assert.equal((await owner.fetch(endpoint + '?q=atlas&cursor=12')).status, 400);
   assert.equal((await owner.fetch(endpoint + '?q=atlas&type=agent&cursor=-2')).status, 400);
 });
@@ -68,12 +80,14 @@ test('workspace search exposes canonical category cursors without dropping subse
   for (let i = 0; i < 13; i++) {
     await owner.json('/api/owner/tasks', { json: { title: 'Atlas card ' + i } });
   }
-  const url = '/api/owner/workspace-search?q=atlas&type=task';
+  const last = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Atlas archive page sample' } });
+  await owner.json('/api/owner/archive', { json: { type: 'task', id: last.id } });
+  const url = '/api/owner/workspace-search?q=atlas&type=task&archived=1';
   const first = (await owner.json(url)).groups[0];
   assert.equal(first.results.length, 12);
-  assert.equal(first.total, 13);
+  assert.equal(first.total, 14);
   const second = (await owner.json(url + '&cursor=' + encodeURIComponent(first.next_cursor))).groups[0];
-  assert.equal(second.results.length, 1);
+  assert.equal(second.results.length, 2);
   assert.equal(second.next_cursor, null);
-  assert.equal(new Set([...first.results, ...second.results].map((hit: { id: string }) => hit.id)).size, 13);
+  assert.equal(new Set([...first.results, ...second.results].map((hit: { id: string }) => hit.id)).size, 14);
 });
