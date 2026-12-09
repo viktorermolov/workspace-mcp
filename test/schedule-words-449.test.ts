@@ -32,6 +32,8 @@ describe('schedule in words (#449)', () => {
     assert.equal(scheduleInWords('0 9 * * 9', 'UTC'), '0 9 * * 9, UTC');
     assert.equal(scheduleInWords('61 9 * * *', 'UTC'), '61 9 * * *, UTC');
     assert.equal(scheduleInWords('@daily', ''), '@daily');
+    // A step that does not divide the cycle restarts at the wrap, so the gaps are uneven: keep the raw text.
+    for (const cron of ['*/45 * * * *', '*/7 * * * *', '0 */5 * * *', '0 */7 * * 1-5', '0 9 * * 7-1']) assert.equal(scheduleInWords(cron, 'UTC'), `${cron}, UTC`);
     assert.equal(scheduleInWords('0 9 * * 0-7', 'UTC'), '0 9 * * 0-7, UTC');
     assert.equal(scheduleInWords('0 */2 1 * *', 'UTC'), '0 */2 1 * *, UTC');
     assert.equal(scheduleInWords('0 */24 * * *', 'UTC'), '0 */24 * * *, UTC');
