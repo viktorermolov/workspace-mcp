@@ -279,7 +279,9 @@ export function TasksScreen() {
     const bar = document.querySelector('[aria-label="Task filters"]')?.closest('.ui-filter-bar');
     const toggle = bar?.querySelector<HTMLElement>('.ui-filter-toggle');
     const first = bar?.querySelector<HTMLElement>('.ui-filter-controls select, .ui-filter-controls input');
-    [chip, toggle, first].find(shown)?.focus();
+    // With the phone sheet open, "Clear filters" sits inside it: focus stays in the sheet, not on the button behind it (#473).
+    const sheetOpen = bar?.classList.contains('open') ?? false;
+    [chip, ...(sheetOpen ? [first, toggle] : [toggle, first])].find(shown)?.focus();
   });
   const clear = () => {
     refocus.current = 'filters';

@@ -840,7 +840,7 @@ export interface SaveProjectInput {
   note?: string;
   owner_role?: string | null;
   /** Stage of the newest version in flight; null clears it (#441). */
-  stage?: ProjectStage | null;
+  stage?: ProjectStage | '' | null;
   /** Version that is live, such as "1.2.0"; null or "" clears it. */
   live_version?: string | null;
   /** Version in flight; required while the stage is on_staging. */

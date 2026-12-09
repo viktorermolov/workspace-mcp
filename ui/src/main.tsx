@@ -87,7 +87,7 @@ function Shell({ path }: { path: string }) {
   // The badge is the Inbox "Needs you" count, computed by the server (spec 2.5).
   const [unread, setUnread] = useState(0);
   const refresh = () => {
-    api<{ count: number }>('/inbox')
+    api<{ count: number }>('/inbox/count')
       .then((r) => setUnread(r.count))
       .catch(() => undefined);
   };

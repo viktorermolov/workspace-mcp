@@ -18,7 +18,7 @@ import { createReviewComment, getReviewComment, listReviewComments, listSetupNot
 import { changes, ENTITY_TYPES, getEntity, search, type EntityType } from '../domain/views.ts';
 import { log } from '../util/log.ts';
 import { changeFeed, mapView, ownerAuditPage, taskTree } from './owner-views.ts';
-import { ownerInbox, reviewTargetTitle, taskInboxState, withAgentNames } from './inbox.ts';
+import { ownerInbox, ownerInboxCount, reviewTargetTitle, taskInboxState, withAgentNames } from './inbox.ts';
 import { workspaceOverview } from './overview.ts';
 import { ownerWorkspaceSearch } from './workspace-search.ts';
 import { projectList } from './project-list.ts';
@@ -418,6 +418,8 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   });
   api.get('/changes', (c) => c.json(changeFeed(db, actor(c).memberId)));
   api.get('/inbox', (c) => c.json(ownerInbox(db, actor(c).memberId)));
+  // The badge's count alone: one cheap request per navigation instead of the whole Inbox (#473).
+  api.get('/inbox/count', (c) => c.json({ count: ownerInboxCount(db, actor(c).memberId) }));
   api.post('/changes/reviewed', async (c) => {
     const b = await body<{ up_to?: number }>(c);
     const upTo = Number(b.up_to);

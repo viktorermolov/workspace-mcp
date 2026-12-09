@@ -152,6 +152,8 @@ function ThreadList({ part, onChanged }: { part: Part<ReviewComment>; onChanged:
 function compareHref(c: Change): string | null {
   if (c.entity_type === 'rules') return c.entity_id ? `/history/rules/${enc(c.entity_id)}` : '/history/rules';
   if (c.entity_type === 'role' && c.entity_id) return `/history/role/${enc(c.entity_id)}`;
+  // A document or project has history to compare only for a change that made a new version (#473).
+  if ((c.entity_type === 'document' || c.entity_type === 'project') && c.entity_id && c.version != null) return `/history/${c.entity_type}/${enc(c.entity_id)}`;
   return null;
 }
 
@@ -203,7 +205,7 @@ function OtherChanges({ data, onChanged }: { data: InboxData; onChanged: () => v
       </button>
       {open && (
         <div id={listId}>
-          <ul class="inbox-changes">{part.items.map((c) => <ChangeRow key={c.id} c={c} />)}</ul>
+          <ul class="inbox-changes">{part.items.map((c) => <ChangeRow key={c.id} c={c} diff />)}</ul>
           {n > part.items.length && (
             <p class="muted small inbox-more">The {part.items.length} newest are shown. <a href="/activity">Activity</a> lists every change.</p>
           )}

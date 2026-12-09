@@ -1166,4 +1166,20 @@ CREATE TABLE agent_slug_alias (
 CREATE INDEX agent_slug_alias_agent ON agent_slug_alias (agent_id);
 `,
   },
+  // #473: when a task last became blocked, so "longest blocked first" in the Inbox does not move when a blocked
+  // task is merely edited. Existing blocked tasks take the time of the latest event that blocked them, else
+  // their last change.
+  {
+    id: 40,
+    name: 'task-blocked-at',
+    sql: `
+ALTER TABLE task ADD COLUMN blocked_at TEXT;
+UPDATE task SET blocked_at = coalesce(
+  (SELECT e.at FROM event e
+    WHERE e.entity_type = 'task' AND e.entity_id = task.id
+      AND ((e.action = 'task.created' AND task.status = 'blocked') OR json_extract(e.data, '$.changes.status.to') = 'blocked')
+    ORDER BY e.id DESC LIMIT 1),
+  updated_at) WHERE status = 'blocked';
+`,
+  },
 ];

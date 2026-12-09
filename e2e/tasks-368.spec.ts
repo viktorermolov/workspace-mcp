@@ -216,9 +216,9 @@ test('Tasks without modes: grouped list, filters, old addresses and the one-page
       await filters.getByRole('button', { name: 'Clear filters' }).click();
       await expect(page).toHaveURL(`${env.base}/tasks`);
       await expect(groups(page)).toHaveText(['Blocked', 'In review', 'In progress', 'Open']);
-      // "Clear filters" is gone; focus moves to the Filters button on a phone, to the first filter on a computer.
-      if (phone) await expect(toggle).toBeFocused();
-      else await expect(filters.getByRole('combobox', { name: 'Status', exact: true })).toBeFocused();
+      // "Clear filters" is gone; focus moves to the first filter, which on a phone is inside the sheet that is
+      // still open, not the Filters button behind it (#473).
+      await expect(filters.getByRole('combobox', { name: 'Status', exact: true })).toBeFocused();
       if (phone) {
         await expect(toggle).toHaveText('Filters');
         await done();

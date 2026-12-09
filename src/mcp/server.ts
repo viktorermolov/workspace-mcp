@@ -472,8 +472,8 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         repos: z.array(z.string().max(300)).max(20).optional().describe('Repository URLs or owner/name.'),
         note: note.optional(),
         owner_role: z.string().max(200).nullable().optional().describe('Role that owns this project, or null to leave it shared.'),
-        stage: z.enum(PROJECT_STAGES).nullable().optional().describe(
-          'Stage of the newest version in flight: idea, in_development, on_staging (a next version is on staging; needs next_version), released (nothing in flight beyond the live version) or paused. null clears it; omitted leaves it unchanged.',
+        stage: z.union([z.enum(PROJECT_STAGES), z.literal('')]).nullable().optional().describe(
+          'Stage of the newest version in flight: idea, in_development, on_staging (a next version is on staging; needs next_version), released (nothing in flight beyond the live version) or paused. null or "" clears it; omitted leaves it unchanged.',
         ),
         live_version: z.string().max(50).nullable().optional().describe('Version that is live, such as "1.2.0". null or "" clears it; omitted leaves it unchanged.'),
         next_version: z.string().max(50).nullable().optional().describe('Version in flight, such as "1.3.0"; required while stage is on_staging. null or "" clears it; omitted leaves it unchanged.'),

@@ -115,7 +115,9 @@ Setting a task's parent or adding a dependency walks the graph inside the same t
 
 ### Changes for the owner
 
-The **Inbox** (`GET /api/owner/inbox`, one request) reads `event` after the owner's last "seen" mark (`member.last_review_event_id`): edits to working rules and role instructions are listed under **Needs you** and counted in the badge; the other changes are counted exactly, with the ten newest shown. The item's **History** page joins version pairs for the line diffs.
+The **Inbox** (`GET /api/owner/inbox`, one request) reads `event` after the owner's last "seen" mark (`member.last_review_event_id`): edits to working rules and role instructions are listed under **Needs you** and counted in the badge; the other changes are counted exactly, with the ten newest shown. The item's **History** page joins version pairs for the line diffs. The navigation badge asks only `GET /api/owner/inbox/count`, which computes the "Needs you" count without the lists, the blocked tasks and the other-changes feed. Blocked tasks are ordered by `task.blocked_at`, set when a task enters Blocked, so an edit to a blocked task does not move it.
+
+The **Team** page (`GET /api/owner/team`, `src/web/team.ts`) reads the roles, the agents and the platforms in one request.
 
 ### Projects list
 

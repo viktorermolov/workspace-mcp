@@ -148,32 +148,6 @@ interface SetupNotesHistory {
   history: { id: number; body: string; actor_kind: string; connection_name: string | null; claimed_role: string | null; created_at: string }[];
 }
 
-export function RolesList({ workload }: { workload: ReturnType<typeof useWorkload> }) {
-  const [archived, setArchived] = useState(false);
-  const list = useData(() => searchAll<{ id: string; title: string; snippet: string; updated_at: string; archived?: boolean }>(`/search?type=role${archived ? '&archived=1' : ''}`), [archived]);
-  return (
-    <>
-      <label class="check">
-        <input type="checkbox" checked={archived} onChange={(e) => setArchived((e.target as HTMLInputElement).checked)} /> include archived
-      </label>
-      <Loading error={list.error} loading={list.loading}>
-        {list.data && !list.data.results.length && <Empty>No roles yet.</Empty>}
-        <ul class="list">
-          {list.data?.results.map((r) => (
-            <li key={r.id}>
-              <a href={`/roles/${enc(r.id)}`}>
-                <strong>{r.title}</strong>
-                <WorkloadCounts value={workload.data?.roles[r.id]} error={workload.error} loading={workload.loading} />
-                {r.snippet && <span class="muted small">{r.snippet.slice(0, 140)}</span>}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </Loading>
-    </>
-  );
-}
-
 interface RoleOverview {
   slug: string;
   open_total: number;

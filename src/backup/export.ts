@@ -196,7 +196,7 @@ export function buildExport(db: DB, memberId: string): { zip: Uint8Array; manife
   }
   for (const p of tables.project as unknown as ProjectRow[]) {
     files[unique(`projects/${safeName(p.slug, p.id)}.md`)] = strToU8(
-      frontMatter({ type: 'project', id: p.id, slug: p.slug, name: p.name, key: p.key, focus: p.focus, state: p.state, repos: JSON.parse(p.repos || '[]'), owner_role: p.owner_role_id ? (slugOf.get(p.owner_role_id) ?? p.owner_role_id) : null, stage: p.stage, live_version: p.live_version, next_version: p.next_version, stage_updated_at: p.stage_updated_at, kind: p.kind, archived_at: p.archived_at, updated_at: p.updated_at }) +
+      frontMatter({ type: 'project', id: p.id, slug: p.slug, name: p.name, key: p.key, focus: p.focus, state: p.state, repos: JSON.parse(p.repos || '[]'), owner_role: p.owner_role_id ? (slugOf.get(p.owner_role_id) ?? p.owner_role_id) : null, stage: p.stage, live_version: p.live_version, next_version: p.next_version, stage_updated_at: p.stage_updated_at, stage_updated_by: p.stage_updated_by, kind: p.kind, archived_at: p.archived_at, updated_at: p.updated_at }) +
         currentBody(db, p.current_version),
     );
   }
