@@ -32,12 +32,21 @@ function searchAgents(db: DB, memberId: string, tokens: string[], includeArchive
     db, 'SELECT id, name, slug, archived_at FROM agent WHERE member_id = ? AND (? OR archived_at IS NULL) ORDER BY name COLLATE NOCASE, slug, id',
     memberId, includeArchived ? 1 : 0,
   );
-  const hits = candidates.filter((a) => {
-    const haystack = words(a.name + ' ' + a.slug);
-    return tokens.every((token) => haystack.some((word) => word.startsWith(token)));
-  });
+  // A former short name still finds its agent (#457): the log and the versions keep showing the old name.
+  const former = new Map<string, string[]>();
+  for (const r of all<{ agent_id: string; slug: string }>(db, 'SELECT agent_id, slug FROM agent_slug_alias WHERE member_id = ? ORDER BY renamed_at, slug', memberId)) {
+    former.set(r.agent_id, [...(former.get(r.agent_id) ?? []), r.slug]);
+  }
+  const matches = (haystack: string[], tokens: string[]) => tokens.every((token) => haystack.some((word) => word.startsWith(token)));
+  const hits = candidates.filter((a) => matches(words(a.name + ' ' + a.slug + ' ' + (former.get(a.id) ?? []).join(' ')), tokens));
+  // The row names a former short name only when the current name and short name alone would not have matched.
+  const snippet = (a: { id: string; name: string; slug: string }) => {
+    if (matches(words(a.name + ' ' + a.slug), tokens)) return '@' + a.slug;
+    const old = (former.get(a.id) ?? []).filter((s) => matches(words(s), tokens));
+    return old.length ? `@${a.slug} (formerly ${old.map((s) => '@' + s).join(', ')})` : '@' + a.slug;
+  };
   return {
-    results: hits.slice(offset, offset + pageSize).map((a) => ({ type: 'agent', id: a.id, title: a.name, archived: a.archived_at !== null, snippet: '@' + a.slug, snippet_parts: matchWords('@' + a.slug, tokens) })),
+    results: hits.slice(offset, offset + pageSize).map((a) => ({ type: 'agent', id: a.id, title: a.name, archived: a.archived_at !== null, snippet: snippet(a), snippet_parts: matchWords(snippet(a), tokens) })),
     total: hits.length,
     total_exact: true,
     next_cursor: offset + pageSize < hits.length ? String(offset + pageSize) : null,

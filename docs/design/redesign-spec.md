@@ -176,7 +176,7 @@ Copy:
 
 Empty states:
 - Waiting for you: "Nothing is waiting for you." (no action).
-- Projects: "No projects yet. Agents add them with save_project, or use New project." Button "New project".
+- Projects: "No projects yet. Agents add them as they work, or use New project." Button "New project".
 - Agents now: "No agent has been active in the last 24 hours." Link "Team".
 - Routines: "No routines yet."
 - Personal (not set up): "Personal isn't set up yet." Link "Set up Personal".
@@ -231,7 +231,7 @@ Layout 375: one card per project: line 1 name + stage pill; line 2 version line 
 
 Header action: "New project".
 
-Empty: "No projects yet. Agents add them with save_project, or use New project."
+Empty: "No projects yet. Agents add them as they work, or use New project."
 
 Data: needs one list returning every non-archived work project with `open`, `done`, `stage`, `live_version`, `next_version`, `stage_updated_at`, `stage_updated_by`, `owner_role`, `updated_at` — [new API] (extend `/overview` projects or add `GET /projects`; no N+1 fetches, as #355 says) plus [new data] for stage fields.
 
@@ -285,7 +285,7 @@ Purpose: read a task, its conversation, and act on it. One page, no tabs.
 Content in order:
 1. Header: back link per conventions ("‹ Inbox" when opened from Inbox; "‹ Tasks" returns to the last filtered list), title, short id, status pill, priority tag. Actions: "Edit", overflow "⋯" with "Archive task", "Version history".
 2. **Request banner** when the task is a request between agents (3.7): "Request from Otto to Ada · waiting on Ada"; in review "waiting on {reviewer role, else Otto} to check"; done "Answered"; cancelled "Cancelled". [new API #444]
-3. **Facts** grid: Status (inline select, saves on change, asks "Why is it blocked?" when Blocked is picked), Project, Role, Assigned to, Reviewer, Created by, Claimed by, Priority, Due, Created, Updated.
+3. **Facts** grid: Status (inline select, saves on change, asks "Why is it blocked?" when Blocked is picked), Project, Role, Assigned to, Reviewer, Created by, Picked up by, Priority, Due, Created, Updated.
 4. **Description** (Markdown).
 5. **Checklist** (subtasks with status and progress bar).
 6. **Depends on** and **Blocks** lists.
@@ -337,7 +337,7 @@ Purpose: read everything that defines one role, in one place, as rendered text.
 
 Content in order:
 1. Header: "‹ Team", role name, "@slug", "Orchestrator" chip if set, area. Actions: "Edit", "Version history", "Archive role".
-2. **Taken by**: agents with platform.
+2. **Agents**: agents with platform.
 3. **Instruction**: rendered Markdown, "Version 7 · updated by Ada · Grok, 2 days ago". Paragraph menu "Comment" (review comments, as on documents today).
 4. **Documents**: each attached document as an expandable block (title, kind, version, sync line), rendered body when expanded; "Open" link to the full document page.
 5. **Setup notes**: rendered; "Setup notes history".
@@ -357,7 +357,7 @@ Layout 1280: list (5/12) and the selected routine's detail (7/12), as today. Lay
 
 Routine detail: header with name, status, actions "Pause" / "Resume", "Edit", "Archive". Facts: Schedule, Next run, Agent, Role, Project, Timeout, Retries. "Last runs" list (result, time, expandable run log). [exists: routine_run has `ran_at`, `status`, `log`; no duration is stored, so none is shown]
 
-Empty: "No routines yet. Agents add them with save_routine, or use New routine." Button "New routine".
+Empty: "No routines yet. Agents add them as they work, or use New routine." Button "New routine".
 
 ### 3.11 Documents `/documents` and document pages
 
@@ -371,7 +371,7 @@ Header action: "New document".
 
 Document page (`/documents/:id`, `/rules`, `/rules/:id`): rendered text by default (this absorbs Reading). Header actions "Edit", "Version history", overflow "Archive". Paragraph menu "Comment". The editor is the same page with a "Save" / "Cancel" bar; nothing else on the page changes.
 
-Empty: "No documents yet. Agents add them with save_document, or use New document."
+Empty: "No documents yet. Agents add them as they work, or use New document."
 
 ### 3.12 Personal `/personal` (#442)
 

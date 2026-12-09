@@ -37,6 +37,8 @@ export interface TaskSummary {
   for_owner: boolean;
   /** The agent that created the task, if an agent did (#446). */
   from_agent?: string | null;
+  /** The agent that picked the task up, while it is in progress (#440). */
+  claimed_agent?: string | null;
   number: number | null;
   short_id: string | null;
   progress: number | null;
@@ -98,8 +100,8 @@ const Dot = () => <span aria-hidden="true"> · </span>;
  * "Assigned to Ada · created by Otto · due 12 Dec"; what it waits for and why it is blocked. Personal uses the
  * same row (spec 3.12) and leaves the project out when there is only one personal project (`hideProject`).
  */
-export function TaskRow({ t, depth, deps, agentName, creatorName, projectName, hideProject = false }: {
-  t: TaskSummary; depth: number; deps: Map<string, Dep[]>; agentName?: string; creatorName?: string; projectName?: string; hideProject?: boolean;
+export function TaskRow({ t, depth, deps, agentName, creatorName, claimedName, projectName, hideProject = false }: {
+  t: TaskSummary; depth: number; deps: Map<string, Dep[]>; agentName?: string; creatorName?: string; claimedName?: string; projectName?: string; hideProject?: boolean;
 }) {
   // Dependencies come with their own title and status, so a filter never hides what a task waits for.
   const waiting = (deps.get(t.id) ?? []).filter((d) => !['done', 'cancelled'].includes(d.status));
@@ -118,7 +120,10 @@ export function TaskRow({ t, depth, deps, agentName, creatorName, projectName, h
           {t.progress != null && <><Dot /><span>{t.progress}%</span></>}
         </span>
         <span class="task-row-line">
-          <span>{t.for_agent ? `Assigned to ${agentName ?? t.for_agent}` : 'No agent assigned'}</span>
+          {/* A task nobody was assigned but an agent picked up is not "No agent assigned" (#440). */}
+          <span>{t.for_agent ? `Assigned to ${agentName ?? t.for_agent}`
+            : t.claimed_agent && t.status === 'in_progress' ? `Picked up by ${claimedName ?? t.claimed_agent}`
+            : 'No agent assigned'}</span>
           {t.from_agent && <><Dot /><span>created by {creatorName ?? t.from_agent}</span></>}
           {t.due_date && <><Dot /><span>due <time dateTime={t.due_date}>{dueWords(t.due_date)}</time></span></>}
           {t.archived && <> <Badge>Archived</Badge></>}
@@ -394,6 +399,7 @@ export function TasksScreen() {
                         <TaskRow key={t.id} t={t} depth={depth} deps={groups.deps}
                           agentName={t.for_agent ? agentNames.get(t.for_agent) : undefined}
                           creatorName={t.from_agent ? creatorNames.get(t.from_agent) : undefined}
+                          claimedName={t.claimed_agent ? creatorNames.get(t.claimed_agent) : undefined}
                           projectName={t.project ? projectNames.get(t.project) : undefined} />
                       ))}
                     </ul>
@@ -907,7 +913,7 @@ function TaskPage({ task: t, agents, projectName, form, onEdit, onChange }: {
                 : t.from_agent ? <><a href={`/agents/${enc(t.from_agent)}`}>{agentName(t.from_agent)}</a>{authorRole ? ` as @${authorRole}` : ''}</>
                 : authorRole ? `@${authorRole}` : 'An agent'}
             </TaskFact>
-            {claimant && (claimantName || claimant.role) && <TaskFact label="Claimed by" more>
+            {claimant && (claimantName || claimant.role) && <TaskFact label="Picked up by" more>
               {claimantName}{claimant.role ? `${claimantName ? ' as ' : ''}@${claimant.role}` : ''}
             </TaskFact>}
             <TaskFact label="Priority" more>{label(t.priority).replace(/^./, (c) => c.toUpperCase())}</TaskFact>

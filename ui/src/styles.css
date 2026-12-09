@@ -1535,3 +1535,9 @@ button.linkish {
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* A facts list whose values are long addresses: the value goes under its label on a phone, so an address is not cut mid-word (#440). */
+@media (max-width: 600px) {
+  .facts.facts-stacked { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .facts.facts-stacked dd { margin-bottom: var(--sp-3); }
+}

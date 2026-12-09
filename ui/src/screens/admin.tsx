@@ -1217,10 +1217,8 @@ export function LogScreen() {
   const days = groupLogByDay(rows);
   const showSkeleton = first.loading && !rows.length && !first.error;
   return (
-    <Page title={filtered ? 'History of one item' : 'Activity'} back={filtered ? { href: '/activity', label: 'Activity' } : undefined}>
-      <p class="muted">
-        {filtered ? 'Every recorded change to this item, newest first.' : 'Everything that changed in the workspace, newest first, and who did it.'}
-      </p>
+    <Page title={filtered ? 'History of one item' : 'Activity'} header={filtered ? undefined : 'activity'} back={filtered ? { href: '/activity', label: 'Activity' } : undefined}>
+      {filtered && <p class="muted">Every recorded change to this item, newest first.</p>}
       {filtered && (
         <p>
           <a href="/activity">Show all activity</a>
@@ -2042,7 +2040,7 @@ export function SettingsScreen() {
       <h2>This server</h2>
       <Loading error={me.error} loading={me.loading}>
         {me.data && (
-          <dl class="facts">
+          <dl class="facts facts-stacked">
             <dt>MCP address</dt>
             <dd>
               <code class="wrap">{me.data.mcp_url}</code> <Copy text={me.data.mcp_url} />

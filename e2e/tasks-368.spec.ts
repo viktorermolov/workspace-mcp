@@ -290,7 +290,7 @@ test('Tasks without modes: grouped list, filters, old addresses and the one-page
       await expect(page.locator('.task-detail-summary .status-pill')).toHaveText('Open');
       const facts = page.getByRole('complementary', { name: 'Facts' });
       // Spec 3.6 order; Reviewer, Claimed by and Due show only when set.
-      const terms = (await facts.locator('dt').allTextContents()).filter((t) => !['Reviewer', 'Claimed by', 'Due'].includes(t));
+      const terms = (await facts.locator('dt').allTextContents()).filter((t) => !['Reviewer', 'Picked up by', 'Due'].includes(t));
       expect(terms).toEqual(['Status', 'Project', 'Role', 'Assigned to', 'Created by', 'Priority', 'Created', 'Updated']);
       await expect(facts.locator('div').filter({ hasText: /^Created by/ }).locator('dd')).toContainText('Ada as @writer');
       const main = page.locator('.task-main');

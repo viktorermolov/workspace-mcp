@@ -123,7 +123,7 @@ function InstructionsSection({ instructions }: { instructions: AgentOverview['in
             ) : (
               <>
                 <a class="agent-accordion-title" href="/rules" onClick={(e) => e.stopPropagation()}>Working rules</a>
-                <span class="small muted"> · version {rules!.version} · <Time at={rules!.updated_at} /></span>
+                <span class="small muted">Version {rules!.version} · <Time at={rules!.updated_at} /></span>
               </>
             )}
           </summary>
@@ -146,7 +146,7 @@ function InstructionsSection({ instructions }: { instructions: AgentOverview['in
                 ) : (
                   <>
                     <a class="agent-accordion-title" href={`/roles/${enc(r.slug)}`} onClick={(e) => e.stopPropagation()}>{r.name} instruction</a>
-                    <span class="small muted"> · version {r.instruction_version} · <Time at={r.updated_at} /></span>
+                    <span class="small muted">Version {r.instruction_version} · <Time at={r.updated_at} /></span>
                   </>
                 )}
               </summary>
@@ -423,7 +423,7 @@ function AgentActivity({ events }: { events: AgentEvent[] }) {
   if (!events.length) {
     return <Empty>Nothing recorded under this agent's name yet. Activity appears when the agent calls tools and passes its name.</Empty>;
   }
-  return <ul class="log">{events.map((e) => {
+  return <ul class="agent-activity">{events.map((e) => {
     const href = entityHref(e.entity_type, e.entity_id);
     return <li key={e.id}>
       <div class="log-main">{href ? <a href={href}>{e.summary}</a> : e.summary}</div>

@@ -50,7 +50,7 @@ function PersonalPage({ d }: { d: PersonalData }) {
             <ul class="ui-list task-list" aria-label={g.title}>
               {g.tasks.map((t) => (
                 <TaskRow key={t.id} t={t} depth={0} deps={deps} hideProject={!several}
-                  agentName={t.agent_name ?? undefined} creatorName={t.creator_name ?? undefined} projectName={t.project_name ?? undefined} />
+                  agentName={t.agent_name ?? undefined} creatorName={t.creator_name ?? undefined} claimedName={t.claimed_name ?? undefined} projectName={t.project_name ?? undefined} />
               ))}
             </ul>
           </div>

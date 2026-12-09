@@ -182,8 +182,8 @@ test('roles and agents show real workload in their existing owner screens', asyn
         await expect(page.getByRole('link', { name: 'Old role (archived)' })).toBeVisible();
 
         await page.goto(`${env.base}/roles/development`);
-        await expect(page.getByText(/Taken by/)).toContainText('Ada');
-        await expect(page.getByText(/Taken by/)).not.toContainText('Zed');
+        await expect(page.getByText(/^Agents:/)).toContainText('Ada');
+        await expect(page.getByText(/^Agents:/)).not.toContainText('Zed');
         await page.goto(`${env.base}/team`);
         const agents = page.getByRole('list', { name: 'Agents on Example platform', exact: true });
         await expect(agents.getByRole('link')).toHaveCount(2);

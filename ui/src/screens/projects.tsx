@@ -55,7 +55,7 @@ function listUrl(f: ListFilters): string {
   return q.size ? `/projects?${q}` : '/projects';
 }
 
-const EMPTY_PROJECTS = 'No projects yet. Agents add them with save_project, or use New project.';
+const EMPTY_PROJECTS = 'No projects yet. Agents add them as they work, or use New project.';
 
 /** "Stage set 3 weeks ago by Ada (Grok)", or "Stage cleared …" when the stage was taken off. */
 function StageSet({ p, short = false }: { p: Pick<ProjectListRow, 'stage' | 'stage_updated_at' | 'stage_updated_by'>; short?: boolean }) {
@@ -328,7 +328,7 @@ function ProjectPage({ p, roleName }: { p: ProjectFull; roleName: (slug: string)
       {/* Sections in the phone order of spec 3.4; on a computer, grid areas place them in two columns. */}
       <div class="project-lead">
         <Section title="Status note" class="project-status">
-          {p.state ? <Markdown text={p.state} /> : <Empty>No status note yet. Agents keep it current with save_project.</Empty>}
+          {p.state ? <Markdown text={p.state} /> : <Empty>No status note yet. Agents keep it current as they work.</Empty>}
         </Section>
         <Section title="Current focus" class="project-focus">
           {p.focus ? <p class="project-focus-text">{p.focus}</p> : <Empty>No current focus yet.</Empty>}

@@ -1,7 +1,7 @@
-/* Inbox (redesign spec 3.2, #370): one column, 840 px wide on a computer, full width on a phone. */
+/* Inbox (redesign spec 3.2, #370): one column, 840 px wide on a computer, left-aligned under the page title, full width on a phone. */
 .inbox {
   max-width: var(--content-narrow);
-  margin: 0 auto;
+  margin: 0;
   min-width: 0;
 }
 .inbox-group-head {

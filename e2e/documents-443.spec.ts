@@ -237,7 +237,7 @@ test('Documents says when there are no documents yet, and recovers from a load e
   try {
     const owner = (await registerOwner(server)).browser;
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
-    const spec = 'No documents yet. Agents add them with save_document, or use New document.';
+    const spec = 'No documents yet. Agents add them as they work, or use New document.';
     const list = page.getByRole('list', { name: 'Documents' });
 
     // A new workspace lists only its working rules, which exist before anything is written: no documents yet.
