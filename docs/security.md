@@ -71,7 +71,7 @@ The working rules returned by `start` tell agents not to write passwords, keys o
 
 ### Render policy for stored Markdown
 
-The Reading pages in the owner interface display stored Markdown (rules, role instructions and setup notes, project descriptions, documents). That text is data, not instructions for the browser and not a way to run script:
+The owner interface displays stored Markdown on the document, working rules, role, project and agent pages (rules, role instructions and setup notes, project descriptions, documents). That text is data, not instructions for the browser and not a way to run script:
 
 - The parser builds a tree and renders it only as interface elements. Text is always a child, never markup. Raw HTML in the source is shown as text.
 - Allowed link schemes are `http`, `https` and `mailto`, plus internal paths that start with `/` but not `//` or `/\`. The check runs after HTML entities and percent-escapes are decoded, after whitespace and control characters are stripped, and without regard to case. The same rule applies to reference definitions, autolinks, and the link used in place of an image. Other URLs are shown as text. External links open with `rel="noopener noreferrer nofollow"` and `target="_blank"`; internal links use the in-app router.
@@ -154,7 +154,7 @@ Rate limits are per client address and are kept in memory, so they reset on rest
 - All assets are served by the service itself. No CDN, fonts or scripts from other origins.
 - Content Security Policy: `default-src 'self'`, no inline scripts, `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'none'`, `form-action 'self'`.
 - Also set: `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`, a restrictive `Permissions-Policy`, and `Strict-Transport-Security` when `PUBLIC_URL` uses `https`.
-- Stored text is never inserted as HTML. The Reading pages parse Markdown into interface elements (Preact VNodes). Raw HTML in the text is shown as text. Links are allowed only for `http`, `https`, `mailto` and same-origin paths that start with `/` but not `//` or `/\`; the scheme is checked after decoding entities and percent-escapes and after stripping whitespace and control characters. Images are not loaded. These pages use the same owner session as the rest of the interface; there is no public reading route.
+- Stored text is never inserted as HTML. The document, working rules, role, project and agent pages parse Markdown into interface elements (Preact VNodes). Raw HTML in the text is shown as text. Links are allowed only for `http`, `https`, `mailto` and same-origin paths that start with `/` but not `//` or `/\`; the scheme is checked after decoding entities and percent-escapes and after stripping whitespace and control characters. Images are not loaded. These pages use the same owner session as the rest of the interface; there is no public reading route.
 - Pages carry `noindex, nofollow`.
 
 ## Logging, audit and privacy

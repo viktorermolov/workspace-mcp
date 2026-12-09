@@ -39,8 +39,8 @@ export const DOCUMENTS: WorkspaceDestination = {
   label: 'Documents',
   icon: WORKSPACE_NAV_ICONS.documents,
   description: 'Working rules, role instructions and documents',
-  // Working rules, Reading, and the version history of documents and rules.
-  also: ['/rules', '/read', '/history/document', '/history/rules'],
+  // Working rules and the version history of documents and rules.
+  also: ['/rules', '/history/document', '/history/rules'],
 };
 /** The log keeps its `/log` path until the Activity slice adds `/activity` (spec section 5, slice 15). */
 export const ACTIVITY: WorkspaceDestination = {
@@ -112,6 +112,34 @@ function inboxRedirect(path: string, query: URLSearchParams, hash: string): stri
   return `/inbox${hash}`;
 }
 
+/**
+ * The Reading pages before #443: each text is read on its own page now. `/read` opens Documents, and a read
+ * page opens the rules, role, project or document page; the query (`?v=` for a version) and fragment are kept.
+ */
+const READ_PAGES: Record<string, string> = { rules: '/rules', role: '/roles', project: '/projects', document: '/documents' };
+
+function readRedirect(path: string): string | null {
+  if (path === '/read') return '/documents';
+  const m = path.match(/^\/read\/(rules|role|project|document)(?:\/([^/]+))?$/);
+  if (!m) return null;
+  const [, kind, id] = m;
+  if (!id) return kind === 'rules' ? '/rules' : null;
+  return `${READ_PAGES[kind!]}/${id}`;
+}
+
+/**
+ * The Documents hub's filter before #443 (`/documents?filter=documents|rules|instructions`) is the Type
+ * filter now: the same three values open the same list under `?type=`, and any other value is dropped. A
+ * `type` already in the address wins. `archived=1` meant the same then and is kept.
+ */
+function documentsRedirect(path: string, query: URLSearchParams, hash: string): string | null {
+  if (path !== '/documents' || !query.has('filter')) return null;
+  const filter = query.get('filter');
+  query.delete('filter');
+  if (!query.has('type') && (filter === 'documents' || filter === 'rules' || filter === 'instructions')) query.set('type', filter);
+  return `/documents${query.size ? `?${query}` : ''}${hash}`;
+}
+
 /** Views of the Tasks page before it became one list (#368). */
 const OLD_TASK_VIEWS = ['list', 'kanban', 'board', 'dependencies', 'graph'];
 
@@ -142,9 +170,10 @@ function tasksRedirect(path: string, query: URLSearchParams, hash: string): stri
 
 /**
  * Where an old bookmark now lives, or null when the path is current. Query and fragment are kept, except
- * for the Inbox's old addresses (`inboxRedirect`), the Tasks page's old views (`tasksRedirect`) and the Roles
+ * for the Inbox's old addresses (`inboxRedirect`), the Tasks page's old views (`tasksRedirect`), the Documents
+ * hub's old filter (`documentsRedirect`) and the Roles
  * list (`/roles`, `/agents?tab=roles`, `/team?tab=roles`), which opens Team at `#roles`. Agent and role
- * pages (`/agents/:slug`, `/roles/:slug`) keep their paths.
+ * pages (`/agents/:slug`, `/roles/:slug`) keep their paths. The Reading pages (`/read…`) open the text's own page.
  */
 export function redirectFor(path: string, search: string, hash: string): string | null {
   const query = new URLSearchParams(search);
@@ -152,11 +181,13 @@ export function redirectFor(path: string, search: string, hash: string): string 
   if (inbox !== null) return inbox;
   const tasks = tasksRedirect(path, query, hash);
   if (tasks !== null) return tasks;
+  const documents = documentsRedirect(path, query, hash);
+  if (documents !== null) return documents;
   if (path === '/roles' || ((path === '/agents' || path === '/team') && query.get('tab') === 'roles')) {
     query.delete('tab');
     return `/team${query.size ? `?${query}` : ''}#roles`;
   }
-  const to = MOVED[path];
+  const to = MOVED[path] ?? readRedirect(path);
   if (!to) return null;
   return `${to}${query.size ? `?${query}` : ''}${hash}`;
 }
@@ -172,7 +203,6 @@ const BACK_LABELS: Record<string, string> = {
   '/routines': 'Routines',
   '/documents': 'Documents',
   '/rules': 'Working rules',
-  '/read': 'Reading',
   '/log': 'Activity',
   '/settings': 'Settings',
   '/more': 'More',

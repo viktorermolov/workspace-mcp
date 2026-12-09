@@ -58,7 +58,8 @@ test('Inbox keeps review threads, their drafts, legacy links and change links on
     await expect(card.getByText('Please clarify the checklist.')).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Review status' })).toHaveCount(0);
     const reviewTarget = card.getByRole('link', { name: 'Writer' });
-    await expect(reviewTarget).toHaveAttribute('href', `/read/role/${role.id}`);
+    // #443: a comment on an instruction opens the role page, where the instruction is read and commented.
+    await expect(reviewTarget).toHaveAttribute('href', `/roles/${role.id}`);
     if (phone) expect((await reviewTarget.boundingBox())?.height).toBeGreaterThanOrEqual(44);
 
     await page.goto(`${env.base}/inbox`);
@@ -150,7 +151,8 @@ test('Inbox keeps review threads, their drafts, legacy links and change links on
     for (const path of ['/inbox', '/log']) {
       await page.goto(env.base + path);
       const link = page.getByRole('link', { name: summary, exact: true });
-      await expect(link).toHaveAttribute('href', `/read/rules/${named.id}`);
+      // #443: a rules set is read on its own page, /rules/:id (Reading is gone).
+      await expect(link).toHaveAttribute('href', `/rules/${named.id}`);
       await link.click();
       await expect(page.getByRole('heading', { name: 'Atlas checklist', exact: true })).toBeVisible();
       await expect(page.locator('.md').getByText('Verify the launch checklist.', { exact: true })).toBeVisible();

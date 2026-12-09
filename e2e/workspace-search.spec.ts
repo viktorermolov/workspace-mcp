@@ -40,8 +40,9 @@ test('workspace search: shell entry, keyboard, grouped results, filters, links a
 
     await search.fill('atlas');
     await search.press('Enter');
+    // A document result opens the document page (#443: no separate reader).
     for (const [title, href] of [
-      ['Publish Atlas', '/tasks/' + task.id], ['Launch guide', '/read/document/' + doc.id],
+      ['Publish Atlas', '/tasks/' + task.id], ['Launch guide', '/documents/' + doc.id],
       ['Atlas Editor', '/roles/' + role.id], ['Atlas Runner', '/agents/' + agent.id],
       ['Atlas Migration', '/projects/' + project.id], ['Atlas Check', '/routines/' + routine.id],
     ]) {

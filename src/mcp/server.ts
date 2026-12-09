@@ -489,7 +489,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     'save_document',
     {
       title: 'Create or update a document',
-      description: 'Create (omit id) or update (id + rev) a Markdown document attached to the workspace, a project or a role. Every body change is a new version. files attaches Google Drive file links (the server stores only the links).',
+      description: 'Create (omit id) or update (id + rev) a Markdown document attached to the workspace, a project or a role. Every body change is a new version. Every save by an agent also marks the document as synced by you (synced_at, synced_by), even when nothing changed: save the current id, rev and body to confirm your copy is current; such a save returns unchanged: true and keeps rev and version. The dashboard warns when no agent synced a document for 14 days (sync_stale). files attaches Google Drive file links (the server stores only the links).',
       inputSchema: z.object({
         id: id.optional(),
         rev: rev.optional(),

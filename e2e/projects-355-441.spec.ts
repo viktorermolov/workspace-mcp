@@ -248,8 +248,9 @@ test('Projects list and project page with stage and versions (#355, #441)', asyn
       // GitHub issues appear only for a project with a mapped repository.
       await expect(page.getByRole('heading', { name: 'GitHub issues' })).toHaveCount(0);
       await expect(page.locator('.project-description')).toContainText('A sample project.');
-      // Paragraph comments still open the reader, which is not redirected in this slice.
-      await expect(page.getByRole('link', { name: 'Comment on a paragraph' })).toHaveAttribute('href', `/read/project/${ids.atlas}`);
+      // #443: paragraphs of the description are commented here, on the project page; there is no reader link.
+      await expect(page.locator('.project-description .md-commentable')).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Comment on a paragraph' })).toHaveCount(0);
 
       const box = async (cls: string) => (await page.locator(cls).boundingBox())!;
       // Requests between agents (#444) follows Open tasks in the left column.
@@ -521,9 +522,9 @@ test('Projects list and project page with stage and versions (#355, #441)', asyn
       await page.goto(`${env.base}/documents`);
       await expect(page.getByRole('heading', { name: 'Documents', exact: true, level: 1 })).toBeVisible();
       await expect(page.getByRole('link', { name: /Export plan/ })).toBeVisible();
-      // The reader keeps its address until slice 12.
+      // The reader's old address opens the project page (#443).
       await page.goto(`${env.base}/read/project/${ids.atlas}`);
-      await expect(page).toHaveURL(new RegExp(`/read/project/${ids.atlas}$`));
+      await expect(page).toHaveURL(new RegExp(`/projects/${ids.atlas}$`));
       await expect(page.getByText('A sample project.').first()).toBeVisible();
       await page.goto(`${env.base}/projects/${ids.beacon}/documents`);
       await expect(page.getByRole('heading', { name: /^Project documents/, level: 1 })).toBeVisible();

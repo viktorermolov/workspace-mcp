@@ -44,6 +44,7 @@ test('Google Drive file links on a task, a comment and a document (#455)', async
     await expect(page.getByRole('link', { name: DECK.title })).toHaveAttribute('href', DECK.url);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
+    // The old reader address now redirects to the document page (#443); both show the links.
     for (const url of [`/documents/${docId}`, `/read/document/${docId}`]) {
       await page.goto(`${server.base}${url}`);
       const deck = page.getByRole('link', { name: DECK.title });
@@ -57,13 +58,12 @@ test('Google Drive file links on a task, a comment and a document (#455)', async
     const shots = process.env.SCREENSHOT_DIR;
     if (shots) {
       mkdirSync(shots, { recursive: true });
-      // One capture per affected control, scrolled into view: the task's Files card, a comment's links,
-      // the document screen and the document reader.
+      // One capture per affected control, scrolled into view: the task's Files card, a comment's links and
+      // the document page (the separate reader is gone, #443).
       const captures = [
         ['task-files', `/tasks/${taskId}`, BRIEF.title],
         ['task-comment', `/tasks/${taskId}`, DECK.title],
         ['document', `/documents/${docId}`, DECK.title],
-        ['reader', `/read/document/${docId}`, DECK.title],
       ] as const;
       for (const [name, url, link] of captures) {
         await page.goto(`${server.base}${url}`);

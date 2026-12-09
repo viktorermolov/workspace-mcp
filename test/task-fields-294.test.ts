@@ -414,7 +414,7 @@ describe('migration 27 and export/import for task short numbers (#294)', () => {
         'SELECT id, rev, updated_at FROM task ORDER BY id',
       );
 
-      assert.equal(runAppMigrations(db), 9); // #475 added migration 35
+      assert.equal(runAppMigrations(db), 10); // #475 added migration 35, #443 added 36
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 27')!.name, 'task-short-number-reviewer-owner');
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 28')!.name, 'routine-run-fields');
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 29')!.name, 'agent-capacity');

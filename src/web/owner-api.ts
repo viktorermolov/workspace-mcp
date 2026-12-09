@@ -25,6 +25,7 @@ import { projectList } from './project-list.ts';
 import { agentActivityPage, agentPreviewCounts, agentTaskPage, projectDocumentPage, projectPagePreview } from './owner-previews.ts';
 import { ownerWorkload } from './workload.ts';
 import { teamView } from './team.ts';
+import { ownerDocumentExtras, ownerDocumentList, ownerRulesExtras, roleDocumentation } from './document-list.ts';
 import { taskAgentRequest } from './agent-requests.ts';
 import { createBackup, listBackups, backupPath, pruneBackups, SAFETY_BACKUPS_PER_KIND } from '../backup/backup.ts';
 import { buildExport, importExport, isWorkspaceEmpty } from '../backup/export.ts';
@@ -338,6 +339,18 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     if (type === 'project' && 'open_tasks' in data && typeof data.id === 'string') {
       return c.json({ ...data, ...projectPagePreview(db, actor(c).memberId, data.id) });
     }
+    // A document page names who wrote the current version and what it is attached to (spec 3.11, #443).
+    if (type === 'document' && typeof data.id === 'string') {
+      return c.json({ ...data, ...ownerDocumentExtras(db, actor(c).memberId, data.id) });
+    }
+    // A role page shows its documentation in one request: the instruction's author and every attached
+    // document, rendered by the page with its sync line (spec 3.9, #443).
+    if (type === 'role' && typeof data.id === 'string') {
+      return c.json({ ...data, ...roleDocumentation(db, actor(c).memberId, data.id) });
+    }
+    if (type === 'rules' && id && typeof data.id === 'string') {
+      return c.json({ ...data, ...ownerRulesExtras(db, actor(c).memberId, data.id) });
+    }
     // The default-rules response also lists every set, so the reading index needs no new route.
     // MCP get(type: "rules") is unchanged: it uses getEntity directly.
     if (type === 'rules' && !id) {
@@ -359,7 +372,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
           updated_at: r.updated_at,
         };
       });
-      return c.json({ ...data, sets });
+      return c.json({ ...data, ...(typeof data.id === 'string' ? ownerRulesExtras(db, memberId, data.id) : {}), sets });
     }
     return c.json(data);
   });
@@ -441,6 +454,11 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.get('/projects', (c) => c.json(projectList(db, actor(c).memberId, { includeArchived: c.req.query('archived') === '1' })));
   api.get('/projects/:id/documents', (c) => c.json(projectDocumentPage(db, actor(c).memberId, c.req.param('id'), pageOffset(c))));
   api.post('/projects', async (c) => c.json(saveProject(db, actor(c), await body(c))));
+  api.get('/documents', (c) => c.json(ownerDocumentList(db, actor(c).memberId, {
+    type: c.req.query('type') || undefined,
+    project: c.req.query('project') || undefined,
+    includeArchived: c.req.query('archived') === '1',
+  })));
   api.post('/documents', async (c) => c.json(saveDocument(db, actor(c), await body(c))));
   api.post('/tasks', async (c) => c.json(saveTask(db, actor(c), await body(c))));
   api.get('/routines', (c) => c.json(listOwnerRoutines(db, actor(c).memberId, c.req.query())));

@@ -6,6 +6,7 @@ import { actorLabel, parseEvent, type VersionedType } from '../domain/core.ts';
 import { listRoles, roleLinks, type RoleRow } from '../domain/entities.ts';
 import { taskSummaries, type TaskRow } from '../domain/tasks.ts';
 import { lineDiff } from '../domain/versions.ts';
+import { OWNER_ONLY_ACTIONS } from '../domain/views.ts';
 
 /**
  * Read models for the owner's web interface. Everything here is derived from recorded data;
@@ -387,11 +388,15 @@ export function changeFeed(db: DB, memberId: string, limit = 200) {
   const m = get<{ last_review_event_id: number; event_pruned_through: number }>(
     db, 'SELECT last_review_event_id, event_pruned_through FROM member WHERE id = ?', memberId,
   )!;
+  // Like the Inbox, the feed leaves out events that change nothing agents read, such as an agent confirming
+  // that a document is unchanged (`document.synced`, #443).
   const rows = all<Record<string, unknown>>(
     db,
-    "SELECT * FROM event WHERE member_id = ? AND id > ? AND actor_kind <> 'owner' ORDER BY id LIMIT ?",
+    `SELECT * FROM event WHERE member_id = ? AND id > ? AND actor_kind <> 'owner'
+       AND action NOT IN (${OWNER_ONLY_ACTIONS.map(() => '?').join(',')}) ORDER BY id LIMIT ?`,
     memberId,
     m.last_review_event_id,
+    ...OWNER_ONLY_ACTIONS,
     limit + 1,
   ).map(parseEvent);
   const more = rows.length > limit;

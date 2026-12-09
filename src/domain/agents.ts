@@ -611,6 +611,10 @@ export function agentApplicableDocuments(db: DB, memberId: string, agent: AgentR
       archived: view.archived,
       updated_at: view.updated_at,
       attached_to,
+      // #443: the sync line on the agent page.
+      synced_at: view.synced_at,
+      synced_by: view.synced_by,
+      sync_stale: view.sync_stale,
     };
   });
 }

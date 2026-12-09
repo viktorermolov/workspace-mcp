@@ -84,7 +84,7 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3)', () => {
     assert.deepEqual(activeTabs('/roles/writer'), ['Team']);
     assert.deepEqual(activeTabs('/history/role/r1'), ['Team']);
     assert.deepEqual(activeTabs('/history/project/p1'), ['Projects']);
-    for (const path of ['/more', '/tasks', '/tasks/t1', '/routines/r1', '/documents', '/documents/d1', '/rules', '/read/rules', '/history/document/d1', '/history/rules', '/history/task/t1', '/log', '/settings', '/settings/passkeys']) {
+    for (const path of ['/more', '/tasks', '/tasks/t1', '/routines/r1', '/documents', '/documents/d1', '/rules', '/rules/x1', '/history/document/d1', '/history/rules', '/history/task/t1', '/log', '/settings', '/settings/passkeys']) {
       assert.deepEqual(activeTabs(path), ['More'], path);
     }
   });
@@ -182,10 +182,33 @@ describe('redirects of old paths (redesign spec 2.1)', () => {
     assert.equal(redirectFor('/passkeys', '', ''), '/settings/passkeys');
   });
 
-  it('leaves paths alone whose new page does not exist yet', () => {
-    for (const path of ['/', '/log', '/read', '/read/rules', '/read/role/r1', '/read/document/d1', '/more', '/tasks', '/inbox', '/team', '/settings']) {
+  it('opens an old Documents hub filter as the Type filter, dropping values it no longer has (#443)', () => {
+    assert.equal(redirectFor('/documents', '?filter=documents', ''), '/documents?type=documents');
+    assert.equal(redirectFor('/documents', '?filter=rules&archived=1', ''), '/documents?archived=1&type=rules');
+    assert.equal(redirectFor('/documents', '?filter=instructions', '#x'), '/documents?type=instructions#x');
+    assert.equal(redirectFor('/documents', '?filter=all', ''), '/documents');
+    assert.equal(redirectFor('/documents', '?filter=strategy&project=atlas', ''), '/documents?project=atlas');
+    // A Type already in the address wins.
+    assert.equal(redirectFor('/documents', '?type=rules&filter=documents', ''), '/documents?type=rules');
+    assert.equal(redirectFor('/documents', '?type=documents', ''), null);
+    assert.equal(redirectFor('/documents/doc_1', '?filter=documents', ''), null);
+  });
+
+  it('leaves current paths alone', () => {
+    for (const path of ['/', '/log', '/documents', '/rules', '/rules/x1', '/roles/r1', '/documents/d1', '/more', '/tasks', '/inbox', '/team', '/settings']) {
       assert.equal(redirectFor(path, '?x=1', '#y'), null, path);
     }
+  });
+
+  it('opens each Reading page on the text\'s own page, keeping the version and fragment (#443)', () => {
+    assert.equal(redirectFor('/read', '', ''), '/documents');
+    assert.equal(redirectFor('/read', '?archived=1', ''), '/documents?archived=1');
+    assert.equal(redirectFor('/read/rules', '', ''), '/rules');
+    assert.equal(redirectFor('/read/rules/rul_x', '?v=3', ''), '/rules/rul_x?v=3');
+    assert.equal(redirectFor('/read/role/writer', '', '#c1'), '/roles/writer#c1');
+    assert.equal(redirectFor('/read/project/p1', '?v=2', ''), '/projects/p1?v=2');
+    assert.equal(redirectFor('/read/document/doc_1', '', ''), '/documents/doc_1');
+    assert.equal(redirectFor('/read/unknown/x', '', ''), null);
   });
 });
 
@@ -204,7 +227,7 @@ describe('back link labels', () => {
     assert.equal(backLabelFor('/roles/writer'), 'Team');
     assert.equal(backLabelFor('/agents/ada?from=map'), 'Team');
     assert.equal(backLabelFor('/documents/d1'), 'Documents');
-    assert.equal(backLabelFor('/read/rules/x1'), 'Documents');
+    assert.equal(backLabelFor('/rules/x1'), 'Documents');
     assert.equal(backLabelFor('/tasks/t1'), 'Tasks');
     assert.equal(backLabelFor('/routines/r1'), 'Routines');
     assert.equal(backLabelFor('/history/role/r1'), 'Team');
@@ -215,8 +238,8 @@ describe('back link labels', () => {
   it('gives every interface route a non-empty label', () => {
     for (const path of [
       '/', '/inbox', '/search', '/tasks', '/tasks/t1', '/projects', '/projects/p1', '/projects/p1/documents', '/documents',
-      '/documents/d1', '/team', '/roles/r1', '/agents/a1', '/agents/a1/tasks', '/agents/a1/activity', '/rules', '/read', '/read/rules',
-      '/read/rules/x1', '/read/role/r1', '/read/project/p1', '/read/document/d1', '/routines', '/routines/r1', '/history/rules',
+      '/documents/d1', '/team', '/roles/r1', '/agents/a1', '/agents/a1/tasks', '/agents/a1/activity', '/rules', '/rules/x1',
+      '/routines', '/routines/r1', '/history/rules',
       '/history/project/p1', '/history/role/r1', '/history/document/d1', '/log', '/settings', '/settings/platforms', '/settings/access',
       '/settings/github', '/settings/webhooks', '/settings/data', '/settings/passkeys', '/more',
     ]) {

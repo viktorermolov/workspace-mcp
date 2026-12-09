@@ -125,7 +125,7 @@
   font-weight: 600;
   color: var(--muted);
 }
-.project-more, .project-comment-link { margin: var(--sp-3) 0 0; }
+.project-more { margin: var(--sp-3) 0 0; }
 .project-form-stage { display: grid; gap: var(--sp-3); }
 @media (min-width: 640px) {
   .project-form-stage { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }

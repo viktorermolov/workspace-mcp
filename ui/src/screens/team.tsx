@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api, enc, post } from '../api.ts';
-import { ListRow, RequestRows, Section } from '../components.tsx';
+import { ListRow, RequestRows, Section, StaleDot } from '../components.tsx';
 import type { RequestList } from '../request-line.ts';
 import { layoutTree } from '../role-layout.ts';
 import { Alert, Button, Empty, Page, StatusPill, Time, useAction, useData } from '../ui.tsx';
@@ -33,6 +33,8 @@ interface TeamRole {
   agents: { slug: string; name: string; platform: string | null }[];
   open: number;
   documents: number;
+  /** How many of its documents no agent has synced for 14 days (#443). */
+  documents_stale: number;
 }
 interface TeamData {
   platforms: TeamPlatform[];
@@ -222,6 +224,7 @@ function RolesSection({ roles }: { roles: TeamRole[] }) {
                   {parent && depth > 0 && <span>Reports to {parent.name}</span>}
                   <span>{role.agents.length ? role.agents.map((a) => (a.platform ? `${a.name} · ${a.platform}` : a.name)).join(', ') : 'No agents take it'}</span>
                   <span>{count(role.open, 'open task')} · {count(role.documents, 'document')}</span>
+                  {role.documents_stale > 0 && <StaleDot />}
                 </span>}
               />
             );

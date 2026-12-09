@@ -3,7 +3,7 @@ import { groupAgentDocuments, type AgentDocumentItem } from '../agent-documents.
 import { agentRoleLabel } from '../agent-role-label.ts';
 import { api, enc, post } from '../api.ts';
 import { Markdown } from '../markdown.ts';
-import { OverflowMenu, RequestRows, Section } from '../components.tsx';
+import { OverflowMenu, RequestRows, Section, SyncLine } from '../components.tsx';
 import type { RequestList } from '../request-line.ts';
 import { Alert, Button, Empty, Loading, Page, StatusPill, TaskStatusPill, Time, useAction, useData } from '../ui.tsx';
 import { useLocation } from '../router.ts';
@@ -122,7 +122,7 @@ function InstructionsSection({ instructions }: { instructions: AgentOverview['in
               <span class="muted">No working rules yet. Add them under <a href="/rules" onClick={(e) => e.stopPropagation()}>Working rules</a>.</span>
             ) : (
               <>
-                <a class="agent-accordion-title" href="/read/rules" onClick={(e) => e.stopPropagation()}>Working rules</a>
+                <a class="agent-accordion-title" href="/rules" onClick={(e) => e.stopPropagation()}>Working rules</a>
                 <span class="small muted"> · version {rules!.version} · <Time at={rules!.updated_at} /></span>
               </>
             )}
@@ -145,7 +145,7 @@ function InstructionsSection({ instructions }: { instructions: AgentOverview['in
                   </span>
                 ) : (
                   <>
-                    <a class="agent-accordion-title" href={`/read/role/${enc(r.id)}`} onClick={(e) => e.stopPropagation()}>{r.name} instruction</a>
+                    <a class="agent-accordion-title" href={`/roles/${enc(r.slug)}`} onClick={(e) => e.stopPropagation()}>{r.name} instruction</a>
                     <span class="small muted"> · version {r.instruction_version} · <Time at={r.updated_at} /></span>
                   </>
                 )}
@@ -214,13 +214,14 @@ function DocumentsSection({ documents }: { documents: AgentDocumentItem[] }) {
                           {' · '}
                           {attachedLabel(d)}
                         </span>
+                        <SyncLine doc={{ synced_at: d.synced_at ?? null, synced_by: d.synced_by ?? null, sync_stale: !!d.sync_stale }} />
                       </summary>
                       <div class="agent-accordion-body">
                         <div class="read-main">
                           <h3 class="agent-doc-open-title">{d.title}</h3>
                           <p class="small muted">Version {d.version} · Updated <Time at={d.updated_at} /></p>
                           <Markdown text={d.body} />
-                          <p class="small"><a href={`/read/document/${enc(d.id)}`}>Open in reader</a></p>
+                          <p class="small"><a href={`/documents/${enc(d.id)}`}>Open</a></p>
                         </div>
                       </div>
                     </details>

@@ -1,103 +1,13 @@
-.docs-hub-toolbar {
-  display: grid;
-  gap: .75rem;
-  margin-bottom: 16px;
-}
-.docs-hub-filters {
-  display: flex;
-  width: 100%;
-  max-width: 100%;
-  overflow: auto hidden;
-  scrollbar-width: thin;
-}
-.docs-hub-filters a {
-  flex: 1 1 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  min-width: 0;
-  padding: 8px 10px;
-  font: inherit;
-  font-size: .875rem;
-  white-space: nowrap;
-  text-decoration: none;
-  color: var(--text);
-  background: var(--surface);
-  border: 0;
-  cursor: pointer;
-}
-.docs-hub-filters a.on {
-  background: var(--segment-active-bg);
-  color: var(--segment-active-text);
-  font-weight: 600;
-}
-.docs-hub-filters a:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
-  z-index: 1;
-}
-.docs-hub-skeletons {
+/* Documents (#443): the list uses the shared ListRow; only the loading rows and the meta lines are local. */
+.docs-skeletons {
   display: grid;
   gap: .5rem;
   margin: 8px 0;
 }
-.docs-hub-skeleton {
+.docs-skeleton {
   height: 56px;
   border-radius: 10px;
   background: var(--surface-2);
 }
-.docs-hub-chevron { color: var(--muted); font-size: 1.25rem; line-height: 1; }
-.docs-hub-list {
-  margin-top: 0;
-}
-.docs-hub-list > li {
-  padding: 0;
-}
-.docs-hub-list > li > a.docs-hub-row {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: .55rem;
-  min-height: 56px;
-  margin: 0;
-  padding: 12px 14px;
-  color: var(--text);
-  text-decoration: none;
-}
-.docs-hub-list > li > a.docs-hub-row:hover {
-  background: var(--surface-2);
-}
-.docs-hub-list > li > a.docs-hub-row:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
-}
-.docs-hub-copy {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-.docs-hub-copy > strong {
-  font-size: 1rem;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.docs-hub-meta {
-  font-size: .75rem;
-}
-@media (min-width: 900px) {
-  .docs-hub-copy {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: baseline;
-    gap: .75rem;
-  }
-  .docs-hub-meta {
-    justify-self: end;
-    text-align: right;
-    white-space: nowrap;
-  }
-}
+.docs-row-line { display: block; }
+.docs-clear-filters { min-height: 44px; }

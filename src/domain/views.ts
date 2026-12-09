@@ -370,10 +370,12 @@ function listType(db: DB, memberId: string, type: string, input: SearchInput, ro
 // ---------- changes (log by cursor) ----------
 
 /**
- * Events that record the owner's own reading state (#446) and are shown only to the owner: agents'
- * change feeds (MCP `changes` and `start`'s `changes_since_previous_start`) leave them out.
+ * Events that change no content agents read, shown only to the owner: the owner's own reading state (#446)
+ * and an agent's confirmation that a document it keeps is unchanged (`document.synced`, #443). Agents'
+ * change feeds (MCP `changes` and `start`'s `changes_since_previous_start`) and the Inbox's Other changes
+ * leave them out; the owner's log shows them.
  */
-export const OWNER_ONLY_ACTIONS: readonly string[] = ['task.read'];
+export const OWNER_ONLY_ACTIONS: readonly string[] = ['task.read', 'document.synced'];
 
 export function changes(db: DB, memberId: string, input: {
   cursor?: number; limit?: number; entity_type?: string; entity_id?: string; actor_kind?: Actor['kind']; action?: string; since?: string;
