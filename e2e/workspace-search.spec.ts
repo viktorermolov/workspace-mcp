@@ -30,7 +30,7 @@ test('workspace search: shell entry, keyboard, grouped results, filters, links a
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
 
     await page.goto(server.base + '/');
-    await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
     if (info.project.name === 'phone') await page.getByRole('link', { name: 'Search', exact: true }).click();
     else await page.keyboard.press('Control+k');
     const search = page.getByRole('searchbox', { name: 'Search workspace' });
@@ -129,11 +129,12 @@ async function verifyShell(page: Page, base: string, phone: boolean) {
       await expect(sidebar).toBeHidden();
       const mobileSearch = page.getByRole('link', { name: 'Search', exact: true });
       expect((await mobileSearch.boundingBox())?.height).toBeGreaterThanOrEqual(44);
-      await expect(page.locator('nav.tabbar').getByRole('link', { name: 'Changes', exact: true }).locator('.count')).toHaveText('1');
+      await expect(page.locator('nav.tabbar').getByRole('link', { name: 'Inbox', exact: true }).locator('.count')).toHaveText('1');
       await mobileSearch.click();
     } else {
       const groupLinks = sidebar.locator('.sidebar-links').getByRole('link');
-      await expect(groupLinks).toHaveCount(17);
+      // Seven destinations, a rule, then Activity and Settings (#365); all fit without scrolling (#369).
+      await expect(groupLinks).toHaveCount(9);
       for (const link of await groupLinks.all()) {
         await expect(link).toHaveAccessibleName(/\S/);
         await expect(link.locator('svg')).toHaveAttribute('aria-hidden', 'true');
@@ -145,13 +146,13 @@ async function verifyShell(page: Page, base: string, phone: boolean) {
       const before = await account.boundingBox();
       await sidebar.locator('.sidebar-links').evaluate((node) => { node.scrollTop = node.scrollHeight; });
       expect(await account.boundingBox()).toEqual(before);
-      const bell = top.getByRole('link', { name: 'Notifications' });
+      const bell = top.getByRole('link', { name: 'Inbox', exact: true });
       await expect(bell).toHaveAccessibleDescription('1 pending item');
-      await expect(sidebar.getByRole('link', { name: 'Changes', exact: true }).locator('.count')).toHaveText('1');
+      await expect(sidebar.getByRole('link', { name: 'Inbox', exact: true }).locator('.count')).toHaveText('1');
       await expect(bell.locator('.count')).toHaveText('1');
       await expect(top.getByRole('link', { name: 'Account security' })).toHaveText('MC');
       await bell.click();
-      await expect(page).toHaveURL(/\/changes$/);
+      await expect(page).toHaveURL(/\/inbox$/);
       await top.getByRole('link', { name: 'Search', exact: true }).click();
     }
     await expect(page).toHaveURL(/\/search$/);
@@ -166,7 +167,7 @@ async function verifyShell(page: Page, base: string, phone: boolean) {
       await page.keyboard.press('Meta+k');
       await expect(input).toBeFocused();
       await sidebar.getByRole('link', { name: 'Account security for Morgan Chen' }).click();
-      await expect(page).toHaveURL(/\/passkeys$/);
+      await expect(page).toHaveURL(/\/settings\/passkeys$/);
     }
   }
 }

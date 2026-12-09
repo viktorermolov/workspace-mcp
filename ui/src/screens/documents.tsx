@@ -103,7 +103,7 @@ export function DocumentsHubScreen() {
 
   return (
     <Page
-      title="Documents & rules"
+      title="Documents"
       header="documents"
       actions={
         <Button kind="primary" onClick={() => navigate('/documents/new')}>

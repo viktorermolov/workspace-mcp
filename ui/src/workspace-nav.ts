@@ -1,46 +1,75 @@
 import { WORKSPACE_NAV_ICONS } from './workspace-nav-icons.ts';
 
-export type WorkspaceDestination = { href: string; label: string; icon: string; also?: string[] };
+/**
+ * One list of destinations for the sidebar, the phone tab bar, More and Settings (redesign spec 2.1–2.3).
+ * Every label equals the `h1` of the page it opens (#365). A destination is listed only once its page exists:
+ * Personal is absent until its slice ships.
+ */
+export type WorkspaceDestination = { href: string; label: string; icon: string; description?: string; also?: string[] };
 
-export const OVERVIEW: WorkspaceDestination = { href: '/', label: 'Overview', icon: WORKSPACE_NAV_ICONS.overview };
-export const TASKS: WorkspaceDestination = { href: '/tasks', label: 'Tasks', icon: WORKSPACE_NAV_ICONS.tasks };
-export const TEAM_MAP: WorkspaceDestination = { href: '/map', label: 'Team map', icon: WORKSPACE_NAV_ICONS.map };
-export const ROUTINES: WorkspaceDestination = { href: '/routines', label: 'Routines', icon: WORKSPACE_NAV_ICONS.routines };
-export const CHANGES: WorkspaceDestination = { href: '/changes', label: 'Changes', icon: WORKSPACE_NAV_ICONS.changes, also: ['/reviews'] };
+export const HOME: WorkspaceDestination = { href: '/', label: 'Home', icon: WORKSPACE_NAV_ICONS.home };
+export const INBOX: WorkspaceDestination = { href: '/inbox', label: 'Inbox', icon: WORKSPACE_NAV_ICONS.inbox };
 export const PROJECTS: WorkspaceDestination = {
   href: '/projects',
   label: 'Projects',
   icon: WORKSPACE_NAV_ICONS.projects,
-  // `/documents` is the Documents & rules hub (#357); keep Projects active only for history under projects.
-  also: ['/history'],
+  // A project's version history. Role history belongs to Team, document and rules history to Documents.
+  also: ['/history/project'],
 };
+export const TASKS: WorkspaceDestination = {
+  href: '/tasks', label: 'Tasks', icon: WORKSPACE_NAV_ICONS.tasks, description: 'Every task, with plain filters',
+};
+export const TEAM: WorkspaceDestination = {
+  href: '/team',
+  label: 'Team',
+  icon: WORKSPACE_NAV_ICONS.team,
+  // Agent and role pages with a role's version history, and the Team map until the Team slice replaces it.
+  also: ['/agents', '/roles', '/history/role', '/map'],
+};
+export const ROUTINES: WorkspaceDestination = {
+  href: '/routines', label: 'Routines', icon: WORKSPACE_NAV_ICONS.routines, description: 'Scheduled work and its last runs',
+};
+export const DOCUMENTS: WorkspaceDestination = {
+  href: '/documents',
+  label: 'Documents',
+  icon: WORKSPACE_NAV_ICONS.documents,
+  description: 'Working rules, role instructions and documents',
+  // Working rules, Reading, and the version history of documents and rules.
+  also: ['/rules', '/read', '/history/document', '/history/rules'],
+};
+/** The log keeps its `/log` path until the Activity slice adds `/activity` (spec section 5, slice 15). */
+export const ACTIVITY: WorkspaceDestination = {
+  href: '/log', label: 'Activity', icon: WORKSPACE_NAV_ICONS.activity, description: 'Everything that changed, and who did it',
+};
+export const SETTINGS: WorkspaceDestination = {
+  href: '/settings', label: 'Settings', icon: WORKSPACE_NAV_ICONS.settings, description: 'Platforms, agent access, backups, sign-in',
+};
+
+/** Phone only: the rows of More, and the pages under it for the active tab. */
+export const MORE_ROWS: WorkspaceDestination[] = [TASKS, ROUTINES, DOCUMENTS, ACTIVITY, SETTINGS];
 export const MORE: WorkspaceDestination = {
   href: '/more',
   label: 'More',
   icon: WORKSPACE_NAV_ICONS.more,
-  also: [
-    '/routines',
-    '/projects',
-    '/documents',
-    '/history',
-    '/roles',
-    '/agents',
-    '/rules',
-    '/read',
-    '/github',
-    '/log',
-    '/connections',
-    '/webhooks',
-    '/data',
-    '/passkeys',
-  ],
+  also: MORE_ROWS.flatMap((row) => [row.href, ...(row.also ?? [])]),
 };
 
-/** Primary sidebar destinations at desktop widths (1280). */
-export const DESKTOP_NAV: WorkspaceDestination[] = [OVERVIEW, TASKS, PROJECTS, TEAM_MAP, ROUTINES, CHANGES];
+/** Desktop sidebar (1280): primary destinations, then Activity and Settings below a rule. */
+export const DESKTOP_NAV: WorkspaceDestination[] = [HOME, INBOX, PROJECTS, TASKS, TEAM, ROUTINES, DOCUMENTS];
+export const DESKTOP_NAV_SECONDARY: WorkspaceDestination[] = [ACTIVITY, SETTINGS];
 
-/** Mobile tab-bar destinations at phone widths (375). Team map takes a primary slot; Routines lives under More. */
-export const MOBILE_TABS: WorkspaceDestination[] = [OVERVIEW, TASKS, TEAM_MAP, CHANGES, MORE];
+/** Phone tab bar (375). Tasks is the first row of More (owner decision, 2026-12-08). */
+export const MOBILE_TABS: WorkspaceDestination[] = [HOME, INBOX, PROJECTS, TEAM, MORE];
+
+/** Settings subpages, in the order of the Settings index (spec 3.15). */
+export const SETTINGS_PAGES: WorkspaceDestination[] = [
+  { href: '/settings/platforms', label: 'Platforms', icon: WORKSPACE_NAV_ICONS.platforms, description: 'AI platforms with access, and their agents' },
+  { href: '/settings/access', label: 'Agent access', icon: WORKSPACE_NAV_ICONS.access, description: 'Orchestrator, task assignment and role checks' },
+  { href: '/settings/github', label: 'GitHub', icon: WORKSPACE_NAV_ICONS.github, description: 'Read-only mirror of issues' },
+  { href: '/settings/webhooks', label: 'Webhooks', icon: WORKSPACE_NAV_ICONS.webhooks, description: 'Wake agents on changes' },
+  { href: '/settings/data', label: 'Export and backups', icon: WORKSPACE_NAV_ICONS.data, description: 'Your data, in readable form' },
+  { href: '/settings/passkeys', label: 'Passkeys', icon: WORKSPACE_NAV_ICONS.passkeys, description: 'How you sign in' },
+];
 
 export function withinPath(path: string, href: string): boolean {
   return path === href || (href !== '/' && path.startsWith(`${href}/`));
@@ -48,4 +77,67 @@ export function withinPath(path: string, href: string): boolean {
 
 export function isNavActive(path: string, destination: WorkspaceDestination): boolean {
   return withinPath(path, destination.href) || !!destination.also?.some((href) => withinPath(path, href));
+}
+
+/** Old paths that now open a page under a new path. Only paths whose destination exists are listed. */
+const MOVED: Record<string, string> = {
+  '/changes': '/inbox',
+  '/reviews': '/inbox',
+  '/agents': '/team',
+  '/connections': '/settings/platforms',
+  '/github': '/settings/github',
+  '/webhooks': '/settings/webhooks',
+  '/data': '/settings/data',
+  '/passkeys': '/settings/passkeys',
+};
+
+/**
+ * Where an old bookmark now lives, or null when the path is current. Query and fragment are kept, except
+ * that `/reviews` drops its old `tab` parameter and the Roles list (`/roles`, `/agents?tab=roles`) opens
+ * Team at `#roles`. Agent and role pages (`/agents/:slug`, `/roles/:slug`) keep their paths.
+ */
+export function redirectFor(path: string, search: string, hash: string): string | null {
+  const query = new URLSearchParams(search);
+  if (path === '/roles' || (path === '/agents' && query.get('tab') === 'roles')) {
+    query.delete('tab');
+    return `/team${query.size ? `?${query}` : ''}#roles`;
+  }
+  const to = MOVED[path];
+  if (!to) return null;
+  if (path === '/reviews') query.delete('tab');
+  return `${to}${query.size ? `?${query}` : ''}${hash}`;
+}
+
+/** The page a back link falls back to when the owner opened a page directly, labelled with its title. */
+const BACK_LABELS: Record<string, string> = {
+  '/': 'Home',
+  '/inbox': 'Inbox',
+  '/projects': 'Projects',
+  '/tasks': 'Tasks',
+  '/team': 'Team',
+  '/routines': 'Routines',
+  '/documents': 'Documents',
+  '/rules': 'Working rules',
+  '/read': 'Reading',
+  '/map': 'Team map',
+  '/log': 'Activity',
+  '/settings': 'Settings',
+  '/more': 'More',
+  '/search': 'Search',
+};
+
+/** Every destination, most specific first, for naming the section a page belongs to. */
+const SECTIONS: WorkspaceDestination[] = [...SETTINGS_PAGES, ...DESKTOP_NAV, ...DESKTOP_NAV_SECONDARY, MORE];
+
+/**
+ * The label of a back link to `href`: the title of a known list page, or else the destination the page
+ * belongs to ("‹ Projects" for a project, "‹ Team" for a role). Never empty, so a back link always
+ * names its parent (redesign spec, section 3 conventions).
+ */
+export function backLabelFor(href: string): string {
+  const path = href.split(/[?#]/)[0]!;
+  const known = BACK_LABELS[path];
+  if (known) return known;
+  // Every interface path belongs to a destination; "Back" only guards against a path no route has.
+  return SECTIONS.find((destination) => isNavActive(path, destination))?.label ?? 'Back';
 }

@@ -1,7 +1,7 @@
 import { Segments } from '../segments.tsx';
 import { useEffect } from 'preact/hooks';
 import { api, enc } from '../api.ts';
-import { navigate, useLocation } from '../router.ts';
+import { useLocation } from '../router.ts';
 import { Alert, Button, Empty, Page, useData } from '../ui.tsx';
 import { ChangesFeedPanel, useChangesFeed } from './content.tsx';
 import { CommentCard, type ReviewComment } from './reviews.tsx';
@@ -12,16 +12,6 @@ type ReviewFilter = (typeof filters)[number];
 
 function reviewFilter(value: string | null): ReviewFilter {
   return filters.find((f) => f === value) ?? 'waiting';
-}
-
-export function LegacyReviewsRedirect() {
-  useEffect(() => {
-    const query = new URLSearchParams(location.search);
-    query.delete('tab');
-    const search = query.toString();
-    navigate(`/changes${search ? `?${search}` : ''}${location.hash}`, true);
-  }, []);
-  return <p class="muted loading" role="status">Opening approvals…</p>;
 }
 
 type ReviewCounts = Record<'open' | 'answered' | 'resolved', number>;
@@ -36,11 +26,11 @@ export function ApprovalsScreen({ onReviewed }: { onReviewed?: () => void }) {
   reviewsQuery.delete('tab');
 
   return (
-    <Page title="Approvals" header="changes">
+    <Page title="Inbox" header="inbox">
       <div class="approvals">
-        <Segments className="approvals-tabs" label="Approvals views" items={[
-          { label: 'Reviews', href: reviewsQuery.size ? `/changes?${reviewsQuery}` : '/changes', selected: !changesTab },
-          { label: 'Changes', href: '/changes?tab=changes', selected: changesTab },
+        <Segments className="approvals-tabs" label="Inbox views" items={[
+          { label: 'Reviews', href: reviewsQuery.size ? `/inbox?${reviewsQuery}` : '/inbox', selected: !changesTab },
+          { label: 'Changes', href: '/inbox?tab=changes', selected: changesTab },
         ]} />
         {changesTab ? <Changes fragment={fragment} onReviewed={onReviewed} /> : (
           <Reviews filter={reviewFilter(query.get('status'))} fragment={fragment} counts={counts.data} onReviewed={() => {
@@ -106,7 +96,7 @@ function Reviews({ filter, fragment, counts, onReviewed }: {
             ? (counts && waiting !== undefined ? waiting + counts.resolved : undefined)
             : counts?.[filterValue];
           return {
-            href: filterValue === 'waiting' ? '/changes' : `/changes?status=${filterValue}`,
+            href: filterValue === 'waiting' ? '/inbox' : `/inbox?status=${filterValue}`,
             selected: filter === filterValue, count,
             label: filterValue === 'waiting' ? 'Waiting' : filterValue[0]!.toUpperCase() + filterValue.slice(1),
           };
@@ -127,7 +117,7 @@ function Reviews({ filter, fragment, counts, onReviewed }: {
             </div>
             {loaded && !visibleComments.length && filter !== 'waiting' && (
               <Empty>
-                No review comments in this filter. Only you start a review: open a document in <a href="/projects">Projects and documents</a>, tap a paragraph and choose Add comment.
+                No review comments in this filter. Only you start a review: open a document in <a href="/documents">Documents</a>, tap a paragraph and choose Add comment.
               </Empty>
             )}
             <ScrollToItem id={selected} ready={loaded} />
@@ -136,7 +126,7 @@ function Reviews({ filter, fragment, counts, onReviewed }: {
       </section>
       {loaded && !list.data?.linkError && !visibleComments.length && filter === 'waiting' && (
         <Empty>
-          Nothing is waiting for your decision. To start a review, open a document in <a href="/projects">Projects and documents</a>, tap a paragraph and choose Add comment; agents can only reply.
+          Nothing is waiting for your decision. To start a review, open a document in <a href="/documents">Documents</a>, tap a paragraph and choose Add comment; agents can only reply.
         </Empty>
       )}
     </div>

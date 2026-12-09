@@ -99,7 +99,7 @@ function InstructionsSection({ instructions }: { instructions: AgentOverview['in
           <h2>Instructions</h2>
         </div>
         <Empty>
-          No instructions yet. Add working rules under <a href="/rules">Working rules</a>, or a role instruction under <a href="/roles">Roles</a>.
+          No instructions yet. Add working rules under <a href="/rules">Working rules</a>, or a role instruction under <a href="/team#roles">Team</a>.
         </Empty>
       </>
     );
@@ -184,7 +184,7 @@ function DocumentsSection({ documents }: { documents: AgentDocumentItem[] }) {
       </div>
       {n === 0 ? (
         <Empty>
-          No documents apply to this agent yet. Attach one to the workspace, to a project it works in, or to one of its roles, from <a href="/projects">Projects and documents</a>.
+          No documents apply to this agent yet. Attach one to the workspace, to a project it works in, or to one of its roles, from <a href="/documents">Documents</a>.
         </Empty>
       ) : (
         <div class="agent-doc-groups">
@@ -234,7 +234,7 @@ function DocumentsSection({ documents }: { documents: AgentDocumentItem[] }) {
 /** One agent: where it runs, the roles it may take, its instructions and documents, its tasks, its last checkpoint and what it did last. */
 export function AgentScreen({ id }: { id: string }) {
   const { query } = useLocation();
-  const back = query.get('from') === 'map' ? '/map' : '/agents';
+  const back = query.get('from') === 'map' ? '/map' : '/team';
   const agent = useData(() => api<AgentOverview>(`/agents/${enc(id)}`), [id]);
   const workload = useWorkload();
   const restore = useAction();
@@ -245,11 +245,11 @@ export function AgentScreen({ id }: { id: string }) {
     <Page
       title={missing ? 'Agent not found' : (a?.name ?? 'Agent')}
       back={back}
-      actions={a ? <a href="/connections">Edit under its platform</a> : undefined}
+      actions={a ? <a href="/settings/platforms">Edit under its platform</a> : undefined}
     >
       {missing ? (
         <Empty>
-          This agent was not found. It may have been deleted; pick another under <a href="/agents">Agents</a>.
+          This agent was not found. It may have been deleted; pick another under <a href="/team">Team</a>.
         </Empty>
       ) : (
         <Loading error={agent.error} loading={agent.loading}>
@@ -263,7 +263,7 @@ export function AgentScreen({ id }: { id: string }) {
                     void workload.reload();
                   })} busy={restore.busy}>Restore agent</Button>
                 </div>
-                <p class="muted small">This agent is archived, so it cannot take roles. Restore it here, or manage it under <a href="/connections">Platforms</a>.</p>
+                <p class="muted small">This agent is archived, so it cannot take roles. Restore it here, or manage it under <a href="/settings/platforms">Platforms</a>.</p>
               </div>}
               {restore.error && <Alert>{restore.error}</Alert>}
               {archive.error && <Alert>{archive.error}</Alert>}
@@ -282,14 +282,14 @@ export function AgentScreen({ id }: { id: string }) {
                         {a.archived ? 'Archived' : 'Platform revoked'}
                       </StatusPill>
                       {' '}
-                      <span class="muted">This platform is disconnected, so the agent cannot work. Reconnect or replace it under <a href="/connections">Platforms</a>.</span>
+                      <span class="muted">This platform is disconnected, so the agent cannot work. Reconnect or replace it under <a href="/settings/platforms">Platforms</a>.</span>
                     </>
                   )
                 ) : (
                   <>
                     <StatusPill tone="neutral">No platform</StatusPill>
                     {' '}
-                    <span class="muted">No platform is attached. Attach one under <a href="/connections">Platforms</a> so this agent can work.</span>
+                    <span class="muted">No platform is attached. Attach one under <a href="/settings/platforms">Platforms</a> so this agent can work.</span>
                   </>
                 )}{' '}
                 <span class="muted">· @{a.slug}</span>
@@ -299,7 +299,7 @@ export function AgentScreen({ id }: { id: string }) {
               </div>
               {a.roles.length === 0 ? (
                 <Empty>
-                  No roles yet. Assign roles under <a href="/connections">Platforms</a>, or add a role first under <a href="/roles">Roles</a>.
+                  No roles yet. Assign roles under <a href="/settings/platforms">Platforms</a>, or add a role first under <a href="/team#roles">Team</a>.
                 </Empty>
               ) : (
                 <p class="platform-roles">

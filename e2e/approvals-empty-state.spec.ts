@@ -17,11 +17,11 @@ async function expectEmptyCopy(page: Page, lead: string) {
   const empty = page.locator('.empty').filter({ hasText: lead });
   await expect(empty).toBeVisible();
   await expect(empty).toContainText(lead);
-  await expect(empty.getByRole('link', { name: 'Projects and documents' })).toHaveAttribute('href', '/projects');
+  await expect(empty.getByRole('link', { name: 'Documents', exact: true })).toHaveAttribute('href', '/documents');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 }
 
-test('Approvals and Overview empty states explain how to start a review', async ({ context, page }, info) => {
+test('Inbox and Home empty states explain how to start a review', async ({ context, page }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: path.resolve('dist/ui') } });
@@ -41,7 +41,7 @@ test('Approvals and Overview empty states explain how to start a review', async 
         });
       }
 
-      await page.goto(`${env.base}/changes`);
+      await page.goto(`${env.base}/inbox`);
       await setTheme(page, theme);
       await expectEmptyCopy(page, WAITING_LEAD);
       if (process.env.EMPTY_STATE_CAPTURE === '1') {
@@ -51,7 +51,7 @@ test('Approvals and Overview empty states explain how to start a review', async 
         });
       }
 
-      await page.goto(`${env.base}/changes?status=open`);
+      await page.goto(`${env.base}/inbox?status=open`);
       await setTheme(page, theme);
       await expectEmptyCopy(page, FILTER_LEAD);
       if (process.env.EMPTY_STATE_CAPTURE === '1') {

@@ -7,8 +7,6 @@
 }
 .workspace-search-entry kbd { margin-left: auto; font-size: 0.75rem; }
 .sidebar .workspace-search-entry.on kbd { color: var(--nav-active-text); }
-.workspace-search-mobile { display: flex; justify-content: flex-end; margin: -4px 0 8px; }
-.workspace-search-mobile .workspace-search-entry { padding: 0 10px; }
 .workspace-search-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -63,7 +61,5 @@
   border-radius: 2px;
 }
 .workspace-search-list span { font-size: 0.875rem; }
-@media (min-width: 900px) { .workspace-search-mobile { display: none; } }
-
 .workspace-search-archive { display: inline-flex; min-height: 44px; align-items: center; gap: .45rem; cursor: pointer; }
 .workspace-search-list .badge { width: fit-content; }

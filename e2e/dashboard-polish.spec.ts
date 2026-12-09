@@ -5,7 +5,7 @@ import { recordEvent } from '../src/domain/core.ts';
 import { tx } from '../src/db/db.ts';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
-test('dashboard polish: last runs, shortcuts, responsive routine details and single Approvals heading', async ({ page, context }, info) => {
+test('dashboard polish: last runs, shortcuts, responsive routine details and single Inbox heading', async ({ page, context }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
@@ -28,10 +28,12 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
     const shortcuts = page.getByRole('navigation', { name: 'Workspace shortcuts' });
     await expect(shortcuts.getByRole('link', { name: 'Tasks' })).toHaveAccessibleDescription('Tasks & dependencies');
     await expect(shortcuts.getByRole('link', { name: 'Tasks' })).toHaveAttribute('href', '/tasks');
-    const shortcutChanges = shortcuts.getByRole('link', { name: 'Changes', exact: true });
-    await expect(shortcutChanges).toHaveAttribute('href', '/changes?tab=changes');
-    await expect(shortcutChanges).toHaveAccessibleDescription('Review log');
-    const navChanges = page.locator(phone ? '.tabbar' : '.sidebar').getByRole('link', { name: 'Changes', exact: true });
+    // The shortcut and the nav item have one label and open the same page (#365).
+    const shortcutChanges = shortcuts.getByRole('link', { name: 'Inbox', exact: true });
+    await expect(shortcutChanges).toHaveAttribute('href', '/inbox');
+    await expect(shortcutChanges).toHaveAccessibleDescription('Reviews and changes');
+    const navChanges = page.locator(phone ? '.tabbar' : '.sidebar').getByRole('link', { name: 'Inbox', exact: true });
+    await expect(navChanges).toHaveAttribute('href', '/inbox');
     const navIcon = await navChanges.locator('path').getAttribute('d');
     expect(navIcon).toBeTruthy();
     expect(await shortcutChanges.locator('path').getAttribute('d')).toBe(navIcon);
@@ -101,8 +103,8 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
       await expect(title).toHaveCSS('margin-top', '0px');
       await checkWidth();
     }
-    await page.goto(server.base + '/changes');
-    await expect(page.getByRole('heading', { name: 'Approvals', exact: true })).toBeVisible();
+    await page.goto(server.base + '/inbox');
+    await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Reviews', exact: true })).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'Reviews' })).toBeVisible();
     await checkWidth();
@@ -156,8 +158,8 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
           await page.screenshot({ path: `docs/screenshots/269/search-desktop-${theme}.png` });
         }
       }
-      for (const [path, screen, heading] of [['/', 'overview', 'Overview'], ['/routines', 'routines', 'Routines'],
-        ['/tasks', 'kanban', 'Tasks'], ['/changes', 'approvals', 'Approvals']]) {
+      for (const [path, screen, heading] of [['/', 'overview', 'Home'], ['/routines', 'routines', 'Routines'],
+        ['/tasks', 'kanban', 'Tasks'], ['/inbox', 'approvals', 'Inbox']]) {
         await page.goto(server.base + path);
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
         await expect(page.getByRole('heading', { name: heading, exact: true, level: 1 })).toBeVisible();
@@ -205,9 +207,12 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
       }
     }
     await test.step('Appearance theme choices have a 44px tap target', async () => {
-      if (phone) await page.locator('.tabbar').getByRole('link', { name: 'More', exact: true }).click();
-      else await page.locator('.sidebar').getByRole('link', { name: 'More', exact: true }).click();
-      await expect(page).toHaveURL(/\/more$/);
+      // Appearance lives on Settings (spec 3.15): a sidebar item on desktop, a row of More on the phone.
+      if (phone) {
+        await page.locator('.tabbar').getByRole('link', { name: 'More', exact: true }).click();
+        await page.locator('main').getByRole('link', { name: /^Settings/ }).click();
+      } else await page.locator('.sidebar').getByRole('link', { name: 'Settings', exact: true }).click();
+      await expect(page).toHaveURL(/\/settings$/);
       const theme = page.getByRole('radiogroup', { name: 'Theme' });
       for (const name of ['System', 'Light', 'Dark']) {
         const option = theme.getByRole('radio', { name, exact: true });
@@ -252,7 +257,7 @@ test('saved light palette is painted before the application bundle starts', asyn
     } finally {
       release();
     }
-    await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     expect(cspViolations).toEqual([]);
   } finally {

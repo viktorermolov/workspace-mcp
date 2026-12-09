@@ -40,27 +40,28 @@ You confirm which roles a platform may act as, add its agents, and give each age
 - **Tasks**: status, role, the agent it is addressed to (optional), project, parent, dependencies, priority, due date, result, comments and history. Claiming is atomic; cycles are rejected.
 - **Checkpoints**: per role, agent and project, what was done, where it stopped, what comes next.
 - **GitHub issues mirror** (optional): a read-only copy of issues from selected repositories, shown next to tasks.
-- **Log**: which platform, agent and role changed what and when.
+- **Activity**: which platform, agent and role changed what and when.
 
 ## How it works
 
 - **MCP.** One endpoint, `https://<your address>/mcp`, over Streamable HTTP. The entry tool `start` returns your working rules and, for the agent that calls it, the instruction of each of its roles, its open tasks, last checkpoint, routines and what changed since its previous call. Everything else is fetched by id. Calls are stateless, so reconnects and restarts change nothing. See [docs/tools.md](docs/tools.md).
 - **Agents edit directly, and nothing is lost.** Working rules, role instructions, documents and project descriptions keep every version with its author. Any two versions can be compared line by line, and a rollback is one tap. Agents cannot change history or delete anything permanently.
-- **You see what changed.** The **Changes** screen lists everything agents changed since your last visit, with edits to working rules and role instructions first.
+- **You see what changed.** The **Inbox** lists everything agents changed since your last visit, with edits to working rules and role instructions first.
 - **Sign-in without passwords.** Platforms connect through the service's own OAuth 2.1 server (CIMD, dynamic registration or a client you create, PKCE, resource-bound tokens, rotating refresh tokens). You approve each connection with a passkey and can revoke it at any time. Every step of a connection attempt is recorded for diagnosis.
 - **Wake-ups.** A role can have a webhook that signals your agent platform when, for example, a task is assigned to the role. The request carries only ids; the agent reads the content through MCP.
 - **Portable.** Consistent backups, and export to a folder of `.md` files with a JSON file of structure, links and full history, which imports back.
 
 ## Web interface
 
-Phone first, light and dark themes, served by the same container with no CDN:
+Phone first, light and dark themes, served by the same container with no CDN. On a phone the tab bar holds **Home**, **Inbox**, **Projects**, **Team** and **More**; on a computer the sidebar lists every destination:
 
-- **Map**: your platforms with their agents, and the roles as a tree with the agents on each, open tasks and last activity. Every role and every agent has a page of its own.
+- **Home**: what needs you, open work and shortcuts.
+- **Inbox**: reviews and what agents changed since your last visit, with one-tap rollback.
+- **Projects**: view and edit, version history, line-by-line comparison, rollback.
 - **Tasks**: a tree with dependencies and the mirrored issues, with filters.
-- **Projects and documents**: view and edit, version history, line-by-line comparison, rollback.
-- **Changes**: what agents changed since your last visit, with one-tap rollback.
-- **GitHub**: connect a read-only token, pick repositories, map them to projects, see sync status.
-- **More**: log, working rules, platforms with their agents, role lists and connection diagnostics, webhooks with their delivery log, backups, export and import, passkeys.
+- **Team**: your agents and roles. Every role and every agent has a page of its own; the team map shows your platforms with their agents and the roles as a tree.
+- **Routines**, **Documents** (working rules, role instructions and documents) and **Activity** (the log).
+- **Settings**: platforms with their agents, role lists and connection diagnostics; agent access (orchestrator, task assignment, role checks); GitHub (a read-only token, repositories mapped to projects, sync status); webhooks with their delivery log; export, backups and import; passkeys; appearance.
 
 ## Quick start
 

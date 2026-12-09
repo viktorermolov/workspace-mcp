@@ -2,7 +2,7 @@ import { Segments } from '../segments.tsx';
 import { useState } from 'preact/hooks';
 import { api, ApiError, enc, post } from '../api.ts';
 import { navigate, useLocation } from '../router.ts';
-import { Alert, Button, Card, Empty, Field, Page, StatusPill, Time, useAction, useData } from '../ui.tsx';
+import { Alert, BackLink, Button, Card, Empty, Field, Page, PhoneSearch, StatusPill, Time, useAction, useData } from '../ui.tsx';
 import { RoutineItem } from './content.tsx';
 import './routines.css';
 
@@ -220,7 +220,10 @@ function RoutineInspector({ id, listSearch, roles, projects, agents, choicesErro
   return (
     <section class="routine-inspector" aria-label={title}>
       <header class="routine-mobile-head">
-        <a class="back" href={`/routines${listSearch}`} aria-label="Back to routines">‹</a>
+        <div class="page-bar">
+          <BackLink fallback={{ href: `/routines${listSearch}`, label: 'Routines' }} />
+          <PhoneSearch />
+        </div>
         <h1>{title}</h1>
       </header>
       <h2 class="routine-desktop-heading">{title}</h2>

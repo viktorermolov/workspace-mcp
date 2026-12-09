@@ -1,19 +1,55 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useLayoutEffect, useState } from 'preact/hooks';
 
 /** Minimal history router: the server answers every interface path with index.html. */
 const listeners = new Set<() => void>();
 
+/**
+ * What each history entry remembers about how the owner got there, so a back link can return to the
+ * page they came from and say its title (redesign spec, section 3 conventions). `depth` counts the
+ * entries pushed on the same page (a tab, a filter) since the owner arrived, so going back skips them.
+ */
+export interface CameFrom {
+  from?: string;
+  fromTitle?: string;
+  depth?: number;
+}
+
+export function cameFrom(): CameFrom {
+  const state: unknown = history.state;
+  return state && typeof state === 'object' ? (state as CameFrom) : {};
+}
+
+/** The current page's title, as `Page` sets it in `document.title`. */
+function currentTitle(): string {
+  return document.title.replace(/ · Workspace$/, '');
+}
+
+/** Changes the address of the current entry without forgetting where the owner came from. */
+export function replaceUrl(to: string): void {
+  history.replaceState(history.state, '', to);
+}
+
 export function navigate(to: string, replace = false): void {
   if (to === location.pathname + location.search + location.hash) return;
-  if (replace) history.replaceState(null, '', to);
-  else history.pushState(null, '', to);
+  if (replace) replaceUrl(to);
+  else {
+    const here = location.pathname + location.search + location.hash;
+    const samePage = new URL(to, location.href).pathname === location.pathname;
+    const prev = cameFrom();
+    const state: CameFrom = samePage
+      ? { ...prev, depth: (prev.depth ?? 0) + 1 }
+      : { from: here, fromTitle: currentTitle(), depth: 1 };
+    history.pushState(state, '', to);
+  }
   window.scrollTo(0, 0);
   for (const l of listeners) l();
 }
 
 export function useLocation(): { path: string; query: URLSearchParams } {
   const [, force] = useState(0);
-  useEffect(() => {
+  // A layout effect subscribes before any child's ordinary effect runs, so a redirect made by a child
+  // on the first render (an old address) still re-renders the shell.
+  useLayoutEffect(() => {
     const f = () => force((n) => n + 1);
     listeners.add(f);
     window.addEventListener('popstate', f);

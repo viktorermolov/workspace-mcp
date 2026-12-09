@@ -1,14 +1,14 @@
-import { NavigationIcon as Icon, WORKSPACE_NAV_ICONS, SearchIcon } from './navigation-icons.tsx';
+import { NavigationIcon as Icon, SearchIcon } from './navigation-icons.tsx';
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { api, ApiError, post, setUnauthorizedHandler } from './api.ts';
 import { match, navigate, onLinkClick, useLocation } from './router.ts';
-import { applyTheme, ConnectionsScreen, DataScreen, getTheme, GitHubScreen, LogScreen, MoreScreen, PasskeysScreen, WebhooksScreen } from './screens/admin.tsx';
+import { AgentAccessScreen, applyTheme, ConnectionsScreen, DataScreen, getTheme, GitHubScreen, LogScreen, MoreScreen, PasskeysScreen, SettingsScreen, WebhooksScreen } from './screens/admin.tsx';
 import { ConsentScreen, LoginScreen, SetupScreen } from './screens/auth.tsx';
 import { DocumentScreen, HistoryScreen, ProjectDocumentsScreen, ProjectScreen, ProjectsScreen, RoleScreen, RulesScreen } from './screens/content.tsx';
 import { DocumentsHubScreen } from './screens/documents.tsx';
 import { ReadIndex, ReadItem } from './screens/read.tsx';
-import { ApprovalsScreen, LegacyReviewsRedirect } from './screens/approvals.tsx';
+import { ApprovalsScreen } from './screens/approvals.tsx';
 import { AgentActivityScreen, AgentScreen, AgentTasksScreen } from './screens/agent.tsx';
 import { AgentsAndRolesScreen } from './screens/agents.tsx';
 import { RoutinesScreen } from './screens/routines.tsx';
@@ -16,9 +16,9 @@ import { OverviewScreen } from './screens/overview.tsx';
 import { MapScreen } from './screens/map.tsx';
 import { SearchScreen, SearchShortcut } from './screens/search.tsx';
 import { TaskScreen, TasksScreen } from './screens/tasks.tsx';
-import { Alert, Button } from './ui.tsx';
+import { Alert, Button, Page } from './ui.tsx';
 import { SHELL_ICON } from './shell-icons.ts';
-import { CHANGES, DESKTOP_NAV, isNavActive, MORE, MOBILE_TABS, withinPath } from './workspace-nav.ts';
+import { DESKTOP_NAV, DESKTOP_NAV_SECONDARY, INBOX, isNavActive, MOBILE_TABS, redirectFor, type WorkspaceDestination } from './workspace-nav.ts';
 import './styles.css';
 
 applyTheme(getTheme());
@@ -28,6 +28,7 @@ const STANDALONE = ['/setup', '/login', '/consent'];
 type Route = [string, (p: Record<string, string>, refresh: () => void) => preact.JSX.Element];
 const ROUTES: Route[] = [
   ['/', () => <OverviewScreen />],
+  ['/inbox', (_p, refresh) => <ApprovalsScreen onReviewed={refresh} />],
   ['/map', () => <MapScreen />],
   ['/search', () => <SearchScreen />],
   ['/tasks', () => <TasksScreen />],
@@ -37,8 +38,7 @@ const ROUTES: Route[] = [
   ['/projects/:id', (p) => <ProjectScreen key={p.id} id={p.id!} />],
   ['/documents', () => <DocumentsHubScreen />],
   ['/documents/:id', (p) => <DocumentScreen key={p.id} id={p.id!} />],
-  ['/agents', () => <AgentsAndRolesScreen />],
-  ['/roles', () => <AgentsAndRolesScreen />],
+  ['/team', () => <AgentsAndRolesScreen />],
   ['/roles/:id', (p) => <RoleScreen key={p.id} id={p.id!} />],
   ['/agents/:id/tasks', (p) => <AgentTasksScreen key={p.id} id={p.id!} />],
   ['/agents/:id/activity', (p) => <AgentActivityScreen key={p.id} id={p.id!} />],
@@ -50,31 +50,31 @@ const ROUTES: Route[] = [
   ['/read/role/:id', (p) => <ReadItem key={`role/${p.id}`} type="role" id={p.id!} />],
   ['/read/project/:id', (p) => <ReadItem key={`project/${p.id}`} type="project" id={p.id!} />],
   ['/read/document/:id', (p) => <ReadItem key={`document/${p.id}`} type="document" id={p.id!} />],
-  ['/reviews', () => <LegacyReviewsRedirect />],
   ['/routines', () => <RoutinesScreen />],
   ['/routines/:id', (p) => <RoutinesScreen key={p.id} id={p.id!} />],
   ['/history/rules', () => <HistoryScreen type="rules" />],
   ['/history/:type/:id', (p) => <HistoryScreen key={`${p.type}/${p.id}`} type={p.type as 'rules' | 'role' | 'project' | 'document'} id={p.id!} />],
-  ['/changes', (_p, refresh) => <ApprovalsScreen onReviewed={refresh} />],
-  ['/github', () => <GitHubScreen />],
   ['/log', () => <LogScreen key={location.search} />],
-  ['/connections', () => <ConnectionsScreen />],
-  ['/webhooks', () => <WebhooksScreen />],
-  ['/data', () => <DataScreen />],
-  ['/passkeys', () => <PasskeysScreen />],
+  ['/settings', () => <SettingsScreen />],
+  ['/settings/platforms', () => <ConnectionsScreen />],
+  ['/settings/access', () => <AgentAccessScreen />],
+  ['/settings/github', () => <GitHubScreen />],
+  ['/settings/webhooks', () => <WebhooksScreen />],
+  ['/settings/data', () => <DataScreen />],
+  ['/settings/passkeys', () => <PasskeysScreen />],
   ['/more', () => <MoreScreen />],
 ];
 
-const GROUPS = [
-  ['Content', [['/agents', 'Agents & roles', WORKSPACE_NAV_ICONS.roles], ['/documents', 'Documents & rules', WORKSPACE_NAV_ICONS.documents],
-    ['/rules', 'Working rules', SHELL_ICON.rules], ['/read', 'Reading', SHELL_ICON.reading]]],
-  ['Settings', [['/github', 'GitHub issues', SHELL_ICON.issues], ['/connections', 'Platforms', SHELL_ICON.platforms],
-    ['/webhooks', 'Webhooks', SHELL_ICON.webhooks], ['/log', 'Log', SHELL_ICON.log],
-    ['/data', 'Export and backups', SHELL_ICON.data], ['/passkeys', 'Passkeys', SHELL_ICON.passkeys]]],
-] as const;
-
-function groupActive(path: string, href: string): boolean {
-  return withinPath(path, href) || (href === '/agents' && withinPath(path, '/roles'));
+function NavLink({ item, path, badge, description }: { item: WorkspaceDestination; path: string; badge?: preact.JSX.Element | null; description?: string }) {
+  const on = isNavActive(path, item);
+  const inbox = item.href === INBOX.href;
+  return (
+    <a href={item.href} class={on ? 'on' : ''} aria-current={on ? 'page' : undefined} aria-description={inbox ? description : undefined}>
+      <Icon d={item.icon} />
+      <span>{item.label}</span>
+      {inbox && badge}
+    </a>
+  );
 }
 
 function OwnerAvatar({ name }: { name: string }) {
@@ -98,6 +98,12 @@ function Shell({ path }: { path: string }) {
       .catch(() => undefined);
   };
 
+  // Old bookmarks open the page's new address (spec 2.1); on a wide screen More is Settings (spec 3.16).
+  const redirect = redirectFor(path, location.search, location.hash)
+    ?? (path === '/more' && window.matchMedia('(min-width: 900px)').matches ? '/settings' : null);
+  useEffect(() => {
+    if (redirect) navigate(redirect, true);
+  }, [redirect]);
   useEffect(() => {
     setBootError(null);
     api<{ name: string }>('/me')
@@ -138,7 +144,8 @@ function Shell({ path }: { path: string }) {
   const badge = unread > 0 ? <span class="count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span> : null;
 
   let screen: preact.JSX.Element | null = null;
-  for (const [pattern, view] of ROUTES) {
+  if (redirect) screen = <p class="muted loading" role="status">Opening…</p>;
+  else for (const [pattern, view] of ROUTES) {
     const p = match(pattern, path);
     if (p) {
       screen = view(p, refresh);
@@ -162,61 +169,35 @@ function Shell({ path }: { path: string }) {
           </svg> Workspace
         </a>
         <div class="sidebar-links">
-          {DESKTOP_NAV.map((t) => (
-            <a key={t.href} href={t.href} class={isNavActive(path, t) ? 'on' : ''} aria-current={isNavActive(path, t) ? 'page' : undefined} aria-description={t.href === CHANGES.href ? pendingDescription : undefined}>
-              <Icon d={t.icon} /> {t.label}
-              {t.href === CHANGES.href && badge}
-            </a>
-          ))}
-          {GROUPS.map(([title, entries]) => (
-            <div key={title}>
-              <div class="side-group">{title}</div>
-              {entries.map(([href, label, icon]) => (
-                <a key={href} href={href} class={groupActive(path, href) ? 'on' : ''} aria-current={groupActive(path, href) ? 'page' : undefined}>
-                  <Icon d={icon} outlined={href !== '/agents'} /> {label}
-                </a>
-              ))}
-            </div>
-          ))}
-          <a href="/more" class={withinPath(path, '/more') ? 'on' : ''} aria-current={path === '/more' ? 'page' : undefined}>
-            <Icon d={MORE.icon} /> More
-          </a>
+          {DESKTOP_NAV.map((t) => <NavLink key={t.href} item={t} path={path} badge={badge} description={pendingDescription} />)}
+          <div class="side-rule" role="presentation" />
+          {DESKTOP_NAV_SECONDARY.map((t) => <NavLink key={t.href} item={t} path={path} />)}
         </div>
-        <a class="owner-card" href="/passkeys" aria-label={`Account security for ${ownerName}`}>
+        <a class="owner-card" href="/settings/passkeys" aria-label={`Account security for ${ownerName}`}>
           <OwnerAvatar name={ownerName} />
           <span class="owner-card-details"><strong>{ownerName}</strong>{ownerName !== 'Owner' && <small>Owner</small>}</span>
         </a>
       </nav>
       <header class="desktop-topbar">
-        <a href="/search" class={`workspace-search-entry${path === '/search' ? ' on' : ''}`} aria-current={path === '/search' ? 'page' : undefined} aria-keyshortcuts="Control+k Meta+k">
-          <SearchIcon /> Search <kbd aria-hidden="true">⌘ / Ctrl K</kbd>
+        <a href="/search" class={`workspace-search-entry${path === '/search' ? ' on' : ''}`} aria-label="Search" aria-current={path === '/search' ? 'page' : undefined} aria-keyshortcuts="Control+k Meta+k">
+          <SearchIcon /> <span class="workspace-search-placeholder">Search tasks, projects, documents…</span> <kbd aria-hidden="true">⌘K / Ctrl K</kbd>
         </a>
-        <a href="/changes" class="topbar-bell" aria-label="Notifications" aria-description={pendingDescription}>
-          <Icon d={SHELL_ICON.bell} outlined />{badge}
+        <a href={INBOX.href} class={`topbar-bell${isNavActive(path, INBOX) ? ' on' : ''}`} aria-label="Inbox" aria-description={pendingDescription}>
+          <Icon d={SHELL_ICON.bell} />{badge}
         </a>
-        <a href="/passkeys" class="topbar-owner" aria-label="Account security"><OwnerAvatar name={ownerName} /></a>
+        <a href="/settings/passkeys" class="topbar-owner" aria-label="Account security"><OwnerAvatar name={ownerName} /></a>
       </header>
       <main id="main" class="main">
-        {path !== '/search' && <div class="workspace-search-mobile">
-          <a href="/search" class="workspace-search-entry"><SearchIcon /> Search</a>
-        </div>}
         {screen ?? (
-          <section class="page">
-            <h1>Not found</h1>
+          <Page title="Not found">
             <p>
-              This page does not exist. <a href="/">Go to Overview</a>
+              This page does not exist. <a href="/">Go to Home</a>
             </p>
-          </section>
+          </Page>
         )}
       </main>
       <nav class="tabbar" aria-label="Main">
-        {MOBILE_TABS.map((t) => (
-          <a key={t.href} href={t.href} class={isNavActive(path, t) ? 'on' : ''} aria-current={isNavActive(path, t) ? 'page' : undefined} aria-description={t.href === CHANGES.href ? pendingDescription : undefined}>
-            <Icon d={t.icon} />
-            <span>{t.label}</span>
-            {t.href === CHANGES.href && badge}
-          </a>
-        ))}
+        {MOBILE_TABS.map((t) => <NavLink key={t.href} item={t} path={path} badge={badge} description={pendingDescription} />)}
       </nav>
     </div>
   );

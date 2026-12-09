@@ -9,7 +9,7 @@ async function setTheme(page: Page, theme: 'light' | 'dark') {
   }, theme);
 }
 
-test('Documents & rules hub lists, filters, states and screenshots (#357)', async ({ context, page }, info) => {
+test('Documents hub lists, filters, states and screenshots (#357)', async ({ context, page }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: path.resolve('dist/ui') } });
@@ -23,7 +23,7 @@ test('Documents & rules hub lists, filters, states and screenshots (#357)', asyn
 
     await page.goto(`${env.base}/documents`);
     const header = page.locator('main .page-head-featured');
-    await expect(header.getByRole('heading', { name: 'Documents & rules', exact: true })).toBeVisible();
+    await expect(header.getByRole('heading', { name: 'Documents', exact: true })).toBeVisible();
     await expect(header.locator('.page-subtitle')).toContainText('Working rules, role instructions and documents');
 
     const filters = page.getByRole('group', { name: 'Documents and rules filter' });
@@ -60,7 +60,7 @@ test('Documents & rules hub lists, filters, states and screenshots (#357)', asyn
     await page.goto(`${env.base}/documents`);
     await list.getByRole('link', { name: /Launch guide/ }).click();
     await expect(page).toHaveURL(/\/documents\/doc_/);
-    await page.getByRole('link', { name: 'Back', exact: true }).click();
+    await page.getByRole('link', { name: 'Back to Documents', exact: true }).click();
     await expect(page).toHaveURL(/\/documents$/);
 
     for (const theme of ['light', 'dark'] as const) {

@@ -115,7 +115,7 @@ Setting a task's parent or adding a dependency walks the graph inside the same t
 
 ### Changes for the owner
 
-The **Changes** screen reads `event` after the owner's last "reviewed" mark and joins version pairs for the line diffs. Edits to working rules and role instructions are sorted first.
+The **Inbox → Changes** screen reads `event` after the owner's last "reviewed" mark and joins version pairs for the line diffs. Edits to working rules and role instructions are sorted first.
 
 ### Webhooks
 

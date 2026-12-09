@@ -50,7 +50,7 @@ export function SetupScreen() {
             ? 'You are signed in with the new passkey. You can remove the lost one under Passkeys.'
             : 'Your passkey is registered and you are signed in. Next, connect your first AI platform.'}
         </p>
-        <Button kind="primary" onClick={() => navigate(recovery ? '/passkeys' : '/connections?welcome=1')}>
+        <Button kind="primary" onClick={() => navigate(recovery ? '/settings/passkeys' : '/settings/platforms?welcome=1')}>
           Continue
         </Button>
       </Standalone>

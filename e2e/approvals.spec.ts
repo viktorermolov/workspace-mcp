@@ -6,7 +6,7 @@ import { saveProject, saveRole, updateRules } from '../src/domain/entities.ts';
 import { createReviewComment } from '../src/domain/reviews.ts';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
-test('Approvals preserves legacy review links and owner decisions across separate Reviews and Changes tabs', async ({ context, page }, info) => {
+test('Inbox preserves legacy review links and owner decisions across separate Reviews and Changes tabs', async ({ context, page }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: path.resolve('dist/ui') } });
@@ -21,7 +21,7 @@ test('Approvals preserves legacy review links and owner decisions across separat
     });
     const change = tx(env.svc.db, () => recordEvent(env.svc.db, { kind: 'agent', memberId, role: 'writer' }, 'role', role.id, 'role.updated', 'Checklist was updated.'));
 
-    const views = page.getByRole('navigation', { name: 'Approvals views' });
+    const views = page.getByRole('navigation', { name: 'Inbox views' });
     const reviewsTab = views.getByRole('link', { name: 'Reviews', exact: true });
     const changesTab = views.getByRole('link', { name: 'Changes', exact: true });
     const changeSummary = page.getByText('Checklist was updated.', { exact: true });
@@ -35,21 +35,23 @@ test('Approvals preserves legacy review links and owner decisions across separat
     await expect(page.getByRole('button', { name: 'Mark all reviewed' })).toHaveCount(0);
     await page.goBack();
     await page.getByRole('link', { name: /Unreviewed changes/ }).click();
-    await expect(page).toHaveURL(/\/changes\?tab=changes$/);
+    await expect(page).toHaveURL(/\/inbox\?tab=changes$/);
     await expect(changesTab).toHaveAttribute('aria-current', 'page');
     await expect(changeSummary).toBeVisible();
     await expect(page.getByText('Please clarify the checklist.')).toHaveCount(0);
 
     const changeFragment = `change-${change.id}`;
-    for (const path of [`/changes?tab=feed#${changeFragment}`, `/changes#${changeFragment}`]) {
+    // Approvals links from before the Inbox (#365) open the same item there.
+    for (const [path, inbox] of [[`/changes?tab=feed#${changeFragment}`, `/inbox?tab=feed#${changeFragment}`], [`/changes#${changeFragment}`, `/inbox#${changeFragment}`]]) {
       await page.goto(env.base + path);
+      await expect(page).toHaveURL(env.base + inbox);
       await expect(changesTab).toHaveAttribute('aria-current', 'page');
       await expect(page.locator(`#${changeFragment}`)).toContainText('Checklist was updated.');
     }
 
     await page.goto(`${env.base}/reviews?status=open#${review.id}`);
-    await expect(page).toHaveURL(new RegExp(`/changes\\?status=open#${review.id}$`));
-    await expect(page.getByRole('heading', { name: 'Approvals' })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/inbox\\?status=open#${review.id}$`));
+    await expect(page.getByRole('heading', { name: 'Inbox', exact: true, level: 1 })).toBeVisible();
     const card = page.locator(`#${review.id}`);
     await expect(card.getByText('Please clarify the checklist.')).toBeVisible();
     const segments = page.getByRole('navigation', { name: 'Review status' });
@@ -108,7 +110,7 @@ test('Approvals preserves legacy review links and owner decisions across separat
       const another = saveRole(env.svc.db, actor, { name: 'Release reviewer', instruction: 'Check the sign-off list.' });
       const brief = createReviewComment(env.svc.db, actor, { target_type: 'role', target_id: another.id, field: 'instruction', body: 'Please check the sign-off list.' });
       const long = createReviewComment(env.svc.db, actor, { target_type: 'role', target_id: another.id, field: 'instruction', body: 'Line one.\nLine two.\nLine three.\nLine four.\nLine five.' });
-      await page.goto(env.base + '/changes');
+      await page.goto(env.base + '/inbox');
       const first = page.locator('#' + brief.id), second = page.locator('#' + long.id);
       for (const item of [first, second]) {
         await expect(item).toBeInViewport({ ratio: 0.98 });
@@ -128,12 +130,12 @@ test('Approvals preserves legacy review links and owner decisions across separat
       await expect(first).toHaveCount(0);
     });
 
-    await page.goto(`${env.base}/changes#${review.id}`);
+    await page.goto(`${env.base}/inbox#${review.id}`);
     await expect(card.getByText('resolved', { exact: true })).toBeVisible();
     await card.getByRole('button', { name: 'Reopen' }).click();
     await expect(card.getByText('open', { exact: true })).toBeVisible();
     await reviewsTab.click();
-    await expect(page).toHaveURL(/\/changes$/);
+    await expect(page).toHaveURL(/\/inbox$/);
     const targets = await page.locator('.approvals-tabs a, .approvals-filters a, .approvals .review-card button').evaluateAll((nodes) =>
       nodes.map((el) => el.getBoundingClientRect().height));
     expect(targets.every((height) => height >= 44)).toBe(true);
@@ -144,7 +146,7 @@ test('Approvals preserves legacy review links and owner decisions across separat
     const writer = { kind: 'agent' as const, memberId, role: 'writer' };
     updateRules(env.svc.db, writer, { id: named.id, rev: named.rev, text: 'Verify the launch checklist.' });
     const summary = 'Atlas checklist updated to version 2';
-    for (const path of ['/changes?tab=changes', '/log']) {
+    for (const path of ['/inbox?tab=changes', '/log']) {
       await page.goto(env.base + path);
       const link = page.getByRole('link', { name: summary, exact: true });
       await expect(link).toHaveAttribute('href', `/read/rules/${named.id}`);
@@ -175,7 +177,7 @@ test('Approvals preserves legacy review links and owner decisions across separat
       await expect(rows.nth(50)).toContainText('Synthetic comment 0');
       await expect(rows.last()).toContainText('Event paging fixture');
       await expect(page.getByRole('button', { name: 'Show older' })).toHaveCount(0);
-      await page.getByRole('link', { name: 'Show the whole log' }).click();
+      await page.getByRole('link', { name: 'Show all activity' }).click();
       await expect(rows.first()).toContainText('Other fixture event');
       await expect(rows.nth(1)).toContainText('Synthetic platform: bea as @writer');
       await expect(rows.nth(1)).not.toContainText(/as @?writer.*as @?writer/);
