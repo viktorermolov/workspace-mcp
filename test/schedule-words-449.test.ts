@@ -32,6 +32,7 @@ describe('schedule in words (#449)', () => {
     assert.equal(scheduleInWords('0 9 * * 9', 'UTC'), '0 9 * * 9, UTC');
     assert.equal(scheduleInWords('61 9 * * *', 'UTC'), '61 9 * * *, UTC');
     assert.equal(scheduleInWords('@daily', ''), '@daily');
+    assert.equal(scheduleInWords('0 9 * * 0-7', 'UTC'), '0 9 * * 0-7, UTC');
     assert.equal(scheduleInWords('0 */2 1 * *', 'UTC'), '0 */2 1 * *, UTC');
     assert.equal(scheduleInWords('0 */24 * * *', 'UTC'), '0 */24 * * *, UTC');
     assert.equal(scheduleInWords('*/90 * * * *', 'UTC'), '*/90 * * * *, UTC');

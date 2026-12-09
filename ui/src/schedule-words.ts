@@ -28,6 +28,7 @@ function list(items: string[]): string {
 
 function weekdays(field: string): string | null {
   if (field === '*') return '';
+  if (/-7\b/.test(field)) return null; // a range ending in 7 (0-7) is not worth spelling out
   const days = values(field.replace(/\b7\b/g, '0'), 0, 6);
   if (!days) return null;
   const set = [...new Set(days)].sort((a, b) => a - b);
