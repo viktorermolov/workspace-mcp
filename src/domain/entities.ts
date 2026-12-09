@@ -645,9 +645,97 @@ export interface ProjectRow {
   current_version: number | null;
   rev: number;
   owner_role_id: string | null;
+  /** Stage of the newest version in flight (#441); null when not set. */
+  stage: ProjectStage | null;
+  live_version: string | null;
+  next_version: string | null;
+  /** When the stage last changed, and who changed it (see `stageSetterRef`). */
+  stage_updated_at: string | null;
+  stage_updated_by: string | null;
   archived_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** Project stages (redesign spec 3.3, #441). */
+export const PROJECT_STAGES = ['idea', 'in_development', 'on_staging', 'released', 'paused'] as const;
+export type ProjectStage = (typeof PROJECT_STAGES)[number];
+/** The order the Projects list sorts by; projects without a stage come last. */
+export const PROJECT_STAGE_SORT: readonly ProjectStage[] = ['on_staging', 'in_development', 'released', 'idea', 'paused'];
+export const PROJECT_STAGE_LABELS: Record<ProjectStage, string> = {
+  idea: 'Idea',
+  in_development: 'In development',
+  on_staging: 'On staging',
+  released: 'Released',
+  paused: 'Paused',
+};
+const VERSION_MAX = 50;
+
+function normalizeStage(value: unknown): ProjectStage | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return null;
+  if (typeof value === 'string' && (PROJECT_STAGES as readonly string[]).includes(value)) return value as ProjectStage;
+  throw invalid('stage must be one of idea, in_development, on_staging, released, paused, or null to clear it');
+}
+
+/** A version label such as "1.3.0": one line, at most 50 characters; empty or null clears it. */
+function normalizeVersion(field: string, value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== 'string') throw invalid(`${field} must be a string or null`);
+  const v = value.trim();
+  checkLen(field, v, VERSION_MAX);
+  if (/[\u0000-\u001f\u007f]/.test(v)) throw invalid(`${field} must be one line without control characters`);
+  return v || null;
+}
+
+function assertStagingVersion(stage: ProjectStage | null, nextVersion: string | null): void {
+  if (stage === 'on_staging' && !nextVersion) {
+    throw invalid('next_version is required when stage is on_staging: enter the version that is on staging');
+  }
+}
+
+/** Stored reference to who set the stage: the owner, the system, a named agent, or an agent connection. */
+function stageSetterRef(actor: Actor): string {
+  if (actor.kind === 'owner' || actor.kind === 'system') return actor.kind;
+  if (actor.agent) return `agent:${actor.agent}`;
+  return actor.connectionId ? `connection:${actor.connectionId}` : 'agent';
+}
+
+export interface StageSetter {
+  kind: 'owner' | 'agent' | 'system';
+  /** Agent slug when a named agent set it. */
+  agent: string | null;
+  /** Agent display name ("Ada"), when the agent still exists. */
+  name: string | null;
+  /** Platform (connection) name ("Grok"), when known. */
+  platform: string | null;
+}
+
+/** Turns the stored reference into who set the stage; the names are looked up by the caller. */
+export function stageSetter(ref: string | null, agentName: string | null, platform: string | null): StageSetter | null {
+  if (!ref) return null;
+  if (ref === 'owner' || ref === 'system') return { kind: ref, agent: null, name: null, platform: null };
+  const agent = ref.startsWith('agent:') ? ref.slice('agent:'.length) : null;
+  return { kind: 'agent', agent, name: agent ? agentName : null, platform };
+}
+
+function stageSetterOf(db: DB, memberId: string, ref: string | null): StageSetter | null {
+  if (!ref) return null;
+  if (ref.startsWith('agent:')) {
+    const a = get<{ name: string; platform: string | null }>(
+      db,
+      'SELECT a.name, c.name AS platform FROM agent a LEFT JOIN connection c ON c.client_id = a.client_id WHERE a.member_id = ? AND a.slug = ?',
+      memberId,
+      ref.slice('agent:'.length),
+    );
+    return stageSetter(ref, a?.name ?? null, a?.platform ?? null);
+  }
+  if (ref.startsWith('connection:')) {
+    const c = get<{ name: string }>(db, 'SELECT name FROM connection WHERE client_id = ?', ref.slice('connection:'.length));
+    return stageSetter(ref, null, c?.name ?? null);
+  }
+  return stageSetter(ref, null, null);
 }
 
 /** Derives a 2–4 character uppercase project key from a slug. */
@@ -704,6 +792,11 @@ export function projectView(db: DB, p: ProjectRow, withDescription = true) {
     description_version: v?.number ?? 0,
     owner_role: ownerSlug(db, p.owner_role_id),
     owner_role_id: p.owner_role_id,
+    stage: p.stage,
+    live_version: p.live_version,
+    next_version: p.next_version,
+    stage_updated_at: p.stage_updated_at,
+    stage_updated_by: stageSetterOf(db, p.member_id, p.stage_updated_by),
     rev: p.rev,
     archived: !!p.archived_at,
     created_at: p.created_at,
@@ -724,11 +817,22 @@ export interface SaveProjectInput {
   repos?: string[];
   note?: string;
   owner_role?: string | null;
+  /** Stage of the newest version in flight; null clears it (#441). */
+  stage?: ProjectStage | null;
+  /** Version that is live, such as "1.2.0"; null or "" clears it. */
+  live_version?: string | null;
+  /** Version in flight; required while the stage is on_staging. */
+  next_version?: string | null;
   idempotency_key?: string;
 }
 
 export function indexProject(db: DB, p: ProjectRow): void {
-  indexEntity(db, p.member_id, 'project', p.id, p.name, `${p.slug}\n${p.focus}\n${p.state}\n${currentBody(db, p.current_version)}`);
+  const stage = [
+    p.stage ? PROJECT_STAGE_LABELS[p.stage] : '',
+    p.live_version ? `Live ${p.live_version}` : '',
+    p.next_version ? `${p.stage === 'on_staging' ? 'Staging' : 'Next'} ${p.next_version}` : '',
+  ].filter(Boolean).join(' · ');
+  indexEntity(db, p.member_id, 'project', p.id, p.name, `${p.slug}\n${stage ? `${stage}\n` : ''}${p.focus}\n${p.state}\n${currentBody(db, p.current_version)}`);
 }
 
 function validateRepos(repos: string[] | undefined): void {
@@ -747,6 +851,9 @@ export function saveProject(db: DB, actor: Actor, input: SaveProjectInput) {
   checkLen('description', input.description, LIMITS.document);
   validateRepos(input.repos);
   if (input.slug !== undefined && !/^[a-z0-9][a-z0-9-]{0,59}$/.test(input.slug)) throw invalid('slug must be lowercase letters, digits and dashes (max 60)');
+  const stageIn = normalizeStage(input.stage);
+  const liveIn = normalizeVersion('live_version', input.live_version);
+  const nextIn = normalizeVersion('next_version', input.next_version);
   return tx(db, () => {
     const resolveOwner = (ref: string | null | undefined): string | null | undefined => {
       if (ref === undefined) return undefined;
@@ -769,11 +876,15 @@ export function saveProject(db: DB, actor: Actor, input: SaveProjectInput) {
         if (findProject(db, actor.memberId, slug)) throw new DomainError('conflict', `a project with slug "${slug}" already exists`);
         const preferred = input.key !== undefined ? normalizeProjectKey(input.key) : deriveProjectKey(slug);
         const key = allocateProjectKey(db, actor.memberId, preferred);
+        const stage = stageIn ?? null;
+        assertStagingVersion(stage, nextIn ?? null);
         const id = newId('proj');
         const at = now();
         run(
           db,
-          'INSERT INTO project (id, member_id, slug, name, key, task_seq, focus, state, repos, rev, owner_role_id, created_at, updated_at) VALUES (?,?,?,?,?,0,?,?,?,1,?,?,?)',
+          `INSERT INTO project (id, member_id, slug, name, key, task_seq, focus, state, repos, rev, owner_role_id,
+             stage, live_version, next_version, stage_updated_at, stage_updated_by, created_at, updated_at)
+           VALUES (?,?,?,?,?,0,?,?,?,1,?,?,?,?,?,?,?,?)`,
           id,
           actor.memberId,
           slug,
@@ -783,13 +894,23 @@ export function saveProject(db: DB, actor: Actor, input: SaveProjectInput) {
           input.state ?? '',
           JSON.stringify(input.repos ?? []),
           requestedOwner ?? null,
+          stage,
+          liveIn ?? null,
+          nextIn ?? null,
+          stage ? at : null,
+          stage ? stageSetterRef(actor) : null,
           at,
           at,
         );
         if (input.description) addVersion(db, actor, 'project', id, input.description, input.note);
         const p = requireProject(db, actor.memberId, id);
         indexProject(db, p);
-        recordEvent(db, actor, 'project', id, 'project.created', `Project "${p.name}" created`, withOwnerRole(db, p.owner_role_id, { slug }));
+        const stageFacts = {
+          ...(p.stage ? { stage: p.stage } : {}),
+          ...(p.live_version ? { live_version: p.live_version } : {}),
+          ...(p.next_version ? { next_version: p.next_version } : {}),
+        };
+        recordEvent(db, actor, 'project', id, 'project.created', `Project "${p.name}" created`, withOwnerRole(db, p.owner_role_id, { slug, ...stageFacts }));
         return projectView(db, p);
       });
     }
@@ -833,6 +954,26 @@ export function saveProject(db: DB, actor: Actor, input: SaveProjectInput) {
       vals.push(requestedOwner);
       changed.push('owner_role');
     }
+    const stageNext = stageIn === undefined ? p.stage : stageIn;
+    const liveNext = liveIn === undefined ? p.live_version : liveIn;
+    const nextNext = nextIn === undefined ? p.next_version : nextIn;
+    assertStagingVersion(stageNext, nextNext);
+    if (stageNext !== p.stage) {
+      // Who and when are set only when the stage itself changes, not on a version-only edit.
+      sets.push('stage = ?', 'stage_updated_at = ?', 'stage_updated_by = ?');
+      vals.push(stageNext, now(), stageSetterRef(actor));
+      changed.push('stage');
+    }
+    if (liveNext !== p.live_version) {
+      sets.push('live_version = ?');
+      vals.push(liveNext);
+      changed.push('live_version');
+    }
+    if (nextNext !== p.next_version) {
+      sets.push('next_version = ?');
+      vals.push(nextNext);
+      changed.push('next_version');
+    }
     let ver: number | undefined;
     if (input.description !== undefined && input.description !== currentBody(db, p.current_version)) {
       ver = addVersion(db, actor, 'project', p.id, input.description, input.note).number;
@@ -852,6 +993,9 @@ export function saveProject(db: DB, actor: Actor, input: SaveProjectInput) {
     if (updated.owner_role_id !== p.owner_role_id) { before.owner_role_id = p.owner_role_id; afterFields.owner_role_id = updated.owner_role_id; }
     if (updated.focus !== p.focus) { before.focus = p.focus; afterFields.focus = updated.focus; }
     if (updated.state !== p.state) { before.state = { characters: p.state.length }; afterFields.state = { characters: updated.state.length }; }
+    for (const f of ['stage', 'live_version', 'next_version'] as const) {
+      if (updated[f] !== p[f]) { before[f] = p[f]; afterFields[f] = updated[f]; }
+    }
     if (ver) { before.description_version = currentVersionNumber(db, p.current_version); afterFields.description_version = ver; }
     recordEvent(db, actor, 'project', p.id, 'project.updated', `Project "${updated.name}" updated: ${changed.join(', ')}`, withOwnerRole(db, updated.owner_role_id, {
       changed,

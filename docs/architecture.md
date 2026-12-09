@@ -50,7 +50,7 @@ Workspace MCP is a modular monolith: one Node.js process, one SQLite file, one c
 | `src/domain/` | All workspace logic, shared by MCP and the owner API: `entities.ts` (rules, roles, projects, documents, archive, purge), `routines.ts` (scheduled routines), `tasks.ts` (tasks, claims, comments, dependencies, checkpoints), `reviews.ts` (owner review comments, replies, re-anchoring, setup-notes history), `versions.ts` (history, comparison, rollback), `views.ts` (`start`, `get`, `search`, `changes`), `agents.ts` (agents on a platform and their roles), `access.ts` (connection allow-lists, `claimed_role` checks, who may edit what), `core.ts` (ids, limits, events, versions, search index). |
 | `src/mcp/` | The MCP server and its 28 tools (`server.ts`), and the `/mcp` endpoint that checks tokens and serves each request statelessly (`endpoint.ts`). |
 | `src/auth/` | better-auth setup (`auth.ts`), connections and revocation (`connections.ts`), OAuth diagnostics (`diagnostics.ts`), setup and recovery codes (`setup.ts`), and the local socket through which the CLI asks the running service for a code (`admin-channel.ts`). |
-| `src/web/` | The HTTP app with security headers and rate limits (`app.ts`), the owner API (`owner-api.ts`) and its read models (`owner-views.ts`; `inbox.ts` for the Inbox "Needs you" items and badge count). |
+| `src/web/` | The HTTP app with security headers and rate limits (`app.ts`), the owner API (`owner-api.ts`) and its read models (`owner-views.ts`; `inbox.ts` for the Inbox "Needs you" items and badge count; `project-list.ts` for the Projects list). |
 | `src/webhooks/` | Per-role wake-up webhooks: queueing, coalescing, signing, retries (`dispatcher.ts`) and the SSRF-safe sender (`transport.ts`). |
 | `src/github/` | The read-only issues mirror. |
 | `src/backup/` | Consistent backups and restore (`backup.ts`), the export format and import (`export.ts`). |
@@ -116,6 +116,10 @@ Setting a task's parent or adding a dependency walks the graph inside the same t
 ### Changes for the owner
 
 The **Inbox** (`GET /api/owner/inbox`, one request) reads `event` after the owner's last "seen" mark (`member.last_review_event_id`): edits to working rules and role instructions are listed under **Needs you** and counted in the badge; the other changes are counted exactly, with the ten newest shown. The item's **History** page joins version pairs for the line diffs.
+
+### Projects list
+
+`GET /api/owner/projects` (`src/web/project-list.ts`, one query; `?archived=1` adds archived projects) returns every project with its stage, live and next version, who set the stage and when, owner role and open and done task counts, sorted by stage (On staging, In development, Released, Idea, Paused, not set) and then by name. It is the data for the Projects page (redesign spec 3.3). The stage setter is stored on the project as `owner`, `system`, `agent:<slug>` or `connection:<client id>` and returned as `{ kind, agent, name, platform }`.
 
 ### Webhooks
 

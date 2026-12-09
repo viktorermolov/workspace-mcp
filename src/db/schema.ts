@@ -1081,4 +1081,18 @@ CREATE INDEX webhook_role ON webhook (role_id);
 CREATE INDEX webhook_agent ON webhook (agent_id);
 `,
   },
+  // #475 (part of #441): a project's stage, its live and next version, and when and by whom the stage
+  // was last set. stage_updated_by is 'owner', 'system', 'agent:<slug>' or 'connection:<client_id>'.
+  {
+    id: 35,
+    name: 'project-stage',
+    sql: `
+ALTER TABLE project ADD COLUMN stage TEXT
+  CHECK (stage IS NULL OR stage IN ('idea','in_development','on_staging','released','paused'));
+ALTER TABLE project ADD COLUMN live_version TEXT;
+ALTER TABLE project ADD COLUMN next_version TEXT;
+ALTER TABLE project ADD COLUMN stage_updated_at TEXT;
+ALTER TABLE project ADD COLUMN stage_updated_by TEXT;
+`,
+  },
 ];

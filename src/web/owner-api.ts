@@ -21,6 +21,7 @@ import { changeFeed, mapView, ownerAuditPage, taskTree } from './owner-views.ts'
 import { ownerInbox, reviewTargetTitle, taskInboxState } from './inbox.ts';
 import { workspaceOverview } from './overview.ts';
 import { ownerWorkspaceSearch } from './workspace-search.ts';
+import { projectList } from './project-list.ts';
 import { agentActivityPage, agentPreviewCounts, agentTaskPage, projectDocumentPage, projectPreviewCounts } from './owner-previews.ts';
 import { ownerWorkload } from './workload.ts';
 import { createBackup, listBackups, backupPath, pruneBackups, SAFETY_BACKUPS_PER_KIND } from '../backup/backup.ts';
@@ -434,6 +435,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   // ---------- workspace: write (owner edits) ----------
   api.post('/rules', async (c) => c.json(updateRules(db, actor(c), await body(c))));
   api.post('/roles', async (c) => c.json(saveRole(db, actor(c), await body(c))));
+  api.get('/projects', (c) => c.json(projectList(db, actor(c).memberId, { includeArchived: c.req.query('archived') === '1' })));
   api.get('/projects/:id/documents', (c) => c.json(projectDocumentPage(db, actor(c).memberId, c.req.param('id'), pageOffset(c))));
   api.post('/projects', async (c) => c.json(saveProject(db, actor(c), await body(c))));
   api.post('/documents', async (c) => c.json(saveDocument(db, actor(c), await body(c))));
