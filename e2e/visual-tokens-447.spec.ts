@@ -1,0 +1,188 @@
+import { expect, test, type Page } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { registerOwner, startService } from '../test/helpers/harness.ts';
+
+/** Redesign slice 4 (#447): blue tokens in both themes, a theme that follows the system, shared pills and rows. */
+
+// Example data only.
+const STATUSES = [
+  ['Draft the release note', 'open', 'Open', 'badge-neutral'],
+  ['Compare device layouts', 'in_progress', 'In progress', 'badge-accent'],
+  ['Review dashboard copy', 'in_review', 'In review', 'badge-review'],
+  ['Check the sample export', 'blocked', 'Blocked', 'badge-danger'],
+  ['Publish build notes', 'done', 'Done', 'badge-ok'],
+] as const;
+
+/** Token values of redesign spec 4.4, as the browser reports them. */
+const TOKENS = {
+  light: { bg: 'rgb(245, 247, 251)', accent: 'rgb(37, 86, 217)', review: 'rgb(107, 63, 208)', neutral: 'rgb(91, 100, 117)', control: 'rgb(125, 135, 153)' },
+  dark: { bg: 'rgb(10, 16, 32)', accent: 'rgb(59, 108, 240)', review: 'rgb(185, 163, 255)', neutral: 'rgb(154, 165, 184)', control: 'rgb(102, 119, 154)' },
+} as const;
+
+/** WCAG contrast of an element's colour (or border colour) against the first opaque background behind it. */
+async function contrastOf(page: Page, selector: string, property: 'color' | 'borderTopColor' = 'color') {
+  return page.locator(selector).first().evaluate((el, prop) => {
+    const rgb = (s: string) => s.match(/\d+(?:\.\d+)?/g)!.slice(0, 4).map(Number);
+    const lum = (s: string) => rgb(s).slice(0, 3).map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      .reduce((n, v, i) => n + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+    const opaque = (node: Element | null): string => {
+      for (let at = node; at; at = at.parentElement) {
+        const bg = getComputedStyle(at).backgroundColor;
+        const parts = rgb(bg);
+        if (bg !== 'transparent' && (parts.length < 4 || parts[3]! > 0)) return bg;
+      }
+      return getComputedStyle(document.body).backgroundColor;
+    };
+    const fg = getComputedStyle(el)[prop as 'color'];
+    const bg = prop === 'color' ? opaque(el) : opaque(el.parentElement);
+    const [a, b] = [lum(fg), lum(bg)];
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  }, property);
+}
+
+async function setTheme(page: Page, theme: 'light' | 'dark') {
+  await page.evaluate((value) => {
+    localStorage.setItem('theme', value);
+    document.documentElement.setAttribute('data-theme', value);
+  }, theme);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
+
+test.describe('visual tokens and shared components (#447)', () => {
+  test.describe.configure({ mode: 'serial' });
+
+  let server: Awaited<ReturnType<typeof startService>>;
+  let owner: Awaited<ReturnType<typeof registerOwner>>['browser'];
+  const ids: Record<string, string> = {};
+
+  test.beforeAll(async () => {
+    server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
+    owner = (await registerOwner(server)).browser;
+    await owner.json('/api/owner/roles', { json: { name: 'Operator', slug: 'operator', instruction: 'Check the release checklist.' } });
+    const project = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Atlas', slug: 'atlas', focus: 'Prepare the next release' } });
+    for (const [title, status] of STATUSES) {
+      const task = await owner.json<{ id: string }>('/api/owner/tasks', { json: {
+        title, status, project: project.id, role: 'operator',
+        ...(status === 'blocked' ? { blocking_reason: 'Waiting for the test export' } : {}),
+      } });
+      ids[status] = task.id;
+    }
+    await owner.json('/api/owner/routines', { json: { name: 'Daily build check', role: 'operator', schedule: 'Weekdays at 09:00', status: 'enabled' } });
+    await owner.json('/api/owner/documents', { json: { title: 'Launch guide', body: 'How a release ships.', kind: 'guide' } });
+  });
+
+  test.afterAll(async () => {
+    await server.close();
+  });
+
+  test.beforeEach(async ({ page, context }, info) => {
+    const phone = info.project.name === 'phone';
+    await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
+    await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
+  });
+
+  test('the theme follows the system until Settings › Appearance sets one', async ({ page }) => {
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto(server.base + '/settings');
+      await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/);
+      await expect(page.locator('body')).toHaveCSS('background-color', TOKENS[scheme].bg);
+      await expect(page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'System', exact: true }))
+        .toHaveAttribute('aria-checked', 'true');
+    }
+    // The system is dark; the owner chooses Light, and the choice survives a reload.
+    await page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Light', exact: true }).click();
+    await expect(page.locator('body')).toHaveCSS('background-color', TOKENS.light.bg);
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(page.locator('body')).toHaveCSS('background-color', TOKENS.light.bg);
+    await page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'System', exact: true }).click();
+    await expect(page.locator('body')).toHaveCSS('background-color', TOKENS.dark.bg);
+  });
+
+  test('blue accent, 3:1 form control borders and readable text in both themes', async ({ page }, info) => {
+    const nav = info.project.name === 'phone' ? '.tabbar' : '.sidebar';
+    for (const theme of ['light', 'dark'] as const) {
+      await page.goto(server.base + '/tasks/new');
+      await setTheme(page, theme);
+      await expect(page.locator(`${nav} a.on`)).toHaveCSS('background-color', TOKENS[theme].accent);
+      expect(await contrastOf(page, `${nav} a.on`), `${theme} active nav`).toBeGreaterThanOrEqual(4.5);
+      const title = page.getByRole('textbox', { name: /^Title/ });
+      await expect(title).toBeVisible();
+      await expect(title).toHaveCSS('border-top-color', TOKENS[theme].control);
+      for (const control of ['main input:not([type=checkbox]):not([type=radio])', 'main select', 'main textarea']) {
+        expect(await contrastOf(page, control, 'borderTopColor'), `${theme} ${control} border`).toBeGreaterThanOrEqual(3);
+      }
+      expect(await contrastOf(page, 'main h1'), `${theme} title`).toBeGreaterThanOrEqual(4.5);
+      expect(await contrastOf(page, 'main .btn-primary'), `${theme} primary button`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  test('task status pills have one word and one colour per status, the same on every screen', async ({ page }) => {
+    for (const theme of ['light', 'dark'] as const) {
+      for (const [title, status, word, tone] of STATUSES) {
+        await page.goto(`${server.base}/tasks/${ids[status]}`);
+        await setTheme(page, theme);
+        await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+        const pill = page.locator('.task-detail-facts .status-pill');
+        await expect(pill).toHaveText(word);
+        await expect(pill).toHaveClass(new RegExp(`\\b${tone}\\b`));
+        await expect(pill.locator('svg[aria-hidden="true"]')).toHaveCount(1);
+        expect(await contrastOf(page, '.task-detail-facts .status-pill'), `${theme} ${word} pill`).toBeGreaterThanOrEqual(4.5);
+      }
+      await page.goto(`${server.base}/tasks/${ids.in_review}`);
+      await setTheme(page, theme);
+      await expect(page.locator('.task-detail-facts .status-pill')).toHaveCSS('color', TOKENS[theme].review);
+      // The list's status dots use the same tokens as the pills.
+      await page.goto(`${server.base}/tasks?status=all`);
+      await setTheme(page, theme);
+      const dot = (status: string) => page.locator(`.task-state.state-${status} i`).first();
+      await expect(dot('in_review')).toHaveCSS('background-color', TOKENS[theme].review);
+      await expect(dot('in_progress')).toHaveCSS('background-color', theme === 'light' ? TOKENS.light.accent : 'rgb(122, 162, 255)');
+    }
+  });
+
+  test('list rows on More and Settings are whole-row links at least 56 px tall', async ({ page }, info) => {
+    const lists = info.project.name === 'phone' ? [['/more', 'More'], ['/settings', 'Settings']] : [['/settings', 'Settings']];
+    for (const [path, name] of lists) {
+      await page.goto(server.base + path);
+      const rows = page.getByRole('list', { name, exact: true }).getByRole('link');
+      expect(await rows.count()).toBeGreaterThan(3);
+      for (const row of await rows.all()) {
+        const box = (await row.boundingBox())!;
+        expect(box.height, await row.innerText()).toBeGreaterThanOrEqual(56);
+        await expect(row.locator('.ui-list-row-chevron')).toHaveAttribute('aria-hidden', 'true');
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test('screenshots of the main screens at 375 × 812 and 1280 × 800, light and dark', async ({ page }, info) => {
+    // Optional screenshots for review: CI sets SCREENSHOT_DIR outside the repository and uploads it.
+    const shots = process.env.SCREENSHOT_DIR;
+    test.skip(!shots, 'SCREENSHOT_DIR is not set');
+    const dir = join(shots!, '447');
+    mkdirSync(dir, { recursive: true });
+    const phone = info.project.name === 'phone';
+    const screens = [
+      ['home', '/', 'Home'], ['inbox', '/inbox', 'Inbox'], ['projects', '/projects', 'Projects'], ['tasks', '/tasks', 'Tasks'],
+      ['task', `/tasks/${ids.in_review}`, 'Review dashboard copy'], ['new-task', '/tasks/new', 'New task'], ['team', '/team', 'Team'],
+      ['routines', '/routines', 'Routines'], ['documents', '/documents', 'Documents'], ['activity', '/log', 'Activity'],
+      ['settings', '/settings', 'Settings'], ...(phone ? [['more', '/more', 'More']] : []),
+    ] as const;
+    for (const [name, path, heading] of screens) {
+      await page.goto(server.base + path);
+      await expect(page.getByRole('heading', { name: heading, level: 1, exact: true })).toBeVisible();
+      const { width, height } = page.viewportSize()!;
+      for (const theme of ['light', 'dark'] as const) {
+        await setTheme(page, theme);
+        await page.screenshot({ path: join(dir, `447-${name}-${width}x${height}-${theme}.png`), fullPage: false });
+      }
+      if (phone) {
+        const bar = (await page.locator('.tabbar').boundingBox())!;
+        expect(Math.abs(bar.y + bar.height - 812)).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+});

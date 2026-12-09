@@ -26,10 +26,10 @@
 .overview-breakdown { display: flex; height: .45rem; gap: .125rem; overflow: hidden; border-radius: 1rem; margin-top: .5rem; }
 .overview-breakdown span { flex-basis: 0; }
 .overview-dot { display: inline-block; flex: none; width: .6rem; height: .6rem; border-radius: 100%; }
-.overview-open { background: var(--muted); }
-.overview-in_progress { background: var(--success, var(--ok)); }
-.overview-blocked { background: var(--warn); }
-.overview-in_review { background: var(--accent); }
+.overview-open { background: var(--state-open); }
+.overview-in_progress { background: var(--state-in_progress); }
+.overview-blocked { background: var(--state-blocked); }
+.overview-in_review { background: var(--state-in_review); }
 
 #overview-tools { margin: 0 0 .6rem; }
 .overview-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
@@ -45,24 +45,7 @@
 
 .overview-metric { --metric-ink: var(--accent); --metric-soft: var(--accent-soft); gap: .35rem .65rem; }
 .overview-metric-projects { --metric-ink: var(--accent-ink, var(--accent)); --metric-bar: var(--accent); }
-.overview {
-  --overview-blue-ink: #224a94;
-  --overview-blue-soft: #e9efff;
-  --overview-success-ink: #16643b;
-}
-:root[data-theme='dark'] .overview {
-  --overview-blue-ink: #a9caff;
-  --overview-blue-soft: #253657;
-  --overview-success-ink: var(--success);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .overview {
-    --overview-blue-ink: #a9caff;
-    --overview-blue-soft: #253657;
-    --overview-success-ink: var(--success);
-  }
-}
-.overview-metric-agents { --metric-ink: var(--overview-blue-ink); --metric-soft: var(--overview-blue-soft); }
+.overview-metric-agents { --metric-ink: var(--accent-ink); --metric-soft: var(--accent-soft); }
 .overview-metric-tasks { --metric-ink: var(--success); --metric-soft: var(--success-soft); }
 .overview-metric-routines { --metric-ink: var(--warn); --metric-soft: var(--warn-soft); }
 .overview-metric > svg { color: var(--metric-ink); background: var(--metric-soft); }
@@ -123,7 +106,7 @@
 .overview-routine-tiles a > span { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem; font-size: .82rem; }
 .overview-routine-tiles a > span svg { width: 16px; height: 16px; flex: none; }
 .overview-routine-tiles strong { font-variant-numeric: tabular-nums; font-size: 1.2rem; }
-.overview-routine-active { color: var(--success-ink, var(--overview-success-ink)); background: var(--success-soft); }
+.overview-routine-active { color: var(--success-ink); background: var(--success-soft); }
 .overview-routine-paused { color: var(--warn); background: var(--warn-soft); }
 .overview-routine-errors { color: var(--danger); background: var(--danger-soft, color-mix(in srgb, var(--danger) 14%, transparent)); }
 .overview-routine-upcoming { color: var(--accent-ink); background: var(--accent-soft); }

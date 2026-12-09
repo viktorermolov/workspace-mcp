@@ -1,0 +1,180 @@
+/* Shared page pieces (redesign spec 4.1, #447). Tokens only: no colour, size or radius literals here. */
+
+/* ---------- Section: card with h2, count and "Show all" ---------- */
+.ui-section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: var(--sp-4);
+  margin: 0 0 var(--section-gap);
+  min-width: 0;
+}
+.ui-section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-3);
+  min-width: 0;
+}
+.ui-section-head h2 {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ui-section-count {
+  font: var(--type-caption);
+  font-variant-numeric: tabular-nums;
+  padding: 2px var(--sp-2);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text);
+}
+.ui-section-all {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  margin-left: auto;
+  font: var(--type-small);
+  white-space: nowrap;
+}
+
+/* ---------- ListRow: the whole row is one link, 56 px or taller ---------- */
+.ui-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+.ui-section > .ui-list {
+  margin: 0 calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4));
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+.ui-list-row + .ui-list-row {
+  border-top: 1px solid var(--border);
+}
+.ui-list-row > a {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--row-min);
+  padding: var(--sp-2) var(--sp-4);
+  color: var(--text);
+  text-decoration: none;
+}
+.ui-list-row > a:hover {
+  background: var(--surface-2);
+  text-decoration: none;
+}
+.ui-list-row > a:focus-visible {
+  outline-offset: -2px;
+}
+.ui-list-row-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+}
+.ui-list-row-icon svg {
+  width: 20px;
+  height: 20px;
+}
+.ui-list-row-copy {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ui-list-row-copy strong {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ui-list-row-meta {
+  font: var(--type-small);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.ui-list-row-trailing {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.ui-list-row-chevron {
+  flex: none;
+  color: var(--muted);
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+/* ---------- FilterBar: one row on a computer, a sheet behind "Filters (n)" on a phone ---------- */
+.ui-filter-bar {
+  margin: 0 0 var(--sp-4);
+}
+.ui-filter-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.ui-filter-controls select,
+.ui-filter-controls input:not([type='checkbox']):not([type='radio']) {
+  width: auto;
+  flex: 1 1 10rem;
+  min-height: var(--control-h);
+  padding-block: 0;
+}
+.ui-filter-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--control-h);
+}
+.ui-filter-toggle,
+.ui-filter-done {
+  display: none;
+}
+@media (max-width: 899px) {
+  .ui-filter-toggle {
+    display: inline-flex;
+  }
+  .ui-filter-controls {
+    display: none;
+  }
+  .ui-filter-bar.open .ui-filter-controls {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+    z-index: 6;
+    max-height: 70dvh;
+    overflow-y: auto;
+    padding: var(--sp-4) calc(var(--sp-4) + env(safe-area-inset-right)) var(--sp-4) calc(var(--sp-4) + env(safe-area-inset-left));
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    border-radius: var(--radius) var(--radius) 0 0;
+    box-shadow: var(--shadow-sheet);
+  }
+  .ui-filter-controls select,
+  .ui-filter-controls input:not([type='checkbox']):not([type='radio']),
+  .ui-filter-controls label {
+    min-height: var(--tap);
+    flex: none;
+    width: 100%;
+  }
+  .ui-filter-bar.open .ui-filter-done {
+    display: inline-flex;
+  }
+}

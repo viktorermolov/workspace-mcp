@@ -120,12 +120,13 @@ test.describe('Overview progress and tile hrefs', () => {
     await expect(metrics.getByRole('link', { name: /^Open tasks/ })).toHaveAttribute('href', '/tasks');
     await expect(metrics.getByRole('link', { name: /^Routines/ })).toHaveAttribute('href', '/routines');
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
-    await expect(agentGlyph).toHaveCSS('background-color', 'rgb(233, 239, 255)');
-    await expect(routineTile).toHaveCSS('color', 'rgb(22, 100, 59)');
+    // The Team tile uses the accent tokens and the routines tile the success tokens (redesign spec 4.4, #447).
+    await expect(agentGlyph).toHaveCSS('background-color', 'rgb(230, 237, 252)');
+    await expect(routineTile).toHaveCSS('color', 'rgb(23, 115, 74)');
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
-    await expect(agentGlyph).toHaveCSS('background-color', 'rgb(37, 54, 87)');
-    await expect(routineTile).toHaveCSS('color', 'rgb(121, 215, 169)');
+    await expect(agentGlyph).toHaveCSS('background-color', 'rgb(27, 44, 85)');
+    await expect(routineTile).toHaveCSS('color', 'rgb(95, 211, 154)');
     if (!phone) await expect(bar).toBeInViewport();
     await expect(page.getByRole('link', { name: /^Errors/ })).toHaveCount(0);
 

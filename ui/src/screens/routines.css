@@ -20,7 +20,7 @@
 }
 .routine-kpi strong { display: block; font-size: 1.2rem; }
 .routine-kpi svg { flex: none; }
-.routine-kpi-enabled { color: var(--success-ink, var(--routine-success-ink)); background: var(--success-soft); }
+.routine-kpi-enabled { color: var(--success-ink); background: var(--success-soft); }
 .routine-kpi-paused { color: var(--warn); background: var(--warn-soft); }
 .routine-kpi-errors { color: var(--danger); background: var(--danger-soft, color-mix(in srgb, var(--danger) 14%, transparent)); }
 .routine-kpi-upcoming { color: var(--accent-ink); background: var(--accent-soft); }
@@ -97,9 +97,4 @@
   .routine-selected > .card { border: 0; padding: 0; background: none; box-shadow: none; }
   .routine-mobile-head { display: block; margin: 0 0 1rem; }
   .routine-mobile-head h1 { margin: 4px 0 0; min-width: 0; overflow-wrap: anywhere; }
-}
-.routine-kpis { --routine-success-ink: #16643b; }
-:root[data-theme='dark'] .routine-kpis { --routine-success-ink: var(--success); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .routine-kpis { --routine-success-ink: var(--success); }
 }

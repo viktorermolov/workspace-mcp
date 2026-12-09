@@ -53,7 +53,8 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
       expect(toolsBox!.y).toBeLessThan(workBox!.y);
       const mark = page.locator('.side-mark rect');
       await expect(mark).toBeVisible();
-      expect(await mark.evaluate((el) => getComputedStyle(el).fill)).toBe('rgb(92, 63, 223)');
+      // No theme is saved, so the page follows the system (light here): the blue accent of 4.4 (#447).
+      expect(await mark.evaluate((el) => getComputedStyle(el).fill)).toBe('rgb(37, 86, 217)');
     }
     const checkWidth = async () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
@@ -74,7 +75,7 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
     await expect(entry).toBeVisible();
     const table = list.getByRole('table', { name: 'Routines' });
     const entryRow = phone ? entry : table.getByRole('row', { name: /Daily build check/ });
-    await expect(entryRow.getByText('Active', { exact: true })).toHaveCSS('color', 'rgb(121, 215, 169)');
+    await expect(entryRow.getByText('Active', { exact: true })).toHaveCSS('color', 'rgb(23, 115, 74)');
     const columns = table.getByRole('columnheader');
     if (phone) await expect(table).toHaveCount(0);
     else {
@@ -188,13 +189,13 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
         await assertContrast('body', 'body');
         await assertContrast(`${nav} a.on`, nav);
         const light = theme === 'light';
-        await expect(page.locator('body')).toHaveCSS('background-color', light ? 'rgb(246, 247, 245)' : 'rgb(8, 14, 27)');
-        await expect(page.locator(`${nav} a.on`)).toHaveCSS('background-color', light ? 'rgb(91, 63, 214)' : 'rgb(92, 63, 223)');
+        await expect(page.locator('body')).toHaveCSS('background-color', light ? 'rgb(245, 247, 251)' : 'rgb(10, 16, 32)');
+        await expect(page.locator(`${nav} a.on`)).toHaveCSS('background-color', light ? 'rgb(37, 86, 217)' : 'rgb(59, 108, 240)');
         await expect(page.locator(`${nav} a.on`)).toHaveCSS('color', 'rgb(255, 255, 255)');
         if (light && screen === 'routines') {
-          await expect(page.locator('.routine-filters .segment[aria-pressed=true]').first()).toHaveCSS('background-color', 'rgb(91, 63, 214)');
-          await expect(page.locator('.page-actions .btn-primary').first()).toHaveCSS('background-color', 'rgb(91, 63, 214)');
-          await expect(page.locator('.routine-status .badge-ok:visible').first()).toHaveCSS('color', 'rgb(22, 100, 59)');
+          await expect(page.locator('.routine-filters .segment[aria-pressed=true]').first()).toHaveCSS('background-color', 'rgb(37, 86, 217)');
+          await expect(page.locator('.page-actions .btn-primary').first()).toHaveCSS('background-color', 'rgb(37, 86, 217)');
+          await expect(page.locator('.routine-status .badge-ok:visible').first()).toHaveCSS('color', 'rgb(23, 115, 74)');
         }
         await checkWidth();
         if (phone) {
@@ -252,7 +253,7 @@ test('saved light palette is painted before the application bundle starts', asyn
       await page.goto(server.base, { waitUntil: 'commit' });
       await requested;
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-      await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(246, 247, 245)');
+      await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(245, 247, 251)');
       await expect(page.locator('#app')).toBeEmpty();
     } finally {
       release();

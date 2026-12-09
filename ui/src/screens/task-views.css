@@ -17,7 +17,7 @@
   .task-board-lane:not(.is-active) { display: none; }
 }
 .task-board-lane, .task-graph-side, .task-graph-focus { min-width: 0; padding: .75rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
-.task-board-lane h2, .task-graph-layout h2 { font-size: .95rem; margin: 0 0 .75rem; }
+.task-board-lane h2, .task-graph-layout h2 { font-size: .95rem; line-height: 1.5; margin: 0 0 .75rem; }
 .task-board-empty { margin: .4rem 0; }
 .task-view-title { display: flex; align-items: center; min-height: 44px; line-height: 1.3; font-weight: 650; }
 .task-view-title, .task-graph-node strong, .task-board-card p { overflow-wrap: anywhere; }
@@ -34,11 +34,11 @@
   .task-graph-arrow { justify-self: center; transform: rotate(90deg); }
 }
 
-.task-board-lane { --lane-ink: var(--muted); border-top: 4px solid var(--lane-ink); }
-.task-board-lane[data-status="in_progress"] { --lane-ink: var(--accent-ink); }
-.task-board-lane[data-status="blocked"] { --lane-ink: var(--danger); }
-.task-board-lane[data-status="in_review"] { --lane-ink: var(--warn); }
-.task-board-lane[data-status="done"] { --lane-ink: var(--success-ink); }
+.task-board-lane { --lane-ink: var(--state-open); border-top: 4px solid var(--lane-ink); }
+.task-board-lane[data-status="in_progress"] { --lane-ink: var(--state-in_progress); }
+.task-board-lane[data-status="blocked"] { --lane-ink: var(--state-blocked); }
+.task-board-lane[data-status="in_review"] { --lane-ink: var(--state-in_review); }
+.task-board-lane[data-status="done"] { --lane-ink: var(--state-done); }
 .task-board-lane h2 { display: flex; align-items: center; justify-content: space-between; gap: .4rem; }
 .task-board-lane-count {
   min-width: 1.55rem;

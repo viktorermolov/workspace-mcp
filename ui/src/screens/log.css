@@ -11,7 +11,7 @@
 
 .log-day > h2 {
   margin: 16px 0 8px;
-  font-size: 0.875rem;
+  font: var(--type-small);
   font-weight: 600;
   color: var(--muted);
 }
