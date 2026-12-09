@@ -236,7 +236,6 @@ function DocumentsSection({ documents }: { documents: AgentDocumentItem[] }) {
   );
 }
 
-/** One agent: where it runs, the roles it may take, its instructions and documents, its tasks, its last checkpoint and what it did last. */
 /** The question before archiving an agent (spec 3.8: "Archive agent" asks first). */
 /**
  * Requests (spec 3.8, #444): the open requests between agents this agent asked, and those asked of it (addressed
@@ -262,6 +261,7 @@ export function archiveAgentQuestion(name: string): string {
   return `Archive ${name}? It stops taking roles and tasks until you restore it. Its tasks and history stay.`;
 }
 
+/** One agent: where it runs, the roles it may take, its instructions and documents, its tasks, its last checkpoint and what it did last. */
 export function AgentScreen({ id }: { id: string }) {
   const agent = useData(() => api<AgentOverview>(`/agents/${enc(id)}`), [id]);
   const workload = useWorkload();

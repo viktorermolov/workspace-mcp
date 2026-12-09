@@ -129,11 +129,11 @@ function inboxTaskRow(db: DB, t: InboxCandidate, since: string | null, agentRequ
   };
 }
 
-/** Blocked tasks, longest blocked first (by their last change), with the blocking reason (spec 3.2). Not counted in the badge. */
+/** Blocked tasks, longest blocked first (since the task became blocked, #473), with the blocking reason (spec 3.2). Not counted in the badge. */
 function blockedTasks(db: DB, memberId: string) {
   const where = "member_id = ? AND archived_at IS NULL AND status = 'blocked'";
   const total = get<{ n: number }>(db, `SELECT count(*) AS n FROM task WHERE ${where}`, memberId)!.n;
-  const rows = all<TaskRow>(db, `SELECT * FROM task WHERE ${where} ORDER BY julianday(updated_at), id LIMIT ?`, memberId, LIMITS.listMax);
+  const rows = all<TaskRow>(db, `SELECT * FROM task WHERE ${where} ORDER BY julianday(coalesce(blocked_at, updated_at)), id LIMIT ?`, memberId, LIMITS.listMax);
   const requests = agentRequestIds(db, rows);
   return {
     total,
@@ -142,7 +142,7 @@ function blockedTasks(db: DB, memberId: string) {
       ...projectFacts(db, t),
       from: taskOrigin(db, t),
       blocking_reason: t.blocking_reason,
-      waiting_since: t.updated_at,
+      waiting_since: t.blocked_at ?? t.updated_at,
     })),
   };
 }
@@ -216,6 +216,24 @@ export function withAgentNames<A extends { agent?: string }, V extends { author:
   return { ...view, author: named(view.author), ...(view.replies ? { replies: view.replies.map((r) => ({ ...r, author: named(r.author) })) } : {}) };
 }
 
+/** Events of an agent after the owner's "seen" mark that change working rules or role instructions (they need the owner). */
+const UNSEEN_RULE_CHANGES = `FROM event e JOIN member m ON m.id = e.member_id
+    WHERE m.id = ? AND e.id > m.last_review_event_id AND e.actor_kind <> 'owner' AND e.action IN (${CRITICAL_ACTIONS.map(() => '?').join(',')})`;
+const ruleChangeTotal = (db: DB, memberId: string) =>
+  get<{ n: number }>(db, `SELECT count(*) AS n ${UNSEEN_RULE_CHANGES}`, memberId, ...CRITICAL_ACTIONS)!.n;
+
+/**
+ * The Inbox badge: the "Needs you" count and nothing else (#473). The dashboard asks for it on every
+ * navigation, so it skips the lists, the blocked tasks and the other-changes feed that the Inbox page reads.
+ */
+export function ownerInboxCount(db: DB, memberId: string): number {
+  const tasks = candidates(db, memberId, `(t.for_owner = 1 AND t.status NOT IN ('done','cancelled'))
+    OR EXISTS (SELECT 1 FROM task_comment oc WHERE oc.task_id = t.id AND oc.actor_kind = 'owner')`);
+  const taskCount = tasks.filter((t) => needsYou(t) !== null).length;
+  const answered = get<{ n: number }>(db, "SELECT count(*) AS n FROM review_comment WHERE member_id = ? AND status = 'answered'", memberId)!.n;
+  return taskCount + answered + ruleChangeTotal(db, memberId);
+}
+
 export function ownerInbox(db: DB, memberId: string) {
   // Only tasks that can be in Needs you or Waiting on agents: open tasks for the owner, and tasks with
   // an owner comment (an agent reply on those counts even when the task is done, spec 3.2 item 2).
@@ -243,10 +261,8 @@ export function ownerInbox(db: DB, memberId: string) {
   const requests = agentRequestIds(db, [...shownForYou.map((w) => w.t), ...shownReplies.map((w) => w.t), ...shownWaiting]);
   const row = (t: InboxCandidate, since: string | null) => inboxTaskRow(db, t, since, requests.has(t.id));
 
-  const placeholders = CRITICAL_ACTIONS.map(() => '?').join(',');
-  const unseen = `FROM event e JOIN member m ON m.id = e.member_id
-    WHERE m.id = ? AND e.id > m.last_review_event_id AND e.actor_kind <> 'owner' AND e.action IN (${placeholders})`;
-  const ruleTotal = get<{ n: number }>(db, `SELECT count(*) AS n ${unseen}`, memberId, ...CRITICAL_ACTIONS)!.n;
+  const unseen = UNSEEN_RULE_CHANGES;
+  const ruleTotal = ruleChangeTotal(db, memberId);
   const ruleItems = all<Record<string, unknown>>(db, `SELECT e.* ${unseen} ORDER BY e.id LIMIT ?`, memberId, ...CRITICAL_ACTIONS, LIMITS.listMax)
     .map(parseEvent)
     .map(changeItem);

@@ -48,6 +48,8 @@ export interface TaskRow {
   owner_read_at: string | null;
   /** The last comment the owner saw when marking read (#446); null when it saw none. Owner-only. */
   owner_read_comment_id: string | null;
+  /** When the task last became blocked; null while it is not blocked (#473). Owner-only; not in MCP views. */
+  blocked_at: string | null;
   rev: number;
   archived_at: string | null;
   created_at: string;
@@ -462,8 +464,8 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
           db,
           `INSERT INTO task (id, member_id, title, description, status, role_id, project_id, number, agent_id, parent_id, priority, due_date, result, blocking_reason,
              github_issue_repo, github_issue_number, github_issue_url, files, reviewer_role_id, for_owner,
-             created_by_kind, created_by_connection, created_by_role, rev, created_at, updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
+             created_by_kind, created_by_connection, created_by_role, blocked_at, rev, created_at, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
           id,
           actor.memberId,
           input.title.trim(),
@@ -487,6 +489,7 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
           actor.kind,
           actor.connectionId ?? null,
           actor.role ?? null,
+          status === 'blocked' ? at : null,
           at,
           at,
         );
@@ -593,6 +596,8 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
     }
     const newStatus = input.status ?? t.status;
     if (newStatus === 'blocked' && !(input.blocking_reason ?? t.blocking_reason)) throw invalid('blocking_reason is required when status is blocked');
+    // Blocked-since moves only when the task enters or leaves Blocked, not on an edit of a blocked task (#473).
+    if (newStatus !== t.status) sets.push('blocked_at = ?'), vals.push(newStatus === 'blocked' ? now() : null);
     const addressChanged = agentId !== undefined && agentId !== t.agent_id;
     const resetClaimOnReaddress = addressChanged && !!(t.claimed_by || t.claimed_agent);
     if (resetClaimOnReaddress && t.status === 'in_progress' && input.status === undefined) {

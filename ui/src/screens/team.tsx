@@ -194,7 +194,7 @@ function RolesSection({ roles }: { roles: TeamRole[] }) {
   const { rows } = layoutTree(list.map((r) => ({ ...r, parent: r.parent_id ? { slug: byId.get(r.parent_id)?.slug ?? r.parent_id } : null })));
   const hasArchived = roles.some((r) => r.archived);
   return (
-    <Section id="roles" title="Roles" count={roles.filter((r) => !r.archived).length} showAll={{ href: '/roles/new', label: 'New role' }} class="team-section">
+    <Section id="roles" title="Roles" count={roles.filter((r) => !r.archived).length} showAll={roles.length ? { href: '/roles/new', label: 'New role' } : undefined} class="team-section">
       {hasArchived && (
         <label class="check team-roles-archived">
           <input type="checkbox" checked={archived} onChange={(e) => setArchived((e.target as HTMLInputElement).checked)} /> Show archived
