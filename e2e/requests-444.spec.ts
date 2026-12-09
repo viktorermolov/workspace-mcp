@@ -126,7 +126,7 @@ test('requests between agents on Team, Task, Project, Agent and Home (#444)', as
       await page.goto(`${env.base}/team#requests`);
       await page.locator('#requests').getByRole('link', { name: 'All requests' }).click();
       await expect(page).toHaveURL(/\/tasks\?(.*&)?from=agents(&|$)/);
-      await expect(page.getByLabel('Created by')).toHaveValue('agents');
+      await expect(page.getByRole('combobox', { name: 'Created by', exact: true, includeHidden: true })).toHaveValue('agents');
       await expect(page.getByRole('link', { name: /Build the parser/ }).first()).toBeVisible();
     });
 
