@@ -6,6 +6,59 @@ All notable changes to this project are documented here. The format follows [Kee
 
 Unreleased changes are recorded as fragments in `changelog.d/` and assembled into a version section at release.
 
+## [0.15.0] - 2026-12-09
+
+### Added
+
+- MCP tools `create_review_comment` (leave a review comment for the responsible role) and `set_repo` (add a mirrored GitHub repository or set its project, default role and assigners), both for the owner or the orchestrator only. The orchestrator can add repositories only while the mirror has fewer than 50. (#439)
+- The owner can archive an agent on its page and restore it from a new archived list on the Agents screen. (#439)
+- Task rows and views show who created a task (`from_agent`) and whether it is a request between agents (`agent_request`: an agent created it for another agent, or for a role it does not take). MCP `summary` and the dashboard overview count open requests between agents (`agent_requests.open`). (#446)
+- Owner API for the coming Inbox: `GET /api/owner/inbox` returns the items that need the owner and one badge count computed on the server (tasks for the owner where an agent spoke last, agent replies on tasks the owner commented on, answered review threads, unseen changes to working rules and role instructions); the owner's open review threads under Waiting on agents; `POST /api/owner/tasks/:id/read` marks a task's conversation as read up to the last comment the owner saw (`up_to`), so a comment that arrives meanwhile stays unread; the task list takes a `from` filter (`me`, `agents`, or one agent) that leaves out mirrored GitHub issues. Marking as read is owner-only, not available over MCP, and its log entry is not shown in agents' `changes` or `start`. (#446)
+- Tasks, documents and task comments can carry Google Drive file links: `save_task`, `save_document` and `comment_task` take a `files` list of `{ title, url }` (https on drive.google.com or docs.google.com, at most 20). `get` returns them, `search` finds tasks and documents by them, and the dashboard shows them on the task, each comment and the document. The workspace stores only the links, never the files. (#455)
+- MCP tools `list_webhooks`, `save_webhook` and `test_webhook` let the orchestrator (a confirmed role with `edit_any`) or the owner manage wake-up webhooks with the dashboard's address, event and encryption rules. Stored webhook secrets are never returned over MCP (#461).
+- A wake-up webhook can target one agent instead of a role. It wakes the agent for tasks addressed to it and for events of every role it holds at the time, so a change of the agent's roles needs no change to the webhook; the dashboard shows each webhook's target (#464).
+- Any named agent can manage up to two webhooks that target itself over MCP (`list_webhooks`, `save_webhook`, `test_webhook`), with a public `https` address; it cannot target a role or another agent, or delete a webhook. The orchestrator can now also delete any webhook with `delete_webhook`, which removes its delivery log and records the deletion in the log (#464).
+
+### Changed
+
+- Workspace Search covers projects and routines and can include labeled archived results. (#290)
+- The web interface has a new navigation shell. On a phone the tab bar holds Home, Inbox, Projects, Team and More, with Tasks first on More; on a computer the sidebar lists Home, Inbox, Projects, Tasks, Team, Routines and Documents, then Activity and Settings, and fits a 1280×800 window without scrolling. Each label is the title of the page it opens: Overview is now Home, Approvals is Inbox, Agents & roles is Team and Log is Activity. (#365, #369)
+- A new Settings page has Appearance and This server, and leads to Platforms, Agent access, GitHub, Webhooks, Export and backups and Passkeys, now under `/settings/`. Agent access holds the orchestrator, task-assignment and role-check settings that were on Platforms. Old addresses such as `/changes`, `/agents`, `/connections` and `/passkeys` open their new pages. (#365)
+- Back links name the page you came from and return to it, filters included; a page opened directly names the page it belongs to. On a phone each page has a header with its title, or the back link on a detail page, and a search button. (#365)
+- The orchestrator (a role the owner marked as allowed to edit any item, confirmed on its platform) can do more of the owner's workspace work over MCP:
+  - create roles;
+  - set a role's project and exclusive agent;
+  - move, regrant, archive and restore exclusively bound agents, including the one agent of a platform set to run one agent (which ends that mode);
+  - resolve and reopen review comments;
+  - configure mirrored GitHub repositories.
+- These checks apply in warning mode too, so a spoofed or unconfirmed orchestrator claim is refused. (#439)
+- Once any active role is allowed to edit any item, other agents can no longer create roles. Before that, any agent can, so a new workspace can still be filled. (#439)
+- These stay owner-only (#439):
+  - granting or removing edit-any;
+  - the bindings of an edit-any role, and agents exclusively bound to one;
+  - enforcement;
+  - connections and the GitHub token;
+  - implicit identity on a platform with an edit-any role on its list or, while it has an active exclusively bound agent, with an agent bound to an edit-any role (archived ones included);
+  - rollbacks, audit retention and permanent deletion.
+- Review comments left by an agent show the platform, agent and role as the author instead of "You". (#439)
+
+### Fixed
+
+- Saving an agent no longer fails with "role not found or archived" when it holds a role that was archived after it got the role, for example after the agent is restored. The role stays on the agent, marked archived, grants nothing, and can be taken off in the edit form. (#451)
+- On Platforms, a platform's role list no longer fails to save because it still holds a role that was archived since; the archived role is shown so it can be taken off. The list says which ticks are not saved yet and shows a failed save next to its button, and the agent form names roles ticked for the platform but not saved, so a role allowed for the platform can be given to its agent as soon as the list is saved. (#452)
+- A removed agent can come back under its original short name: adding an agent under an archived agent's short name offers to restore it, and the owner can give a deleted agent's short name back to a new agent (its earlier history then shows as the new agent's). Without that choice a new agent still gets a numbered short name. Remove on Platforms now says it deletes permanently, archived agents there have a Restore button, and the add and edit forms have their own headings. (#453)
+
+### Upgrade
+
+- Make a consistent local backup of the database before upgrading, for example with `cli backup` or with the container stopped.
+- Upgrading from 0.14.0 runs five migrations at start, after a `pre-migration` backup: the database goes from 29 to 34 (`review-comment-agent`, `file-links`, `task-owner-read`, `task-owner-read-comment`, `webhook-agent-target`). The last one rebuilds the webhook table; existing webhooks keep their role and their delivery log. Going back to 0.14.0 means restoring that backup ([Undoing an upgrade](docs/backups.md#undoing-an-upgrade)).
+- Connected platforms will see 32 MCP tools instead of 26 (`create_review_comment`, `set_repo`, `list_webhooks`, `save_webhook`, `test_webhook` and `delete_webhook` are new). If a client has cached an older tool list, disconnect and reconnect the connector so it loads the current tools.
+- No new environment variables. Old dashboard addresses such as `/changes`, `/agents`, `/connections` and `/passkeys` open their new pages.
+
+### Docs
+
+- The Raspberry Pi runbook's Updating section installs a published release; `master` goes into production only through a release, and an install that builds from source checks out a release tag.
+
 ## [0.14.0] - 2026-12-03
 
 ### Added
