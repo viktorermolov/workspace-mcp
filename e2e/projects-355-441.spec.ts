@@ -477,6 +477,7 @@ test('Projects list and project page with stage and versions (#355, #441)', asyn
 
       // Tab past the last item closes it, and focus goes on.
       await toggle.click();
+      await expect(items.getByRole('link', { name: 'New document' })).toBeFocused();
       await page.keyboard.press('Tab');
       await expect(items.getByRole('button', { name: 'Archive project' })).toBeFocused();
       await page.keyboard.press('Tab');
