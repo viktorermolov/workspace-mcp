@@ -3,7 +3,7 @@ import { after, before, describe, it } from 'node:test';
 import { get, run } from '../src/db/db.ts';
 import { registerOwner, startService, type Browser, type TestEnv } from './helpers/harness.ts';
 import {
-  progressPercent, stageError, stageSetterLabel, STAGING_VERSION_REQUIRED, versionLine,
+  progressPercent, serverStageError, stageError, stageSetterLabel, STAGING_VERSION_REQUIRED, versionLine,
 } from '../ui/src/project-stage.ts';
 
 type Page = {
@@ -138,6 +138,27 @@ describe('owner project page data (#355)', () => {
       ['example/atlas', 2, 'Newer open issue'],
       ['example/atlas', 1, 'Older open issue'],
     ]);
+  });
+
+  it('shows only the server\'s On staging refusal as the field message; other errors stay as they are', async () => {
+    // The messages the save form receives, as the owner API returns them.
+    const refusal = async (json: Record<string, unknown>) => {
+      const r = await owner.fetch('/api/owner/projects', { json });
+      assert.equal(r.status, 400);
+      return ((await r.json()) as { message: string }).message;
+    };
+    const staging = await refusal({ name: 'Never staged', stage: 'on_staging' });
+    assert.equal(serverStageError(staging), STAGING_VERSION_REQUIRED);
+    for (const other of [
+      await refusal({ name: 'Too long', stage: 'in_development', next_version: 'x'.repeat(51) }),
+      await refusal({ name: 'Two lines', stage: 'on_staging', next_version: '1.0\n2.0' }),
+      await refusal({ name: 'Not text', next_version: 7 }),
+    ]) {
+      assert.match(other, /next_version/);
+      assert.equal(serverStageError(other), null, other);
+    }
+    assert.equal(serverStageError(null), null);
+    assert.equal(serverStageError('Conflict: the project changed since you opened it'), null);
   });
 
   it('keeps the counts the page had before', async () => {

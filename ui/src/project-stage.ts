@@ -55,3 +55,14 @@ export const STAGING_VERSION_REQUIRED = 'Enter the version that is on staging.';
 export function stageError(stage: string, next: string): string | null {
   return stage === 'on_staging' && !next.trim() ? STAGING_VERSION_REQUIRED : null;
 }
+
+/** The server's refusal of On staging without a next version (`assertStagingVersion` in the domain). */
+const STAGING_REFUSAL = /^next_version is required when stage is on_staging\b/;
+
+/**
+ * The field message for an error the server returned on save: only its refusal of On staging without a next
+ * version becomes "Enter the version that is on staging."; any other error (null here) is shown as it is.
+ */
+export function serverStageError(message: string | null): string | null {
+  return message && STAGING_REFUSAL.test(message) ? STAGING_VERSION_REQUIRED : null;
+}

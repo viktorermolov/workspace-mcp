@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState } from 'preact/hooks';
+import { afterDelay } from './timers.ts';
 
 /** Minimal history router: the server answers every interface path with index.html. */
 const listeners = new Set<() => void>();
@@ -29,6 +30,7 @@ function currentTitle(): string {
 /** Changes the address of the current entry without forgetting where the owner came from. */
 export function replaceUrl(to: string): void {
   history.replaceState(history.state, '', to);
+  herePage = pageOf();
 }
 
 /**
@@ -51,26 +53,58 @@ export function confirmLeave(): boolean {
 
 // The browser's own Back or Forward (or a swipe back) has already moved when `popstate` fires. When the owner
 // keeps the unsaved input, this listener (added before any page's) stops the page from changing and moves
-// history back to the entry the owner was on. Each pushed entry carries its position (`idx`) for that.
-let here = historyIndex(history.state);
-let restoring = false;
-function historyIndex(state: unknown): number {
-  const idx = state && typeof state === 'object' ? (state as CameFrom).idx : undefined;
-  return typeof idx === 'number' ? idx : 0;
+// history back to the entry the owner was on. Every entry of this tab carries its position (`idx`) for that:
+// the first entry is stamped when the interface loads, entries the interface pushes carry it, and an entry the
+// browser makes itself (a fragment link such as "Skip to content") is stamped when it appears.
+
+/** The page of an address, without its fragment: moving between fragments of one page never leaves it. */
+function pageOf(): string {
+  return location.pathname + location.search;
 }
+
+function entryIndex(state: unknown): number | null {
+  const idx = state && typeof state === 'object' ? (state as CameFrom).idx : undefined;
+  return typeof idx === 'number' && Number.isInteger(idx) ? idx : null;
+}
+
+let here = entryIndex(history.state) ?? 0;
+let herePage = pageOf();
+if (entryIndex(history.state) === null) history.replaceState({ ...cameFrom(), idx: here }, '');
+/** What the current entry remembers, for an entry the browser adds after it. */
+let hereState: CameFrom = cameFrom();
+
+/** The entry a refused Back or Forward is returning to, until its `popstate` arrives (or a moment passes). */
+let restoring: { idx: number; token: number } | null = null;
+let restoreToken = 0;
+
 addEventListener('popstate', (e) => {
-  const to = historyIndex(e.state);
+  let to = entryIndex(e.state);
   if (restoring) {
-    restoring = false;
-    e.stopImmediatePropagation();
-    return;
+    const expected = restoring.idx;
+    restoring = null;
+    if (to === expected) {
+      e.stopImmediatePropagation();
+      return;
+    }
   }
-  if (to === here || confirmLeave()) {
+  if (to === null) {
+    // A new entry the browser made for a fragment of this page: it follows the entry the owner was on.
+    to = here + 1;
+    history.replaceState({ ...hereState, depth: (hereState.depth ?? 0) + 1, idx: to }, '');
+  }
+  if (to === here || pageOf() === herePage || confirmLeave()) {
     here = to;
+    herePage = pageOf();
+    hereState = cameFrom();
     return;
   }
   e.stopImmediatePropagation();
-  restoring = true;
+  const token = ++restoreToken;
+  restoring = { idx: here, token };
+  // If the browser cannot go there, no `popstate` comes; do not let the flag swallow a later one.
+  afterDelay(() => {
+    if (restoring?.token === token) restoring = null;
+  }, 1000);
   history.go(here - to);
 });
 
@@ -82,11 +116,13 @@ export function navigate(to: string, replace = false): void {
     const current = location.pathname + location.search + location.hash;
     const samePage = new URL(to, location.href).pathname === location.pathname;
     const prev = cameFrom();
-    here = historyIndex(history.state) + 1;
+    here += 1;
     const state: CameFrom = samePage
       ? { ...prev, depth: (prev.depth ?? 0) + 1, idx: here }
       : { from: current, fromTitle: currentTitle(), depth: 1, idx: here };
     history.pushState(state, '', to);
+    herePage = pageOf();
+    hereState = state;
   }
   window.scrollTo(0, 0);
   for (const l of listeners) l();

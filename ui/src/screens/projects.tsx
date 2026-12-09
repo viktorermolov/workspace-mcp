@@ -6,7 +6,7 @@ import { FilterBar, ListRow, OverflowMenu, Section } from '../components.tsx';
 import { Markdown } from '../markdown.ts';
 import { activeFilterCount, stagePill, taskStatusWord } from '../pills.ts';
 import {
-  progressPercent, stageError, stageSetterLabel, STAGE_CHOICES, versionLine, type ProjectStage, type StageSetter,
+  progressPercent, serverStageError, stageError, stageSetterLabel, STAGE_CHOICES, versionLine, type ProjectStage, type StageSetter,
 } from '../project-stage.ts';
 import { navigate, replaceUrl } from '../router.ts';
 import {
@@ -68,13 +68,20 @@ function StageSet({ p, short = false }: { p: Pick<ProjectListRow, 'stage' | 'sta
   );
 }
 
-/** Progress as the spec shows it: open · done, a bar and the percent done. */
-function Progress({ name, open, done }: { name: string; open: number; done: number }) {
+/**
+ * Progress as the spec shows it: open · done, a bar and the percent done. The counts are their own link to the
+ * project's open tasks (the Tasks list filtered to the project, open by default), next to the row's link to
+ * the project page and never inside it (#355).
+ */
+function Progress({ name, slug, open, done }: { name: string; slug: string; open: number; done: number }) {
   const percent = progressPercent(open, done);
   if (percent === null) return <span class="project-progress muted">No tasks yet</span>;
   return (
     <span class="project-progress">
-      <span class="project-progress-counts">{open} open · {done} done</span>
+      <a class="project-progress-counts" href={`/tasks?project=${enc(slug)}`}
+        aria-label={`${open} open ${open === 1 ? 'task' : 'tasks'} in ${name}, ${done} done`}>
+        {open} open · {done} done
+      </a>
       <progress value={done} max={open + done} aria-label={`${name}: ${percent}% done`} />
       <span class="project-progress-percent">{percent}%</span>
     </span>
@@ -137,28 +144,31 @@ export function ProjectsScreen() {
   );
 }
 
+/**
+ * One project: the name is the link to the project page and its hit area covers the whole row (spec 3.3), while
+ * the task counts are a second link, to the project's open tasks, laid over it. Two sibling links, never one
+ * inside the other, in the order they are seen.
+ */
 function ProjectRow({ p }: { p: ProjectListRow }) {
   const version = versionLine(p.stage, p.live_version, p.next_version);
   return (
     <li class="project-row">
-      <a href={`/projects/${enc(p.slug)}`}>
-        <span class="project-cell-name">
-          <strong>{p.name}</strong>
-          {p.archived && <Badge>Archived</Badge>}
-        </span>
-        <span class="project-cell-stage">{p.stage ? <StagePill stage={p.stage} /> : <span class="muted">No stage</span>}</span>
-        <span class="project-cell-version">
-          {version ? <span>{version}</span> : <span class="muted project-no-version">No version</span>}
-          {p.stage_updated_at && <span class="project-set-short">{version ? ' · ' : ''}<StageSet p={p} short /></span>}
-        </span>
-        <span class="project-cell-tasks"><Progress name={p.name} open={p.open} done={p.done} /></span>
-        <span class="project-cell-owner">
-          <span class="visually-hidden">Owner role: </span>
-          {p.owner_role_name ?? p.owner_role ?? <span class="muted">No owner role</span>}
-        </span>
-        <span class="project-cell-set">{p.stage_updated_at ? <StageSet p={p} /> : <span class="muted">Stage not set yet</span>}</span>
-        <span class="project-row-chevron" aria-hidden="true">›</span>
-      </a>
+      <span class="project-cell-name">
+        <a class="project-row-link" href={`/projects/${enc(p.slug)}`}><strong>{p.name}</strong></a>
+        {p.archived && <Badge>Archived</Badge>}
+      </span>
+      <span class="project-cell-stage">{p.stage ? <StagePill stage={p.stage} /> : <span class="muted">No stage</span>}</span>
+      <span class="project-cell-version">
+        {version ? <span>{version}</span> : <span class="muted project-no-version">No version</span>}
+        {p.stage_updated_at && <span class="project-set-short">{version ? ' · ' : ''}<StageSet p={p} short /></span>}
+      </span>
+      <span class="project-cell-tasks"><Progress name={p.name} slug={p.slug} open={p.open} done={p.done} /></span>
+      <span class="project-cell-owner">
+        <span class="visually-hidden">Owner role: </span>
+        {p.owner_role_name ?? p.owner_role ?? <span class="muted">No owner role</span>}
+      </span>
+      <span class="project-cell-set">{p.stage_updated_at ? <StageSet p={p} /> : <span class="muted">Stage not set yet</span>}</span>
+      <span class="project-row-chevron" aria-hidden="true">›</span>
     </li>
   );
 }
@@ -242,8 +252,13 @@ export function ProjectScreen({ id }: { id: string }) {
           <Button onClick={() => setEditing(true)}>Edit project</Button>
           <a class="btn btn-default" href={`/tasks/new?project=${enc(p.slug)}`}>New task</a>
           <OverflowMenu>
-            <a class="btn btn-quiet" href={`/documents/new?project=${enc(p.slug)}`}>New document</a>
-            <ArchiveControls type="project" id={p.id} archived={p.archived} named onDone={project.reload} onDeleted={() => navigate('/projects')} />
+            {(close) => (
+              <>
+                <a class="btn btn-quiet" href={`/documents/new?project=${enc(p.slug)}`}>New document</a>
+                <ArchiveControls type="project" id={p.id} archived={p.archived} named
+                  onDone={() => { close(); void project.reload(); }} onDeleted={() => navigate('/projects')} />
+              </>
+            )}
           </OverflowMenu>
         </div>
       ) : undefined}
@@ -285,26 +300,25 @@ function ProjectPage({ p, roleName }: { p: ProjectFull; roleName: (slug: string)
   const docs = p.documents.slice(0, PAGE_ROWS);
   return (
     <div class="project-page">
-      <div class="project-side-top">
-        <section class="card project-facts" aria-labelledby="project-facts-title">
-          <h2 id="project-facts-title" class="visually-hidden">Facts</h2>
-          <dl class="project-fact-list">
-            <Fact label="Stage">{p.stage ? <StagePill stage={p.stage} /> : <span class="muted">Not set</span>}</Fact>
-            <Fact label="Live version">{version(p.live_version)}</Fact>
-            <Fact label="Next version">{version(p.next_version)}</Fact>
-            <Fact label="Stage set">
-              {p.stage_updated_at ? <><Time at={p.stage_updated_at} />{who ? ` by ${who}` : ''}</> : <span class="muted">Never</span>}
-            </Fact>
-            <Fact label="Owner role">
-              {p.owner_role ? <a href={`/roles/${enc(p.owner_role)}`}>{roleName(p.owner_role)}</a> : <span class="muted">No owner role</span>}
-            </Fact>
-            <Fact label="Repositories">
-              {p.repos.length ? <span class="wrap">{p.repos.join(', ')}</span> : <span class="muted">None</span>}
-            </Fact>
-          </dl>
-        </section>
-      </div>
-      <div class="project-main">
+      <section class="card project-facts" aria-labelledby="project-facts-title">
+        <h2 id="project-facts-title" class="visually-hidden">Facts</h2>
+        <dl class="project-fact-list">
+          <Fact label="Stage">{p.stage ? <StagePill stage={p.stage} /> : <span class="muted">Not set</span>}</Fact>
+          <Fact label="Live version">{version(p.live_version)}</Fact>
+          <Fact label="Next version">{version(p.next_version)}</Fact>
+          <Fact label="Stage set">
+            {p.stage_updated_at ? <><Time at={p.stage_updated_at} />{who ? ` by ${who}` : ''}</> : <span class="muted">Never</span>}
+          </Fact>
+          <Fact label="Owner role">
+            {p.owner_role ? <a href={`/roles/${enc(p.owner_role)}`}>{roleName(p.owner_role)}</a> : <span class="muted">No owner role</span>}
+          </Fact>
+          <Fact label="Repositories">
+            {p.repos.length ? <span class="wrap">{p.repos.join(', ')}</span> : <span class="muted">None</span>}
+          </Fact>
+        </dl>
+      </section>
+      {/* Sections in the phone order of spec 3.4; on a computer, grid areas place them in two columns. */}
+      <div class="project-lead">
         <Section title="Status note" class="project-status">
           {p.state ? <Markdown text={p.state} /> : <Empty>No status note yet. Agents keep it current with save_project.</Empty>}
         </Section>
@@ -328,11 +342,6 @@ function ProjectPage({ p, roleName }: { p: ProjectFull; roleName: (slug: string)
           {p.open_tasks_total > p.open_task_preview.length && (
             <p class="muted small project-more">Showing {p.open_task_preview.length} of {p.open_tasks_total} open tasks.</p>
           )}
-        </Section>
-        <Section title={p.description_version ? `Description · version ${p.description_version}` : 'Description'} class="project-description"
-          showAll={p.description_version ? { href: `/history/project/${enc(p.id)}`, label: 'Version history' } : undefined}>
-          {p.description ? <Markdown text={p.description} /> : <Empty>No description yet.</Empty>}
-          {p.description && <p class="small project-comment-link"><a href={`/read/project/${enc(p.id)}`}>Comment on a paragraph</a></p>}
         </Section>
       </div>
       <div class="project-side">
@@ -378,6 +387,11 @@ function ProjectPage({ p, roleName }: { p: ProjectFull; roleName: (slug: string)
           </Section>
         )}
       </div>
+      <Section title={p.description_version ? `Description · version ${p.description_version}` : 'Description'} class="project-description"
+        showAll={p.description_version ? { href: `/history/project/${enc(p.id)}`, label: 'Version history' } : undefined}>
+        {p.description ? <Markdown text={p.description} /> : <Empty>No description yet.</Empty>}
+        {p.description && <p class="small project-comment-link"><a href={`/read/project/${enc(p.id)}`}>Comment on a paragraph</a></p>}
+      </Section>
     </div>
   );
 }
@@ -409,8 +423,8 @@ function ProjectForm({ project, roles, onSaved, onCancel }: {
   const release = useUnsavedGuard(dirty);
   const set = (k: keyof typeof f) => (e: Event) => setF({ ...f, [k]: (e.currentTarget as HTMLInputElement).value });
   const stageProblem = stageError(f.stage, f.next_version);
-  // The server's own refusal of a missing staging version belongs to the same field.
-  const serverStage = act.error && /next_version/.test(act.error) ? stageError('on_staging', '') : null;
+  // The server's own refusal of a missing staging version belongs to the same field; other errors show as they are.
+  const serverStage = serverStageError(act.error);
   const nextError = stageProblem ?? serverStage;
   const save = (e: Event) => {
     e.preventDefault();

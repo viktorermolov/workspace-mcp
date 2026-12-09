@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Dialog, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { run } from '../src/db/db.ts';
@@ -92,7 +92,7 @@ test('Projects list and project page with stage and versions (#355, #441)', asyn
       await expect(names).toHaveText(ORDER);
 
       const beacon = rowOf(page, 'Beacon');
-      await expect(beacon.locator('a')).toHaveAttribute('href', '/projects/beacon');
+      await expect(beacon.getByRole('link', { name: 'Beacon', exact: true })).toHaveAttribute('href', '/projects/beacon');
       await expect(beacon.locator('.status-pill')).toHaveText('On staging');
       await expect(beacon.locator('.project-cell-version > span').first()).toHaveText('Live 1.2.0 · Staging 1.3.0');
       await expect(beacon.locator('.project-progress-counts')).toHaveText('1 open · 3 done');
@@ -125,6 +125,41 @@ test('Projects list and project page with stage and versions (#355, #441)', asyn
       }
       await noSideScroll(page);
       await capture(page, 'list');
+    });
+
+    await test.step('the task counts link to the open tasks of the project, beside the link to the project', async () => {
+      // Two sibling links per row with tasks, never one inside the other (#355).
+      await expect(page.locator('.project-row a a')).toHaveCount(0);
+      await expect(page.locator('.project-row-link .project-progress-counts')).toHaveCount(0);
+      const beacon = rowOf(page, 'Beacon');
+      await expect(beacon.getByRole('link')).toHaveCount(2);
+      await expect(rowOf(page, 'Echo').getByRole('link')).toHaveCount(1);
+      const counts = beacon.getByRole('link', { name: '1 open task in Beacon, 3 done', exact: true });
+      await expect(counts).toHaveAttribute('href', '/tasks?project=beacon');
+      await expect(counts).toHaveText('1 open · 3 done');
+      await expect(rowOf(page, 'Atlas').getByRole('link', { name: '4 open tasks in Atlas, 0 done', exact: true }))
+        .toHaveAttribute('href', '/tasks?project=atlas');
+      // In the order they are seen: the project, then its tasks.
+      await expect(beacon.getByRole('link')).toHaveText(['Beacon', '1 open · 3 done']);
+      // A tap target of at least 44 px on a phone (spec 4.3).
+      if (phone) expect((await counts.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+      // The Tasks list opens filtered to the project and, by default, to its open tasks.
+      await counts.click();
+      await expect(page).toHaveURL(/\/tasks\?project=beacon$/);
+      await expect(page.getByRole('heading', { name: 'Tasks', exact: true, level: 1 })).toBeVisible();
+      await expect(page.locator('.task-title')).toHaveText(['Check the staging build']);
+      await page.goBack();
+      await expect(page).toHaveURL(/\/projects$/);
+      await expect(names).toHaveText(ORDER);
+
+      // The rest of the row still opens the project page: the whole row is its link (spec 3.3).
+      const version = (await rowOf(page, 'Cinder').locator('.project-cell-version').boundingBox())!;
+      await page.mouse.click(version.x + 4, version.y + version.height / 2);
+      await expect(page).toHaveURL(/\/projects\/cinder$/);
+      await expect(page.getByRole('heading', { name: 'Cinder', exact: true, level: 1 })).toBeVisible();
+      await page.goBack();
+      await expect(names).toHaveText(ORDER);
     });
 
     await test.step('a phone shows each project as a card', async () => {
@@ -191,7 +226,7 @@ test('Projects list and project page with stage and versions (#355, #441)', asyn
     });
 
     await test.step('the project page: facts, status note, focus, open tasks by status, documents, description', async () => {
-      await rowOf(page, 'Atlas').locator('a').click();
+      await rowOf(page, 'Atlas').locator('.project-row-link').click();
       await expect(page).toHaveURL(/\/projects\/atlas$/);
       await expect(page.getByRole('heading', { name: 'Atlas', exact: true, level: 1 })).toBeVisible();
       await expect(page.locator('.project-summary .status-pill')).toHaveText('In development');
@@ -217,19 +252,46 @@ test('Projects list and project page with stage and versions (#355, #441)', asyn
       await expect(page.getByRole('link', { name: 'Comment on a paragraph' })).toHaveAttribute('href', `/read/project/${ids.atlas}`);
 
       const box = async (cls: string) => (await page.locator(cls).boundingBox())!;
-      const [factsBox, status, focus, open, docs, description] = await Promise.all(
-        ['.project-facts', '.project-status', '.project-focus', '.project-tasks', '.project-documents', '.project-description'].map(box),
-      );
+      const order = ['.project-facts', '.project-status', '.project-focus', '.project-tasks', '.project-routines', '.project-documents', '.project-description'];
+      const [factsBox, status, focus, open, routines, docs, description] = await Promise.all(order.map(box));
+      // The markup is in the phone order of spec 3.4 at every width; only the layout differs (WCAG 1.3.2).
+      expect(await page.evaluate((sel) => {
+        const all = [...document.querySelectorAll<HTMLElement>(sel.join(', '))];
+        return all.map((el) => sel.findIndex((s) => el.matches(s)));
+      }, order)).toEqual(order.map((_, k) => k));
       if (phone) {
         // One column in the spec's order: Facts, Status note, Current focus, Open tasks, Routines, Documents, Description.
-        const ys = [factsBox, status, focus, open, docs, description].map((b) => b.y);
+        const ys = [factsBox, status, focus, open, routines, docs, description].map((b) => b.y);
         expect([...ys].sort((a, b) => a - b)).toEqual(ys);
+
+        // Tab order follows what is seen, top to bottom (WCAG 2.4.3).
+        const stops = page.locator('.project-page').locator('a[href], button, input, select, textarea');
+        const n = await stops.count();
+        expect(n).toBeGreaterThan(4);
+        await stops.first().focus();
+        const seen: { y: number; section: string }[] = [];
+        for (let k = 0; k < n; k++) {
+          if (k) await page.keyboard.press('Tab');
+          seen.push(await page.evaluate((sel) => {
+            const el = document.activeElement as HTMLElement;
+            const section = sel.find((s) => el.closest(s)) ?? 'outside';
+            return { y: el.getBoundingClientRect().top + window.scrollY, section };
+          }, order));
+        }
+        expect(seen.map((s) => s.section).filter((s, k, all) => s !== all[k - 1]))
+          .toEqual(['.project-facts', '.project-tasks', '.project-documents', '.project-description']);
+        for (let k = 1; k < seen.length; k++) expect(seen[k]!.y).toBeGreaterThanOrEqual(seen[k - 1]!.y - 1);
       } else {
         // Two columns: the facts sit right of the status note, the documents right of the open tasks.
         expect(factsBox.x).toBeGreaterThan(status.x + status.width - 1);
         expect(docs.x).toBeGreaterThan(open.x + open.width - 1);
         expect(focus.y).toBeGreaterThan(status.y);
         expect(description.y).toBeGreaterThan(open.y);
+        // Each column at its own height: the side sections follow the facts, the description the open tasks.
+        expect(routines.x).toBeGreaterThan(open.x + open.width - 1);
+        expect(routines.y).toBeGreaterThan(factsBox.y + factsBox.height - 1);
+        expect(routines.y).toBeLessThan(open.y + open.height);
+        expect(description.y - (open.y + open.height)).toBeLessThanOrEqual(32);
       }
       await noSideScroll(page);
       await capture(page, 'page');
@@ -280,7 +342,7 @@ test('Projects list and project page with stage and versions (#355, #441)', asyn
         void (accept ? d.accept() : d.dismiss());
       });
       // Opened from the list, the back link goes back through history: it asks once, and only once.
-      await rowOf(page, 'Atlas').locator('a').click();
+      await rowOf(page, 'Atlas').locator('.project-row-link').click();
       await page.getByRole('button', { name: 'Edit project' }).click();
       const focus = page.getByLabel('Current focus');
       await focus.fill('A change not saved yet');
@@ -311,6 +373,135 @@ test('Projects list and project page with stage and versions (#355, #441)', asyn
       await expect(page.getByRole('button', { name: 'Edit project' })).toBeVisible();
       await expect(page.locator('.project-focus')).toContainText('Ship the export screen');
       expect(asked).toHaveLength(3);
+    });
+
+    await test.step('the browser\'s own Back with unsaved input: refused, page and address stay in step; confirmed, it leaves', async () => {
+      const asked: string[] = [];
+      const answers: boolean[] = [];
+      const onDialog = (d: Dialog) => {
+        asked.push(d.message());
+        void (answers.shift() ? d.accept() : d.dismiss());
+      };
+      page.on('dialog', onDialog);
+      try {
+        await page.goto(`${env.base}/projects`);
+        await rowOf(page, 'Atlas').locator('.project-row-link').click();
+        await expect(page).toHaveURL(/\/projects\/atlas$/);
+        await page.getByRole('button', { name: 'Edit project' }).click();
+        const focus = page.getByLabel('Current focus');
+        await focus.fill('Kept through Back');
+
+        // "Skip to content" adds a history entry on the same page without a position of its own: it does not
+        // ask, and Back to the page itself does not ask either.
+        await page.locator('a.skip').focus();
+        await page.keyboard.press('Enter');
+        await expect(page).toHaveURL(/\/projects\/atlas#main$/);
+        await page.evaluate(() => history.back());
+        await expect(page).toHaveURL(/\/projects\/atlas$/);
+        await expect(focus).toHaveValue('Kept through Back');
+        expect(asked).toHaveLength(0);
+
+        // Back to the list asks; refused, the address returns to the project and the input stays.
+        answers.push(false);
+        await page.evaluate(() => history.back());
+        await expect.poll(() => asked.length).toBe(1);
+        expect(asked[0]).toBe('You have unsaved changes. Leave this page and discard them?');
+        await expect(page).toHaveURL(/\/projects\/atlas$/);
+        await expect(page.getByRole('heading', { name: 'Atlas', exact: true, level: 1 })).toBeVisible();
+        await expect(focus).toHaveValue('Kept through Back');
+
+        // The next Back is not swallowed: it asks again and, confirmed, leaves for the list.
+        answers.push(true);
+        await page.evaluate(() => history.back());
+        await expect.poll(() => asked.length).toBe(2);
+        await expect(page).toHaveURL(/\/projects$/);
+        await expect(names).toHaveText(['Atlas', 'Aurora', 'Beacon', 'Cinder', 'Delta', 'Echo', 'Foxtrot']);
+
+        // Forward again returns to the project without asking: nothing is unsaved there now.
+        await page.evaluate(() => history.forward());
+        await expect(page).toHaveURL(/\/projects\/atlas$/);
+        await expect(page.getByRole('button', { name: 'Edit project' })).toBeVisible();
+        expect(asked).toHaveLength(2);
+      } finally {
+        page.off('dialog', onDialog);
+      }
+    });
+
+    await test.step('the tab\'s "Leave site?" handler is registered only while input is unsaved', async () => {
+      // Count the page's beforeunload handlers as it adds and removes them.
+      await page.addInitScript(() => {
+        const live = new Set<unknown>();
+        const add = window.addEventListener;
+        const remove = window.removeEventListener;
+        window.addEventListener = function (this: Window, type: string, fn: unknown, opts?: unknown) {
+          if (type === 'beforeunload') live.add(fn);
+          return (add as (...a: unknown[]) => void).call(this, type, fn, opts);
+        } as typeof window.addEventListener;
+        window.removeEventListener = function (this: Window, type: string, fn: unknown, opts?: unknown) {
+          if (type === 'beforeunload') live.delete(fn);
+          return (remove as (...a: unknown[]) => void).call(this, type, fn, opts);
+        } as typeof window.removeEventListener;
+        (window as unknown as { unloadHandlers: () => number }).unloadHandlers = () => live.size;
+      });
+      const handlers = () => page.evaluate(() => (window as unknown as { unloadHandlers: () => number }).unloadHandlers());
+      await page.goto(`${env.base}/projects/atlas`);
+      await expect(page.getByRole('button', { name: 'Edit project' })).toBeVisible();
+      expect(await handlers()).toBe(0);
+      await page.getByRole('button', { name: 'Edit project' }).click();
+      const focus = page.getByLabel('Current focus');
+      const saved = await focus.inputValue();
+      expect(await handlers()).toBe(0);
+      await focus.fill('Not saved yet');
+      await expect.poll(handlers).toBe(1);
+      // Typing the saved value back leaves nothing unsaved.
+      await focus.fill(saved);
+      await expect.poll(handlers).toBe(0);
+      await focus.fill('Not saved either');
+      await expect.poll(handlers).toBe(1);
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Edit project' })).toBeVisible();
+      await expect.poll(handlers).toBe(0);
+    });
+
+    await test.step('the ⋯ menu closes after Archive or Restore and when focus moves on past it', async () => {
+      await page.goto(`${env.base}/projects/beacon`);
+      const toggle = page.getByRole('button', { name: 'More actions', exact: true });
+      const items = page.locator('.ui-menu-items');
+      await toggle.click();
+      await expect(items).toBeVisible();
+      await expect(items.getByRole('link', { name: 'New document' })).toBeFocused();
+      // Escape still closes it and returns focus to the button.
+      await page.keyboard.press('Escape');
+      await expect(items).toBeHidden();
+      await expect(toggle).toBeFocused();
+
+      // Tab past the last item closes it, and focus goes on.
+      await toggle.click();
+      await page.keyboard.press('Tab');
+      await expect(items.getByRole('button', { name: 'Archive project' })).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(items).toBeHidden();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(await page.evaluate(() => !!document.activeElement?.closest('.ui-menu'))).toBe(false);
+
+      // A click outside still closes it.
+      await toggle.click();
+      await expect(items).toBeVisible();
+      await page.getByRole('heading', { name: 'Beacon', exact: true, level: 1 }).click();
+      await expect(items).toBeHidden();
+
+      // Archive closes it once done, and focus returns to the ⋯ button.
+      await toggle.click();
+      await items.getByRole('button', { name: 'Archive project' }).click();
+      await expect(page.locator('.project-summary')).toContainText('Archived');
+      await expect(items).toBeHidden();
+      await expect(toggle).toBeFocused();
+      // So does Restore.
+      await toggle.click();
+      await items.getByRole('button', { name: 'Restore project' }).click();
+      await expect(page.locator('.project-summary')).not.toContainText('Archived');
+      await expect(items).toBeHidden();
+      await expect(toggle).toBeFocused();
     });
 
     await test.step('archived projects, and old addresses lead to pages that exist', async () => {

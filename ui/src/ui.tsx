@@ -49,20 +49,33 @@ export const LEAVE_QUESTION = 'You have unsaved changes. Leave this page and dis
 /**
  * While `dirty`, leaving the page asks first: a link in the dashboard, Back (the page's or the browser's),
  * and closing or reloading the tab. Returns `release`, which a form calls right before it leaves on purpose
- * (after a save), so that leave does not ask.
+ * (after a save), so that leave does not ask. The tab's own "Leave site?" handler is registered only while
+ * there is unsaved input, so a clean page stays eligible for the browser's back-forward cache.
  */
 export function useUnsavedGuard(dirty: boolean): () => void {
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
+  const unloadOff = useRef<(() => void) | null>(null);
+  const stopUnload = useCallback(() => {
+    unloadOff.current?.();
+    unloadOff.current = null;
+  }, []);
   useEffect(() => {
     const remove = setLeaveGuard(() => {
       if (!dirtyRef.current) return true;
       // Once the owner agrees to discard, the input is no longer guarded: going back through history
       // after this answer must not ask a second time.
       const leave = confirm(LEAVE_QUESTION);
-      if (leave) dirtyRef.current = false;
+      if (leave) {
+        dirtyRef.current = false;
+        stopUnload();
+      }
       return leave;
     });
+    return remove;
+  }, []);
+  useEffect(() => {
+    if (!dirty) return;
     const onUnload = (e: BeforeUnloadEvent) => {
       if (!dirtyRef.current) return;
       e.preventDefault();
@@ -70,13 +83,12 @@ export function useUnsavedGuard(dirty: boolean): () => void {
       e.returnValue = '';
     };
     addEventListener('beforeunload', onUnload);
-    return () => {
-      remove();
-      removeEventListener('beforeunload', onUnload);
-    };
-  }, []);
+    unloadOff.current = () => removeEventListener('beforeunload', onUnload);
+    return stopUnload;
+  }, [dirty]);
   return useCallback(() => {
     dirtyRef.current = false;
+    stopUnload();
   }, []);
 }
 
