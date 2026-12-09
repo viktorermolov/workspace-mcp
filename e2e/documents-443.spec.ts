@@ -260,7 +260,8 @@ test('Documents says when there are no documents yet, and recovers from a load e
     await page.route(failing, (route) => route.fulfill({ status: 503, json: { message: 'Temporary documents fixture error' } }));
     await page.goto(`${server.base}/documents`);
     await expect(page.getByRole('alert')).toContainText("Couldn't load documents. Temporary documents fixture error");
-    await expect(page.getByRole('combobox', { name: 'Type', exact: true })).toBeAttached();
+    // The filters stay: in the row on a computer, behind the "Filters" button on a phone.
+    await expect(phone ? page.locator('.ui-filter-toggle') : page.getByRole('combobox', { name: 'Type', exact: true })).toBeVisible();
     await page.unroute(failing);
     await owner.json('/api/owner/documents', { json: { title: 'Launch guide', kind: 'guide', body: 'Ship it.' } });
     await page.getByRole('button', { name: 'Try again' }).click();
