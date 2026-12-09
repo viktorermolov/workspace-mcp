@@ -227,6 +227,19 @@ describe('agent webhooks (#464)', () => {
     assert.deepEqual(by['/bob'], ['task.commented'], 'and so does the creator');
   });
 
+  it('does not wake an agent for its own close or comment when the creator named no agent', async () => {
+    const t = await call<{ id: string; rev: number }>(field, 'save_task', { title: 'Unnamed shelf', role: 'builder', for_agent: 'ada', claimed_role: 'builder' });
+    await wake();
+    await call(field, 'save_task', { id: t.id, rev: t.rev, status: 'done', ...ada });
+    let by = await wake();
+    assert.equal(by['/ada'], undefined, 'Ada closed it herself');
+    assert.deepEqual(by['/bob'], ['task.updated'], 'the other holder of the creator role hears it');
+    await call(field, 'comment_task', { id: t.id, body: 'Closed, see the shelf', ...ada });
+    by = await wake();
+    assert.equal(by['/ada'], undefined, 'Ada wrote the comment herself');
+    assert.deepEqual(by['/bob'], ['task.commented']);
+  });
+
   it('never wakes an archived agent, and deleting an agent deletes its webhooks', async () => {
     await owner.json(`/api/owner/agents/${agents.bob}/archive`, { method: 'POST' });
     await call(hub, 'save_task', { title: 'While Bob is away', role: 'builder', for_agent: '*', ...boss });
@@ -366,4 +379,38 @@ describe('agents managing their own webhooks (#464)', () => {
     assert.ok(!ev.data.includes('hooks.example.org'));
     await assert.rejects(call(hub, 'delete_webhook', { id: forHana.id, ...boss }), refused('not_found'));
   });
+});
+
+test('an exclusive role wakes only the agent bound to it, not other holders (#464)', async () => {
+  const env = await startService({ env: { WEBHOOK_ALLOW_PRIVATE_ADDRESSES: 'true' } });
+  try {
+    const owner = (await registerOwner(env)).browser;
+    const desk = await connectAgent(env, owner, 'Desk');
+    const team = await connectAgent(env, owner, 'Team');
+    try {
+      const { connections } = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
+      const deskId = connections.find((c) => c.name === 'Desk')!.client_id;
+      const teamId = connections.find((c) => c.name === 'Team')!.client_id;
+      const editor = await owner.json<{ id: string; rev: number }>('/api/owner/roles', { json: { name: 'Editor', instruction: 'Edit.' } });
+      for (const id of [deskId, teamId]) await owner.json(`/api/owner/connections/${encodeURIComponent(id)}/roles`, { json: { roles: ['editor'], confirm: true } });
+      await owner.json('/api/owner/agents', { json: { name: 'Ada', platform: deskId, roles: ['editor'] } });
+      await owner.json('/api/owner/agents', { json: { name: 'Ben', platform: teamId, roles: ['editor'] } });
+      await owner.json(`/api/owner/connections/${encodeURIComponent(deskId)}/sole-agent`, { json: { sole_agent: true } });
+      const bound = await owner.json<{ rev: number }>('/api/owner/roles', { json: { id: editor.id, rev: editor.rev, bound_agent: 'ada' } });
+      const hooks: Record<string, string> = {};
+      for (const name of ['ada', 'ben']) {
+        hooks[name] = (await owner.json<Hook>('/api/owner/webhooks', { json: { for_agent: name, url: `http://127.0.0.1:9/${name}`, events: ALL } })).id;
+      }
+      // A change of the role reaches the role's holders (a task of an exclusive role is addressed to its agent anyway).
+      await owner.json('/api/owner/roles', { json: { id: editor.id, rev: bound.rev, instruction: 'Edit with care.' } });
+      const queued = (id: string) => all<{ id: string }>(env.svc.db, 'SELECT id FROM webhook_delivery WHERE webhook_id = ?', id).length;
+      assert.equal(queued(hooks.ada!), 1, 'the bound agent is woken');
+      assert.equal(queued(hooks.ben!), 0, 'an agent that holds the role but may not act as it is not');
+    } finally {
+      await desk.client.close();
+      await team.client.close();
+    }
+  } finally {
+    await env.close();
+  }
 });

@@ -1,5 +1,6 @@
 import type { Config } from '../config.ts';
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
+import { agentMayTake } from '../domain/access.ts';
 import { DomainError, newId, onEvent, recordEvent, type Actor, type EventRecord } from '../domain/core.ts';
 import { requireRole } from '../domain/entities.ts';
 import { decryptSecret, encryptSecret, hmacSha256Hex, randomToken } from '../util/crypto.ts';
@@ -101,7 +102,10 @@ function classify(db: DB, e: EventRecord): Target[] {
 
 type AgentHook = WebhookRow & { agent_slug: string; agent_client: string | null };
 
-/** Enabled webhooks of active agents: of one agent, or of every agent holding an active role. */
+/**
+ * Enabled webhooks of active agents: of one agent, or of every agent that may act as an active role now
+ * (granted, confirmed for its platform and, for an exclusive role, its bound agent: the rule writes use).
+ */
 function agentHooks(db: DB, memberId: string, by: { agentId: string } | { roleId: string }): AgentHook[] {
   const base = `SELECT w.*, a.slug AS agent_slug, a.client_id AS agent_client FROM webhook w JOIN agent a ON a.id = w.agent_id
     WHERE w.member_id = ? AND w.enabled = 1 AND a.archived_at IS NULL`;
@@ -111,7 +115,7 @@ function agentHooks(db: DB, memberId: string, by: { agentId: string } | { roleId
     `${base} AND EXISTS (SELECT 1 FROM agent_role ar JOIN role r ON r.id = ar.role_id WHERE ar.agent_id = a.id AND ar.role_id = ? AND r.archived_at IS NULL)`,
     memberId,
     by.roleId,
-  );
+  ).filter((h) => agentMayTake(db, h.agent_id!, by.roleId));
 }
 
 /**
@@ -183,7 +187,9 @@ export class WebhookDispatcher {
       if (c.notice) {
         const creator = c.creatorAgent ? get<{ id: string }>(db, 'SELECT id FROM agent WHERE member_id = ? AND slug = ?', e.member_id, c.creatorAgent) : undefined;
         if (creator) add(agentHooks(db, e.member_id, { agentId: creator.id }), c.type, true);
-        else if (c.roleId) add(agentHooks(db, e.member_id, { roleId: c.roleId }), c.type, true);
+        // With no named creator, the notice goes to the creator role's holders, but not to the agent that
+        // wrote the change: that one already knows.
+        else if (c.roleId) add(agentHooks(db, e.member_id, { roleId: c.roleId }), c.type, false);
         // A creator notice that shares the task's role also stands for the task's own wake: the
         // addressee or the role's holders hear about it too, as they would without a creator.
         if (!c.alsoTask) continue;
@@ -421,7 +427,6 @@ export class WebhookDispatcher {
     return { exists: true, enabled: h.enabled === 1, role_id: h.role_id, ...(h.agent_id ? { agent_id: h.agent_id } : {}), authorization_configured: h.auth_enc !== null };
   }
 
-  /** An active agent a webhook may target. */
   /** The agent a webhook is to target. An archived agent is refused, unless it is already the webhook's target (`current`). */
   private requireTargetAgent(memberId: string, ref: string, current?: string | null): string {
     const a = get<{ id: string; slug: string; archived_at: string | null }>(this.db, 'SELECT id, slug, archived_at FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)', memberId, ref, ref);

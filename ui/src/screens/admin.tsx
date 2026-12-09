@@ -1627,7 +1627,7 @@ function HookForm({ hook, onDone }: { hook?: Hook; onDone: () => void }) {
     <Card>
       <form class="stack" onSubmit={submit}>
         <div class="grid2">
-          <Field label="Target" hint={f.target === 'agent' ? 'Tasks addressed to the agent, and every role it holds at the time.' : 'Every event of the role.'}>
+          <Field label="Target" hint={f.target === 'agent' ? 'Tasks addressed to the agent, and every role it holds at the time.' : 'Events of the role, except changes made under the role itself.'}>
             <select value={f.target} onChange={(e) => setF({ ...f, target: (e.target as HTMLSelectElement).value as 'role' | 'agent' })}>
               <option value="role">Role</option>
               <option value="agent">Agent</option>
