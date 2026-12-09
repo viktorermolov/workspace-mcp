@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, enc, post } from '../api.ts';
 import { navigate, useLocation } from '../router.ts';
 import { Alert, Badge, Button, Empty, Field, Loading, Page, Time, useData } from '../ui.tsx';
+import { reviewAuthorLabel, type ReviewAuthor } from '../agent-label.ts';
 
 export type ReviewStatus = 'open' | 'answered' | 'resolved';
 
@@ -19,14 +20,6 @@ function lineKey(start: number, end: number): string {
 }
 
 export type AnchorState = 'none' | 'exact' | 'moved' | 'outdated';
-
-export interface ReviewAuthor {
-  kind: string;
-  connection: string | null;
-  role: string | null;
-  agent?: string;
-  owner?: boolean;
-}
 
 export interface ReviewReply {
   id: string;
@@ -58,14 +51,6 @@ export interface ReviewComment {
   created_at: string;
   updated_at: string;
   replies?: ReviewReply[];
-}
-
-/** Who wrote a review comment or reply: the owner ("you"), or the platform, agent and role of an agent. */
-export function reviewAuthorLabel(a: ReviewAuthor, you = 'you') {
-  if (a.owner || a.kind === 'owner') return you;
-  const role = a.role ? `@${a.role}` : '';
-  const source = a.connection ? `${a.connection}${a.agent ? `: ${a.agent}` : ''}` : a.agent ?? '';
-  return source ? `${source}${role ? ` as ${role}` : ''}` : role || a.kind;
 }
 
 const who = (a: ReviewAuthor) => reviewAuthorLabel(a);

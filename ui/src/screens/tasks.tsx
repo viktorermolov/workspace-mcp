@@ -4,7 +4,7 @@ import './task-detail.css';
 import './task-list.css';
 import { FileLinks, type FileLink } from '../file-links.tsx';
 import { Markdown } from '../markdown.ts';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { inboxChanged } from '../inbox-events.ts';
 import { api, enc, post } from '../api.ts';
 import { navigate, replaceUrl } from '../router.ts';
@@ -253,9 +253,14 @@ export function TasksScreen() {
   };
   // A chip's ✕ and "Clear filters" remove the button that was pressed. Focus then moves to the chip that took
   // its place (or the one before it), else to the Filters button, or the first filter where that button is hidden.
+  // A layout effect, so it runs in the commit of the render that removed the chip (#481). A plain effect waits
+  // for the next frame, and Preact flushes a still-pending one before the component's next render: when a chip
+  // was pressed while an earlier render's effect was pending (a list load had just finished), that effect ran
+  // first against the old chips, focused the pressed chip and cleared `refocus`; the render then removed that
+  // chip and focus fell to the page.
   const refocus = useRef<number | 'filters' | null>(null);
   const chipList = useRef<HTMLUListElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const want = refocus.current;
     if (want === null) return;
     refocus.current = null;

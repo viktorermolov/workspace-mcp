@@ -8,7 +8,7 @@ import { Alert, ArchiveControls, Badge, Button, Card, Diff, Empty, Field, label,
 import { taskStatusWord } from '../pills.ts';
 
 import { useWorkload, WorkloadCounts } from './workload.tsx';
-import { reviewAuthorLabel, type ReviewAuthor } from './reviews.tsx';
+import { reviewAuthorLabel, type ReviewAuthor } from '../agent-label.ts';
 
 type VType = 'rules' | 'role' | 'project' | 'document' | 'task';
 const histHref = (type: VType, id?: string) => `/history/${type}${id ? `/${enc(id)}` : ''}`;
@@ -162,13 +162,13 @@ export function RoutineItem({ routine, link = true }: { routine: Omit<NonNullabl
       {shown.map((c) => (
         <div key={c.id} class="routine-comment">
           <div class="small muted">
-            {reviewAuthorLabel(c.author, 'You')} · <Time at={c.created_at} /> · {c.status}
+            {reviewAuthorLabel(c.author, { start: true })} · <Time at={c.created_at} /> · {c.status}
           </div>
           <Markdown text={c.body} />
           {(c.replies ?? []).map((r) => (
             <div key={r.id} class="routine-reply">
               <div class="small muted">
-                {reviewAuthorLabel(r.author, 'You')} · <Time at={r.created_at} />
+                {reviewAuthorLabel(r.author, { start: true })} · <Time at={r.created_at} />
               </div>
               <Markdown text={r.body} />
             </div>

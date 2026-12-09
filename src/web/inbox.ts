@@ -193,21 +193,23 @@ function reviewThreads(db: DB, memberId: string, which: 'answered' | 'open') {
   const rows = all<ReviewCommentRow & { waiting_since: string }>(db,
     `SELECT c.*, ${waitingSince} AS waiting_since FROM review_comment c WHERE ${where}
      ORDER BY julianday(waiting_since), c.id LIMIT ?`, memberId, which, LIMITS.listMax);
-  // Each agent author carries its display name, so a reply reads "Reply from Ada · Grok", not the slug.
-  const named = <A extends { agent?: string }>(a: A) => (a.agent ? { ...a, agent_name: agentName(db, memberId, a.agent) } : a);
   return {
     total,
-    items: rows.map(({ waiting_since, ...c }) => {
-      const view = reviewCommentView(db, c as ReviewCommentRow, { replies: true });
-      return {
-        ...view,
-        author: named(view.author),
-        replies: view.replies?.map((r) => ({ ...r, author: named(r.author) })),
-        target_title: reviewTargetTitle(db, memberId, c.target_type, c.target_id),
-        waiting_since,
-      };
-    }),
+    items: rows.map(({ waiting_since, ...c }) => ({
+      ...withAgentNames(db, memberId, reviewCommentView(db, c as ReviewCommentRow, { replies: true })),
+      target_title: reviewTargetTitle(db, memberId, c.target_type, c.target_id),
+      waiting_since,
+    })),
   };
+}
+
+/**
+ * A review thread for the owner API, with each agent author's display name (`agent_name`, null when the agent
+ * is no longer in the workspace), so a card reads "Ada · Grok", not the slug. MCP views stay as they are.
+ */
+export function withAgentNames<A extends { agent?: string }, V extends { author: A; replies?: { author: A }[] }>(db: DB, memberId: string, view: V): V {
+  const named = (a: A) => (a.agent ? { ...a, agent_name: agentName(db, memberId, a.agent) } : a);
+  return { ...view, author: named(view.author), ...(view.replies ? { replies: view.replies.map((r) => ({ ...r, author: named(r.author) })) } : {}) };
 }
 
 export function ownerInbox(db: DB, memberId: string) {
