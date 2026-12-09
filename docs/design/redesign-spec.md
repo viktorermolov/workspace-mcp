@@ -285,7 +285,7 @@ Purpose: read a task, its conversation, and act on it. One page, no tabs.
 Content in order:
 1. Header: back link per conventions ("‹ Inbox" when opened from Inbox; "‹ Tasks" returns to the last filtered list), title, short id, status pill, priority tag. Actions: "Edit", overflow "⋯" with "Archive task", "Version history".
 2. **Request banner** when the task is a request between agents (3.7): "Request from Otto to Ada · waiting on Ada"; in review "waiting on {reviewer role, else Otto} to check"; done "Answered"; cancelled "Cancelled". [new API #444]
-3. **Facts** grid: Status (inline select, saves on change, asks "Why is it blocked?" when Blocked is picked), Project, Role, Assigned to, Reviewer, Created by, Claimed by, Priority, Due, Created, Updated.
+3. **Facts** grid: Status (inline select, saves on change, asks "Why is it blocked?" when Blocked is picked), Project, Role, Assigned to, Reviewer, Created by, Picked up by, Priority, Due, Created, Updated.
 4. **Description** (Markdown).
 5. **Checklist** (subtasks with status and progress bar).
 6. **Depends on** and **Blocks** lists.
@@ -337,7 +337,7 @@ Purpose: read everything that defines one role, in one place, as rendered text.
 
 Content in order:
 1. Header: "‹ Team", role name, "@slug", "Orchestrator" chip if set, area. Actions: "Edit", "Version history", "Archive role".
-2. **Taken by**: agents with platform.
+2. **Agents**: agents with platform.
 3. **Instruction**: rendered Markdown, "Version 7 · updated by Ada · Grok, 2 days ago". Paragraph menu "Comment" (review comments, as on documents today).
 4. **Documents**: each attached document as an expandable block (title, kind, version, sync line), rendered body when expanded; "Open" link to the full document page.
 5. **Setup notes**: rendered; "Setup notes history".
