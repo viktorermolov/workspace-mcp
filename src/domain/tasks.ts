@@ -96,6 +96,24 @@ export function agentRequestSql(t = 't'): string {
       WHERE req_from.member_id = ${t}.member_id AND req_from.slug = ${t}.creator_agent AND req_ar.role_id = ${t}.role_id))))`;
 }
 
+/** SQL condition on task alias `t`: an open request between agents (not archived, not done or cancelled). */
+export function openAgentRequestSql(t = 't'): string {
+  return `${t}.archived_at IS NULL AND ${t}.status NOT IN ('done','cancelled') AND ${agentRequestSql(t)}`;
+}
+
+/** Who a request between agents waits on, by kind: the addressee, the reviewer role, or the requester. */
+export type RequestWaitingOn = 'addressee' | 'reviewer' | 'requester' | null;
+
+/**
+ * The waiting-on rule of spec 3.7 (#444): the addressee while the request is open, in progress or blocked;
+ * while in review, the reviewer role, else the requester; nobody once it is done ("Answered") or cancelled.
+ */
+export function requestWaitingOn(status: TaskStatus, hasReviewer: boolean): RequestWaitingOn {
+  if (status === 'done' || status === 'cancelled') return null;
+  if (status === 'in_review') return hasReviewer ? 'reviewer' : 'requester';
+  return 'addressee';
+}
+
 export function isAgentRequest(db: DB, t: Pick<TaskRow, 'id' | 'creator_agent'>): boolean {
   if (!t.creator_agent) return false;
   return !!get(db, `SELECT 1 FROM task t WHERE t.id = ? AND ${agentRequestSql('t')}`, t.id);

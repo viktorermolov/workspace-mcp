@@ -1,6 +1,7 @@
 import { all, type DB } from '../db/db.ts';
 import { listAgents } from '../domain/agents.ts';
 import { agentWorkloadById } from '../domain/agent-load.ts';
+import { openAgentRequests } from './agent-requests.ts';
 
 export interface TeamPlatform {
   /** The platform's client id, as `platform.id` on an agent. */
@@ -33,7 +34,8 @@ export interface TeamRole {
  * Everything the Team page shows (redesign spec 3.7) in one request: platforms with whether they are
  * connected and when they were last used, every agent (archived ones included) with its workload, and
  * every role (archived ones included) with its reporting line, orchestrator flag, agents, open tasks and
- * documents. A revoked platform is listed only while an active agent still runs on it.
+ * documents, and the open requests between agents (#444). A revoked platform is listed only while an active
+ * agent still runs on it.
  */
 export function teamView(db: DB, memberId: string) {
   const agents = listAgents(db, memberId);
@@ -83,5 +85,6 @@ export function teamView(db: DB, memberId: string) {
     platforms,
     agents: agents.map((a) => ({ ...a, workload: workload[a.id] ?? null })),
     roles,
+    requests: openAgentRequests(db, memberId),
   };
 }

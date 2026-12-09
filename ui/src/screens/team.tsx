@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api, enc, post } from '../api.ts';
-import { ListRow, Section } from '../components.tsx';
+import { ListRow, RequestRows, Section } from '../components.tsx';
+import type { RequestList } from '../request-line.ts';
 import { layoutTree } from '../role-layout.ts';
 import { Alert, Button, Empty, Page, StatusPill, Time, useAction, useData } from '../ui.tsx';
 import './team.css';
@@ -37,6 +38,8 @@ interface TeamData {
   platforms: TeamPlatform[];
   agents: TeamAgent[];
   roles: TeamRole[];
+  /** Open requests between agents, longest waiting first: the exact total and the first rows (#444). */
+  requests: RequestList;
 }
 
 function initials(name: string): string {
@@ -229,13 +232,35 @@ function RolesSection({ roles }: { roles: TeamRole[] }) {
   );
 }
 
-/** Team (spec 3.7): agents grouped by platform with archived agents below, then roles in their reporting line. */
+/**
+ * Requests between agents (spec 3.7, #444): open requests, longest waiting first; "All requests" opens Tasks
+ * created by any agent.
+ */
+function RequestsSection({ requests }: { requests: RequestList }) {
+  return (
+    <Section id="requests" title="Requests between agents" count={requests.total} showAll={{ href: '/tasks?from=agents', label: 'All requests' }} class="team-section">
+      {requests.items.length ? (
+        <>
+          <RequestRows label="Requests between agents" requests={requests.items} />
+          {requests.total > requests.items.length && (
+            <p class="muted small team-more">Showing {requests.items.length} of {requests.total} open requests.</p>
+          )}
+        </>
+      ) : <Empty>No open requests between agents.</Empty>}
+    </Section>
+  );
+}
+
+/**
+ * Team (spec 3.7): agents grouped by platform with archived agents below; beside them (below on a phone) the
+ * open requests between agents, then roles in their reporting line.
+ */
 export function TeamScreen() {
   const team = useData(() => api<TeamData>('/team'));
   const data = team.data;
   const fragment = location.hash.slice(1);
   useEffect(() => {
-    if (data && (fragment === 'agents' || fragment === 'roles')) document.getElementById(fragment)?.scrollIntoView({ block: 'start' });
+    if (data && (fragment === 'agents' || fragment === 'requests' || fragment === 'roles')) document.getElementById(fragment)?.scrollIntoView({ block: 'start' });
   }, [Boolean(data), fragment]);
   const orchestrators = new Set((data?.roles ?? []).filter((r) => r.orchestrator).map((r) => r.id));
   return (
@@ -250,7 +275,10 @@ export function TeamScreen() {
       {data && (
         <div class="team-layout">
           <AgentsSection data={data} orchestrators={orchestrators} onRestored={() => void team.reload()} />
-          <RolesSection roles={data.roles} />
+          <div class="team-side">
+            <RequestsSection requests={data.requests} />
+            <RolesSection roles={data.roles} />
+          </div>
         </div>
       )}
     </Page>

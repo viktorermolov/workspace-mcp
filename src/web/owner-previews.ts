@@ -1,6 +1,7 @@
 import { all, get, type DB } from '../db/db.ts';
 import { requireAgent } from '../domain/agents.ts';
 import { requireProject } from '../domain/entities.ts';
+import { openAgentRequests } from './agent-requests.ts';
 
 const PAGE_SIZE = 50;
 const OPEN = "t.archived_at IS NULL AND t.status NOT IN ('done','cancelled')";
@@ -10,6 +11,8 @@ const PROJECT_DOC = "member_id = ? AND scope_type = 'project' AND scope_id = ? A
 
 export function agentPreviewCounts(db: DB, memberId: string, id: string, slug: string) {
   return {
+    // Open requests between agents this agent asked, and those asked of it (spec 3.8, #444).
+    requests: { asked_by: openAgentRequests(db, memberId, { asked_by: slug }), asked_of: openAgentRequests(db, memberId, { asked_of: id }) },
     tasks_for_agent_total: get<{ n: number }>(db, `SELECT count(*) AS n FROM task t WHERE t.member_id = ? AND ${OPEN} AND ${ASSIGNED}`, memberId, id)!.n,
     tasks_claimed_total: get<{ n: number }>(db, `SELECT count(*) AS n FROM task t WHERE t.member_id = ? AND ${OPEN} AND ${TAKEN}`, memberId, slug, id)!.n,
     recent_total: get<{ n: number }>(db, 'SELECT count(*) AS n FROM event WHERE member_id = ? AND agent = ?', memberId, slug)!.n,
@@ -54,8 +57,8 @@ const PROJECT_PAGE_ROWS = 10;
 
 /**
  * What the owner's project page shows beside the project itself (redesign spec 3.4, #355): the open tasks
- * grouped Blocked, In review, In progress, Open (up to 10, with the count per status), the project's
- * routines, and the open GitHub issues of the repositories mapped to it. One request for the page.
+ * grouped Blocked, In review, In progress, Open (up to 10, with the count per status), the open requests
+ * between agents in it, the project's routines, and the open GitHub issues of the repositories mapped to it. One request for the page.
  */
 export function projectPagePreview(db: DB, memberId: string, id: string) {
   const byStatus = all<{ status: string; n: number }>(db,
@@ -83,6 +86,8 @@ export function projectPagePreview(db: DB, memberId: string, id: string) {
     open_task_preview,
     routines,
     routines_total: get<{ n: number }>(db, 'SELECT count(*) AS n FROM routine WHERE member_id = ? AND project_id = ? AND archived_at IS NULL', memberId, id)!.n,
+    // Open requests between agents in this project (spec 3.4, #444).
+    requests: openAgentRequests(db, memberId, { project: id }),
     github: {
       repos,
       open_issues_total: repos

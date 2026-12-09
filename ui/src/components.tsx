@@ -6,7 +6,10 @@
 import './components.css';
 import type { ComponentChildren } from 'preact';
 import { useCallback, useEffect, useId, useRef, useState } from 'preact/hooks';
+import { enc } from './api.ts';
 import { filterButtonLabel } from './pills.ts';
+import { partyName, requestWaiting, type AgentRequest } from './request-line.ts';
+import { Time } from './ui.tsx';
 
 /**
  * A card with an `h2`, an optional count and an optional "Show all" link. Sections come in a fixed order
@@ -173,5 +176,43 @@ export function OverflowMenu({ label = 'More actions', children }: {
         {typeof children === 'function' ? children(closeAfterAction) : children}
       </div>
     </div>
+  );
+}
+
+/**
+ * A request between agents in one line (spec 4.1): "Otto → Ada · waiting on Ada", or "Answered" / "Cancelled"
+ * once it ended. Agents go by display name, a role as "{Role name} (role)".
+ */
+export function RequestLine({ request }: { request: AgentRequest }) {
+  return (
+    <span class="ui-request-line">
+      <span class="ui-request-who">{partyName(request.from)} → {partyName(request.to)}</span>
+      {' · '}
+      <span class="ui-request-waiting">{requestWaiting(request)}</span>
+    </span>
+  );
+}
+
+/**
+ * Open requests as list rows (Team, Project, Agent): the task's title, then the request line, the project
+ * (left out on a project's own page) and how long ago it was asked. Each row opens the task.
+ */
+export function RequestRows({ label, requests, showProject = true }: { label: string; requests: AgentRequest[]; showProject?: boolean }) {
+  return (
+    <ul class="ui-list ui-requests" aria-label={label}>
+      {requests.map((r) => (
+        <ListRow
+          key={r.id}
+          class="ui-request"
+          href={`/tasks/${enc(r.id)}`}
+          title={r.title}
+          meta={<>
+            <RequestLine request={r} />
+            {showProject && r.project && <> · {r.project.name}</>}
+            {' · asked '}<Time at={r.created_at} />
+          </>}
+        />
+      ))}
+    </ul>
   );
 }

@@ -103,3 +103,7 @@
   .home-agents { grid-column: 1 / span 8; grid-row: 3; }
   .home-routines { grid-column: 9 / span 4; grid-row: 3; }
 }
+
+/* Requests between agents under Agents now (#444): a link row with a tap-sized target. */
+.home-requests { margin: var(--sp-3) 0 0; font: var(--type-small); }
+.home-requests a { display: inline-flex; align-items: center; min-height: var(--tap); }

@@ -103,14 +103,20 @@ test('Team groups agents by platform, archives and restores them, and lists role
     await test.step('Agents and Roles stack on a phone and sit side by side on a computer', async () => {
       const agents = (await page.locator('#agents').boundingBox())!;
       const rolesBox = (await page.locator('#roles').boundingBox())!;
+      // Requests between agents (#444) comes before Roles: under Agents on a phone, atop the second column on a computer.
+      const requestsBox = (await page.locator('#requests').boundingBox())!;
+      await expect(page.locator('#requests')).toContainText('No open requests between agents.');
+      expect(rolesBox.y, 'Roles comes after Requests').toBeGreaterThanOrEqual(requestsBox.y + requestsBox.height - 1);
       if (phone) {
         expect(rolesBox.y, 'Roles comes after Agents').toBeGreaterThanOrEqual(agents.y + agents.height - 1);
+        expect(requestsBox.y, 'Requests comes after Agents').toBeGreaterThanOrEqual(agents.y + agents.height - 1);
         expect(Math.abs(rolesBox.x - agents.x)).toBeLessThanOrEqual(1);
         const tab = (await page.locator('.tabbar').boundingBox())!;
         expect(Math.abs(tab.y + tab.height - 812)).toBeLessThanOrEqual(1);
       } else {
         expect(rolesBox.x, 'Roles is to the right of Agents').toBeGreaterThanOrEqual(agents.x + agents.width);
-        expect(Math.abs(rolesBox.y - agents.y)).toBeLessThanOrEqual(1);
+        expect(Math.abs(rolesBox.x - requestsBox.x), 'Roles is in the same column as Requests').toBeLessThanOrEqual(1);
+        expect(Math.abs(requestsBox.y - agents.y), 'the second column starts level with Agents').toBeLessThanOrEqual(1);
         expect(agents.width, 'Agents is the wider column').toBeGreaterThan(rolesBox.width);
       }
       expect(await overflow(page)).toBeLessThanOrEqual(1);
