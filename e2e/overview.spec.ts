@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
 import { createReviewComment } from '../src/domain/reviews.ts';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
+import { redirectFor } from '../ui/src/workspace-nav.ts';
 
 test('Home shows loading per section, explains errors and retries, while the other sections still render (#448)', async ({ page, context }, info) => {
   const server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
@@ -229,7 +230,7 @@ test.describe('Home progress and link hrefs', () => {
     const region = (name: string) => page.getByRole('region', { name, exact: true });
     type HomeLink = { root: typeof tiles; name: string | RegExp; href: string; heading: string; rows?: number; level?: number };
     const links: HomeLink[] = [
-      { root: tiles, name: 'Open tasks 5', href: '/tasks?status=open', heading: 'Tasks', rows: 5 },
+      { root: tiles, name: 'Open tasks 5', href: '/tasks', heading: 'Tasks', rows: 5 },
       { root: tiles, name: 'Blocked 1', href: '/tasks?status=blocked', heading: 'Tasks', rows: 1 },
       { root: tiles, name: 'In review 1', href: '/tasks?status=in_review', heading: 'Tasks', rows: 1 },
       { root: tiles, name: 'Failing routines 0', href: '/routines?errors=1', heading: 'Routines' },
@@ -253,6 +254,12 @@ test.describe('Home progress and link hrefs', () => {
 
     await expect(page.locator('main .home a[href]')).toHaveCount(links.length);
     for (const l of links) await expect(link(l)).toHaveAttribute('href', l.href);
+    // A Home link names a current address, never an old one the shell redirects: otherwise the URL check below
+    // races the redirect and the owner takes an extra hop.
+    for (const l of links) {
+      const u = new URL(l.href, server.base);
+      expect(redirectFor(u.pathname, u.search, u.hash), l.href).toBeNull();
+    }
 
     for (const l of links) {
       await expect(tiles.getByRole('link')).toHaveCount(4);

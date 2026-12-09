@@ -168,7 +168,7 @@ A section whose data does not exist yet (before its slice ships) is not rendered
 
 Copy:
 - Section headings: "Waiting for you", "Projects", "Agents now", "Routines", "Personal".
-- Tile labels: "Open tasks", "Blocked", "In review", "Failing routines". Each tile links to the filtered list (`/tasks?status=open`, `/tasks?status=blocked`, `/tasks?status=in_review`, `/routines?status=failing`).
+- Tile labels: "Open tasks", "Blocked", "In review", "Failing routines". Each tile links to the filtered list (`/tasks` (Open is its default), `/tasks?status=blocked`, `/tasks?status=in_review`, `/routines?status=failing`).
 - Card links: "Open inbox", "All projects", "Team", "All routines", "Open Personal".
 - Project row: name; stage pill; version line (3.3); "5 open · 12 done" with progress bar and percent; chevron. "Open" here is the same set as the Open tasks tile.
 - Agent row: "Ada · Grok" — "Working on: {task title}" or "Last active 3 h ago".

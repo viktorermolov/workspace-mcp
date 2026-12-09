@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { run } from '../src/db/db.ts';
 import { call, connectAgent, registerOwner, startService } from './helpers/harness.ts';
+import { SEARCH_CATEGORIES } from '../ui/src/search.ts';
 
 test('workspace-wide search is owner-only and searches the six record kinds without archived results', async (t) => {
   const env = await startService({ adminChannel: false });
@@ -31,10 +32,13 @@ test('workspace-wide search is owner-only and searches the six record kinds with
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('cache-control'), 'no-store');
   const { groups } = await response.json() as { groups: { type: string; results: { id: string; snippet?: string; title_parts: { text: string; match: boolean }[]; snippet_parts?: { text: string; match: boolean }[] }[] }[] };
+  // Groups come in the order the Search page shows them (redesign spec 3.14): Tasks, Projects, Documents,
+  // Roles, Agents, Routines.
   assert.deepEqual(groups.map((group) => [group.type, group.results.map((hit) => hit.id)]), [
-    ['task', [task.id]], ['document', [document.id]], ['role', [role.id]], ['agent', [agent.id]],
-    ['project', [project.id]], ['routine', [routine.id]],
+    ['task', [task.id]], ['project', [project.id]], ['document', [document.id]], ['role', [role.id]],
+    ['agent', [agent.id]], ['routine', [routine.id]],
   ]);
+  assert.deepEqual(groups.map((group) => group.type), SEARCH_CATEGORIES.map((category) => category.type), 'the page and the API agree on the order');
   for (const [type, id, active] of [
     ['agent', retired.id, agent.id], ['task', archived.id, task.id], ['routine', removedRoutine.id, routine.id],
   ]) {
@@ -90,4 +94,47 @@ test('workspace search exposes canonical category cursors without dropping subse
   assert.equal(second.results.length, 2);
   assert.equal(second.next_cursor, null);
   assert.equal(new Set([...first.results, ...second.results].map((hit: { id: string }) => hit.id)).size, 14);
+});
+
+test('"Show archived" finds archived projects, documents and roles, and tags archived and personal results (#290)', async (t) => {
+  const env = await startService({ adminChannel: false });
+  t.after(() => env.close());
+  const owner = (await registerOwner(env)).browser;
+  const create = (kind: string, json: Record<string, unknown>) => owner.json<{ id: string }>('/api/owner/' + kind, { json });
+  const archive = (type: string, id: string) => owner.json('/api/owner/archive', { json: { type, id } });
+  const role = await create('roles', { name: 'Orbit Keeper', slug: 'orbit-keeper' });
+  const oldRole = await create('roles', { name: 'Orbit Retired Role', slug: 'orbit-retired' });
+  const work = await create('projects', { name: 'Orbit Launch', slug: 'orbit-launch' });
+  const oldProject = await create('projects', { name: 'Orbit Old Project', slug: 'orbit-old' });
+  const home = await create('projects', { name: 'Orbit Home', slug: 'orbit-home', kind: 'personal' });
+  const doc = await create('documents', { title: 'Orbit notes', body: 'Orbit plan.', attach_to: { type: 'project', id: work.id } });
+  const oldDoc = await create('documents', { title: 'Orbit draft', body: 'Orbit first draft.', attach_to: { type: 'project', id: home.id } });
+  const homeTask = await create('tasks', { title: 'Orbit errand', project: home.id });
+  const oldHomeTask = await create('tasks', { title: 'Orbit old errand', project: home.id });
+  for (const [type, id] of [['role', oldRole.id], ['project', oldProject.id], ['document', oldDoc.id], ['task', oldHomeTask.id]] as const) {
+    await archive(type, id);
+  }
+
+  type Hit = { id: string; archived: boolean; personal: boolean };
+  type Groups = { groups: { type: string; results: Hit[] }[] };
+  const tags = async (archived: boolean) => {
+    const { groups } = await owner.json<Groups>('/api/owner/workspace-search?q=orbit' + (archived ? '&archived=1' : ''));
+    return Object.fromEntries(groups.map((group) => [group.type, Object.fromEntries(group.results.map((hit) => [hit.id, [hit.archived, hit.personal]]))]));
+  };
+
+  // Without "Show archived": only active results, none tagged Archived; the personal project and its task are
+  // tagged Personal (spec 3 conventions: personal items appear in Search with the tag).
+  const active = await tags(false);
+  assert.deepEqual(active.role, { [role.id]: [false, false] });
+  assert.deepEqual(active.project, { [work.id]: [false, false], [home.id]: [false, true] });
+  assert.deepEqual(active.document, { [doc.id]: [false, false] });
+  assert.deepEqual(active.task, { [homeTask.id]: [false, true] });
+
+  // With it: the archived role, project, document and task are found and tagged; an archived item of a
+  // personal project carries both tags.
+  const all = await tags(true);
+  assert.deepEqual(all.role, { [role.id]: [false, false], [oldRole.id]: [true, false] });
+  assert.deepEqual(all.project, { [work.id]: [false, false], [home.id]: [false, true], [oldProject.id]: [true, false] });
+  assert.deepEqual(all.document, { [doc.id]: [false, false], [oldDoc.id]: [true, true] });
+  assert.deepEqual(all.task, { [homeTask.id]: [false, true], [oldHomeTask.id]: [true, true] });
 });

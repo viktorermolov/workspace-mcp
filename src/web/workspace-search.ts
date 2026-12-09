@@ -3,7 +3,8 @@ import { ftsQuery, invalid } from '../domain/core.ts';
 import { search, type SearchPart } from '../domain/views.ts';
 import { personalProjectIds } from './personal.ts';
 
-const kinds = ['task', 'document', 'role', 'agent', 'project', 'routine'] as const;
+// The result groups in the order the Search page shows them (redesign spec 3.14, #290).
+const kinds = ['task', 'project', 'document', 'role', 'agent', 'routine'] as const;
 type Kind = (typeof kinds)[number];
 const pageSize = 12;
 const maxQueryLength = 200;
