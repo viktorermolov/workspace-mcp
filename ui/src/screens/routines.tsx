@@ -2,7 +2,7 @@ import { Segments } from '../segments.tsx';
 import { useState } from 'preact/hooks';
 import { api, ApiError, enc, post } from '../api.ts';
 import { navigate, useLocation } from '../router.ts';
-import { Alert, BackLink, Button, Card, Empty, Field, Page, PhoneSearch, StatusPill, Time, useAction, useData } from '../ui.tsx';
+import { Alert, BackLink, Badge, Button, Card, Empty, Field, Page, PhoneSearch, StatusPill, Time, useAction, useData } from '../ui.tsx';
 import { RoutineItem } from './content.tsx';
 import './routines.css';
 
@@ -24,6 +24,8 @@ interface Routine {
   timeout_seconds: number | null;
   retries: number | null;
   archived: boolean;
+  /** A routine of a personal project carries a "Personal" tag, with no separate filter (spec 3.10, #442). */
+  personal?: boolean;
 }
 interface RoutineRun { id: string; ran_at: string; status: RunStatus; log: string }
 interface RoutineDetail extends Routine {
@@ -404,7 +406,7 @@ export function RoutinesScreen({ id }: { id?: string }) {
                     <tbody>
                       {list.data.routines.map((r) => (
                         <tr key={r.id}>
-                          <th scope="row"><a class="routine-table-link" href={routineHref(r.id) + listSearch} aria-current={id === r.id ? 'page' : undefined}>{r.name}</a></th>
+                          <th scope="row"><a class="routine-table-link" href={routineHref(r.id) + listSearch} aria-current={id === r.id ? 'page' : undefined}>{r.name}</a>{r.personal && <> <Badge>Personal</Badge></>}</th>
                           <td>{roleName(r.role)}</td><td class="muted routine-schedule-cell">{r.schedule}</td>
                           <td><RoutineStatusBadge status={r.status} archived={r.archived} failed={r.last_run_status === 'failed'} /></td>
                           <td class="muted routine-last-cell">
@@ -420,7 +422,7 @@ export function RoutinesScreen({ id }: { id?: string }) {
                   {list.data.routines.map((r) => (
                     <li key={r.id}><a class="routine-row" href={routineHref(r.id) + listSearch} aria-current={id === r.id ? 'page' : undefined}>
                       <span class="routine-row-icon"><RoutineGlyph /></span>
-                      <span class="routine-row-label"><strong>{r.name}</strong><span class="muted">{roleName(r.role)} · {r.schedule}</span></span>
+                      <span class="routine-row-label"><strong>{r.name}{r.personal && <> <Badge>Personal</Badge></>}</strong><span class="muted">{roleName(r.role)} · {r.schedule}</span></span>
                       <RoutineStatusBadge status={r.status} archived={r.archived} failed={r.last_run_status === 'failed'} />
                       <span class="muted routine-last-run">
                         Last run: <Time at={r.last_run_at} />

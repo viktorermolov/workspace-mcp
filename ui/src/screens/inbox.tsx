@@ -5,7 +5,7 @@ import { taskRowAgent } from '../agent-label.ts';
 import { Section } from '../components.tsx';
 import { FileLinks, type FileLink } from '../file-links.tsx';
 import { inboxChanged } from '../inbox-events.ts';
-import { Alert, Button, Empty, Page, Time, useAction, useData } from '../ui.tsx';
+import { Alert, Badge, Button, Empty, Page, Time, useAction, useData } from '../ui.tsx';
 import { entityHref } from './content.tsx';
 import { CommentCard, type ReviewComment } from './reviews.tsx';
 import './inbox.css';
@@ -24,6 +24,8 @@ interface InboxTask {
   status: string;
   project: string | null;
   project_name: string | null;
+  /** The task is in a personal project: its row carries a "Personal" tag (spec 3.2, #442). */
+  personal?: boolean;
   from: Origin | null;
   waiting_since: string | null;
   updated_at: string;
@@ -110,6 +112,7 @@ function TaskRow({ t, kind, onChanged }: { t: InboxTask; kind: RowKind; onChange
       <a class="inbox-row-link" href={href}>
         <strong id={titleId}>{t.title}</strong>
         <span class="inbox-row-meta">
+          {t.personal && <Badge>Personal</Badge>}
           {t.project_name && <span>{t.project_name}</span>}
           {who && <span>{who}</span>}
           <Time at={kind === 'blocked' ? t.updated_at : (t.waiting_since ?? t.updated_at)} />

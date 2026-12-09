@@ -7,6 +7,7 @@ import { listRoles, roleLinks, type RoleRow } from '../domain/entities.ts';
 import { taskSummaries, type TaskRow } from '../domain/tasks.ts';
 import { lineDiff } from '../domain/versions.ts';
 import { OWNER_ONLY_ACTIONS } from '../domain/views.ts';
+import { notInPersonalProjectSql } from './personal.ts';
 
 /**
  * Read models for the owner's web interface. Everything here is derived from recorded data;
@@ -298,6 +299,9 @@ export function taskTree(db: DB, memberId: string, f: { project?: string; role?:
   // "-" is "No project" (#368), like "-" for no role and no agent.
   if (f.project === '-') conds.push('t.project_id IS NULL');
   else if (f.project) (conds.push('(p.slug = ? OR p.id = ?)'), vals.push(f.project, f.project));
+  // The Personal scope rule (#442): tasks of personal projects are listed on Personal, not here, unless the
+  // project filter names a personal project itself (its project page links to its tasks).
+  else conds.push(notInPersonalProjectSql('t'));
   if (f.role === '-') conds.push('t.role_id IS NULL');
   else if (f.role) (conds.push('(r.slug = ? OR r.id = ?)'), vals.push(f.role, f.role));
   if (f.agent === '-') conds.push('t.agent_id IS NULL');
@@ -325,6 +329,7 @@ export function taskTree(db: DB, memberId: string, f: { project?: string; role?:
   const issueVals: unknown[] = [memberId];
   if (f.project === '-') issueConds.push('r.project_id IS NULL');
   else if (f.project) (issueConds.push('(p.slug = ? OR p.id = ?)'), issueVals.push(f.project, f.project));
+  else issueConds.push(notInPersonalProjectSql('r'));
   if (f.role === '-') issueConds.push('i.role_id IS NULL');
   else if (f.role) (issueConds.push('(ro.slug = ? OR ro.id = ?)'), issueVals.push(f.role, f.role));
   if (f.status?.length) {

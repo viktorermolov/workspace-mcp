@@ -15,10 +15,11 @@ const PHONE = { width: 375, height: 812 };
 const DESKTOP = { width: 1280, height: 800 };
 
 const TABS = [['Home', '/'], ['Inbox', '/inbox'], ['Projects', '/projects'], ['Team', '/team'], ['More', '/more']] as const;
-const MORE = [['Tasks', '/tasks'], ['Routines', '/routines'], ['Documents', '/documents'], ['Activity', '/log'], ['Settings', '/settings']] as const;
+// Personal (#442) is the second row of More and follows Documents on the sidebar (spec 2.2, 2.3).
+const MORE = [['Tasks', '/tasks'], ['Personal', '/personal'], ['Routines', '/routines'], ['Documents', '/documents'], ['Activity', '/log'], ['Settings', '/settings']] as const;
 const SIDEBAR = [
   ['Home', '/'], ['Inbox', '/inbox'], ['Projects', '/projects'], ['Tasks', '/tasks'], ['Team', '/team'], ['Routines', '/routines'],
-  ['Documents', '/documents'], ['Activity', '/log'], ['Settings', '/settings'],
+  ['Documents', '/documents'], ['Personal', '/personal'], ['Activity', '/log'], ['Settings', '/settings'],
 ] as const;
 const SETTINGS = [
   ['Platforms', '/settings/platforms'], ['Agent access', '/settings/access'], ['GitHub', '/settings/github'],

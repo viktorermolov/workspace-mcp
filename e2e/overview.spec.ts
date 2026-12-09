@@ -246,6 +246,8 @@ test.describe('Home progress and link hrefs', () => {
       { root: region('Routines'), name: 'All routines', href: '/routines', heading: 'Routines' },
       // A routine opens beside the list on a computer (h2 under Routines) and as its own page on a phone (h1).
       { root: region('Routines'), name: /^Active routine example/, href: `/routines/${fixture.enabledId}`, heading: 'Active routine example', level: phone ? 1 : 2 },
+      // Personal is not set up here, so its card offers setup, which opens the Personal page with its form open (#442).
+      { root: region('Personal'), name: 'Set up Personal', href: '/personal?setup=1', heading: 'Personal' },
     ];
     const link = (l: HomeLink) => l.root.getByRole('link', { name: l.name, exact: typeof l.name === 'string' });
 

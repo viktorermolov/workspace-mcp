@@ -47,10 +47,14 @@ test('MCP summary matches owner aggregates without owner markers, connection fie
   const tool = (await client.listTools()).tools.find(t => t.name === 'summary');
   assert.equal(tool?.annotations?.readOnlyHint, true);
   assert.equal(events(), before);
-  const { attention, ...shared } = ownerOverview;
+  // `attention` and the Home tile's `routines.work_errors` (#442: failing routines outside personal projects) are
+  // dashboard-only; MCP summary is not filtered by the Personal scope rule.
+  const { attention, routines: { work_errors: workErrors, ...routines }, ...shared } = ownerOverview;
   assert.ok(attention.changes > 0, 'fixture must have owner-only unreviewed changes');
+  assert.equal(workErrors, ownerOverview.routines.errors, 'no personal routines in this fixture');
   assert.deepEqual(summary, {
     ...shared,
+    routines,
     reviews: { open: reviewCounts.open, answered: reviewCounts.answered },
     workload: {
       roles: { [dev.slug]: ownerWorkload.roles[dev.id] },

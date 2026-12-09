@@ -49,6 +49,8 @@ test('owner overview counts current work and attention from the existing domain 
     enabled: 1,
     paused: 1,
     errors: 0,
+    // Failing routines outside personal projects, for the Home tile (#442).
+    work_errors: 0,
     upcoming: 0,
     recent_runs: [
       { id: routine.id, name: 'Daily build', last_run_at: lastRun, last_run_status: 'ok' },

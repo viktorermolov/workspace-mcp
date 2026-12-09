@@ -1118,4 +1118,13 @@ UPDATE document SET
     ORDER BY e.id DESC LIMIT 1);
 `,
   },
+  // #442: a project marker that separates the owner's personal matters from work in the dashboard. Every
+  // existing project is a work project. The marker does not limit what agents read over MCP.
+  {
+    id: 37,
+    name: 'project-kind',
+    sql: `
+ALTER TABLE project ADD COLUMN kind TEXT NOT NULL DEFAULT 'work' CHECK (kind IN ('work','personal'));
+`,
+  },
 ];

@@ -15,7 +15,9 @@ const categories = {
 };
 type Category = keyof typeof categories;
 type Part = { text: string; match: boolean };
-type Hit = { id: string; title: string; title_parts?: Part[]; snippet?: string; snippet_parts?: Part[]; status?: string; archived?: boolean };
+type Hit = { id: string; title: string; title_parts?: Part[]; snippet?: string; snippet_parts?: Part[]; status?: string; archived?: boolean;
+  /** In a personal project (or a personal project itself): the result carries a "Personal" tag (spec 3.14, #442). */
+  personal?: boolean };
 type Group = { type: Category; results: Hit[]; total: number; total_exact: boolean; next_cursor: string | null };
 type Results = { groups: Group[] };
 
@@ -123,6 +125,7 @@ export function SearchScreen() {
                       <li key={hit.id}>
                         <a href={categories[group.type].route + enc(hit.id)}>
                           <strong>{renderParts(hit.title_parts, hit.title)}</strong>
+                          {hit.personal && <Badge>Personal</Badge>}
                           {hit.archived && <Badge>Archived</Badge>}
                           {hit.snippet && <span class="muted">{renderParts(hit.snippet_parts, hit.snippet)}</span>}
                         </a>

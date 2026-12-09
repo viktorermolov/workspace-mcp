@@ -1,0 +1,42 @@
+/* Personal (redesign spec 3.12, #442). Tokens only. Phone first: Tasks, Assistant, Routines, Documents, Recent
+   activity in one column (the DOM order); on a computer Tasks takes the left 8 of 12 columns and the four cards
+   stack in the right 4. */
+.personal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--section-gap);
+  align-items: start;
+}
+.personal > .ui-section { margin: 0; }
+
+.personal-due + .personal-due { margin-top: var(--sp-4); }
+.personal-due-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-2);
+  font: var(--type-small);
+  font-weight: 600;
+  color: var(--muted);
+}
+.personal-due-overdue .personal-due-title { color: var(--danger); }
+
+.personal-platform { font-weight: 400; color: var(--muted); }
+.personal-now { color: var(--text); }
+.personal-assistant .ui-list-row-meta { display: grid; gap: var(--sp-1); }
+.personal-note { margin: var(--sp-3) 0 0; font: var(--type-small); color: var(--muted); }
+.personal-note:first-child { margin-top: 0; }
+.personal-note a { display: inline-flex; align-items: center; min-height: var(--tap); }
+
+.personal-setup { display: grid; justify-items: start; gap: var(--sp-3); max-width: 40rem; }
+.personal-setup .empty { margin: 0; }
+.personal-setup-form { width: 100%; }
+
+@media (min-width: 1100px) {
+  .personal { grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: repeat(4, auto) 1fr; }
+  .personal-tasks { grid-column: 1 / span 8; grid-row: 1 / -1; }
+  .personal-assistant { grid-column: 9 / span 4; grid-row: 1; }
+  .personal-routines { grid-column: 9 / span 4; grid-row: 2; }
+  .personal-documents { grid-column: 9 / span 4; grid-row: 3; }
+  .personal-activity { grid-column: 9 / span 4; grid-row: 4; }
+}

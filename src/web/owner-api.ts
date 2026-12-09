@@ -22,6 +22,7 @@ import { ownerInbox, reviewTargetTitle, taskInboxState, withAgentNames } from '.
 import { workspaceOverview } from './overview.ts';
 import { ownerWorkspaceSearch } from './workspace-search.ts';
 import { projectList } from './project-list.ts';
+import { personalView } from './personal.ts';
 import { agentActivityPage, agentPreviewCounts, agentTaskPage, projectDocumentPage, projectPagePreview } from './owner-previews.ts';
 import { ownerWorkload } from './workload.ts';
 import { teamView } from './team.ts';
@@ -303,11 +304,14 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.get('/choices', (c) =>
     c.json({
       roles: all(db, 'SELECT slug, name FROM role WHERE member_id = ? AND archived_at IS NULL ORDER BY name', actor(c).memberId),
-      projects: all(db, 'SELECT slug, name FROM project WHERE member_id = ? AND archived_at IS NULL ORDER BY name', actor(c).memberId),
+      // `kind` lets the Tasks filter leave personal projects out while the task form still offers them (#442).
+      projects: all(db, 'SELECT slug, name, kind FROM project WHERE member_id = ? AND archived_at IS NULL ORDER BY name', actor(c).memberId),
       agents: agentSummaries(db, actor(c).memberId, 200).agents,
     }),
   );
   api.get('/overview', (c) => c.json(workspaceOverview(db, actor(c).memberId)));
+  // The Personal page in one request (spec 3.12, #442).
+  api.get('/personal', (c) => c.json(personalView(db, actor(c).memberId)));
   api.get('/map', (c) => c.json(mapView(db, actor(c).memberId)));
   api.get('/tasks', (c) =>
     c.json(taskTree(db, actor(c).memberId, {

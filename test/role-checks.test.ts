@@ -83,6 +83,7 @@ describe('role checks on writes', () => {
         [34, 'webhook-agent-target'],
         [35, 'project-stage'],
         [36, 'document-sync'],
+        [37, 'project-kind'],
       ],
     );
   });

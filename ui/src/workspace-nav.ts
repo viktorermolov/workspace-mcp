@@ -2,8 +2,7 @@ import { WORKSPACE_NAV_ICONS } from './workspace-nav-icons.ts';
 
 /**
  * One list of destinations for the sidebar, the phone tab bar, More and Settings (redesign spec 2.1–2.3).
- * Every label equals the `h1` of the page it opens (#365). A destination is listed only once its page exists:
- * Personal is absent until its slice ships.
+ * Every label equals the `h1` of the page it opens (#365). A destination is listed only once its page exists.
  */
 export type WorkspaceDestination = { href: string; label: string; icon: string; description?: string; also?: string[] };
 
@@ -42,6 +41,10 @@ export const DOCUMENTS: WorkspaceDestination = {
   // Working rules and the version history of documents and rules.
   also: ['/rules', '/history/document', '/history/rules'],
 };
+/** Personal (spec 3.12, #442): on the desktop sidebar after Documents; on a phone it is a More row and a Home card. */
+export const PERSONAL: WorkspaceDestination = {
+  href: '/personal', label: 'Personal', icon: WORKSPACE_NAV_ICONS.personal, description: 'Personal matters your assistant handles',
+};
 /** The log keeps its `/log` path until the Activity slice adds `/activity` (spec section 5, slice 15). */
 export const ACTIVITY: WorkspaceDestination = {
   href: '/log', label: 'Activity', icon: WORKSPACE_NAV_ICONS.activity, description: 'Everything that changed, and who did it',
@@ -51,7 +54,7 @@ export const SETTINGS: WorkspaceDestination = {
 };
 
 /** Phone only: the rows of More, and the pages under it for the active tab. */
-export const MORE_ROWS: WorkspaceDestination[] = [TASKS, ROUTINES, DOCUMENTS, ACTIVITY, SETTINGS];
+export const MORE_ROWS: WorkspaceDestination[] = [TASKS, PERSONAL, ROUTINES, DOCUMENTS, ACTIVITY, SETTINGS];
 export const MORE: WorkspaceDestination = {
   href: '/more',
   label: 'More',
@@ -60,7 +63,7 @@ export const MORE: WorkspaceDestination = {
 };
 
 /** Desktop sidebar (1280): primary destinations, then Activity and Settings below a rule. */
-export const DESKTOP_NAV: WorkspaceDestination[] = [HOME, INBOX, PROJECTS, TASKS, TEAM, ROUTINES, DOCUMENTS];
+export const DESKTOP_NAV: WorkspaceDestination[] = [HOME, INBOX, PROJECTS, TASKS, TEAM, ROUTINES, DOCUMENTS, PERSONAL];
 export const DESKTOP_NAV_SECONDARY: WorkspaceDestination[] = [ACTIVITY, SETTINGS];
 
 /** Phone tab bar (375). Tasks is the first row of More (owner decision, 2026-12-08). */
@@ -202,6 +205,7 @@ const BACK_LABELS: Record<string, string> = {
   '/team': 'Team',
   '/routines': 'Routines',
   '/documents': 'Documents',
+  '/personal': 'Personal',
   '/rules': 'Working rules',
   '/log': 'Activity',
   '/settings': 'Settings',

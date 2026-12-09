@@ -1,6 +1,6 @@
 /* Home (redesign spec 3.1, #448). Tokens only. Phone first: one column in priority order; on a computer the
-   tiles span the width, then Projects (8 of 12 columns) beside Waiting for you (4), then Agents now (8) beside
-   Routines (4). The page's DOM order is the phone order, so reading order follows priority at every width. */
+   tiles span the width, then Projects (8 of 12 columns) beside Waiting for you (4), then Agents now (6),
+   Routines (3) and Personal (3). The page's DOM order is the phone order, so reading order follows priority at every width. */
 .home {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -100,8 +100,9 @@
   .home-tiles { grid-column: 1 / -1; grid-row: 1; }
   .home-projects { grid-column: 1 / span 8; grid-row: 2; }
   .home-waiting { grid-column: 9 / span 4; grid-row: 2; }
-  .home-agents { grid-column: 1 / span 8; grid-row: 3; }
-  .home-routines { grid-column: 9 / span 4; grid-row: 3; }
+  .home-agents { grid-column: 1 / span 6; grid-row: 3; }
+  .home-routines { grid-column: 7 / span 3; grid-row: 3; }
+  .home-personal { grid-column: 10 / span 3; grid-row: 3; }
 }
 
 /* Requests between agents under Agents now (#444): a link row with a tap-sized target. */

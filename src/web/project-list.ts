@@ -1,4 +1,5 @@
 import { all, type DB } from '../db/db.ts';
+import { notPersonalProjectSql } from './personal.ts';
 import { PROJECT_STAGE_SORT, stageSetter, type ProjectStage, type StageSetter } from '../domain/entities.ts';
 
 export interface ProjectListRow {
@@ -30,7 +31,8 @@ type Raw = Omit<ProjectListRow, 'stage_updated_by' | 'archived'> & {
 /**
  * Every project for the Projects list (redesign spec 3.3, #441) in one query, without per-project
  * requests: stage, versions, who set the stage, owner role and task counts. Sorted by stage
- * (On staging, In development, Released, Idea, Paused, not set), then by name.
+ * (On staging, In development, Released, Idea, Paused, not set), then by name. Personal projects (#442) are
+ * never listed here: they have the Personal page (the dashboard's Personal scope rule).
  */
 export function projectList(db: DB, memberId: string, opts: { includeArchived?: boolean } = {}): { projects: ProjectListRow[] } {
   const stageOrder = `CASE p.stage ${PROJECT_STAGE_SORT.map((s, i) => `WHEN '${s}' THEN ${i}`).join(' ')} ELSE ${PROJECT_STAGE_SORT.length} END`;
@@ -49,7 +51,7 @@ export function projectList(db: DB, memberId: string, opts: { includeArchived?: 
       LEFT JOIN agent sa ON sa.member_id = p.member_id AND p.stage_updated_by LIKE 'agent:%' AND sa.slug = substr(p.stage_updated_by, 7)
       LEFT JOIN connection sc ON sc.client_id = sa.client_id
       LEFT JOIN connection cc ON p.stage_updated_by LIKE 'connection:%' AND cc.client_id = substr(p.stage_updated_by, 12)
-     WHERE p.member_id = ? ${opts.includeArchived ? '' : 'AND p.archived_at IS NULL'}
+     WHERE p.member_id = ? AND ${notPersonalProjectSql('p')} ${opts.includeArchived ? '' : 'AND p.archived_at IS NULL'}
      ORDER BY ${stageOrder}, p.name COLLATE NOCASE, p.id`, memberId);
   return {
     projects: rows.map(({ setter_name, setter_platform, stage_updated_by, archived_at, ...p }) => ({
