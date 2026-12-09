@@ -326,7 +326,7 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
       await page.goto(server.base + '/tasks?project=mobile-list');
       const rows = page.locator('.task-list-entry');
       await expect(rows).toHaveCount(14);
-      await expect(rows.first().locator('.task-list-line')).toContainText(/Mobile list project\s*·\s*open/);
+      await expect(rows.first().locator('.task-list-line')).toContainText(/Mobile list project\s*·\s*Open/);
       const fab = page.getByRole('button', { name: 'New task', exact: true });
       if (!desktop) {
         await expect(rows.first().locator('.task-title')).toHaveCSS('-webkit-line-clamp', '2');
