@@ -401,8 +401,9 @@ function RoleAccessSettings({
       <Card>
         <h2>Orchestrator</h2>
         <p class="muted small">
-          The orchestrator can do everything you can in the workspace, except choose the orchestrator, change role checks, delete anything permanently, and
-          manage platforms, webhooks, secrets and your account. Only you can change this.
+          The orchestrator can do everything you can in the workspace, including managing and deleting wake-up webhooks and adding GitHub repositories to the
+          mirror. It cannot choose the orchestrator, change role checks, delete workspace content permanently, or manage platforms, the GitHub connection,
+          backups, secrets and your account. Only you can change this.
         </p>
         {!data.roles.length && <p class="muted small">No roles yet.</p>}
         <ul class="list" aria-label="Orchestrator roles">

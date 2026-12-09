@@ -407,7 +407,7 @@ Result groups: Tasks, Projects, Documents, Roles, Agents, Routines (#290). Check
 Index (list rows like More): Platforms, Agent access, GitHub, Webhooks, Export and backups, Passkeys. Below the list: **Appearance** with a radio group "Theme": System, Light, Dark. **This server**: MCP address with "Copy", version, source code link. Button "Sign out".
 
 **Agent access** `/settings/access` (owner only; none of this is reachable over MCP):
-- Card "Orchestrator": "The orchestrator can do everything you can in the workspace, except choose the orchestrator, change role checks, delete anything permanently, and manage platforms, webhooks, secrets and your account." List of roles with checkboxes (`edit_any`). Only the owner can change it (#439).
+- Card "Orchestrator": "The orchestrator can do everything you can in the workspace, including managing and deleting wake-up webhooks and adding GitHub repositories to the mirror. It cannot choose the orchestrator, change role checks, delete workspace content permanently, or manage platforms, the GitHub connection, backups, secrets and your account." (Kept in step with the security boundaries in AGENTS.md and `docs/security.md`.) List of roles with checkboxes (`edit_any`). Only the owner can change it (#439).
 - Card "Can assign tasks to any agent": roles with `routes_tasks`.
 - Card "Role checks": radio "Warn only (current)" — "Agent writes go through; problems are logged." and "Block" — "Writes with a missing or wrong role are refused." Button "Save role checks". The existing unconfirmed-platform warning stays. The owner switches to Block later.
 
