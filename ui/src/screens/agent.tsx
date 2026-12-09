@@ -3,6 +3,7 @@ import { groupAgentDocuments, type AgentDocumentItem } from '../agent-documents.
 import { agentRoleLabel } from '../agent-role-label.ts';
 import { api, enc, post } from '../api.ts';
 import { Markdown } from '../markdown.ts';
+import { OverflowMenu } from '../components.tsx';
 import { Alert, Button, Empty, Loading, Page, StatusPill, TaskStatusPill, Time, useAction, useData } from '../ui.tsx';
 import { useLocation } from '../router.ts';
 import { BrowsePage } from './browse.tsx';
@@ -232,20 +233,54 @@ function DocumentsSection({ documents }: { documents: AgentDocumentItem[] }) {
 }
 
 /** One agent: where it runs, the roles it may take, its instructions and documents, its tasks, its last checkpoint and what it did last. */
+/** The question before archiving an agent (spec 3.8: "Archive agent" asks first). */
+export function archiveAgentQuestion(name: string): string {
+  return `Archive ${name}? It stops taking roles and tasks until you restore it. Its tasks and history stay.`;
+}
+
 export function AgentScreen({ id }: { id: string }) {
-  const { query } = useLocation();
-  const back = query.get('from') === 'map' ? '/map' : '/team';
   const agent = useData(() => api<AgentOverview>(`/agents/${enc(id)}`), [id]);
   const workload = useWorkload();
   const restore = useAction();
   const archive = useAction();
   const a = agent.data;
   const missing = !agent.loading && !!agent.error && /agent not found/i.test(agent.error);
+  const changed = () => {
+    void agent.reload();
+    void workload.reload();
+  };
+  // Spec 3.8: "Restore agent" on an archived agent; "Archive agent" behind the "⋯" menu, after a confirmation.
+  const actions = a && (
+    <div class="agent-actions">
+      <a class="btn btn-default" href="/settings/platforms">Edit under its platform</a>
+      {a.archived ? (
+        <Button kind="primary" busy={restore.busy} onClick={() => void restore.run(() => post(`/agents/${enc(a.id)}/restore`, {})).then((r) => r && changed())}>
+          Restore agent
+        </Button>
+      ) : (
+        <OverflowMenu label="More agent actions">
+          {(close) => (
+            <>
+              <Button kind="quiet" busy={archive.busy} onClick={() => {
+                if (!confirm(archiveAgentQuestion(a.name))) return;
+                void archive.run(() => post(`/agents/${enc(a.id)}/archive`, {})).then((r) => {
+                  if (!r) return;
+                  close();
+                  changed();
+                });
+              }}>Archive agent</Button>
+              {archive.error && <Alert>{archive.error}</Alert>}
+            </>
+          )}
+        </OverflowMenu>
+      )}
+    </div>
+  );
   return (
     <Page
       title={missing ? 'Agent not found' : (a?.name ?? 'Agent')}
-      back={back}
-      actions={a ? <a href="/settings/platforms">Edit under its platform</a> : undefined}
+      back="/team"
+      actions={actions || undefined}
     >
       {missing ? (
         <Empty>
@@ -255,18 +290,8 @@ export function AgentScreen({ id }: { id: string }) {
         <Loading error={agent.error} loading={agent.loading}>
           {a && (
             <div class="agent-view">
-              {a.archived && <div class="stack">
-                <div class="row">
-                  <Button onClick={() => void restore.run(async () => {
-                    await post(`/agents/${enc(a.id)}/restore`, {});
-                    void agent.reload();
-                    void workload.reload();
-                  })} busy={restore.busy}>Restore agent</Button>
-                </div>
-                <p class="muted small">This agent is archived, so it cannot take roles. Restore it here, or manage it under <a href="/settings/platforms">Platforms</a>.</p>
-              </div>}
+              {a.archived && <p class="muted small">This agent is archived, so it cannot take roles. Restore it with "Restore agent" above, or manage it under <a href="/settings/platforms">Platforms</a>.</p>}
               {restore.error && <Alert>{restore.error}</Alert>}
-              {archive.error && <Alert>{archive.error}</Alert>}
               <p class="small">
                 {a.platform ? (
                   a.platform.active ? (
@@ -361,13 +386,6 @@ export function AgentScreen({ id }: { id: string }) {
               <AgentActivity events={a.recent} />
               {a.recent_total > a.recent.length && <p class="muted">{a.recent_total - a.recent.length} more changes</p>}
               <p><a href={`/agents/${enc(id)}/activity`}>All agent activity</a></p>
-              {!a.archived && <div class="row">
-                <Button kind="quiet" busy={archive.busy} onClick={() => void archive.run(async () => {
-                  await post(`/agents/${enc(a.id)}/archive`, {});
-                  void agent.reload();
-                  void workload.reload();
-                })}>Archive agent</Button>
-              </div>}
             </div>
           )}
         </Loading>

@@ -333,6 +333,9 @@ test('old addresses open their new pages, and back links return to where the own
       ['/agents', '/team', 'Team'],
       ['/agents?tab=roles', '/team#roles', 'Team'],
       ['/roles', '/team#roles', 'Team'],
+      ['/team?tab=roles', '/team#roles', 'Team'],
+      // The Team map was folded into Team (#478).
+      ['/map', '/team', 'Team'],
       ['/connections?welcome=1', '/settings/platforms?welcome=1', 'Platforms'],
       ['/github', '/settings/github', 'GitHub'],
       ['/webhooks', '/settings/webhooks', 'Webhooks'],
@@ -360,9 +363,9 @@ test('old addresses open their new pages, and back links return to where the own
     await expect(page).toHaveURL(/\/projects$/);
     await expect(title(page, 'Projects')).toBeVisible();
 
-    // Came from Team's Roles tab: back returns to that tab.
+    // Came from Team's Roles section: back returns to that section.
     await page.goto(env.base + '/team#roles');
-    await page.locator('main').getByRole('link', { name: /Writer/ }).first().click();
+    await page.getByRole('list', { name: 'Roles', exact: true }).getByRole('link', { name: /Writer/ }).click();
     await expect(page).toHaveURL(/\/roles\/[^/?#]+$/);
     await expect(title(page, 'Writer')).toBeVisible();
     await page.getByRole('link', { name: 'Back to Team', exact: true }).click();

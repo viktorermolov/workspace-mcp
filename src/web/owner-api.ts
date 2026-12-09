@@ -24,6 +24,7 @@ import { ownerWorkspaceSearch } from './workspace-search.ts';
 import { projectList } from './project-list.ts';
 import { agentActivityPage, agentPreviewCounts, agentTaskPage, projectDocumentPage, projectPagePreview } from './owner-previews.ts';
 import { ownerWorkload } from './workload.ts';
+import { teamView } from './team.ts';
 import { createBackup, listBackups, backupPath, pruneBackups, SAFETY_BACKUPS_PER_KIND } from '../backup/backup.ts';
 import { buildExport, importExport, isWorkspaceEmpty } from '../backup/export.ts';
 import type { GithubSync } from '../github/sync.ts';
@@ -445,6 +446,8 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.post('/routines', async (c) => c.json(saveRoutine(db, actor(c), await body(c))));
   // Agents: named bots on a platform with the roles they may take (these routes use the owner session).
   api.get('/workload', (c) => c.json(ownerWorkload(db, actor(c).memberId)));
+  // The Team page in one request: platforms, agents with workload, roles with their reporting line (spec 3.7).
+  api.get('/team', (c) => c.json(teamView(db, actor(c).memberId)));
   api.get('/agents', (c) => c.json({ agents: listAgents(db, actor(c).memberId), removed_slugs: removedAgentSlugs(db, actor(c).memberId) }));
   api.get('/agents/:id', (c) => {
     const memberId = actor(c).memberId;

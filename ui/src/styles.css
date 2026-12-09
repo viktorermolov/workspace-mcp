@@ -17,7 +17,6 @@
   --text: #141a26;
   --muted: #556070;
   --neutral: #5b6475;
-  --graph-dim-count: var(--text);
   --accent: #2556d9;
   --accent-ink: #2556d9;
   --accent-text: #ffffff;
@@ -102,7 +101,6 @@
     --text: #eef2fa;
     --muted: #a9b4c8;
     --neutral: #9aa5b8;
-    --graph-dim-count: initial;
     --accent: #3b6cf0;
     --accent-ink: #7aa2ff;
     --accent-text: #ffffff;
@@ -130,7 +128,6 @@
   --text: #eef2fa;
   --muted: #a9b4c8;
   --neutral: #9aa5b8;
-  --graph-dim-count: initial;
   --accent: #3b6cf0;
   --accent-ink: #7aa2ff;
   --accent-text: #ffffff;
@@ -152,16 +149,6 @@
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-}
-
-/* The card's 70% opacity makes the normal muted/accent count too faint in dark mode. */
-:root[data-theme='dark'] .graph-card:is(.archived, .test) .graph-count {
-  color: var(--text);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) .graph-card:is(.archived, .test) .graph-count {
-    color: var(--text);
-  }
 }
 
 *,
@@ -632,53 +619,6 @@ a.back.page-back {
 .card.notice {
   border-color: var(--accent-ink);
   background: var(--accent-soft);
-}
-.platforms {
-  display: grid;
-  gap: 12px;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  margin: 12px 0 16px;
-}
-.platform {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-left: 4px solid var(--accent);
-  border-radius: var(--radius);
-  padding: 12px 14px;
-}
-.platform-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.platform-agents li {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  flex-wrap: wrap;
-  padding: 6px 0;
-  border-top: 1px solid var(--border);
-}
-.platform-agents {
-  margin-top: 8px;
-}
-.platform-agent {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.platform-agent-block {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  flex: 1;
-}
-.platform-agent-block .platform-roles {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
 }
 .agent-list-meta {
   display: flex;
@@ -1344,112 +1284,6 @@ fieldset.choices {
 }
 .btn.touch-target {
   min-height: 44px;
-}
-
-/* ---------- map ---------- */
-/* A vertical tree of role cards. Cards are placed by top/left/right offsets and stretch to the width,
-   so neither the page nor the graph ever scrolls sideways. */
-.graph-wrap {
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  margin: 4px 0 12px;
-}
-.graph {
-  position: relative;
-  width: 100%;
-  max-width: 720px;
-}
-.graph-lines,
-.graph-arcs {
-  position: absolute;
-  top: 0;
-  pointer-events: none;
-  overflow: visible;
-}
-.graph-lines {
-  left: 0;
-}
-.graph-arcs {
-  right: 0;
-}
-.graph-link {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 1.6;
-}
-.graph-link.recorded {
-  stroke: var(--muted);
-  stroke-dasharray: 4 4;
-}
-.graph-arrow {
-  fill: var(--muted);
-}
-.graph-card {
-  position: absolute;
-  box-sizing: border-box;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px 6px 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  color: var(--text);
-  text-decoration: none;
-}
-.graph-card:hover,
-.graph-card:focus-visible {
-  border-color: var(--accent-ink);
-}
-.graph-card.busy {
-  border-color: var(--accent-ink);
-  border-left-width: 4px;
-  padding-left: 9px;
-}
-.graph-card.archived,
-.graph-card.test {
-  border-style: dashed;
-  opacity: 0.7;
-}
-.graph-name {
-  flex: 1;
-  min-width: 0;
-  font: 600 14px/18px var(--font);
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-}
-.graph-archived {
-  font-weight: 400;
-  color: var(--muted);
-}
-.graph-count {
-  flex: none;
-  font: 600 12px/1 var(--font);
-  padding: 4px 8px;
-  border-radius: var(--radius-pill);
-  background: var(--surface-2);
-  color: var(--muted);
-  white-space: nowrap;
-}
-.graph-card.busy .graph-count {
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-}
-/* Keep the count readable after the whole card is composited at 70% opacity. */
-.graph-card:is(.archived, .test) .graph-count {
-  color: var(--graph-dim-count, var(--muted));
-}
-.graph-card.busy:is(.archived, .test) .graph-count {
-  color: var(--graph-dim-count, var(--accent-ink));
-}
-.legend {
-  text-align: center;
 }
 
 /* ---------- sign-in, setup, consent ---------- */

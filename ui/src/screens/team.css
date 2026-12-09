@@ -1,0 +1,101 @@
+/* Team (spec 3.7, #478). Tokens only. Phone: Agents then Roles, stacked; computer: two columns, 7/12 and 5/12. */
+.team-layout {
+  display: grid;
+  gap: var(--section-gap);
+  align-items: start;
+  min-width: 0;
+}
+.team-layout > .ui-section { margin: 0; }
+@media (min-width: 900px) {
+  .team-layout { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+}
+
+.team-skeleton { display: grid; gap: var(--sp-3); }
+.team-skeleton span { display: block; height: var(--row-min); border-radius: var(--radius); background: var(--surface-2); }
+
+/* ---------- Agents, grouped by platform ---------- */
+.team-platform + .team-platform,
+.team-platform + .team-archived { margin-top: var(--sp-4); }
+.team-platform-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  margin: 0 0 var(--sp-2);
+  min-width: 0;
+}
+.team-platform-head h3 {
+  margin: 0;
+  font: var(--type-body);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.team-platform-used { font: var(--type-small); color: var(--muted); }
+.team-platform-link { display: inline-flex; align-items: center; min-height: var(--tap); font: var(--type-small); }
+.team-platform-empty { margin: 0; font: var(--type-small); color: var(--muted); }
+.team-platform-empty a { display: inline-flex; align-items: center; min-height: var(--tap); }
+
+.team-agent .ui-list-row-icon,
+.team-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-text);
+  font: var(--type-caption);
+  font-weight: 700;
+}
+.team-avatar-archived { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+.team-agent .ui-list-row-meta { display: grid; gap: var(--sp-1); }
+.team-agent-now { color: var(--text); }
+
+.team-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.team-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px var(--sp-2);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  font: var(--type-caption);
+  overflow-wrap: anywhere;
+}
+.team-chip-orchestrator { background: var(--review-soft); color: var(--review); border: 1px solid currentColor; padding: 0 7px; }
+
+/* ---------- Archived agents ---------- */
+.team-archived { display: grid; gap: var(--sp-2); justify-items: start; margin-top: var(--sp-4); }
+.team-archived > .btn { min-height: var(--tap); }
+.team-disclosure { display: inline-block; width: 1em; }
+.team-archived-list { width: 100%; }
+.team-archived-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-height: var(--row-min);
+  padding: var(--sp-2) var(--sp-4);
+}
+.team-archived-row + .team-archived-row { border-top: 1px solid var(--border); }
+.team-archived-row > a {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+  min-height: var(--tap);
+  color: var(--text);
+  text-decoration: none;
+}
+.team-archived-row > a:hover strong { text-decoration: underline; }
+.team-archived-copy { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.team-archived-copy small { font: var(--type-small); color: var(--muted); }
+.team-archived-row .btn { flex: none; min-height: var(--tap); }
+
+/* ---------- Roles, in their reporting line ---------- */
+.team-roles-archived { margin: 0 0 var(--sp-3); min-height: var(--tap); }
+.team-roles-empty { display: grid; gap: var(--sp-3); justify-items: start; }
+.team-role-title { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.team-role-meta { display: grid; gap: 2px; }
+.team-role-archived .ui-list-row-copy strong { color: var(--muted); }

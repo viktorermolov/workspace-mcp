@@ -133,7 +133,7 @@ test.describe('Overview progress and tile hrefs', () => {
     await agentsTile.click();
     await expect(page).toHaveURL(/\/team$/);
     await expect(page.getByRole('heading', { name: 'Team', exact: true, level: 1 })).toBeVisible();
-    await expect(page.getByRole('navigation', { name: 'Roster view' }).getByRole('link', { name: /^Agents/ })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('heading', { name: 'Agents', exact: true, level: 2 })).toBeVisible();
     await page.goBack();
     await expect(page.getByRole('navigation', { name: 'Workspace totals' })).toBeVisible();
 
@@ -179,7 +179,7 @@ test.describe('Overview progress and tile hrefs', () => {
         ['/', 'Home', '', '/'], ['/tasks', 'Tasks', 'New task', '/tasks'],
         ['/projects', 'Projects', 'New project', '/projects'],
         ['/routines', 'Routines', 'New routine', '/routines'],
-        ['/inbox', 'Inbox', '', '/inbox'], ['/team#roles', 'Team', 'New role', '/team'],
+        ['/inbox', 'Inbox', '', '/inbox'], ['/team#roles', 'Team', '', '/team'],
         ['/team', 'Team', '', '/team'],
         ['/search', 'Search', '', '/search'],
       ]) {
@@ -229,6 +229,10 @@ test.describe('Overview progress and tile hrefs', () => {
             expect(bounds.height).toBeGreaterThanOrEqual(44);
             expect(Math.abs(bounds.x + bounds.width - parent.x - parent.width)).toBeLessThanOrEqual(1);
           }
+        }
+        // Team's "New role" is the Roles section's header action (redesign spec 3.7, #478), not a page action.
+        if (path === '/team#roles') {
+          await expect(page.locator('#roles .ui-section-head').getByRole('link', { name: 'New role', exact: true })).toHaveAttribute('href', '/roles/new');
         }
         if (phone && path === '/search') await expect(page.getByRole('searchbox')).toHaveCSS('font-size', '16px');
         expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);

@@ -36,28 +36,43 @@ test('the owner archives an agent on its page and restores it from the archived 
       await create('agents', { name: 'Ada', platform, roles: [lead.id] });
       await create('agents', { name: 'Zed', platform, roles: [writing.id] });
 
-      await test.step('archive from the agent page', async () => {
+      await test.step('archive from the agent page, through its menu and a confirmation', async () => {
         await page.goto(`${env.base}/agents/zed`);
         await expect(page.getByRole('heading', { name: 'Zed', exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Archive agent' })).toBeHidden();
+        await page.getByRole('button', { name: 'More agent actions' }).click();
         const archive = page.getByRole('button', { name: 'Archive agent' });
-        await archive.scrollIntoViewIfNeeded();
+        await expect(archive).toBeVisible();
         await shot(page, 'agent-page-archive');
+        // Declining the question leaves the agent as it was.
+        page.once('dialog', (d) => d.dismiss());
+        await archive.click();
+        await expect(page.getByRole('button', { name: 'Restore agent' })).toHaveCount(0);
+        let question = '';
+        page.once('dialog', (d) => {
+          question = d.message();
+          void d.accept();
+        });
         await archive.click();
         await expect(page.getByRole('button', { name: 'Restore agent' })).toBeVisible();
+        expect(question).toContain('Archive Zed?');
         await expect(page.getByRole('button', { name: 'Archive agent' })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'More agent actions' })).toHaveCount(0);
         await expect(page.getByText('Archived', { exact: true }).first()).toBeVisible();
       });
 
-      await test.step('the roster hides it until archived agents are shown, and restores it', async () => {
+      await test.step('Team hides it until archived agents are shown, and restores it', async () => {
         await page.goto(`${env.base}/team`);
-        const roster = page.getByRole('navigation', { name: 'Roster view' });
-        await expect(roster.getByRole('link', { name: 'Agents 1' })).toBeVisible();
-        const list = page.getByRole('list', { name: 'Agents', exact: true });
+        const count = page.locator('#agents .ui-section-count');
+        await expect(count).toHaveText('1');
+        const list = page.getByRole('list', { name: 'Agents on Example platform', exact: true });
         await expect(list.getByRole('link', { name: /Ada/ })).toBeVisible();
         await expect(list.getByRole('link', { name: /Zed/ })).toHaveCount(0);
-        const toggle = page.getByRole('button', { name: 'Show archived (1)' });
+        const toggle = page.getByRole('button', { name: /Archived agents \(1\)/ });
+        await expect(toggle).toHaveAttribute('aria-expanded', 'false');
         await toggle.click();
-        const archived = page.getByRole('list', { name: 'Archived agents list' });
+        await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        const archived = page.getByRole('list', { name: 'Archived agents', exact: true });
         await expect(archived.getByRole('link', { name: /Zed/ })).toHaveAttribute('href', '/agents/zed');
         const restore = archived.getByRole('button', { name: 'Restore Zed' });
         await restore.scrollIntoViewIfNeeded();
@@ -66,8 +81,8 @@ test('the owner archives an agent on its page and restores it from the archived 
         await shot(page, 'agents-archived');
         await restore.click();
         await expect(list.getByRole('link', { name: /Zed/ })).toBeVisible();
-        await expect(roster.getByRole('link', { name: 'Agents 2' })).toBeVisible();
-        await expect(page.getByRole('button', { name: /Show archived|Hide archived/ })).toHaveCount(0);
+        await expect(count).toHaveText('2');
+        await expect(page.getByRole('button', { name: /Archived agents/ })).toHaveCount(0);
       });
 
       await test.step('a review comment by the orchestrator names its agent, not the owner', async () => {
