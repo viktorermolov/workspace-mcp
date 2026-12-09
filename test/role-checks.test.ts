@@ -78,6 +78,8 @@ describe('role checks on writes', () => {
         [29, 'agent-capacity'],
         [30, 'review-comment-agent'],
         [31, 'file-links'],
+        [32, 'task-owner-read'],
+        [33, 'task-owner-read-comment'],
       ],
     );
   });

@@ -23,7 +23,7 @@ import { listRoutines, requireRoutine, routineSummary, routineView } from './rou
 import { agentSelf, agentSummaries, findAgent } from './agents.ts';
 import { registryAgentHits } from './agent-registry.ts';
 
-import { lastCheckpoint, requireTask, taskDependencyIds, taskDependents, taskListFacts, taskSummary, taskView, type TaskRow } from './tasks.ts';
+import { agentRequestIds, lastCheckpoint, requireTask, taskDependencyIds, taskDependents, taskListFacts, taskSummaries, taskView, type TaskRow } from './tasks.ts';
 import { closedTaskInbox, inboxView } from './task-notices.ts';
 
 export const ENTITY_TYPES = ['rules', 'role', 'project', 'document', 'task', 'checkpoint', 'issue', 'routine', 'review_comment'] as const;
@@ -74,11 +74,12 @@ export function getEntity(db: DB, memberId: string, type: EntityType, id?: strin
       return getReviewComment(db, memberId, need(id));
     case 'project': {
       const p = requireProject(db, memberId, need(id));
-      const tasks = all<TaskRow>(
+      const rows = all<TaskRow>(
         db,
         "SELECT * FROM task WHERE project_id = ? AND archived_at IS NULL AND status NOT IN ('done','cancelled') ORDER BY updated_at DESC LIMIT 50",
         p.id,
-      ).map((t) => taskSummary(db, t));
+      );
+      const tasks = taskSummaries(db, rows);
       const docs = all<DocumentRow>(db, "SELECT * FROM document WHERE scope_type = 'project' AND scope_id = ? AND archived_at IS NULL ORDER BY updated_at DESC LIMIT 50", p.id).map(
         (d) => documentView(db, d, false),
       );
@@ -366,9 +367,15 @@ function listType(db: DB, memberId: string, type: string, input: SearchInput, ro
 
 // ---------- changes (log by cursor) ----------
 
+/**
+ * Events that record the owner's own reading state (#446) and are shown only to the owner: agents'
+ * change feeds (MCP `changes` and `start`'s `changes_since_previous_start`) leave them out.
+ */
+export const OWNER_ONLY_ACTIONS: readonly string[] = ['task.read'];
+
 export function changes(db: DB, memberId: string, input: {
   cursor?: number; limit?: number; entity_type?: string; entity_id?: string; actor_kind?: Actor['kind']; action?: string; since?: string;
-}) {
+}, opts: { audience?: 'agent' | 'owner' } = {}) {
   const limit = Math.min(Math.max(input.limit ?? 50, 1), 200);
   const conds = ['member_id = ?', 'id > ?'];
   const prunedThrough = get<{ event_pruned_through: number }>(db, 'SELECT event_pruned_through FROM member WHERE id = ?', memberId)?.event_pruned_through ?? 0;
@@ -381,6 +388,7 @@ export function changes(db: DB, memberId: string, input: {
   if (input.actor_kind) (conds.push('actor_kind = ?'), vals.push(input.actor_kind));
   if (input.action) (conds.push('action = ?'), vals.push(input.action));
   if (input.since) (conds.push('at >= ?'), vals.push(new Date(input.since).toISOString()));
+  if (opts.audience !== 'owner') (conds.push(`action NOT IN (${OWNER_ONLY_ACTIONS.map(() => '?').join(',')})`), vals.push(...OWNER_ONLY_ACTIONS));
   const rows = all(db, `SELECT * FROM event WHERE ${conds.join(' AND ')} ORDER BY id LIMIT ?`, ...vals, limit + 1).map(parseEvent);
   const more = rows.length > limit;
   const page = rows.slice(0, limit);
@@ -461,12 +469,14 @@ export function startView(db: DB, actor: Actor, roleRef?: string, opts: { budget
   const roleBlock = (r: RoleRow) => {
     const view = roleView(db, r);
     // A caller that named its agent sees the role's tasks addressed to it (first) and those addressed to nobody.
-    const tasks = all<TaskRow>(
+    const taskRows = all<TaskRow>(
       db,
       `SELECT * FROM task WHERE role_id = ? AND archived_at IS NULL AND status NOT IN ('done','cancelled') ${me ? 'AND (agent_id IS NULL OR agent_id = ?)' : ''}
        ORDER BY ${me ? 'agent_id IS NULL,' : ''} CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, updated_at DESC LIMIT 30`,
       ...(me ? [r.id, me] : [r.id]),
-    ).map((t) => taskListFacts(db, t));
+    );
+    const requests = agentRequestIds(db, taskRows);
+    const tasks = taskRows.map((t) => taskListFacts(db, t, requests.has(t.id)));
     // Tasks of the role where the last word is the owner's: a comment nobody has answered yet.
     const ownerComments = all<{ task_id: string; title: string; body: string; created_at: string }>(
       db,

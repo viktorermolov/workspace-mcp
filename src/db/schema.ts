@@ -1034,4 +1034,22 @@ ALTER TABLE document ADD COLUMN files TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE task_comment ADD COLUMN files TEXT NOT NULL DEFAULT '[]';
 `,
   },
+  // #446: when the owner last marked a task's conversation as read (Inbox "Needs you").
+  {
+    id: 32,
+    name: 'task-owner-read',
+    sql: `
+ALTER TABLE task ADD COLUMN owner_read_at TEXT;
+`,
+  },
+  // #446: the read mark is the last comment the owner saw, not a time, so a comment that arrives while
+  // the page is open stays unread. The index finds a task's latest owner and agent comments.
+  {
+    id: 33,
+    name: 'task-owner-read-comment',
+    sql: `
+ALTER TABLE task ADD COLUMN owner_read_comment_id TEXT;
+CREATE INDEX task_comment_task_actor ON task_comment (task_id, actor_kind);
+`,
+  },
 ];

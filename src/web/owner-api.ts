@@ -12,12 +12,13 @@ import { DomainError, getVersion, LIMITS, recordEvent, type Actor, type Versione
 import { listRules, memberByUser, purge, saveDocument, saveProject, saveRole, setArchived, updateRules, type ArchivableType } from '../domain/entities.ts';
 import { listOwnerRoutines, requireRoutine, routineView, saveRoutine } from '../domain/routines.ts';
 import { agentOverview, agentSummaries, deleteAgent, listAgents, removedAgentSlugs, saveAgent, setAgentArchived } from '../domain/agents.ts';
-import { claimTask, commentTask, saveTask } from '../domain/tasks.ts';
+import { claimTask, commentTask, markTaskRead, saveTask } from '../domain/tasks.ts';
 import { compareVersions, rollback, versionedId, versionHistory } from '../domain/versions.ts';
 import { createReviewComment, getReviewComment, listReviewComments, listSetupNotesHistory, replyReviewComment, reviewCounts, setReviewCommentStatus, type ReviewStatus } from '../domain/reviews.ts';
 import { changes, ENTITY_TYPES, getEntity, search, type EntityType } from '../domain/views.ts';
 import { log } from '../util/log.ts';
 import { changeFeed, mapView, ownerAuditPage, taskTree } from './owner-views.ts';
+import { ownerInbox, reviewTargetTitle, taskInboxState } from './inbox.ts';
 import { workspaceOverview } from './overview.ts';
 import { ownerWorkspaceSearch } from './workspace-search.ts';
 import { agentActivityPage, agentPreviewCounts, agentTaskPage, projectDocumentPage, projectPreviewCounts } from './owner-previews.ts';
@@ -309,6 +310,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
       project: c.req.query('project') || undefined,
       role: c.req.query('role') || undefined,
       agent: c.req.query('agent') || undefined,
+      from: c.req.query('from') || undefined,
       status: c.req.queries('status') ?? undefined,
       include_archived: c.req.query('archived') === '1',
       mine: c.req.query('mine') === '1',
@@ -319,10 +321,15 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     if (!ENTITY_TYPES.includes(type)) throw new DomainError('invalid', 'unknown type');
     const id = c.req.param('id');
     const data = getEntity(db, actor(c).memberId, type, id, { cursor: c.req.query('cursor') || undefined });
-    if (type === 'task' && 'parent_id' in data && typeof data.parent_id === 'string') {
-      const parent = get<{ id: string; title: string }>(db,
-        'SELECT id, title FROM task WHERE member_id = ? AND id = ?', actor(c).memberId, data.parent_id);
-      return c.json({ ...data, parent_task: parent ?? null });
+    if (type === 'task' && typeof data.id === 'string') {
+      // Owner-only facts (#446): when the owner marked it read, and why it is in Inbox "Needs you".
+      const inbox = taskInboxState(db, actor(c).memberId, data.id);
+      if ('parent_id' in data && typeof data.parent_id === 'string') {
+        const parent = get<{ id: string; title: string }>(db,
+          'SELECT id, title FROM task WHERE member_id = ? AND id = ?', actor(c).memberId, data.parent_id);
+        return c.json({ ...data, ...inbox, parent_task: parent ?? null });
+      }
+      return c.json({ ...data, ...inbox });
     }
     if (type === 'project' && 'open_tasks' in data && typeof data.id === 'string') {
       return c.json({ ...data, ...projectPreviewCounts(db, actor(c).memberId, data.id) });
@@ -370,7 +377,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     ),
   );
   api.get('/log', (c) =>
-    c.json(changes(db, actor(c).memberId, { cursor: Number(c.req.query('cursor') ?? 0) || 0, limit: Number(c.req.query('limit') ?? 100) || 100, entity_type: c.req.query('entity_type') || undefined, entity_id: c.req.query('entity_id') || undefined })),
+    c.json(changes(db, actor(c).memberId, { cursor: Number(c.req.query('cursor') ?? 0) || 0, limit: Number(c.req.query('limit') ?? 100) || 100, entity_type: c.req.query('entity_type') || undefined, entity_id: c.req.query('entity_id') || undefined }, { audience: 'owner' })),
   );
   api.get('/log/latest', (c) => {
     const limit = Math.min(Math.max(Math.trunc(Number(c.req.query('limit') ?? 100)) || 100, 1), 200);
@@ -388,6 +395,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     return c.json(rollbackAuditEntry(db, actor(c), id));
   });
   api.get('/changes', (c) => c.json(changeFeed(db, actor(c).memberId)));
+  api.get('/inbox', (c) => c.json(ownerInbox(db, actor(c).memberId)));
   api.post('/changes/reviewed', async (c) => {
     const b = await body<{ up_to?: number }>(c);
     const upTo = Number(b.up_to);
@@ -448,14 +456,15 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.post('/agents/:id/restore', (c) => c.json(setAgentArchived(db, actor(c), c.req.param('id'), false)));
   api.delete('/agents/:id', (c) => c.json(deleteAgent(db, actor(c), c.req.param('id'))));
   api.post('/tasks/:id/claim', async (c) => c.json(claimTask(db, actor(c), { id: c.req.param('id'), role: (await body<{ role?: string }>(c).catch(() => ({}) as { role?: string })).role })));
+  // Marks read only up to the last comment the owner saw (`up_to`, null when none was shown), so a
+  // comment that arrived while the page was open stays unread (#446).
+  api.post('/tasks/:id/read', async (c) => {
+    const b = await body<{ up_to?: unknown }>(c).catch(() => ({}) as { up_to?: unknown });
+    if (!b || typeof b !== 'object' || !('up_to' in b)) throw new DomainError('invalid', 'up_to is required: the id of the last comment shown, or null when the task has no comments');
+    return c.json(markTaskRead(db, actor(c), c.req.param('id'), b.up_to as string | null));
+  });
   api.post('/tasks/:id/comment', async (c) => c.json(commentTask(db, actor(c), { id: c.req.param('id'), body: String((await body<{ body?: string }>(c)).body ?? '') })));
-  const reviewTitle = (memberId: string, type: string, id: string) => {
-    const table = { rules: 'rules', role: 'role', project: 'project', document: 'document', routine: 'routine' } as const;
-    if (!Object.hasOwn(table, type)) return null;
-    const source = table[type as keyof typeof table];
-    const col = source === 'rules' || source === 'document' ? 'title' : 'name';
-    return get<{ title: string }>(db, `SELECT ${col} AS title FROM ${source} WHERE member_id = ? AND id = ?`, memberId, id)?.title ?? null;
-  };
+  const reviewTitle = (memberId: string, type: string, id: string) => reviewTargetTitle(db, memberId, type, id);
   api.get('/reviews/counts', (c) => c.json(reviewCounts(db, actor(c).memberId)));
   api.get('/reviews/:id', (c) => {
     const memberId = actor(c).memberId;
