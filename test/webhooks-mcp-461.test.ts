@@ -100,20 +100,25 @@ describe('webhooks over MCP (#461)', () => {
     receiver?.close();
   });
 
-  it('refuses every webhook tool to an agent that is not the orchestrator, in warning mode', async () => {
+  it('keeps an agent that is not the orchestrator away from webhooks that are not its own, in warning mode', async () => {
+    // #464 changed this test: a named agent may now list its own webhooks (none here), so list_webhooks answers it with an
+    // empty list instead of refusing. Everything that reaches the owner's role webhook is still refused, as before.
     const owned = await owner.json<{ id: string }>('/api/owner/webhooks', { json: { role: 'builder', url: `http://127.0.0.1:${port}/owner`, events: ['task.assigned'] } });
     const count = () => get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM webhook')!.n;
     const deliveries = () => get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM webhook_delivery')!.n;
     const before = [count(), deliveries()];
     for (const o of outsiders()) {
-      await assert.rejects(call(o.client, 'list_webhooks', o.args), refused('forbidden'));
+      const named = 'agent' in o.args;
+      if (named) assert.deepEqual((await call<{ webhooks: Hook[] }>(o.client, 'list_webhooks', o.args)).webhooks, [], 'an agent sees only its own webhooks');
+      else await assert.rejects(call(o.client, 'list_webhooks', o.args), refused('forbidden'));
       await assert.rejects(call(o.client, 'list_webhooks', { id: owned.id, ...o.args }), refused('forbidden'));
       await assert.rejects(call(o.client, 'save_webhook', { role: 'builder', url: `http://127.0.0.1:${port}/x`, events: ['task.assigned'], ...o.args }), refused('forbidden'));
       await assert.rejects(call(o.client, 'save_webhook', { id: owned.id, enabled: false, ...o.args }), refused('forbidden'));
       await assert.rejects(call(o.client, 'test_webhook', { id: owned.id, ...o.args }), refused('forbidden'));
+      await assert.rejects(call(o.client, 'delete_webhook', { id: owned.id, ...o.args }), refused('forbidden'));
     }
-    // Without a claimed role at all, too.
-    await assert.rejects(call(field, 'list_webhooks', {}), refused('forbidden'));
+    // Without a claimed role or an agent on a platform with two agents, too.
+    await assert.rejects(call(hub, 'list_webhooks', {}), refused('forbidden'));
     assert.deepEqual([count(), deliveries()], before, 'a refused call writes nothing');
     const hook = await owner.json<Hook>(`/api/owner/webhooks`);
     assert.ok(JSON.stringify(hook).includes(owned.id));
@@ -208,8 +213,9 @@ describe('webhooks over MCP (#461)', () => {
     const on = await call<Hook>(hub, 'save_webhook', { id: hook!.id, enabled: true, ...boss });
     assert.equal(on.enabled, true);
 
-    // Deleting stays in the owner's web interface: MCP has no delete tool.
-    assert.ok(!(await hub.listTools()).tools.some((t) => /delete/.test(t.name)));
+    // #464 changed this check: deleting over MCP is now the orchestrator's (delete_webhook, covered in
+    // webhooks-agent-464.test.ts); an ordinary agent is still refused.
+    await assert.rejects(call(field, 'delete_webhook', { id: hook!.id, ...worker }), refused('forbidden'));
     assert.equal((await call<{ webhooks: Hook[] }>(hub, 'list_webhooks', boss)).webhooks.length, 1);
     await assert.rejects(call(hub, 'list_webhooks', { id: 'wh_missing', ...boss }), refused('not_found'));
     const actions = all<{ action: string; agent: string | null }>(env.svc.db, "SELECT action, agent FROM event WHERE entity_type = 'webhook' AND agent = 'boss' ORDER BY id").map((e) => e.action);

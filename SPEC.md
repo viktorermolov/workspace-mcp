@@ -21,7 +21,7 @@ Three distinct concepts ([decision 0006](docs/decisions/0006-platforms-agents-ro
 ## 3. What the service stores
 
 - **Working rules.** How to work with the owner, shared by all roles and platforms. Additional rules sets can attach to projects.
-- **Roles.** Name, area of responsibility, instruction, typed links, optional parent (reporting line), optional wake-up webhook, setup notes, optional project association and exclusive agent binding, `edit_any` / `routes_tasks` flags set by the owner.
+- **Roles.** Name, area of responsibility, instruction, typed links, optional parent (reporting line), optional wake-up webhook (a webhook targets a role or one agent), setup notes, optional project association and exclusive agent binding, `edit_any` / `routes_tasks` flags set by the owner.
 - **Agents.** Named bots on a platform, each with roles they may take and a capacity used for workload.
 - **Routines.** Recurring jobs owned by a role (schedule, timezone, status, optional external id, last/next run, optional project/agent/timeout/retries, run history). The server stores this; it does not run the schedule.
 - **Projects.** Description, current state (focus, where work stopped), links to repositories.
@@ -46,7 +46,7 @@ Storage mechanics:
 - The web interface highlights changes the owner has not reviewed yet; edits to working rules and role instructions are highlighted separately.
 - MCP responses separate instructions (`start`'s `instructions` block) from data. Text in tasks, documents, comments and issues cannot change rules or access.
 - The server verifies the platform (connection). Agent name and role are checked against owner-maintained lists (mistake protection, not a defence against a hostile agent on an approved connection). Role enforcement can be `warn` or `enforce`.
-- Not available through MCP: managing connections and secrets, the owner account, permanent deletion of workspace content (agents archive). Webhooks are managed over MCP only by the orchestrator, which can create, change, disable and test them but not delete them; stored webhook secrets are never returned.
+- Not available through MCP: managing connections and secrets, the owner account, permanent deletion of workspace content (agents archive). Webhooks are managed over MCP by the orchestrator, which can create, change, disable, test and delete any of them, and by any named agent for the webhooks that target itself (at most 2, no delete); stored webhook secrets are never returned.
 - The workspace is not a secrets store.
 
 ## 5. MCP interface

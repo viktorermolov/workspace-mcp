@@ -477,12 +477,16 @@ export function deleteAgent(db: DB, actor: Actor, ref: string) {
     const sideEffects = endSoleAgent(db, actor, a.client_id);
     // Routines may optionally reference an agent; clear the binding so delete is not blocked by FK.
     run(db, 'UPDATE routine SET agent_id = NULL WHERE agent_id = ?', a.id);
+    // Webhooks that target this agent go with it (#464), as a role's webhooks go with the role; deliveries cascade.
+    const webhooks = all<{ id: string }>(db, 'SELECT id FROM webhook WHERE agent_id = ?', a.id).map((w) => w.id);
+    run(db, 'DELETE FROM webhook WHERE agent_id = ?', a.id);
     run(db, 'DELETE FROM agent WHERE id = ?', a.id);
     recordEvent(db, actor, 'agent', a.id, 'agent.deleted', `Agent "${a.name}" removed`, {
       slug: a.slug,
       before: { exists: true, name: a.name, platform_id: a.client_id },
       after: { exists: false },
       irreversible: true,
+      ...(webhooks.length ? { deleted_webhooks: webhooks } : {}),
       ...(sideEffects.length ? { platform_side_effects: sideEffects } : {}),
     });
     return { id: a.id, deleted: true };
