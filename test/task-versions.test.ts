@@ -183,7 +183,7 @@ test('migration 26 keeps version rows and review references, restores triggers a
       at,
     );
 
-    assert.equal(runAppMigrations(db), 9); // #464 added migration 34
+    assert.equal(runAppMigrations(db), 10); // #475 added migration 35
     assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 26')!.name, 'task-versions');
     assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 27')!.name, 'task-short-number-reviewer-owner');
     assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 28')!.name, 'routine-run-fields');
@@ -193,6 +193,7 @@ test('migration 26 keeps version rows and review references, restores triggers a
     assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 32')!.name, 'task-owner-read');
     assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 33')!.name, 'task-owner-read-comment');
     assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 34')!.name, 'webhook-agent-target');
+    assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 35')!.name, 'project-stage');
 
     const after = all<{ id: number; entity_type: string; entity_id: string; number: number; body: string }>(
       db,
