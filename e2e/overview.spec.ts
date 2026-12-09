@@ -120,12 +120,13 @@ test.describe('Overview progress and tile hrefs', () => {
     await expect(metrics.getByRole('link', { name: /^Open tasks/ })).toHaveAttribute('href', '/tasks');
     await expect(metrics.getByRole('link', { name: /^Routines/ })).toHaveAttribute('href', '/routines');
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
-    await expect(agentGlyph).toHaveCSS('background-color', 'rgb(233, 239, 255)');
-    await expect(routineTile).toHaveCSS('color', 'rgb(22, 100, 59)');
+    // The Team tile uses the accent tokens and the routines tile the success tokens (redesign spec 4.4, #447).
+    await expect(agentGlyph).toHaveCSS('background-color', 'rgb(230, 237, 252)');
+    await expect(routineTile).toHaveCSS('color', 'rgb(23, 115, 74)');
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
-    await expect(agentGlyph).toHaveCSS('background-color', 'rgb(37, 54, 87)');
-    await expect(routineTile).toHaveCSS('color', 'rgb(121, 215, 169)');
+    await expect(agentGlyph).toHaveCSS('background-color', 'rgb(27, 44, 85)');
+    await expect(routineTile).toHaveCSS('color', 'rgb(95, 211, 154)');
     if (!phone) await expect(bar).toBeInViewport();
     await expect(page.getByRole('link', { name: /^Errors/ })).toHaveCount(0);
 
@@ -188,7 +189,9 @@ test.describe('Overview progress and tile hrefs', () => {
         const heading = header.getByRole('heading', { name: title, exact: true, level: 1 });
         await expect(heading).toBeVisible();
         await expect(page.locator('main h1')).toHaveCount(1);
-        await expect(heading).toHaveCSS('font-size', phone ? '24px' : '28px');
+        // Page title of the type scale (redesign spec 4.2, #447): 22/28 on a phone, 28/34 on a computer.
+        await expect(heading).toHaveCSS('font-size', phone ? '22px' : '28px');
+        await expect(heading).toHaveCSS('line-height', phone ? '28px' : '34px');
         const icon = header.locator('.page-icon');
         const tile = (await icon.boundingBox())!;
         expect(tile.width).toBe(phone ? 40 : 44);

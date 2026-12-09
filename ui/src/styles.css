@@ -1,103 +1,150 @@
-/* Workspace interface. System fonts only; no external assets. Dark by default; other themes are available under More. */
+/*
+ * Workspace interface. System fonts only; no external assets.
+ * Visual tokens (redesign spec 4.2-4.4, #447): colour, type, spacing, shape and size. The theme follows the
+ * system unless Settings > Appearance sets one (`data-theme`). The two dark blocks below must stay identical;
+ * `scripts/token-contrast.ts` checks that and the contrast of every text/background pair.
+ */
 
 :root {
   color-scheme: light dark;
-  --bg: #f6f7f5;
+  /* Colour (4.4) */
+  --bg: #f5f7fb;
   --surface: #ffffff;
-  --surface-2: #eef1ec;
-  --sidebar: var(--surface);
-  --text: #1b1f1c;
-  --muted: #5d665f;
+  --surface-2: #eef2f8;
+  --sidebar: #ffffff;
+  --border: #d8dee8;
+  --control-border: #7d8799;
+  --text: #141a26;
+  --muted: #556070;
+  --neutral: #5b6475;
   --graph-dim-count: var(--text);
-  --border: #d9ded7;
-  --accent: #5b3fd6;
-  --accent-ink: var(--accent);
+  --accent: #2556d9;
+  --accent-ink: #2556d9;
   --accent-text: #ffffff;
-  --accent-soft: #eee9fb;
+  --accent-soft: #e6edfc;
   --tab-active-text: var(--accent-text);
   --nav-active-bg: var(--accent);
   --nav-active-text: var(--accent-text);
   --segment-active-bg: var(--accent);
   --segment-active-text: var(--accent-text);
-  --count-bg: var(--danger);
-  --danger: #b3261e;
+  --count-bg: #c4321f;
+  --count-text: #ffffff;
+  --danger: #b42318;
   --danger-soft: #f9dedc;
-  --warn: #8a5a00;
+  --warn: #8a5300;
   --warn-soft: #fbecc9;
-  --success: #1f7a4d;
-  --success-ink: #16643b;
+  --success: #17734a;
+  --success-ink: var(--success);
   --success-soft: #dcefe3;
-  --add: #e3f4e8;
-  --del: #fbe4e2;
+  --review: #6b3fd0;
+  --review-soft: #eee9fb;
+  --add: var(--success-soft);
+  --del: var(--danger-soft);
   --focus: var(--accent);
-  --radius: 10px;
   --shadow: 0 1px 2px rgb(0 0 0 / 6%);
+  --shadow-sheet: 0 -4px 16px rgb(0 0 0 / 18%);
+  --shadow-fab: 0 2px 9px rgb(0 0 0 / 24%);
+  /* One colour per task status and project stage, on every screen (4.4: dot + word, never colour alone). */
+  --state-open: var(--neutral);
+  --state-in_progress: var(--accent-ink);
+  --state-in_review: var(--review);
+  --state-blocked: var(--danger);
+  --state-done: var(--success);
+  --state-cancelled: var(--neutral);
+  /* Type (4.2): weight size/line-height family. */
   --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  --type-title: 650 28px/34px var(--font);
+  --type-section: 600 18px/24px var(--font);
+  --type-body: 400 16px/24px var(--font);
+  --type-small: 400 14px/20px var(--font);
+  --type-caption: 500 12px/16px var(--font);
+  --type-number: 650 28px/32px var(--font);
+  /* Spacing, shape, size (4.3) */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+  --sp-7: 48px;
+  --page-pad: 32px;
+  --section-gap: 24px;
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-pill: 999px;
+  --tap: 44px;
+  --row-min: 56px;
+  --control-h: 40px;
+  --content-max: 1120px;
+  --content-narrow: 840px;
+  --sidebar-w: 232px;
+  --topbar-h: 56px;
+  --phone-header-h: 52px;
+  --tabbar-h: 64px;
+}
+@media (max-width: 899px) {
+  :root {
+    --type-title: 650 22px/28px var(--font);
+    --page-pad: 16px;
+    --section-gap: 16px;
+  }
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --bg: #080e1b;
-    --surface: #161f2c;
-    --surface-2: #202c40;
-    --text: #f1f4fb;
-    --muted: #b5c0d4;
+    --bg: #0a1020;
+    --surface: #131c2e;
+    --surface-2: #1c2840;
+    --sidebar: #0d1526;
+    --border: #2c3a54;
+    --control-border: #66779a;
+    --text: #eef2fa;
+    --muted: #a9b4c8;
+    --neutral: #9aa5b8;
     --graph-dim-count: initial;
-    --border: #334259;
-    --accent: #5c3fdf;
+    --accent: #3b6cf0;
+    --accent-ink: #7aa2ff;
     --accent-text: #ffffff;
-    --accent-soft: #2e2458;
-    --accent-ink: #b09bf4;
-    --sidebar: #101625;
-    --tab-active-text: var(--accent-text);
-    --nav-active-bg: var(--accent);
-    --nav-active-text: var(--accent-text);
-    --segment-active-bg: var(--accent);
-    --segment-active-text: var(--accent-text);
+    --accent-soft: #1b2c55;
     --count-bg: #a53743;
-    --danger: #ff8a80;
+    --danger: #ff8a7a;
     --danger-soft: #3a1e1c;
-    --warn: #f0c060;
+    --warn: #f2b84b;
     --warn-soft: #3a2f16;
-    --success: #79d7a9;
-    --success-ink: var(--success);
-    --success-soft: #183324;
-    --add: #183324;
-    --del: #3a1f1d;
-    --focus: #b09bf4;
+    --success: #5fd39a;
+    --success-soft: #16332a;
+    --review: #b9a3ff;
+    --review-soft: #2e2458;
+    --focus: var(--accent-ink);
     --shadow: none;
   }
 }
 :root[data-theme='dark'] {
-  --bg: #080e1b;
-  --surface: #161f2c;
-  --surface-2: #202c40;
-  --text: #f1f4fb;
-  --muted: #b5c0d4;
+  --bg: #0a1020;
+  --surface: #131c2e;
+  --surface-2: #1c2840;
+  --sidebar: #0d1526;
+  --border: #2c3a54;
+  --control-border: #66779a;
+  --text: #eef2fa;
+  --muted: #a9b4c8;
+  --neutral: #9aa5b8;
   --graph-dim-count: initial;
-  --border: #334259;
-  --accent: #5c3fdf;
+  --accent: #3b6cf0;
+  --accent-ink: #7aa2ff;
   --accent-text: #ffffff;
-  --accent-soft: #2e2458;
-  --accent-ink: #b09bf4;
-  --sidebar: #101625;
-  --tab-active-text: var(--accent-text);
-  --nav-active-bg: var(--accent);
-  --nav-active-text: var(--accent-text);
-  --segment-active-bg: var(--accent);
-  --segment-active-text: var(--accent-text);
+  --accent-soft: #1b2c55;
   --count-bg: #a53743;
-  --danger: #ff8a80;
+  --danger: #ff8a7a;
   --danger-soft: #3a1e1c;
-  --warn: #f0c060;
+  --warn: #f2b84b;
   --warn-soft: #3a2f16;
-  --success: #79d7a9;
-  --success-ink: var(--success);
-  --success-soft: #183324;
-  --add: #183324;
-  --del: #3a1f1d;
-  --focus: #b09bf4;
+  --success: #5fd39a;
+  --success-soft: #16332a;
+  --review: #b9a3ff;
+  --review-soft: #2e2458;
+  --focus: var(--accent-ink);
   --shadow: none;
 }
 :root[data-theme='light'] {
@@ -129,7 +176,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 16px/1.5 var(--font);
+  font: var(--type-body);
 }
 a {
   color: var(--accent-ink);
@@ -143,12 +190,11 @@ a:hover {
   outline-offset: 2px;
 }
 h1 {
-  font-size: 1.5rem;
-  line-height: 1.25;
+  font: var(--type-title);
   margin: 0;
 }
 h2 {
-  font-size: 1.1rem;
+  font: var(--type-section);
   margin: 1.75rem 0 0.6rem;
 }
 p {
@@ -173,7 +219,8 @@ code.big {
   color: var(--muted);
 }
 .small {
-  font-size: 0.875rem;
+  font-size: 14px;
+  line-height: 20px;
 }
 .skip {
   position: absolute;
@@ -239,12 +286,10 @@ code.big {
 }
 .count {
   background: var(--count-bg);
-  color: #fff;
-  border-radius: 999px;
-  font-size: 0.68rem;
-  font-weight: 600;
+  color: var(--count-text);
+  border-radius: var(--radius-pill);
+  font: var(--type-caption);
   padding: 0 6px;
-  line-height: 1.5;
 }
 .boot {
   text-align: center;
@@ -300,7 +345,7 @@ code.big {
     gap: 10px;
     padding: 6px 10px;
     min-height: 40px;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     color: var(--text);
     text-decoration: none;
   }
@@ -390,8 +435,8 @@ code.big {
     margin-right: auto;
     padding: 0 12px;
     background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: 8px;
+    border: 1px solid var(--control-border);
+    border-radius: var(--radius-sm);
     color: var(--text);
     text-decoration: none;
   }
@@ -420,7 +465,7 @@ code.big {
     position: relative;
     min-width: 44px;
     min-height: 44px;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     color: var(--text);
     text-decoration: none;
   }
@@ -452,12 +497,11 @@ code.big {
 .page-head-featured { gap: 12px; margin-bottom: 16px; }
 .page-title-group { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; }
 .page-title-group > div { min-width: 0; }
-.page-head-featured h1 { font-size: 24px; line-height: 1.15; margin: 0; }
+.page-head-featured h1 { font: var(--type-title); margin: 0; }
 .page-subtitle { color: var(--muted); margin: 3px 0 0; line-height: 1.25; font-size: .875rem; overflow-wrap: anywhere; }
 .page-icon { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 10px; background: var(--accent-soft); color: var(--accent-ink, var(--accent)); }
 .page-head-featured .page-actions { margin-left: auto; }
 @media (min-width: 900px) {
-  .page-head-featured h1 { font-size: 28px; }
   .page-icon { width: 44px; height: 44px; }
 }
 @media (max-width: 540px) {
@@ -661,7 +705,7 @@ a.back.page-back {
 .chip {
   display: inline-block;
   padding: 2px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--text);
   font-size: 0.875rem;
@@ -723,7 +767,7 @@ a.back.page-back {
   gap: 6px;
   min-height: 44px;
   padding: 8px 14px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
@@ -770,7 +814,7 @@ a.back.page-back {
 
 .alert {
   padding: 10px 14px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   margin: 10px 0;
   border: 1px solid transparent;
 }
@@ -793,13 +837,11 @@ a.back.page-back {
 
 .badge {
   display: inline-block;
-  border-radius: 999px;
-  padding: 0 8px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 1.6;
+  border-radius: var(--radius-pill);
+  padding: 2px 8px;
+  font: var(--type-caption);
   background: var(--surface-2);
-  color: var(--muted);
+  color: var(--neutral);
   white-space: nowrap;
 }
 .badge-accent {
@@ -817,6 +859,16 @@ a.back.page-back {
 .badge-ok {
   background: var(--success-soft);
   color: var(--success-ink);
+}
+.badge-review {
+  background: var(--review-soft);
+  color: var(--review);
+}
+/* An outline pill (a paused project stage): the word on the page background, ringed in its colour. */
+.badge.pill-outline {
+  background: transparent;
+  border: 1px solid currentColor;
+  padding: 1px 7px;
 }
 
 /* A status is readable without color or the decorative icon. */
@@ -850,8 +902,8 @@ textarea {
   font-size: 16px; /* keeps iOS from zooming */
   color: var(--text);
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
   padding: 9px 11px;
   width: 100%;
   min-width: 0;
@@ -922,8 +974,8 @@ fieldset .row select {
 
 .segmented {
   display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
   overflow: hidden;
 }
 .segmented button {
@@ -1257,40 +1309,9 @@ table.diag td {
 table.diag tr.bad td {
   background: var(--danger-soft);
 }
-.nav-list strong {
-  font-weight: 600;
-}
-/* More and the Settings index: icon, label with a one-line description, chevron (spec 2.3, 3.15). */
-.list.destination-list > li > a {
-  flex-direction: row;
-  align-items: center;
-  gap: 12px;
-  min-height: 56px;
-}
-.destination-icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: var(--surface-2);
-  color: var(--text);
-}
-.destination-icon svg {
-  width: 20px;
-  height: 20px;
-}
-.destination-copy {
-  display: grid;
-  gap: 2px;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.destination-chevron {
-  flex: none;
-  color: var(--muted);
-  font-size: 1.3rem;
+/* More and the Settings index: ListRow rows with an icon and a one-line description (spec 2.3, 3.15). */
+.ui-list.destination-list {
+  margin: 8px 0;
 }
 fieldset.choices {
   gap: 4px;
@@ -1400,7 +1421,7 @@ fieldset.choices {
   flex: none;
   font: 600 12px/1 var(--font);
   padding: 4px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface-2);
   color: var(--muted);
   white-space: nowrap;
@@ -1442,6 +1463,7 @@ fieldset.choices {
 }
 .standalone-card h1 {
   font-size: 1.35rem;
+  line-height: 1.25;
 }
 .brand img {
   display: block;
@@ -1632,20 +1654,20 @@ fieldset.choices {
 }
 .md-commentable [data-lines]:hover,
 .md-commentable [data-lines].is-selected {
-  outline: 2px solid var(--accent, #3b6);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 .md-commentable [data-lines].has-comments {
-  background: color-mix(in srgb, var(--accent, #3b6) 8%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 .md-commentable .comment-count {
   float: right;
   margin: 0 0 0 0.4em;
   min-width: 1.2em;
   padding: 0 0.35em;
-  border-radius: 999px;
-  background: var(--accent, #3b6);
-  color: #fff;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-text);
   font-size: 0.75em;
   line-height: 1.4;
   text-align: center;
@@ -1658,8 +1680,8 @@ fieldset.choices {
   gap: 0.9rem;
 }
 .review-card {
-  border: 1px solid var(--border, #ddd);
-  border-radius: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   padding: 0.8rem 0.9rem;
   display: grid;
   gap: 0.45rem;
@@ -1673,8 +1695,8 @@ fieldset.choices {
 .review-quote {
   margin: 0;
   padding: 0.4rem 0.7rem;
-  border-left: 3px solid var(--accent, #3b6);
-  background: var(--bg-subtle, #f6f6f6);
+  border-left: 3px solid var(--accent);
+  background: var(--surface-2);
   white-space: pre-wrap;
 }
 .review-body, .review-reply p {
@@ -1683,7 +1705,7 @@ fieldset.choices {
 }
 .review-reply {
   padding-left: 0.7rem;
-  border-left: 2px solid var(--border, #ddd);
+  border-left: 2px solid var(--border);
 }
 .review-reply-form, .review-new {
   display: grid;
@@ -1699,7 +1721,7 @@ fieldset.choices {
 button.linkish {
   border: 0;
   background: none;
-  color: var(--link, #06c);
+  color: var(--accent-ink);
   padding: 0;
   font: inherit;
   text-decoration: underline;

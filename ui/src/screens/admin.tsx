@@ -6,6 +6,7 @@ import { api, del, enc, post, request } from '../api.ts';
 import { formatLogTime, groupLogByDay } from '../log-days.ts';
 import { registerPasskey, signOut } from '../passkey.ts';
 import { NavigationIcon } from '../navigation-icons.tsx';
+import { ListRow } from '../components.tsx';
 import { navigate } from '../router.ts';
 import { MORE_ROWS, SETTINGS_PAGES, type WorkspaceDestination } from '../workspace-nav.ts';
 import { afterDelay } from '../timers.ts';
@@ -1961,11 +1962,12 @@ export function PasskeysScreen() {
 
 // ---------------------------------------------------------------- more
 
+/** The saved Appearance choice; without one the theme follows the system (redesign spec 4.4). */
 export function getTheme(): string {
   try {
-    return localStorage.getItem('theme') ?? 'dark';
+    return localStorage.getItem('theme') ?? 'auto';
   } catch {
-    return 'dark';
+    return 'auto';
   }
 }
 export function applyTheme(t: string): void {
@@ -1981,18 +1983,9 @@ export function applyTheme(t: string): void {
 /** A plain list of destinations, each row with its icon, label and one-line description (spec 2.3, 3.15). */
 function DestinationList({ items, label }: { items: WorkspaceDestination[]; label: string }) {
   return (
-    <ul class="list nav-list destination-list" aria-label={label}>
+    <ul class="ui-list destination-list" aria-label={label}>
       {items.map((item) => (
-        <li key={item.href}>
-          <a href={item.href}>
-            <span class="destination-icon"><NavigationIcon d={item.icon} /></span>
-            <span class="destination-copy">
-              <strong>{item.label}</strong>
-              <span class="muted small">{item.description}</span>
-            </span>
-            <span class="destination-chevron" aria-hidden="true">›</span>
-          </a>
-        </li>
+        <ListRow key={item.href} href={item.href} icon={<NavigationIcon d={item.icon} />} title={item.label} meta={item.description} />
       ))}
     </ul>
   );

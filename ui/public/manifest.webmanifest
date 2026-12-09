@@ -3,7 +3,7 @@
   "short_name": "Workspace",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#12111b",
-  "theme_color": "#12111b",
+  "background_color": "#0a1020",
+  "theme_color": "#0a1020",
   "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
 }

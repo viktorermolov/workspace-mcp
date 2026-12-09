@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { enc, post } from '../api.ts';
-import { Alert, Badge, Button, Card, Empty, Field, label, TaskStatusPill, useAction } from '../ui.tsx';
+import { Alert, Badge, Button, Card, Empty, Field, TaskStatusPill, useAction } from '../ui.tsx';
+import { taskStatusWord } from '../pills.ts';
 import { TaskPriority } from '../task-priority.tsx';
 import './task-views.css';
 
@@ -72,7 +73,7 @@ function BoardCard({ task, statuses, agentName, onSaved }: { task: BoardTask; st
         {open && <>
           <Field label="Move to">
             <select ref={selector} value={status} disabled={action.busy} onChange={(e) => { setStatus(e.currentTarget.value); action.setError(null); }}>
-              {statuses.map((s) => <option key={s} value={s}>{label(s)}</option>)}
+              {statuses.map((s) => <option key={s} value={s}>{taskStatusWord(s)}</option>)}
             </select>
           </Field>
           {needsReason && <Field label="Why it is blocked">
@@ -114,7 +115,7 @@ export function KanbanView({ tasks, statuses, agentNames, onSaved }: { tasks: Bo
           return (
             <Button key={status} kind={lane === status ? 'primary' : 'default'} aria-pressed={lane === status}
               aria-controls={`task-lane-${status}`} onClick={() => openLane(status)}>
-              <span>{label(status)}</span>
+              <span>{taskStatusWord(status)}</span>
               <span class="task-board-switch-count">{count}</span>
             </Button>
           );
@@ -124,7 +125,7 @@ export function KanbanView({ tasks, statuses, agentNames, onSaved }: { tasks: Bo
         {statuses.map((status) => {
           const group = byStatus.get(status) ?? [];
           return (
-            <section key={status} id={`task-lane-${status}`} class={`task-board-lane${lane === status ? ' is-active' : ''}`} data-status={status} aria-label={label(status)}>
+            <section key={status} id={`task-lane-${status}`} class={`task-board-lane${lane === status ? ' is-active' : ''}`} data-status={status} aria-label={taskStatusWord(status)}>
               <h2><TaskStatusPill status={status} /> <span class="task-board-lane-count">{group.length}</span></h2>
               {group.length === 0
                 ? <p class="muted small task-board-empty">No tasks</p>

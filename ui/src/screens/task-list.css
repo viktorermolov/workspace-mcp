@@ -9,10 +9,13 @@
 .task-list-entry .task-title { min-width: 0; overflow-wrap: anywhere; }
 .task-list-line { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
 .task-list-line .task-state { display: inline-flex; align-items: center; gap: .3rem; }
-.task-state i { width: .45rem; height: .45rem; border-radius: 50%; background: var(--muted); flex: none; }
-.task-state.state-in_progress i, .task-state.state-done i { background: var(--success); }
-.task-state.state-blocked i { background: var(--warn); }
-.task-state.state-in_review i { background: var(--accent-ink, var(--accent)); }
+.task-state i { width: .45rem; height: .45rem; border-radius: 50%; background: var(--state-open); flex: none; }
+/* One colour per status on every screen (redesign spec 4.4, #447). */
+.task-state.state-in_progress i { background: var(--state-in_progress); }
+.task-state.state-blocked i { background: var(--state-blocked); }
+.task-state.state-in_review i { background: var(--state-in_review); }
+.task-state.state-done i { background: var(--state-done); }
+.task-state.state-cancelled i { background: var(--state-cancelled); }
 .task-list-fab.btn { display: none; }
 /* Status is first in .filters; keep "Open and in progress (N)" readable (#366). */
 .filters > select:first-of-type { flex: 1 1 14rem; min-width: min(100%, 14rem); }
@@ -32,7 +35,7 @@
     padding: 0;
     z-index: 4;
     font-size: 1.6rem;
-    box-shadow: 0 2px 9px rgb(0 0 0 / 24%);
+    box-shadow: var(--shadow-fab);
   }
   .tasks.task-list-with-fab { padding-bottom: 64px; }
 }

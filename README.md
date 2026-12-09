@@ -53,7 +53,7 @@ You confirm which roles a platform may act as, add its agents, and give each age
 
 ## Web interface
 
-Phone first, light and dark themes, served by the same container with no CDN. On a phone the tab bar holds **Home**, **Inbox**, **Projects**, **Team** and **More**; on a computer the sidebar lists every destination:
+Phone first, with light and dark themes that follow the system unless Settings › Appearance sets one, served by the same container with no CDN. On a phone the tab bar holds **Home**, **Inbox**, **Projects**, **Team** and **More**; on a computer the sidebar lists every destination:
 
 - **Home**: what needs you, open work and shortcuts.
 - **Inbox**: reviews and what agents changed since your last visit, with one-tap rollback.

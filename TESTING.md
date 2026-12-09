@@ -30,6 +30,7 @@ npm run build:ui
 | `node scripts/test-coverage.ts --check-base <sha>` | On a PR, refuse a lower coverage floor than the base commit |
 | `bash .github/process-paths-allowlist.test.sh` | Self-test for the process-paths allowlist |
 | `node scripts/tests-changed.ts dry-run files.json [base.lcov head.lcov]` | Dry-run of the informational tests-changed label logic |
+| `node scripts/token-contrast.ts` | Prints the WCAG contrast of every dashboard colour token pair in the light and dark themes and fails below 4.5:1 for text or 3:1 for control borders and marks; `test/visual-tokens-447.test.ts` runs the same check |
 
 Recommended before opening a pull request:
 

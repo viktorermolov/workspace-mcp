@@ -3,6 +3,7 @@ import type { ButtonHTMLAttributes, ComponentChildren } from 'preact';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { ApiError, post } from './api.ts';
 import { cameFrom } from './router.ts';
+import { stagePill, TASK_STATUS, taskStatusPill, type PillIcon, type PillTone } from './pills.ts';
 import { backLabelFor } from './workspace-nav.ts';
 
 /** Loads data on mount and whenever `deps` change; `reload` runs it again. */
@@ -218,26 +219,28 @@ export function Card({ children, class: cls = '' }: { children: ComponentChildre
   return <div class={`card ${cls}`}>{children}</div>;
 }
 
-export function Badge({ children, tone = 'neutral' }: { children: ComponentChildren; tone?: 'neutral' | 'accent' | 'warn' | 'danger' | 'ok' }) {
+export function Badge({ children, tone = 'neutral' }: { children: ComponentChildren; tone?: PillTone }) {
   return <span class={`badge badge-${tone}`}>{children}</span>;
 }
 
-const STATUS_ICON = {
+const STATUS_ICON: Record<PillIcon, string> = {
   dot: 'M8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z',
   play: 'M5 3l8 5-8 5Z',
   pause: 'M6 3v10M10 3v10',
   alert: 'M8 3v6m0 3v1',
   check: 'm3 8 3 3 7-7',
   archived: 'M3 5h10M4 5v8h8V5M6 8h4',
-} as const;
+};
 
-export function StatusPill({ children, tone = 'neutral', icon = 'dot' }: {
+/** A state as an icon plus its word, in its tone's colours (redesign spec 4.4). */
+export function StatusPill({ children, tone = 'neutral', icon = 'dot', outline = false }: {
   children: ComponentChildren;
-  tone?: Parameters<typeof Badge>[0]['tone'];
-  icon?: keyof typeof STATUS_ICON;
+  tone?: PillTone;
+  icon?: PillIcon;
+  outline?: boolean;
 }) {
   return (
-    <span class={`badge status-pill badge-${tone}`}>
+    <span class={`badge status-pill badge-${tone}${outline ? ' pill-outline' : ''}`}>
       <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
         <path d={STATUS_ICON[icon]} />
       </svg>
@@ -246,10 +249,16 @@ export function StatusPill({ children, tone = 'neutral', icon = 'dot' }: {
   );
 }
 
+/** A task's status: Open, In progress, In review, Blocked, Done or Cancelled. */
 export function TaskStatusPill({ status }: { status: string }) {
-  const icon = status === 'blocked' ? 'alert' : status === 'done' ? 'check'
-    : status === 'cancelled' ? 'archived' : status === 'in_progress' ? 'play' : 'dot';
-  return <StatusPill tone={STATUS_TONE[status]} icon={icon}>{label(status)}</StatusPill>;
+  const pill = taskStatusPill(status);
+  return <StatusPill tone={pill.tone} icon={pill.icon}>{pill.word}</StatusPill>;
+}
+
+/** A project's stage: Idea, In development, On staging, Released, or Paused as an outline pill. */
+export function StagePill({ stage }: { stage: string }) {
+  const pill = stagePill(stage);
+  return <StatusPill tone={pill.tone} icon={pill.icon} outline={pill.outline}>{pill.word}</StatusPill>;
 }
 
 export interface DiffLine {
@@ -281,14 +290,9 @@ export function Prose({ text }: { text: string }) {
   return <pre class="prose">{text}</pre>;
 }
 
-export const STATUS_TONE: Record<string, 'neutral' | 'accent' | 'warn' | 'danger' | 'ok'> = {
-  open: 'neutral',
-  in_progress: 'accent',
-  blocked: 'danger',
-  in_review: 'warn',
-  done: 'ok',
-  cancelled: 'neutral',
-};
+export const STATUS_TONE: Record<string, PillTone> = Object.fromEntries(
+  Object.entries(TASK_STATUS).map(([status, pill]) => [status, pill.tone]),
+);
 
 export const label = (s: string) => s.replace(/_/g, ' ');
 
