@@ -40,7 +40,7 @@ test('Documents hub lists, filters, states and screenshots (#357)', async ({ con
 
     const docRow = list.getByRole('link', { name: /Launch guide/ });
     await expect(docRow.locator('.routine-row-icon')).toHaveCSS('width', '36px');
-    await expect(docRow.locator('.overview-chevron')).toHaveText('›');
+    await expect(docRow.locator('.docs-hub-chevron')).toHaveText('›');
     expect((await docRow.boundingBox())?.height).toBeGreaterThanOrEqual(44);
 
     await filters.getByRole('link', { name: 'Documents', exact: true }).click();

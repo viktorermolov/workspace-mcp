@@ -45,7 +45,9 @@
 .docs-hub-skeleton {
   height: 56px;
   border-radius: 10px;
+  background: var(--surface-2);
 }
+.docs-hub-chevron { color: var(--muted); font-size: 1.25rem; line-height: 1; }
 .docs-hub-list {
   margin-top: 0;
 }

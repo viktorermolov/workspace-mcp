@@ -1,0 +1,276 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { run, tx } from '../src/db/db.ts';
+import { recordEvent } from '../src/domain/core.ts';
+import { call, connectAgent, registerOwner, startService, type Browser, type TestEnv } from '../test/helpers/harness.ts';
+
+type Client = Awaited<ReturnType<typeof connectAgent>>['client'];
+const WHO = { claimed_role: 'writer', agent: 'ada' };
+const PLATFORM = 'Example platform';
+
+/** Ada, Bea and Cleo on one platform, all taking the Writer role. */
+async function connect(env: TestEnv, owner: Browser) {
+  await owner.json('/api/owner/roles', { json: { name: 'Writer', slug: 'writer', instruction: 'Write launch copy.' } });
+  const { client } = await connectAgent(env, owner, PLATFORM);
+  const { connections } = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
+  const platform = connections.find((c) => c.name === PLATFORM)!.client_id;
+  await owner.json(`/api/owner/connections/${encodeURIComponent(platform)}/roles`, { json: { roles: ['writer'], confirm: true } });
+  for (const name of ['Ada', 'Bea', 'Cleo']) await owner.json('/api/owner/agents', { json: { name, platform, roles: ['writer'] } });
+  return client;
+}
+
+const pause = () => new Promise((done) => setTimeout(done, 15));
+
+/**
+ * A synthetic workspace with data for every Home section (redesign spec 3.1): four Needs you items (two tasks
+ * for the owner, a reply on a task, an answered review thread), tasks in every open status, two projects with
+ * stages, agents working, recently active and long idle, and routines failing and scheduled.
+ */
+async function seed(env: TestEnv, owner: Browser, client: Client) {
+  await owner.json('/api/owner/projects', { json: { name: 'Atlas launch', slug: 'atlas', stage: 'on_staging', live_version: '1.2.0', next_version: '1.3.0' } });
+  await owner.json('/api/owner/projects', { json: { name: 'Beacon', slug: 'beacon', stage: 'idea' } });
+  await call(client, 'save_task', { title: 'Choose the launch date', role: 'writer', project: 'atlas', for_owner: true, ...WHO });
+  await pause();
+  await call(client, 'save_task', { title: 'Pick the venue', role: 'writer', project: 'atlas', for_owner: true, ...WHO });
+  await pause();
+  const replied = await call<{ id: string }>(client, 'save_task', { title: 'Draft the announcement', role: 'writer', project: 'atlas', ...WHO });
+  await owner.json(`/api/owner/tasks/${replied.id}/comment`, { json: { body: 'Keep it short.' } });
+  await call(client, 'comment_task', { id: replied.id, body: 'Shortened to 120 words.', ...WHO });
+  await pause();
+  const role = await owner.json<{ id: string }>('/api/owner/entity/role/writer');
+  const thread = await owner.json<{ id: string }>('/api/owner/reviews', { json: { target_type: 'role', target_id: role.id, field: 'instruction', body: 'Name the reviewer.' } });
+  await call(client, 'reply_review_comment', { id: thread.id, body: 'Added a reviewer line.', status: 'answered', ...WHO });
+  await call(client, 'save_task', { title: 'Publish the page', role: 'writer', project: 'atlas', status: 'blocked', blocking_reason: 'Needs the domain key', ...WHO });
+  await owner.json('/api/owner/tasks', { json: { title: 'Review the copy', role: 'writer', project: 'atlas', status: 'in_review' } });
+  await owner.json('/api/owner/tasks', { json: { title: 'Ship the teaser', role: 'writer', project: 'atlas', status: 'done' } });
+  const press = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Write the press release', role: 'writer', project: 'atlas', for_agent: '*' } });
+  await call(client, 'claim_task', { id: press.id, ...WHO });
+
+  // Cleo was active an hour ago; Bea last did something two days ago, outside the 24 hours of "Agents now".
+  const { member_id: memberId } = await owner.json<{ member_id: string }>('/api/owner/me');
+  const atlas = await owner.json<{ id: string }>('/api/owner/entity/project/atlas');
+  tx(env.svc.db, () => recordEvent(env.svc.db, { kind: 'agent', memberId, agent: 'cleo', role: 'writer' }, 'project', atlas.id, 'fixture.activity', 'Read the launch plan'));
+  run(env.svc.db, `INSERT INTO event (member_id, at, actor_kind, entity_type, entity_id, action, summary, agent)
+    VALUES (?, ?, 'agent', 'project', ?, 'fixture.activity', 'Read the old plan', 'bea')`, memberId, new Date(Date.now() - 2 * 86_400_000).toISOString(), atlas.id);
+
+  const routine = (name: string, extra: Record<string, unknown>) =>
+    owner.json<{ id: string }>('/api/owner/routines', { json: { name, role: 'writer', schedule: 'Daily', timezone: 'UTC', status: 'enabled', ...extra } });
+  const failing = await routine('Nightly export', { next_run_at: '2099-01-01T02:00:00.000Z', last_run_at: '2026-12-01T02:00:00.000Z', last_run_status: 'failed', last_run_result: 'Disk full' });
+  await routine('Weekly digest', { next_run_at: '2099-02-01T02:00:00.000Z' });
+  await routine('Monthly report', { next_run_at: '2099-03-01T02:00:00.000Z' });
+  await routine('Quarterly review', { next_run_at: '2099-04-01T02:00:00.000Z' });
+  await routine('Yearly audit', { next_run_at: '2099-05-01T02:00:00.000Z' });
+  return { failing: failing.id };
+}
+
+const noSideScroll = async (page: Page) =>
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+const box = async (l: Locator) => (await l.boundingBox())!;
+
+/** Viewport captures at the current size in both themes; CI sets SCREENSHOT_DIR outside the repository. */
+async function capture(page: Page, name: string, scrollTo?: Locator) {
+  const shots = process.env.SCREENSHOT_DIR;
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  if (scrollTo) await scrollTo.scrollIntoViewIfNeeded();
+  for (const theme of ['light', 'dark'] as const) {
+    await page.evaluate((mode) => document.documentElement.setAttribute('data-theme', mode), theme);
+    await page.screenshot({ path: join(shots, `448-${name}-${page.viewportSize()!.width}-${theme}.png`), fullPage: false });
+  }
+  await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
+}
+
+test('Home: Waiting for you, tiles, Projects, Agents now and Routines in the order and layout of spec 3.1 (#448)', async ({ page, context }, info) => {
+  const phone = info.project.name === 'phone';
+  await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
+  const env = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
+  try {
+    const owner = (await registerOwner(env)).browser;
+    const client = await connect(env, owner);
+    try {
+      const ids = await seed(env, owner, client);
+      await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: env.base })));
+      const requests: string[] = [];
+      page.on('request', (r) => {
+        const path = new URL(r.url()).pathname;
+        if (path.startsWith('/api/owner/')) requests.push(path);
+      });
+      await page.goto(env.base);
+      const home = page.locator('main .home');
+      const waiting = page.getByRole('region', { name: 'Waiting for you' });
+      const tiles = page.getByRole('navigation', { name: 'At a glance' });
+      const projects = page.getByRole('region', { name: 'Projects', exact: true });
+      const agents = page.getByRole('region', { name: 'Agents now' });
+      const routines = page.getByRole('region', { name: 'Routines', exact: true });
+
+      await test.step('the header shows today\'s date', async () => {
+        await expect(page.getByRole('heading', { name: 'Home', exact: true, level: 1 })).toBeVisible();
+        const today = await page.evaluate(() => new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }));
+        await expect(page.locator('main .page-subtitle')).toHaveText(today);
+      });
+
+      await test.step('sections in priority order; sections without data yet are absent', async () => {
+        await expect(home.getByRole('heading', { level: 2 })).toHaveText(['Waiting for you', 'Projects', 'Agents now', 'Routines']);
+        // Requests between agents (slice 11) and Personal (slice 13) have no data yet, so they are not rendered.
+        await expect(page.getByRole('heading', { name: 'Personal' })).toHaveCount(0);
+        await expect(page.getByText(/requests? between agents/)).toHaveCount(0);
+        await expect(page.getByRole('navigation', { name: 'Workspace totals' })).toHaveCount(0);
+        await expect(page.getByRole('heading', { name: 'Tools' })).toHaveCount(0);
+      });
+
+      await test.step('Waiting for you: the first three Needs you items in the Inbox order, each saying why', async () => {
+        const inbox = await owner.json<{ count: number; needs_you: Record<string, { items: { title?: string; target_title?: string }[] }> }>('/api/owner/inbox');
+        expect(inbox.count).toBe(4);
+        await expect(waiting.locator('.ui-section-count')).toHaveText('4');
+        const rows = waiting.locator('.ui-list-row');
+        await expect(rows).toHaveCount(3);
+        // The Inbox's order: Tasks for you (longest waiting first), then Replies on tasks; the answered thread is fourth.
+        const order = [...inbox.needs_you.tasks_for_you!.items, ...inbox.needs_you.task_replies!.items].map((t) => t.title!);
+        expect(order).toEqual(['Choose the launch date', 'Pick the venue', 'Draft the announcement']);
+        await expect(rows.locator('strong')).toHaveText(order);
+        await expect(rows.nth(0)).toContainText(`Ada (${PLATFORM}) asked · Atlas launch`);
+        await expect(rows.nth(2)).toContainText(`Reply from Ada (${PLATFORM})`);
+        await expect(rows.nth(0).locator('time')).toHaveAttribute('datetime', /^\d{4}-/);
+        const tasks = await owner.json<{ tasks: { id: string; title: string }[] }>('/api/owner/tasks?status=open');
+        const asked = tasks.tasks.find((t) => t.title === 'Choose the launch date')!;
+        await expect(rows.nth(0).getByRole('link')).toHaveAttribute('href', `/tasks/${asked.id}#conversation`);
+        await expect(waiting.getByText('Your comment on Writer')).toHaveCount(0);
+        await expect(waiting.getByRole('link', { name: 'Open inbox', exact: true })).toHaveAttribute('href', '/inbox');
+      });
+
+      await test.step('tiles count work only in the sets of the lists they open', async () => {
+        await expect(tiles.getByRole('link')).toHaveText([/^Open tasks\s*6$/, /^Blocked\s*1$/, /^In review\s*1$/, /^Failing routines\s*1$/]);
+        // Blocked and failing are loud only when not zero (principle 7).
+        await expect(tiles.getByRole('link', { name: 'Blocked 1' })).toHaveClass(/home-tile-danger/);
+        await expect(tiles.getByRole('link', { name: 'Open tasks 6' })).not.toHaveClass(/home-tile-danger/);
+        await tiles.getByRole('link', { name: 'Open tasks 6' }).click();
+        await expect(page).toHaveURL(`${env.base}/tasks?status=open`);
+        await expect(page.locator('main .task-row')).toHaveCount(6);
+        await page.goBack();
+        await tiles.getByRole('link', { name: 'Failing routines 1' }).click();
+        await expect(page).toHaveURL(`${env.base}/routines?errors=1`);
+        await expect(page.getByRole('region', { name: 'Routine list' }).getByRole('link', { name: /Nightly export/ })).toBeVisible();
+        await expect(page.getByRole('region', { name: 'Routine list' }).getByRole('link', { name: /Weekly digest/ })).toHaveCount(0);
+        await page.goBack();
+      });
+
+      await test.step('Projects: every project with stage, version line and progress, sorted as on Projects', async () => {
+        const rows = projects.locator('.home-project');
+        await expect(rows).toHaveCount(2);
+        await expect(rows.locator('.home-project-name')).toHaveText(['Atlas launch', 'Beacon']);
+        await expect(rows.nth(0)).toContainText('On staging');
+        await expect(rows.nth(0)).toContainText('Live 1.2.0 · Staging 1.3.0');
+        await expect(rows.nth(0)).toContainText('6 open · 1 done');
+        await expect(rows.nth(0)).toContainText('86%');
+        await expect(rows.nth(1)).toContainText('Idea');
+        await expect(rows.nth(1)).toContainText('No tasks yet');
+        await expect(projects.getByRole('link', { name: 'Atlas launch', exact: true })).toHaveAttribute('href', '/projects/atlas');
+        // The project's Open count opens the Tasks list of that project, which lists the same number of tasks.
+        await projects.getByRole('link', { name: '6 open · 1 done, tasks in Atlas launch' }).click();
+        await expect(page).toHaveURL(`${env.base}/tasks?project=atlas`);
+        await expect(page.locator('main .task-row')).toHaveCount(6);
+        await page.goBack();
+        await expect(projects.getByRole('link', { name: 'All projects', exact: true })).toHaveAttribute('href', '/projects');
+      });
+
+      await test.step('Agents now: working first, then recently active; idle for over 24 hours is left out', async () => {
+        const rows = agents.locator('.ui-list-row');
+        await expect(rows).toHaveCount(2);
+        await expect(rows.nth(0)).toContainText(`Ada · ${PLATFORM}`);
+        await expect(rows.nth(0)).toContainText('Working on: Write the press release');
+        await expect(rows.nth(1)).toContainText(`Cleo · ${PLATFORM}`);
+        await expect(rows.nth(1)).toContainText('Last active');
+        await expect(rows.nth(1).locator('time')).toHaveAttribute('datetime', /^\d{4}-/);
+        await expect(agents.getByText('Bea')).toHaveCount(0);
+        await expect(rows.nth(0).getByRole('link')).toHaveAttribute('href', '/agents/ada');
+        await expect(agents.getByRole('link', { name: 'Team', exact: true })).toHaveAttribute('href', '/team');
+      });
+
+      await test.step('Routines: failing routines first, then the next three runs of other routines', async () => {
+        const rows = routines.locator('.ui-list-row');
+        await expect(rows.locator('strong')).toHaveText(['Nightly export', 'Weekly digest', 'Monthly report', 'Quarterly review']);
+        await expect(rows.nth(0)).toContainText('Failing');
+        await expect(rows.nth(0)).toContainText('Last run failed');
+        await expect(rows.nth(1)).toContainText('Next run');
+        await expect(rows.nth(0).getByRole('link')).toHaveAttribute('href', `/routines/${ids.failing}`);
+        await expect(routines.getByRole('link', { name: 'All routines', exact: true })).toHaveAttribute('href', '/routines');
+      });
+
+      await test.step('one request per section source, no per-item requests', async () => {
+        requests.length = 0;
+        await page.reload();
+        await expect(routines.locator('.ui-list-row')).toHaveCount(4);
+        await expect(agents.locator('.ui-list-row')).toHaveCount(2);
+        // The shell's own badge request (`/inbox`) and session check come on top of Home's four.
+        const home = requests.filter((p) => ['/api/owner/overview', '/api/owner/projects', '/api/owner/team'].includes(p));
+        expect(home.sort()).toEqual(['/api/owner/overview', '/api/owner/projects', '/api/owner/team']);
+        expect(requests.filter((p) => /^\/api\/owner\/(projects|agents|tasks|routines)\//.test(p))).toEqual([]);
+      });
+
+      await test.step(phone ? 'phone: one column in priority order, tiles 2 × 2' : 'computer: tiles across, Projects beside Waiting for you, Agents now beside Routines', async () => {
+        const t = await Promise.all([0, 1, 2, 3].map((i) => box(tiles.getByRole('link').nth(i))));
+        const [w, p, a, r] = await Promise.all([waiting, projects, agents, routines].map(box));
+        const tileBox = await box(tiles);
+        if (phone) {
+          expect(Math.abs(t[0]!.y - t[1]!.y)).toBeLessThan(1);
+          expect(t[2]!.y).toBeGreaterThan(t[0]!.y + t[0]!.height - 1);
+          expect(Math.abs(t[2]!.y - t[3]!.y)).toBeLessThan(1);
+          expect(w.y + w.height).toBeLessThanOrEqual(tileBox.y);
+          expect(tileBox.y + tileBox.height).toBeLessThanOrEqual(p.y);
+          expect(p.y + p.height).toBeLessThanOrEqual(a.y);
+          expect(a.y + a.height).toBeLessThanOrEqual(r.y);
+          for (const b of [w, p, a, r]) expect(b.width).toBeGreaterThan(330);
+          for (const row of await page.locator('main .ui-list-row > a, main .home-tile').all()) {
+            expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+          }
+          const bar = await box(page.locator('.tabbar'));
+          expect(Math.abs(bar.y + bar.height - 812)).toBeLessThanOrEqual(1);
+        } else {
+          for (const b of t.slice(1)) expect(Math.abs(b.y - t[0]!.y)).toBeLessThan(1);
+          expect(tileBox.y + tileBox.height).toBeLessThanOrEqual(Math.min(p.y, w.y));
+          expect(Math.abs(p.y - w.y)).toBeLessThan(1);
+          expect(p.x + p.width).toBeLessThan(w.x);
+          expect(p.width).toBeGreaterThan(w.width * 1.5);
+          expect(Math.abs(a.y - r.y)).toBeLessThan(1);
+          expect(a.x + a.width).toBeLessThan(r.x);
+          expect(a.y).toBeGreaterThanOrEqual(Math.max(p.y + p.height, w.y + w.height) - 1);
+        }
+        await noSideScroll(page);
+      });
+
+      await capture(page, 'home');
+      await capture(page, 'home-agents-routines', routines);
+    } finally {
+      await client.close();
+    }
+  } finally {
+    await env.close();
+  }
+});
+
+test('Home empty states: each section says what will appear there (#448)', async ({ page, context }, info) => {
+  const phone = info.project.name === 'phone';
+  await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
+  const env = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
+  try {
+    const owner = (await registerOwner(env)).browser;
+    await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: env.base })));
+    await page.goto(env.base);
+    const empty = (section: string) => page.getByRole('region', { name: section, exact: true }).locator('.empty');
+    await expect(empty('Waiting for you')).toHaveText('Nothing is waiting for you.');
+    await expect(page.getByRole('navigation', { name: 'At a glance' }).getByRole('link'))
+      .toHaveText([/^Open tasks\s*0$/, /^Blocked\s*0$/, /^In review\s*0$/, /^Failing routines\s*0$/]);
+    await expect(page.locator('.home-tile-danger')).toHaveCount(0);
+    await expect(empty('Projects')).toHaveText('No projects yet. Agents add them with save_project, or use New project.');
+    await expect(empty('Agents now')).toHaveText('No agent has been active in the last 24 hours.');
+    await expect(empty('Routines')).toHaveText('No routines yet.');
+    await noSideScroll(page);
+    await capture(page, 'home-empty');
+    await page.getByRole('region', { name: 'Projects', exact: true }).getByRole('button', { name: 'New project', exact: true }).click();
+    await expect(page).toHaveURL(`${env.base}/projects/new`);
+    await expect(page.getByRole('heading', { name: 'New project', exact: true, level: 1 })).toBeVisible();
+  } finally {
+    await env.close();
+  }
+});

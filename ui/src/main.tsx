@@ -14,7 +14,7 @@ import { onInboxChanged } from './inbox-events.ts';
 import { AgentActivityScreen, AgentScreen, AgentTasksScreen } from './screens/agent.tsx';
 import { TeamScreen } from './screens/team.tsx';
 import { RoutinesScreen } from './screens/routines.tsx';
-import { OverviewScreen } from './screens/overview.tsx';
+import { HomeScreen } from './screens/home.tsx';
 import { SearchScreen, SearchShortcut } from './screens/search.tsx';
 import { TaskScreen, TasksScreen } from './screens/tasks.tsx';
 import { Alert, Button, Page } from './ui.tsx';
@@ -28,7 +28,7 @@ const STANDALONE = ['/setup', '/login', '/consent'];
 
 type Route = [string, (p: Record<string, string>, refresh: () => void) => preact.JSX.Element];
 const ROUTES: Route[] = [
-  ['/', () => <OverviewScreen />],
+  ['/', () => <HomeScreen />],
   ['/inbox', (_p, refresh) => <InboxScreen onChanged={refresh} />],
   ['/inbox/resolved', (_p, refresh) => <ResolvedThreadsScreen onChanged={refresh} />],
   ['/search', () => <SearchScreen />],

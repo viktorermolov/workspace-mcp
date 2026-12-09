@@ -17,7 +17,7 @@ import {
 type Named = { slug: string; name: string };
 
 /** One row of `GET /api/owner/projects` (slice 7, #476). */
-interface ProjectListRow {
+export interface ProjectListRow {
   id: string;
   slug: string;
   name: string;
@@ -73,7 +73,7 @@ function StageSet({ p, short = false }: { p: Pick<ProjectListRow, 'stage' | 'sta
  * project's open tasks (the Tasks list filtered to the project, open by default), next to the row's link to
  * the project page and never inside it (#355).
  */
-function Progress({ name, slug, open, done }: { name: string; slug: string; open: number; done: number }) {
+export function Progress({ name, slug, open, done }: { name: string; slug: string; open: number; done: number }) {
   const percent = progressPercent(open, done);
   if (percent === null) return <span class="project-progress muted">No tasks yet</span>;
   return (

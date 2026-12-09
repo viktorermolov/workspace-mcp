@@ -15,7 +15,6 @@ import { navigate, useLocation } from '../router.ts';
 import { SHELL_ICON } from '../shell-icons.ts';
 import { Alert, Button, Empty, Page, Time, useData } from '../ui.tsx';
 import './documents.css';
-import './overview.css';
 import './routines.css';
 
 function Glyph({ d }: { d: string }) {
@@ -139,7 +138,7 @@ export function DocumentsHubScreen() {
 
       {loading && !ready ? (
         <div class="docs-hub-skeletons" role="status" aria-label="Loading documents and rules">
-          {[1, 2, 3, 4, 5].map((n) => <div key={n} class="overview-skeleton docs-hub-skeleton" aria-hidden="true" />)}
+          {[1, 2, 3, 4, 5].map((n) => <div key={n} class="docs-hub-skeleton" aria-hidden="true" />)}
         </div>
       ) : error ? (
         <>
@@ -158,7 +157,7 @@ export function DocumentsHubScreen() {
                   <strong>{row.title}</strong>
                   <RowMeta row={row} />
                 </span>
-                <span class="overview-chevron" aria-hidden="true">›</span>
+                <span class="docs-hub-chevron" aria-hidden="true">›</span>
               </a>
             </li>
           ))}

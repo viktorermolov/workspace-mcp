@@ -117,8 +117,9 @@ Like `changes`, a page ends with `has_more` and `next_cursor`: while `has_more` 
 
 ### `summary`
 
-`summary` needs no arguments. It returns exact workspace totals and task counts by status,
-the same capped project and recent-run previews as the dashboard, open/answered review counts,
+`summary` needs no arguments. It returns exact workspace totals and task counts by status
+(`totals.open_tasks` counts tasks that are not done and not cancelled),
+capped project, recent-run and failing-routine (`routines.failing_runs`) previews, open/answered review counts,
 `agent_requests.open` (requests between agents, as `agent_request` on task rows, that are not done or cancelled),
 and `workload.roles` / `workload.agents` keyed by slug. Missing role workload keys mean zero.
 Every agent in the registry visibility set has a workload entry: `open`, `in_progress`,
