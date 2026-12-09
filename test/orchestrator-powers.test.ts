@@ -187,7 +187,7 @@ describe('orchestrator powers (#439)', () => {
     assert.ok(seen.every((r) => r.method === 'GET' && r.url.startsWith(`${API}/`)));
     // Connecting, disconnecting, removing a repository and sync stay off MCP.
     const tools = (await hub.listTools()).tools.map((t) => t.name);
-    for (const name of tools) assert.doesNotMatch(name, /github|token|webhook|remove_repo|sync/);
+    for (const name of tools) assert.doesNotMatch(name, /github|token|remove_repo|sync/);
   });
 
   it('archives and restores an agent from the owner API, and keeps self-archive refused for the orchestrator', async () => {

@@ -19,6 +19,8 @@ export const TIMEOUT_MS = 10_000;
 /** Delay before attempt n+1 (attempt 1 is the first try). */
 export const BACKOFF_MS = [30_000, 120_000, 600_000, 1_800_000, 7_200_000];
 export const MAX_ATTEMPTS = BACKOFF_MS.length + 1;
+/** Webhooks a workspace may have before MCP refuses to create another (the owner's dashboard is not capped). */
+export const MAX_MCP_WEBHOOKS = 50;
 
 export interface WebhookRow {
   id: string;
@@ -245,7 +247,7 @@ export class WebhookDispatcher {
     });
   }
 
-  // ---------- owner management (web interface only, never MCP) ----------
+  // ---------- management: the owner's web interface, and over MCP the owner or the orchestrator ----------
 
   list(memberId: string) {
     return all<WebhookRow>(this.db, 'SELECT * FROM webhook WHERE member_id = ? ORDER BY created_at', memberId).map((h) => this.view(h));
@@ -258,6 +260,11 @@ export class WebhookDispatcher {
       "SELECT sum(status='delivered') AS delivered, sum(status='failed') AS failed, sum(status='pending') AS pending, max(created_at) AS last_at FROM webhook_delivery WHERE webhook_id = ?",
       h.id,
     )!;
+    const last = get<{ status: string; attempts: number; last_status: number | null; last_error: string | null; created_at: string; delivered_at: string | null }>(
+      this.db,
+      'SELECT status, attempts, last_status, last_error, created_at, delivered_at FROM webhook_delivery WHERE webhook_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1',
+      h.id,
+    );
     return {
       id: h.id,
       role_id: h.role_id,
@@ -270,7 +277,21 @@ export class WebhookDispatcher {
       created_at: h.created_at,
       updated_at: h.updated_at,
       deliveries: { delivered: stats.delivered ?? 0, failed: stats.failed ?? 0, pending: stats.pending ?? 0, last_at: stats.last_at },
+      last_delivery: last
+        ? { status: last.status, attempts: last.attempts, http_status: last.last_status, error: last.last_error, created_at: last.created_at, delivered_at: last.delivered_at }
+        : null,
     };
+  }
+
+  /** One webhook without its secrets, with its newest deliveries. */
+  getOne(memberId: string, id: string, deliveryLimit = 10) {
+    const h = get<WebhookRow>(this.db, 'SELECT * FROM webhook WHERE id = ? AND member_id = ?', id, memberId);
+    if (!h) throw new DomainError('not_found', `webhook not found: ${id}`);
+    return { ...this.view(h), recent_deliveries: this.deliveries(memberId, h.id, deliveryLimit) };
+  }
+
+  count(memberId: string): number {
+    return get<{ n: number }>(this.db, 'SELECT count(*) AS n FROM webhook WHERE member_id = ?', memberId)!.n;
   }
 
   private auditConfig(h: WebhookRow) {
@@ -367,10 +388,16 @@ export class WebhookDispatcher {
   }
 
   /** Queues an immediate test delivery. */
-  test(actor: Actor, id: string): string {
+  test(actor: Actor, id: string, opts: { onePending?: boolean } = {}): string {
     const did = tx(this.db, () => {
       const h = get<WebhookRow>(this.db, 'SELECT * FROM webhook WHERE id = ? AND member_id = ?', id, actor.memberId);
       if (!h) throw new DomainError('not_found', `webhook not found: ${id}`);
+      // Over MCP: no test for a disabled webhook, and one pending test at a time, so an agent cannot
+      // turn the service into a request generator. The owner's dashboard keeps its behaviour.
+      if (opts.onePending && !h.enabled) throw new DomainError('invalid', 'the webhook is disabled; enable it before sending a test');
+      if (opts.onePending && get(this.db, "SELECT 1 FROM webhook_delivery WHERE webhook_id = ? AND status = 'pending' AND events LIKE '%\"type\":\"test\"%'", h.id)) {
+        throw new DomainError('invalid', 'a test delivery for this webhook is still pending; read its result with list_webhooks before sending another');
+      }
       const deliveryId = newId('dlv');
       const at = now();
       run(
