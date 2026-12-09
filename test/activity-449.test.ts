@@ -22,7 +22,7 @@ describe('Activity filters: who, what and project (#449)', () => {
     await owner.json('/api/owner/projects', { json: { name: 'Alpha', slug: 'alpha' } });
     await owner.json('/api/owner/projects', { json: { name: 'Beta', slug: 'beta' } });
     await owner.json('/api/owner/tasks', { json: { title: 'Owner task in Alpha', project: 'alpha', role: 'developer', for_agent: 'ada' } });
-    await owner.json('/api/owner/documents', { json: { title: 'Alpha notes', body: 'x', kind: 'note', scope: 'project', project: 'alpha' } }).catch(() => undefined);
+    await owner.json('/api/owner/documents', { json: { title: 'Alpha notes', body: 'x', kind: 'note', attach_to: { type: 'project', id: 'alpha' } } });
     await call(client, 'save_task', { title: 'Ada task in Beta', role: 'developer', for_agent: 'ada', project: 'beta', claimed_role: 'developer', agent: 'ada' });
     await call(client, 'save_task', { title: 'Bea task in Alpha', role: 'developer', for_agent: 'bea', project: 'alpha', claimed_role: 'developer', agent: 'bea' });
     await call(client, 'save_routine', { name: 'Beta routine', role: 'developer', schedule: '0 9 * * *', timezone: 'UTC', project: 'beta', for_agent: 'ada', agent: 'ada', claimed_role: 'developer' });
@@ -61,6 +61,7 @@ describe('Activity filters: who, what and project (#449)', () => {
     assert.ok(alpha.some((s) => s.includes('Owner task in Alpha')));
     assert.ok(alpha.some((s) => s.includes('Bea task in Alpha')));
     assert.ok(!alpha.some((s) => s.includes('Ada task in Beta') || s.includes('Beta routine')));
+    assert.ok(alpha.some((s) => s.includes('Alpha notes')), 'project-scoped document events');
     const beta = await summaries('project=beta');
     assert.ok(beta.some((s) => s.includes('Ada task in Beta')));
     assert.ok(beta.some((s) => s.includes('Beta routine')));

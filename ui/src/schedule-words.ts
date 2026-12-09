@@ -52,7 +52,7 @@ function cronWords(expression: string): string | null {
   const step = /^\*\/(\d{1,2})$/.exec(minute);
   if (hour === '*' && dom === '*' && month === '*' && dow === '*') {
     if (minute === '*') return 'Every minute';
-    if (step && Number(step[1]) > 0) return Number(step[1]) === 1 ? 'Every minute' : `Every ${step[1]} minutes`;
+    if (step && Number(step[1]) > 0 && Number(step[1]) < 60) return Number(step[1]) === 1 ? 'Every minute' : `Every ${step[1]} minutes`;
     if (/^\d{1,2}$/.test(minute) && Number(minute) < 60) return Number(minute) === 0 ? 'Every hour' : `Every hour at :${pad(Number(minute))}`;
     return null;
   }
@@ -60,7 +60,8 @@ function cronWords(expression: string): string | null {
   const when = (h: number) => `${pad(h)}:${pad(Number(minute))}`;
   const hours = /^\d{1,2}$/.test(hour) && Number(hour) < 24 ? [Number(hour)] : null;
   const everyHours = /^\*\/(\d{1,2})$/.exec(hour);
-  if (everyHours && Number(everyHours[1]) > 0 && minute === '0') {
+  if (everyHours && Number(everyHours[1]) > 0 && Number(everyHours[1]) < 24 && minute === '0') {
+    if (domNumbers.length) return null; // the helper does not spell out hour steps on given days of the month
     const n = Number(everyHours[1]);
     return `${n === 1 ? 'Every hour' : `Every ${n} hours`}${scope(days, domNumbers)}${inMonths}`;
   }
