@@ -201,7 +201,9 @@ describe('access control', () => {
     assert.ok(!JSON.stringify(found).includes(d.id));
     const { client } = await connectAgent(env, owner, 'Purge check');
     const tools = await client.listTools();
-    assert.ok(!tools.tools.some((t) => /purge|delete/.test(t.name)));
+    // #464 changed this check: delete_webhook is the one delete over MCP, for the orchestrator only, and it deletes a
+    // webhook, not workspace content. No other tool purges or deletes.
+    assert.deepEqual(tools.tools.filter((t) => /purge|delete/.test(t.name)).map((t) => t.name), ['delete_webhook']);
     await client.close();
   });
 

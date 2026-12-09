@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
-import type { DB } from '../db/db.ts';
+import { get, type DB } from '../db/db.ts';
 import { assertOwnerOrOrchestrator, assertStartRole, attachWarnings, resolveAgentActor, resolveNamedAgent, roleByRef, runWithWarnings, savePlatform, soleAgent, setPlatformRoles, setRoleRoutesTasks } from '../domain/access.ts';
 import { DomainError, getVersion, LIMITS, MAX_RESPONSE_CHARS, type Actor } from '../domain/core.ts';
 import { MAX_FILE_LINKS, MAX_FILE_URL } from '../domain/files.ts';
@@ -15,7 +15,8 @@ import { createReviewComment, listSetupNotesHistory, replyReviewComment, REVIEW_
 import { changes, ENTITY_TYPES, getEntity, search, SEARCH_TYPES, startView } from '../domain/views.ts';
 import { mirroredRepoView, setMirroredIssueRole, setMirroredRepo } from '../github/sync.ts';
 import { workspaceSummary } from './summary.ts';
-import { MAX_MCP_WEBHOOKS, WEBHOOK_EVENTS, type WebhookDispatcher } from '../webhooks/dispatcher.ts';
+import { MAX_MCP_WEBHOOKS, MAX_SELF_WEBHOOKS, SELF_ONLY, WEBHOOK_EVENTS, type WebhookDispatcher } from '../webhooks/dispatcher.ts';
+import { validateWebhookUrl } from '../webhooks/transport.ts';
 
 export const SERVER_NAME = 'workspace-mcp';
 
@@ -770,14 +771,15 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
   if (webhooks) registerWebhookTools(webhooks);
 
   /**
-   * Wake-up webhooks over MCP (#461): the owner or the orchestrator (a confirmed role with edit_any),
-   * in every enforcement mode, with the same address, event and encryption rules as the dashboard.
-   * Stored secrets never leave the service: the Authorization value shows only as has_authorization,
-   * and the signing secret stays in the dashboard.
+   * Wake-up webhooks over MCP. The owner or the orchestrator (a confirmed role with edit_any) manages
+   * every webhook, in every enforcement mode, and only they may delete one (#461, #464). Any other named
+   * agent manages only webhooks that target itself (#464), at most MAX_SELF_WEBHOOKS, and cannot delete.
+   * The address, event and encryption rules are the dashboard's. Stored secrets never leave the service:
+   * the Authorization value shows only as has_authorization, and the signing secret stays in the dashboard.
    */
   function registerWebhookTools(hooks: WebhookDispatcher) {
     const MANAGE = 'only the owner or the orchestrator (a confirmed role allowed to edit any item) can manage webhooks';
-    const ownerRoleArg = z.string().max(200).optional().describe('Your own role, for the log. Must be a role with edit_any on this connection\'s confirmed list.');
+    const ownerRoleArg = z.string().max(200).optional().describe('Your own role, for the log. The orchestrator passes a role with edit_any on this connection\'s confirmed list.');
     const events = z.array(z.enum(WEBHOOK_EVENTS)).min(1).max(WEBHOOK_EVENTS.length);
     const activeRole = (memberId: string, ref: string) => {
       const r = roleByRef(db, memberId, ref, true);
@@ -785,13 +787,41 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
       if (r.archived_at) throw new DomainError('invalid', `role "${r.slug}" is archived`);
       return r.id;
     };
+    /**
+     * Who may do what: every webhook for the owner and the orchestrator, else only the caller's own agent.
+     * The agent must be named (or be the platform's sole agent), active, and run on this platform. As
+     * everywhere, the server verifies the platform, not which agent on it is speaking.
+     */
+    type Scope = { all: true } | { all: false; agent: { id: string; slug: string } };
+    const scopeOf = (actor: Actor, agentRef: string | undefined): Scope => {
+      try {
+        assertOwnerOrOrchestrator(db, actor, MANAGE, agentRef);
+        return { all: true };
+      } catch (e) {
+        if (!(e instanceof DomainError) || e.code !== 'forbidden') throw e;
+        const self = ownAgent(actor, agentRef);
+        if (self) return { all: false, agent: self };
+        throw new DomainError('forbidden', `${e.message}. An agent can manage only webhooks that target itself: pass agent with your agent slug (it must run on this platform).`);
+      }
+    };
+    const ownAgent = (actor: Actor, agentRef: string | undefined): { id: string; slug: string } | undefined => {
+      if (actor.kind !== 'agent' || !actor.connectionId) return undefined;
+      const live = get(db, 'SELECT 1 FROM connection WHERE client_id = ? AND member_id = ? AND revoked_at IS NULL AND merged_into_client_id IS NULL', actor.connectionId, actor.memberId);
+      if (!live) return undefined;
+      const ref = agentRef?.trim() || actor.agent;
+      if (!ref) return soleAgent(db, actor.connectionId);
+      const a = get<{ id: string; slug: string; client_id: string | null; archived_at: string | null }>(
+        db, 'SELECT id, slug, client_id, archived_at FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)', actor.memberId, ref, ref,
+      );
+      return a && !a.archived_at && a.client_id === actor.connectionId ? { id: a.id, slug: a.slug } : undefined;
+    };
 
     register(
       'list_webhooks',
       {
         title: 'List webhooks',
         description:
-          'List the workspace\'s wake-up webhooks, or one by id with its newest deliveries. Each shows the role, URL, events, enabled state, has_authorization and delivery counts with the last delivery\'s status. Stored secrets are never returned: the Authorization value shows only as has_authorization, and the signing secret is shown to the owner in the dashboard only. Only the owner or the orchestrator (a role with edit_any on this connection\'s confirmed list, and a named agent allowed to take it) may call this, in any enforcement mode.',
+          'List wake-up webhooks, or one by id with its newest deliveries. Each shows its target (a role, or one agent), URL, events, enabled state, has_authorization and delivery counts with the last delivery\'s status. The owner and the orchestrator (a role with edit_any on this connection\'s confirmed list, and a named agent allowed to take it) see every webhook; any other named agent sees only webhooks that target itself. Stored secrets are never returned: the Authorization value shows only as has_authorization, and the signing secret is shown to the owner in the dashboard only.',
         inputSchema: z.object({
           id: id.optional().describe('A webhook id, to get one webhook with its newest deliveries.'),
           deliveries: z.number().int().min(1).max(50).optional().describe('With id: how many of the newest deliveries to include (default 10).'),
@@ -805,9 +835,14 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         const caller = actorOf();
         const named = agent?.trim() || caller.agent || (caller.connectionId ? soleAgent(db, caller.connectionId)?.slug : undefined);
         const actor: Actor = { ...caller, role: claimed_role?.trim() || caller.role };
-        assertOwnerOrOrchestrator(db, actor, MANAGE, named);
-        if (ref) return hooks.getOne(actor.memberId, ref, deliveries ?? 10);
-        return { webhooks: hooks.list(actor.memberId), events: WEBHOOK_EVENTS };
+        const scope = scopeOf(actor, named);
+        const only = scope.all ? undefined : scope.agent.id;
+        if (ref) return hooks.getOne(actor.memberId, ref, deliveries ?? 10, only);
+        return {
+          webhooks: hooks.list(actor.memberId, only),
+          events: WEBHOOK_EVENTS,
+          ...(scope.all ? {} : { scope: `webhooks that target agent "${scope.agent.slug}"`, limit: MAX_SELF_WEBHOOKS }),
+        };
       }),
     );
 
@@ -816,10 +851,11 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
       {
         title: 'Create or update a webhook',
         description:
-          'Create a wake-up webhook for a role (omit id; role, url and events required) or update one (id; omit a field to keep it). The URL must use https and point to a public address unless the server allows private addresses. authorization is sent verbatim as the Authorization header (for example "Bearer <key>"), stored encrypted and never returned; pass null to remove it. Changing the url of a webhook that has an Authorization value requires authorization in the same call, so the stored value is never sent to a new address. enabled false disables the webhook and cancels its pending deliveries. The request a webhook sends carries only event ids, the role and times; see docs/webhooks.md. Only the owner or the orchestrator may call this, in any enforcement mode.',
+          `Create a wake-up webhook (omit id; a target, url and events required) or update one (id; omit a field to keep it). The target is a role (role) or one agent (for_agent), not both. An agent target wakes the agent for tasks addressed to it and for events of every role it holds at the time, so a change of its roles needs no webhook change. The owner and the orchestrator may target any role or agent. Any other named agent may create and change only webhooks that target itself (for_agent is then its own slug, and the default on create), at most ${MAX_SELF_WEBHOOKS} per agent. The URL must use https and point to a public address unless the server allows private addresses. authorization is sent verbatim as the Authorization header (for example "Bearer <key>"), stored encrypted and never returned; pass null to remove it. Changing the url of a webhook that has an Authorization value requires authorization in the same call, so the stored value is never sent to a new address. enabled false disables the webhook and cancels its pending deliveries. The request a webhook sends carries only event ids, the target and times; see docs/webhooks.md.`,
         inputSchema: z.object({
           id: id.optional().describe('Webhook id to update. Omit to create.'),
-          role: z.string().max(200).optional().describe('Role slug or id whose events wake the receiver. Required on create.'),
+          role: z.string().max(200).optional().describe('Role slug or id whose events wake the receiver. Give role or for_agent on create.'),
+          for_agent: z.string().max(200).optional().describe('Agent slug or id to wake: tasks addressed to it and events of its current roles. Give role or for_agent on create.'),
           url: z.string().max(2000).optional().describe('Receiver URL. Required on create.'),
           events: events.optional().describe('Events that trigger a delivery. Required on create; replaces the list on update.'),
           authorization: z.string().max(4000).nullable().optional().describe('Authorization header value, stored encrypted and never returned. null removes it.'),
@@ -829,9 +865,40 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         }),
         annotations: { ...WRITE, openWorldHint: true },
       },
-      writeWrap(claimed, ({ claimed_role: _c, agent, id: ref, role, ...input }, actor) => {
-        assertOwnerOrOrchestrator(db, actor, MANAGE, agent);
-        const roleId = role === undefined ? undefined : activeRole(actor.memberId, role);
+      writeWrap(claimed, ({ claimed_role: _c, agent, id: ref, role, for_agent, ...input }, actor) => {
+        const scope = scopeOf(actor, agent);
+        let target: { role?: string; for_agent?: string } = {};
+        if (role !== undefined && for_agent !== undefined) throw new DomainError('invalid', 'a webhook targets a role or an agent: pass role or for_agent, not both');
+        if (scope.all) {
+          if (role !== undefined) target = { role: activeRole(actor.memberId, role) };
+          if (for_agent !== undefined) target = { for_agent: for_agent.trim() };
+        } else {
+          const self = scope.agent;
+          if (role !== undefined) throw new DomainError('forbidden', `${SELF_ONLY}; a role target needs the orchestrator or the owner`);
+          if (for_agent !== undefined) {
+            const a = get<{ id: string }>(db, 'SELECT id FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)', actor.memberId, for_agent.trim(), for_agent.trim());
+            if (!a || a.id !== self.id) throw new DomainError('forbidden', `${SELF_ONLY} ("${self.slug}")`);
+          }
+          if (ref) {
+            const current = hooks.targetOf(actor.memberId, ref);
+            if (!current) throw new DomainError('not_found', `webhook not found: ${ref}`);
+            if (current.agent_id !== self.id) throw new DomainError('forbidden', `${SELF_ONLY} ("${self.slug}")`);
+          } else {
+            target = { for_agent: self.id };
+            if (hooks.count(actor.memberId, self.id) >= MAX_SELF_WEBHOOKS) {
+              throw new DomainError('invalid', `agent "${self.slug}" already has ${MAX_SELF_WEBHOOKS} webhooks; change or disable one, or ask the owner or the orchestrator`);
+            }
+          }
+          // An agent's own webhook always needs a public https address, even where the operator allows private ones
+          // for webhooks the owner or the orchestrator set up: an agent must not reach into the server's network.
+          if (input.url !== undefined) {
+            try {
+              validateWebhookUrl(input.url, false);
+            } catch (e) {
+              throw new DomainError('invalid', `${(e as Error).message}; an agent's own webhook needs a public https address`);
+            }
+          }
+        }
         if (!ref && actor.kind !== 'owner' && hooks.count(actor.memberId) >= MAX_MCP_WEBHOOKS) {
           throw new DomainError('invalid', `the workspace already has ${MAX_MCP_WEBHOOKS} webhooks; remove one or ask the owner to add more in the dashboard`);
         }
@@ -842,7 +909,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
             throw new DomainError('invalid', 'this webhook has an Authorization value; to change its url, pass authorization in the same call (a new value, or null to remove it)');
           }
         }
-        return hooks.save(actor, { ...input, ...(ref ? { id: ref } : {}), ...(roleId ? { role: roleId } : {}) });
+        return hooks.save(actor, { ...input, ...(ref ? { id: ref } : {}), ...target });
       }),
     );
 
@@ -851,13 +918,28 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
       {
         title: 'Send a test delivery',
         description:
-          'Queue a test delivery to an enabled webhook: one event of type "test" with id 0, signed like any delivery. One test per webhook may be pending at a time. Read the result with list_webhooks and the webhook id. Only the owner or the orchestrator may call this, in any enforcement mode.',
+          'Queue a test delivery to an enabled webhook: one event of type "test" with id 0, signed like any delivery. One test per webhook may be pending at a time. Read the result with list_webhooks and the webhook id. The owner and the orchestrator may test any webhook; any other named agent only one that targets itself.',
         inputSchema: z.object({ id: id.describe('Webhook id.'), claimed_role: ownerRoleArg, agent: agentArg }),
         annotations: { ...WRITE, openWorldHint: true },
       },
       writeWrap(claimed, ({ id: ref, agent }, actor) => {
-        assertOwnerOrOrchestrator(db, actor, MANAGE, agent);
-        return { delivery_id: hooks.test(actor, ref, { onePending: true }) };
+        const scope = scopeOf(actor, agent);
+        return { delivery_id: hooks.test(actor, ref, { onePending: true, ...(scope.all ? {} : { onlyAgentId: scope.agent.id }) }) };
+      }),
+    );
+
+    register(
+      'delete_webhook',
+      {
+        title: 'Delete a webhook',
+        description:
+          'Delete a webhook and its delivery log. This cannot be undone; to stop a webhook and keep it, use save_webhook with enabled false. The deletion is recorded in the log without the URL or the Authorization value. Only the owner or the orchestrator may call this, in any enforcement mode; agents cannot delete webhooks, not even their own.',
+        inputSchema: z.object({ id: id.describe('Webhook id.'), claimed_role: ownerRoleArg, agent: agentArg }),
+        annotations: { ...WRITE, destructiveHint: true, idempotentHint: false },
+      },
+      writeWrap(claimed, ({ id: ref, agent }, actor) => {
+        assertOwnerOrOrchestrator(db, actor, `${MANAGE}; agents cannot delete webhooks, only disable their own (save_webhook with enabled false)`, agent);
+        return hooks.remove(actor, ref);
       }),
     );
   }

@@ -1052,4 +1052,33 @@ ALTER TABLE task ADD COLUMN owner_read_comment_id TEXT;
 CREATE INDEX task_comment_task_actor ON task_comment (task_id, actor_kind);
 `,
   },
+  // #464: a webhook targets either a role or one agent. role_id becomes nullable, so the table is
+  // rebuilt; webhook_delivery references it, hence relaxForeignKeys. Existing rows keep their role.
+  {
+    id: 34,
+    name: 'webhook-agent-target',
+    relaxForeignKeys: true,
+    sql: `
+CREATE TABLE webhook_new (
+  id TEXT PRIMARY KEY,
+  member_id TEXT NOT NULL REFERENCES member(id),
+  role_id TEXT REFERENCES role(id),
+  agent_id TEXT REFERENCES agent(id),
+  url TEXT NOT NULL,
+  auth_enc TEXT,
+  signing_secret_enc TEXT NOT NULL,
+  events TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  CHECK ((role_id IS NULL) <> (agent_id IS NULL))
+);
+INSERT INTO webhook_new (id, member_id, role_id, agent_id, url, auth_enc, signing_secret_enc, events, enabled, created_at, updated_at)
+SELECT id, member_id, role_id, NULL, url, auth_enc, signing_secret_enc, events, enabled, created_at, updated_at FROM webhook;
+DROP TABLE webhook;
+ALTER TABLE webhook_new RENAME TO webhook;
+CREATE INDEX webhook_role ON webhook (role_id);
+CREATE INDEX webhook_agent ON webhook (agent_id);
+`,
+  },
 ];

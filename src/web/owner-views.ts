@@ -479,7 +479,7 @@ const AUDIT_FIELDS: Record<string, readonly string[]> = {
   'workspace.exported': ['bytes'],
   'workspace.imported': ['empty'],
   ...Object.fromEntries(['created', 'updated', 'deleted'].map((step) => [
-    `webhook.${step}`, ['exists', 'enabled', 'role_id', 'authorization_configured'],
+    `webhook.${step}`, ['exists', 'enabled', 'role_id', 'agent_id', 'authorization_configured'],
   ])),
   'webhook.test_queued': ['status', 'attempts'],
   'webhook.delivery_attempt': ['status', 'attempts', 'http_status'],

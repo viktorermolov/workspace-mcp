@@ -1524,8 +1524,12 @@ function AddRepo({ existing, roles, onAdded }: { existing: string[]; roles: Role
 const EVENTS = ['task.assigned', 'task.updated', 'task.commented', 'task.unblocked', 'role.updated', 'review.commented'];
 interface Hook {
   id: string;
-  role: string;
-  role_name: string;
+  target: 'role' | 'agent';
+  role: string | null;
+  role_name: string | null;
+  agent: string | null;
+  agent_name: string | null;
+  agent_archived?: boolean;
   url: string;
   has_authorization: boolean;
   events: string[];
@@ -1560,8 +1564,9 @@ export function WebhooksScreen() {
       }
     >
       <p class="muted">
-        Wake a role's agent when something changes for it: the workspace sends a signed POST with what changed. The receiver then calls <code>start</code> to fetch the
-        details. Several events within 10 seconds are sent as one delivery; failures are retried.
+        Wake an agent when something changes for it: the workspace sends a signed POST with what changed. A webhook targets a role, or one agent: then it fires for tasks
+        addressed to that agent and for every role the agent holds at the time. The receiver then calls <code>start</code> to fetch the details. Several events within 10
+        seconds are sent as one delivery; failures are retried.
       </p>
       {editing && (
         <HookForm
@@ -1579,7 +1584,8 @@ export function WebhooksScreen() {
             <li key={h.id}>
               <div class="version-row">
                 <div>
-                  <strong>@{h.role}</strong> {!h.enabled && <Badge tone="warn">off</Badge>}
+                  <strong>{h.target === 'agent' ? `agent ${h.agent_name ?? h.agent}` : `@${h.role}`}</strong> {!h.enabled && <Badge tone="warn">off</Badge>}{' '}
+                  {h.agent_archived && <Badge tone="warn">agent archived</Badge>}
                   <div class="small wrap">{h.url}</div>
                   <div class="small muted">
                     {h.events.join(', ')} · {h.deliveries.delivered} delivered, {h.deliveries.failed} failed{h.deliveries.pending ? `, ${h.deliveries.pending} pending` : ''}
@@ -1604,15 +1610,16 @@ export function WebhooksScreen() {
 }
 
 function HookForm({ hook, onDone }: { hook?: Hook; onDone: () => void }) {
-  const choices = useData(() => api<{ roles: { slug: string; name: string }[] }>('/choices'));
-  const [f, setF] = useState({ role: hook?.role ?? '', url: hook?.url ?? '', authorization: '', clearAuth: false, events: hook?.events ?? ['task.assigned', 'task.unblocked'], enabled: hook?.enabled ?? true });
+  const choices = useData(() => api<{ roles: { slug: string; name: string }[]; agents: { slug: string; name: string }[] }>('/choices'));
+  const [f, setF] = useState({ target: hook?.target ?? 'role', role: hook?.role ?? '', agent: hook?.agent ?? '', url: hook?.url ?? '', authorization: '', clearAuth: false, events: hook?.events ?? ['task.assigned', 'task.unblocked'], enabled: hook?.enabled ?? true });
   const act = useAction();
   const toggle = (e: string) => setF({ ...f, events: f.events.includes(e) ? f.events.filter((x) => x !== e) : [...f.events, e] });
   const submit = (ev: Event) => {
     ev.preventDefault();
     void act.run(async () => {
       const authorization = f.clearAuth ? null : f.authorization ? f.authorization : hook ? undefined : null;
-      await post('/webhooks', { id: hook?.id, role: f.role, url: f.url.trim(), events: f.events, enabled: f.enabled, authorization });
+      const target = f.target === 'agent' ? { for_agent: f.agent } : { role: f.role };
+      await post('/webhooks', { id: hook?.id, ...target, url: f.url.trim(), events: f.events, enabled: f.enabled, authorization });
       onDone();
     });
   };
@@ -1620,20 +1627,40 @@ function HookForm({ hook, onDone }: { hook?: Hook; onDone: () => void }) {
     <Card>
       <form class="stack" onSubmit={submit}>
         <div class="grid2">
-          <Field label="Role">
-            <select value={f.role} onChange={(e) => setF({ ...f, role: (e.target as HTMLSelectElement).value })} required>
-              <option value="">choose</option>
-              {choices.data?.roles.map((r) => (
-                <option key={r.slug} value={r.slug}>
-                  {r.name}
-                </option>
-              ))}
+          <Field label="Target" hint={f.target === 'agent' ? 'Tasks addressed to the agent, and every role it holds at the time.' : 'Every event of the role.'}>
+            <select value={f.target} onChange={(e) => setF({ ...f, target: (e.target as HTMLSelectElement).value as 'role' | 'agent' })}>
+              <option value="role">Role</option>
+              <option value="agent">Agent</option>
             </select>
           </Field>
-          <Field label="URL" hint="https only. Internal addresses are refused.">
-            <input type="url" value={f.url} onInput={(e) => setF({ ...f, url: (e.target as HTMLInputElement).value })} required />
-          </Field>
+          {f.target === 'agent' ? (
+            <Field label="Agent">
+              <select value={f.agent} onChange={(e) => setF({ ...f, agent: (e.target as HTMLSelectElement).value })} required>
+                <option value="">choose</option>
+                {hook?.agent && !choices.data?.agents.some((a) => a.slug === hook.agent) && <option value={hook.agent}>{hook.agent_name ?? hook.agent}</option>}
+                {choices.data?.agents.map((a) => (
+                  <option key={a.slug} value={a.slug}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ) : (
+            <Field label="Role">
+              <select value={f.role} onChange={(e) => setF({ ...f, role: (e.target as HTMLSelectElement).value })} required>
+                <option value="">choose</option>
+                {choices.data?.roles.map((r) => (
+                  <option key={r.slug} value={r.slug}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
         </div>
+        <Field label="URL" hint="https only. Internal addresses are refused.">
+          <input type="url" value={f.url} onInput={(e) => setF({ ...f, url: (e.target as HTMLInputElement).value })} required />
+        </Field>
         <Field
           label="Authorization header (optional)"
           hint={hook?.has_authorization ? 'A value is stored. Leave empty to keep it.' : 'Sent as the Authorization header, for example a bearer token the receiver expects.'}
