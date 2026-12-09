@@ -2,7 +2,7 @@ import { SearchIcon } from '../navigation-icons.tsx';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, enc } from '../api.ts';
 import { navigate, useLocation } from '../router.ts';
-import { Alert, Button, Empty, Loading, Page, useData } from '../ui.tsx';
+import { Alert, Badge, Button, Empty, Loading, Page, useData } from '../ui.tsx';
 import './search.css';
 
 const categories = {
@@ -10,17 +10,20 @@ const categories = {
   document: { label: 'Documents', route: '/read/document/' },
   role: { label: 'Roles', route: '/roles/' },
   agent: { label: 'Agents', route: '/agents/' },
+  project: { label: 'Projects', route: '/projects/' },
+  routine: { label: 'Routines', route: '/routines/' },
 };
 type Category = keyof typeof categories;
 type Part = { text: string; match: boolean };
-type Hit = { id: string; title: string; title_parts?: Part[]; snippet?: string; snippet_parts?: Part[]; status?: string };
+type Hit = { id: string; title: string; title_parts?: Part[]; snippet?: string; snippet_parts?: Part[]; status?: string; archived?: boolean };
 type Group = { type: Category; results: Hit[]; total: number; total_exact: boolean; next_cursor: string | null };
 type Results = { groups: Group[] };
 
-function searchUrl(query: string, type = '', cursor?: string): string {
+function searchUrl(query: string, type = '', archived = false, cursor?: string): string {
   const params = new URLSearchParams();
   if (query) params.set('q', query);
   if (type) params.set('type', type);
+  if (archived) params.set('archived', '1');
   if (cursor) params.set('cursor', cursor);
   return '/search' + (params.size ? '?' + params : '');
 }
@@ -49,13 +52,14 @@ export function SearchScreen() {
   const query = params.get('q') ?? '';
   const type = params.get('type') ?? '';
   const cursor = params.get('cursor') ?? undefined;
+  const archived = params.get('archived') === '1';
   const [text, setText] = useState(query);
   const input = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const pagination = useRef(false);
   const search = useData<Results>(
-    () => query ? api('/workspace-search' + searchUrl(query, type, cursor).slice('/search'.length)) : Promise.resolve({ groups: [] }),
-    [query, type, cursor],
+    () => query ? api('/workspace-search' + searchUrl(query, type, archived, cursor).slice('/search'.length)) : Promise.resolve({ groups: [] }),
+    [query, type, archived, cursor],
   );
 
   useEffect(() => { input.current?.focus(); }, []);
@@ -75,10 +79,10 @@ export function SearchScreen() {
   };
   return (
     <Page title="Search" header="search">
-      <p class="muted">Find tasks, documents, roles and agents across your workspace.</p>
+      <p class="muted">Find tasks, documents, roles, agents, projects and routines across your workspace.</p>
       <form class="workspace-search-form" role="search" aria-label="Workspace search" onSubmit={(event) => {
         event.preventDefault();
-        const next = searchUrl(text.trim(), type);
+        const next = searchUrl(text.trim(), type, archived);
         if (next === location.pathname + location.search) {
           if (search.error) void search.reload();
         } else navigate(next);
@@ -91,10 +95,14 @@ export function SearchScreen() {
         </div>
         <Button kind="primary" type="submit">Search</Button>
       </form>
+      <label class="workspace-search-archive check">
+        <input type="checkbox" checked={archived} onChange={(event) => navigate(searchUrl(query, type, event.currentTarget.checked))} />
+        Include archived
+      </label>
       <nav class="workspace-search-filters" aria-label="Search categories">
-        <a href={searchUrl(query)} aria-current={!type ? 'page' : undefined}>All</a>
+        <a href={searchUrl(query, '', archived)} aria-current={!type ? 'page' : undefined}>All</a>
         {(Object.keys(categories) as Category[]).map((category) =>
-          <a href={searchUrl(query, category)} aria-current={type === category ? 'page' : undefined} key={category}>{categories[category].label}</a>
+          <a href={searchUrl(query, category, archived)} aria-current={type === category ? 'page' : undefined} key={category}>{categories[category].label}</a>
         )}
       </nav>
       <h2 ref={heading} tabIndex={-1} class="workspace-search-results-heading">Results</h2>
@@ -115,19 +123,20 @@ export function SearchScreen() {
                       <li key={hit.id}>
                         <a href={categories[group.type].route + enc(hit.id)}>
                           <strong>{renderParts(hit.title_parts, hit.title)}</strong>
+                          {hit.archived && <Badge>Archived</Badge>}
                           {hit.snippet && <span class="muted">{renderParts(hit.snippet_parts, hit.snippet)}</span>}
                         </a>
                       </li>
                     ))}
                   </ul>
                   {group.next_cursor && (!type ? (
-                    <a class="workspace-search-more" href={searchUrl(query, group.type)}>See all {categories[group.type].label.toLowerCase()}</a>
+                    <a class="workspace-search-more" href={searchUrl(query, group.type, archived)}>See all {categories[group.type].label.toLowerCase()}</a>
                   ) : (
-                    <Button class="workspace-search-more" onClick={() => transition(searchUrl(query, group.type, group.next_cursor!))}>
+                    <Button class="workspace-search-more" onClick={() => transition(searchUrl(query, group.type, archived, group.next_cursor!))}>
                       Next results
                     </Button>
                   ))}
-                  {cursor && <a class="workspace-search-more" href={searchUrl(query, group.type)}>First results</a>}
+                  {cursor && <a class="workspace-search-more" href={searchUrl(query, group.type, archived)}>First results</a>}
                 </section>
               ))
             )}

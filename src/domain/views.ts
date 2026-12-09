@@ -136,6 +136,7 @@ interface Hit {
   title: string;
   snippet?: string;
   snippet_parts?: SearchPart[];
+  archived?: boolean;
   status?: string;
   priority?: string;
   role?: string | null;
@@ -211,7 +212,7 @@ export function search(
         scanned,
       );
       for (const r of rows) {
-        const h = hydrate(db, r.entity_type, r.entity_id, input, roleId, projectId, agent);
+        const h = hydrate(db, r.entity_type, r.entity_id, input, roleId, projectId, agent, snippetFormat === 'parts');
         if (!h) continue;
         if (snippetFormat === 'bracketed') hits.push({ ...h, snippet: markSnippet(r.snip) });
         else {
@@ -262,7 +263,7 @@ function statusOk(input: SearchInput, status?: string): boolean {
 
 type AgentFilter = { id: string; slug: string } | undefined;
 
-function hydrate(db: DB, type: string, id: string, input: SearchInput, roleId?: string, projectId?: string, agent?: AgentFilter): Hit | null {
+function hydrate(db: DB, type: string, id: string, input: SearchInput, roleId?: string, projectId?: string, agent?: AgentFilter, archiveMetadata = false): Hit | null {
   // Only tasks have an agent, so a search for one agent's work is a search of tasks.
   if (agent && type !== 'task') return null;
   if (type === 'task') {
@@ -276,6 +277,7 @@ function hydrate(db: DB, type: string, id: string, input: SearchInput, roleId?: 
     return {
       type, id, title: t.title, status: t.status, priority: s.priority, role: s.role, project: s.project,
       ...(s.for_agent ? { for_agent: s.for_agent } : {}), blocking_reason: s.blocking_reason, github_issue: s.github_issue, updated_at: t.updated_at,
+      ...(archiveMetadata ? { archived: t.archived_at !== null } : {}),
     };
   }
   if (type === 'document') {
@@ -284,19 +286,19 @@ function hydrate(db: DB, type: string, id: string, input: SearchInput, roleId?: 
     if (roleId && !(d.scope_type === 'role' && d.scope_id === roleId)) return null;
     if (projectId && !(d.scope_type === 'project' && d.scope_id === projectId)) return null;
     if (input.status?.length) return null;
-    return { type, id, title: d.title, updated_at: d.updated_at };
+    return { type, id, title: d.title, updated_at: d.updated_at, ...(archiveMetadata ? { archived: d.archived_at !== null } : {}) };
   }
   if (type === 'role') {
     const r = get<{ name: string; slug: string; archived_at: string | null; updated_at: string }>(db, 'SELECT name, slug, archived_at, updated_at FROM role WHERE id = ?', id);
     if (!r || (!input.include_archived && r.archived_at) || projectId || input.status?.length) return null;
     if (roleId && roleId !== id) return null;
-    return { type, id, title: `${r.name} (${r.slug})`, updated_at: r.updated_at };
+    return { type, id, title: `${r.name} (${r.slug})`, updated_at: r.updated_at, ...(archiveMetadata ? { archived: r.archived_at !== null } : {}) };
   }
   if (type === 'project') {
     const p = get<{ name: string; slug: string; archived_at: string | null; updated_at: string }>(db, 'SELECT name, slug, archived_at, updated_at FROM project WHERE id = ?', id);
     if (!p || (!input.include_archived && p.archived_at) || roleId || input.status?.length) return null;
     if (projectId && projectId !== id) return null;
-    return { type, id, title: `${p.name} (${p.slug})`, updated_at: p.updated_at };
+    return { type, id, title: `${p.name} (${p.slug})`, updated_at: p.updated_at, ...(archiveMetadata ? { archived: p.archived_at !== null } : {}) };
   }
   if (type === 'issue') {
     const i = get<{ title: string; state: string; number: number; full_name: string; project_id: string | null; role_id: string | null; updated_at: string }>(
@@ -320,7 +322,7 @@ function hydrate(db: DB, type: string, id: string, input: SearchInput, roleId?: 
     if (roleId && r.role_id !== roleId) return null;
     if (!statusOk(input, r.status)) return null;
     const role = get<{ slug: string }>(db, 'SELECT slug FROM role WHERE id = ?', r.role_id)?.slug ?? null;
-    return { type, id, title: r.name, status: r.status, role, updated_at: r.updated_at };
+    return { type, id, title: r.name, status: r.status, role, updated_at: r.updated_at, ...(archiveMetadata ? { archived: r.archived_at !== null } : {}) };
   }
   if (type === 'review_comment') {
     return searchReviewHits(db, get<{ member_id: string }>(db, 'SELECT member_id FROM review_comment WHERE id = ?', id)?.member_id ?? '', id, input, roleId);

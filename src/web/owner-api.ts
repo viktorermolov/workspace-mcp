@@ -360,7 +360,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     return c.json(data);
   });
   api.get('/workspace-search', (c) => c.json(ownerWorkspaceSearch(db, actor(c).memberId, {
-    query: c.req.query('q'), type: c.req.query('type'), cursor: c.req.query('cursor'),
+    query: c.req.query('q'), type: c.req.query('type'), cursor: c.req.query('cursor'), includeArchived: c.req.query('archived') === '1',
   })));
   api.get('/search', (c) =>
     c.json(
