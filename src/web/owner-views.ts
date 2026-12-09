@@ -4,7 +4,7 @@ import { editedWhoseLabel } from '../domain/access.ts';
 import { agentListActivity } from '../domain/agents.ts';
 import { actorLabel, parseEvent, type VersionedType } from '../domain/core.ts';
 import { listRoles, roleLinks, type RoleRow } from '../domain/entities.ts';
-import { taskSummary, type TaskRow } from '../domain/tasks.ts';
+import { taskSummaries, type TaskRow } from '../domain/tasks.ts';
 import { lineDiff } from '../domain/versions.ts';
 
 /**
@@ -329,7 +329,8 @@ export function taskTree(db: DB, memberId: string, f: { project?: string; role?:
     if (open && !closed) issueConds.push("i.state = 'open'");
     if (closed && !open) issueConds.push("i.state = 'closed'");
   }
-  const issues = f.agent ? [] : all<Record<string, unknown>>(
+  // Mirrored issues have no agent and no creator in the workspace: an agent or creator filter leaves them out.
+  const issues = f.agent || f.from ? [] : all<Record<string, unknown>>(
     db,
     `SELECT i.id, i.number, i.title, i.state, i.url, i.labels, i.updated_at, r.full_name AS repo, p.slug AS project, ro.slug AS role
      FROM github_issue i JOIN github_repo r ON r.id = i.repo_id LEFT JOIN project p ON p.id = r.project_id LEFT JOIN role ro ON ro.id = i.role_id
@@ -337,7 +338,7 @@ export function taskTree(db: DB, memberId: string, f: { project?: string; role?:
     ...issueVals,
   ).map((i) => ({ ...i, labels: JSON.parse(String(i.labels)) }));
   return {
-    tasks: tasks.map((t) => ({ ...taskSummary(db, t), blocking_reason: t.blocking_reason || null, archived: !!t.archived_at })),
+    tasks: taskSummaries(db, tasks).map((s, i) => ({ ...s, blocking_reason: tasks[i]!.blocking_reason || null, archived: !!tasks[i]!.archived_at })),
     dependencies: deps,
     issues,
     truncated: matching.length > limit,

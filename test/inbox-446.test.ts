@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { all, get } from '../src/db/db.ts';
-import { markTaskRead } from '../src/domain/tasks.ts';
+import { all, get, run } from '../src/db/db.ts';
+import { agentRequestIds, isAgentRequest, markTaskRead, type TaskRow } from '../src/domain/tasks.ts';
 import { call, connectAgent, registerOwner, startService, type Browser, type TestEnv } from './helpers/harness.ts';
 
 type Client = Awaited<ReturnType<typeof connectAgent>>['client'];
@@ -10,7 +10,7 @@ type Section<T = Row> = { total: number; items: T[] };
 type Inbox = {
   count: number;
   needs_you: { tasks_for_you: Section; task_replies: Section; review_replies: Section<{ id: string; status: string; target_title: string | null }>; rule_changes: Section<{ id: number; action: string; agent: string | null }> };
-  waiting_on_agents: { tasks: Section };
+  waiting_on_agents: { tasks: Section; review_threads: Section<{ id: string; status: string; waiting_since: string }> };
 };
 
 describe('task origin, read state and the Inbox count (#446)', () => {
@@ -24,6 +24,10 @@ describe('task origin, read state and the Inbox count (#446)', () => {
   const inbox = () => owner.json<Inbox>('/api/owner/inbox');
   const ownerTask = (id: string) => owner.json<Record<string, unknown>>(`/api/owner/entity/task/${id}`);
   const ownerComment = (id: string, body: string) => owner.json(`/api/owner/tasks/${id}/comment`, { json: { body } });
+  /** The id of the newest comment the owner's task page shows, or null: what the page sends as up_to. */
+  const lastShown = async (id: string) => ((await ownerTask(id)).comments as { id: string }[]).at(-1)?.id ?? null;
+  const markRead = (id: string, upTo: string | null) =>
+    owner.json<{ task_id: string; owner_read_at: string; up_to: string | null; unchanged?: boolean }>(`/api/owner/tasks/${id}/read`, { json: { up_to: upTo } });
   const agentComment = (c: Client, id: string, body: string, who: Record<string, string>) => call(c, 'comment_task', { id, body, ...who });
   const ids = (s: Section<{ id: string | number }>) => s.items.map((i) => i.id);
   const sumOf = (b: Inbox) => b.needs_you.tasks_for_you.total + b.needs_you.task_replies.total + b.needs_you.review_replies.total + b.needs_you.rule_changes.total;
@@ -119,8 +123,10 @@ describe('task origin, read state and the Inbox count (#446)', () => {
     assert.ok(!ids(box.needs_you.task_replies).includes(asked.id), 'counted once, as a task for you');
 
     const stored = get<{ rev: number; updated_at: string }>(env.svc.db, 'SELECT rev, updated_at FROM task WHERE id = ?', asked.id)!;
-    const read = await owner.json<{ task_id: string; owner_read_at: string }>(`/api/owner/tasks/${asked.id}/read`, { method: 'POST' });
+    const shown = await lastShown(asked.id);
+    const read = await markRead(asked.id, shown);
     assert.equal(read.task_id, asked.id);
+    assert.equal(read.up_to, shown);
     assert.deepEqual(get(env.svc.db, 'SELECT rev, updated_at FROM task WHERE id = ?', asked.id), stored, 'marking read does not touch rev or updated_at');
     const logged = all<{ action: string; actor_kind: string }>(env.svc.db, "SELECT action, actor_kind FROM event WHERE entity_id = ? AND action = 'task.read'", asked.id);
     assert.deepEqual(logged.map((e) => ({ ...e })), [{ action: 'task.read', actor_kind: 'owner' }]);
@@ -129,9 +135,10 @@ describe('task origin, read state and the Inbox count (#446)', () => {
     assert.ok(ids(box.waiting_on_agents.tasks).includes(asked.id));
     const page = await ownerTask(asked.id);
     assert.equal(page.owner_read_at, read.owner_read_at);
+    assert.equal(page.owner_read_up_to, shown);
     assert.equal(page.needs_you, null);
 
-    await new Promise((r) => setTimeout(r, 5));
+    // No pause: the read mark is the comment the owner saw, not a time.
     await agentComment(grok, asked.id, 'Also the region.', ada);
     assert.equal((await ownerTask(asked.id)).needs_you, 'task_for_you', 'a new agent comment after the read brings it back');
   });
@@ -157,8 +164,8 @@ describe('task origin, read state and the Inbox count (#446)', () => {
     const second = await call(home, 'save_task', { title: 'Fix the tests', role: 'builder', ...hal });
     await ownerComment(second.id, 'Use the new runner.');
     await ownerComment(first.id, 'Is this still failing?');
+    // Replies in the same millisecond keep the order in which they arrived.
     await agentComment(home, first.id, 'Yes, on arm64.', hal);
-    await new Promise((r) => setTimeout(r, 5));
     await agentComment(home, second.id, 'Done.', hal);
     const box = await inbox();
     const replies = ids(box.needs_you.task_replies);
@@ -171,7 +178,7 @@ describe('task origin, read state and the Inbox count (#446)', () => {
     await agentComment(home, quiet.id, 'Started.', hal);
     assert.ok(!ids((await inbox()).needs_you.task_replies).includes(quiet.id));
 
-    await owner.json(`/api/owner/tasks/${first.id}/read`, { method: 'POST' });
+    await markRead(first.id, await lastShown(first.id));
     await ownerComment(second.id, 'Thanks.');
     const after = await inbox();
     assert.ok(!ids(after.needs_you.task_replies).includes(first.id));
@@ -186,8 +193,10 @@ describe('task origin, read state and the Inbox count (#446)', () => {
     const review = await owner.json<{ id: string }>('/api/owner/reviews', { json: { target_type: 'role', target_id: leadRole.id, field: 'instruction', body: 'Say who reviews.' } });
     let box = await inbox();
     assert.ok(!ids(box.needs_you.review_replies).includes(review.id), 'an open thread waits on the agent');
+    assert.ok(ids(box.waiting_on_agents.review_threads).includes(review.id), 'listed under Waiting on agents');
     await call(grok, 'reply_review_comment', { id: review.id, body: 'Added.', status: 'answered', ...ada });
     box = await inbox();
+    assert.ok(!ids(box.waiting_on_agents.review_threads).includes(review.id));
     const answered = box.needs_you.review_replies.items.find((r) => r.id === review.id)!;
     assert.equal(answered.status, 'answered');
     assert.equal(answered.target_title, 'Lead');
@@ -202,6 +211,14 @@ describe('task origin, read state and the Inbox count (#446)', () => {
     assert.equal(box.needs_you.rule_changes.items.at(-1)?.agent, 'ada');
     assert.equal(box.count, sumOf(box), 'the badge is exactly the Needs you sections');
 
+    // A change to the working rules counts too.
+    const rules = await call(grok, 'get', { type: 'rules', ...ada });
+    await call(grok, 'update_rules', { text: `${rules.text}\nName the reviewer.`, rev: rules.rev, ...ada });
+    box = await inbox();
+    assert.equal(box.needs_you.rule_changes.total, changesBefore + 2);
+    assert.equal(box.needs_you.rule_changes.items.at(-1)?.action, 'rules.updated');
+    assert.equal(box.count, sumOf(box));
+
     const feed = await owner.json<{ review_up_to: number }>('/api/owner/changes');
     await owner.json('/api/owner/changes/reviewed', { json: { up_to: feed.review_up_to } });
     box = await inbox();
@@ -215,17 +232,136 @@ describe('task origin, read state and the Inbox count (#446)', () => {
     const cookie = [...owner.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
     const crossSite = await fetch(`${env.base}/api/owner/tasks/${t.id}/read`, { method: 'POST', headers: { cookie, origin: 'https://evil.example.com' } });
     assert.equal(crossSite.status, 403);
-    assert.equal((await owner.fetch('/api/owner/tasks/task_missing/read', { method: 'POST' })).status, 404);
+    assert.equal((await owner.fetch('/api/owner/tasks/task_missing/read', { method: 'POST', json: { up_to: null } })).status, 404);
     const tools = (await grok.listTools()).tools.map((x) => x.name);
     assert.ok(!tools.some((name) => /read|inbox/.test(name)), `no MCP tool reaches read state: ${tools.join(', ')}`);
     const memberId = (await owner.json<{ member_id: string }>('/api/owner/me')).member_id;
-    assert.throws(() => markTaskRead(env.svc.db, { kind: 'agent', memberId, role: 'lead', agent: 'ada' }, t.id), /Only the owner/);
+    assert.throws(() => markTaskRead(env.svc.db, { kind: 'agent', memberId, role: 'lead', agent: 'ada' }, t.id, null), /Only the owner/);
     assert.equal(get<{ owner_read_at: string | null }>(env.svc.db, 'SELECT owner_read_at FROM task WHERE id = ?', t.id)!.owner_read_at, null);
+  });
+
+  it('marks read only up to the last comment the owner saw', async () => {
+    const asked = await call(grok, 'save_task', { title: 'Pick a region', role: 'lead', for_agent: 'ada', for_owner: true, ...ada });
+    await agentComment(grok, asked.id, 'EU or US?', ada);
+    const seen = await lastShown(asked.id);
+    // A comment arrives while the owner's page is open; the page still sends the comment it showed.
+    await agentComment(grok, asked.id, 'EU is cheaper.', ada);
+    const late = await lastShown(asked.id);
+    assert.notEqual(late, seen);
+    await markRead(asked.id, seen);
+    let box = await inbox();
+    const row = box.needs_you.tasks_for_you.items.find((i) => i.id === asked.id);
+    assert.ok(row, 'the comment the owner did not see keeps the task in Needs you');
+    assert.equal(row.latest_agent_comment?.body, 'EU is cheaper.');
+    assert.equal((await ownerTask(asked.id)).owner_read_up_to, seen);
+
+    await markRead(asked.id, late);
+    box = await inbox();
+    assert.ok(!ids(box.needs_you.tasks_for_you).includes(asked.id));
+    // An older mark (another tab) does not move the read state back and logs nothing.
+    const again = await markRead(asked.id, seen);
+    assert.equal(again.unchanged, true);
+    assert.equal(again.up_to, late);
+    assert.ok(!ids((await inbox()).needs_you.tasks_for_you).includes(asked.id));
+    assert.equal(all(env.svc.db, "SELECT 1 FROM event WHERE entity_id = ? AND action = 'task.read'", asked.id).length, 2);
+
+    // up_to is required, and must be a comment on this task.
+    const other = await call(grok, 'save_task', { title: 'Other task', role: 'lead', for_agent: 'ada', ...ada });
+    await agentComment(grok, other.id, 'Elsewhere.', ada);
+    const otherComment = await lastShown(other.id);
+    for (const json of [{}, { up_to: 7 }, { up_to: otherComment }]) {
+      const res = await owner.fetch(`/api/owner/tasks/${asked.id}/read`, { method: 'POST', json });
+      assert.equal(res.status, 400, JSON.stringify(json));
+    }
+
+    // A task with no comments: null reads the task itself; the next agent comment is unread at once.
+    const quiet = await call(grok, 'save_task', { title: 'Confirm the date', role: 'lead', for_agent: 'ada', for_owner: true, ...ada });
+    await markRead(quiet.id, null);
+    assert.equal((await ownerTask(quiet.id)).needs_you, null);
+    await agentComment(grok, quiet.id, 'Friday?', ada);
+    assert.equal((await ownerTask(quiet.id)).needs_you, 'task_for_you');
+  });
+
+  it('lists an agent reply on a done task the owner commented on', async () => {
+    const t = await call(home, 'save_task', { title: 'Ship the fix', role: 'builder', ...hal });
+    await ownerComment(t.id, 'Did it reach staging?');
+    await call(home, 'claim_task', { id: t.id, ...hal });
+    const cur = await call(home, 'get', { type: 'task', id: t.id, ...hal });
+    await call(home, 'save_task', { id: t.id, rev: cur.rev, status: 'done', result: 'Shipped.', ...hal });
+    await agentComment(home, t.id, 'Yes, and to production.', hal);
+    const box = await inbox();
+    assert.ok(ids(box.needs_you.task_replies).includes(t.id), 'a reply counts whatever the status');
+    assert.ok(!ids(box.needs_you.tasks_for_you).includes(t.id));
+    assert.equal((await ownerTask(t.id)).needs_you, 'reply');
+  });
+
+  it('leaves archived tasks out of the Inbox and keeps their read mark', async () => {
+    const asked = await call(grok, 'save_task', { title: 'Archived question', role: 'lead', for_agent: 'ada', for_owner: true, ...ada });
+    const replied = await call(home, 'save_task', { title: 'Archived reply', role: 'builder', ...hal });
+    await ownerComment(replied.id, 'Any news?');
+    await agentComment(home, replied.id, 'Not yet.', hal);
+    const quiet = await call(grok, 'save_task', { title: 'Archived and waiting', role: 'lead', for_agent: 'ada', for_owner: true, ...ada });
+    const read = await markRead(quiet.id, null);
+    let box = await inbox();
+    assert.ok(ids(box.needs_you.tasks_for_you).includes(asked.id));
+    assert.ok(ids(box.needs_you.task_replies).includes(replied.id));
+    assert.ok(ids(box.waiting_on_agents.tasks).includes(quiet.id));
+    const before = box.count;
+    for (const id of [asked.id, replied.id, quiet.id]) await owner.json('/api/owner/archive', { json: { type: 'task', id } });
+    box = await inbox();
+    assert.equal(box.count, before - 2);
+    for (const id of [asked.id, replied.id, quiet.id]) {
+      assert.ok(![...box.needs_you.tasks_for_you.items, ...box.needs_you.task_replies.items, ...box.waiting_on_agents.tasks.items].some((i) => i.id === id), id);
+      assert.equal((await ownerTask(id)).needs_you, null);
+    }
+    assert.equal((await ownerTask(quiet.id)).owner_read_at, read.owner_read_at, 'the read mark stays on an archived task');
+  });
+
+  it('keeps repository issues out of the Created by filter', async () => {
+    const memberId = (await owner.json<{ member_id: string }>('/api/owner/me')).member_id;
+    const at = new Date().toISOString();
+    run(env.svc.db, 'INSERT INTO github_repo (member_id, full_name, created_at) VALUES (?, ?, ?)', memberId, 'example/app', at);
+    const repoId = get<{ id: number }>(env.svc.db, "SELECT id FROM github_repo WHERE full_name = 'example/app'")!.id;
+    run(env.svc.db, `INSERT INTO github_issue (id, member_id, repo_id, number, title, state, url, created_at, updated_at, synced_at)
+      VALUES ('gh_example_1', ?, ?, 1, 'Crash on start', 'open', 'https://github.com/example/app/issues/1', ?, ?, ?)`, memberId, repoId, at, at, at);
+    type Tree = { tasks: { id: string; from_agent: string | null }[]; issues: { id: string }[] };
+    assert.deepEqual((await owner.json<Tree>('/api/owner/tasks')).issues.map((i) => i.id), ['gh_example_1']);
+    for (const from of ['agents', 'me', 'ada']) {
+      const tree = await owner.json<Tree>(`/api/owner/tasks?from=${from}`);
+      assert.deepEqual(tree.issues, [], `from=${from}`);
+    }
+    assert.ok((await owner.json<Tree>('/api/owner/tasks?from=agents')).tasks.length > 0, 'tasks are still listed');
+  });
+
+  it('keeps the owner read state out of agents\' change feeds', async () => {
+    const t = await call(grok, 'save_task', { title: 'Read me', role: 'lead', for_agent: 'ada', for_owner: true, ...ada });
+    await call(grok, 'start', { role: 'lead', ...ada });
+    await markRead(t.id, null);
+    const event = get<{ id: number }>(env.svc.db, "SELECT id FROM event WHERE entity_id = ? AND action = 'task.read'", t.id)!;
+    const viaMcp = await call<{ events: { id: number; action: string }[] }>(grok, 'changes', { cursor: event.id - 1, limit: 200 });
+    assert.ok(!viaMcp.events.some((e) => e.action === 'task.read'), 'not in MCP changes');
+    assert.deepEqual((await call<{ events: unknown[] }>(grok, 'changes', { action: 'task.read' })).events, []);
+    assert.deepEqual((await call<{ events: unknown[] }>(grok, 'changes', { entity_id: t.id, cursor: event.id - 1 })).events, []);
+    const started = await call<{ data: { changes_since_previous_start: { events: { action: string }[] } | null } }>(grok, 'start', { role: 'lead', ...ada });
+    assert.ok(started.data.changes_since_previous_start, 'start reports changes since the previous start');
+    assert.ok(!started.data.changes_since_previous_start.events.some((e) => e.action === 'task.read'), 'not in start');
+    const log = await owner.json<{ events: { id: number; action: string }[] }>(`/api/owner/log?entity_id=${t.id}`);
+    assert.ok(log.events.some((e) => e.id === event.id && e.action === 'task.read'), 'the owner still sees it in the log');
+  });
+
+  it('reads the request flag of a whole list at once, with the same answer as one task', () => {
+    const rows = all<TaskRow>(env.svc.db, 'SELECT * FROM task');
+    const batch = agentRequestIds(env.svc.db, rows);
+    assert.ok(batch.size > 0);
+    for (const t of rows) assert.equal(batch.has(t.id), isAgentRequest(env.svc.db, t), t.title);
   });
 
   it('adds owner_read_at in a new migration', () => {
     assert.equal(get<{ name: string }>(env.svc.db, 'SELECT name FROM app_migration WHERE id = 31')!.name, 'task-owner-read');
     const cols = all<{ name: string }>(env.svc.db, 'PRAGMA table_info(task)').map((c) => c.name);
     assert.ok(cols.includes('owner_read_at'));
+    assert.equal(get<{ name: string }>(env.svc.db, 'SELECT name FROM app_migration WHERE id = 32')!.name, 'task-owner-read-comment');
+    assert.ok(cols.includes('owner_read_comment_id'));
+    assert.ok(get(env.svc.db, "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'task_comment_task_actor'"));
   });
 });

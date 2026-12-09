@@ -1,7 +1,7 @@
 import { all, get, type DB } from '../db/db.ts';
 import { actorLabel, LIMITS, parseEvent } from '../domain/core.ts';
-import { listReviewComments } from '../domain/reviews.ts';
-import { taskSummary, type TaskRow } from '../domain/tasks.ts';
+import { reviewCommentView, type ReviewCommentRow } from '../domain/reviews.ts';
+import { agentRequestIds, taskSummary, type TaskRow } from '../domain/tasks.ts';
 import { CRITICAL_ACTIONS } from './owner-views.ts';
 
 /**
@@ -17,6 +17,7 @@ const FINISHED = ['done', 'cancelled'];
 type InboxCandidate = TaskRow & {
   owner_last: number | null;
   agent_last: number | null;
+  read_last: number | null;
   agent_last_at: string | null;
   agent_last_body: string | null;
   agent_last_agent: string | null;
@@ -29,20 +30,24 @@ export type NeedsYouReason = 'task_for_you' | 'reply';
 const excerpt = (text: string) => (text.length > EXCERPT ? `${text.slice(0, EXCERPT - 1)}…` : text);
 const time = (at: string | null) => (at ? Date.parse(at) : Number.NaN);
 
-/** Latest owner and agent comments per task. Comment order is insertion order (rowid). */
-const CANDIDATE_SQL = `
-  WITH last AS (
-    SELECT task_id,
-      max(CASE WHEN actor_kind = 'owner' THEN rowid END) AS owner_last,
-      max(CASE WHEN actor_kind <> 'owner' THEN rowid END) AS agent_last
-    FROM task_comment WHERE member_id = ? GROUP BY task_id
-  )
-  SELECT t.*, last.owner_last, last.agent_last,
-    ac.created_at AS agent_last_at, ac.body AS agent_last_body, ac.agent AS agent_last_agent,
-    ac.claimed_role AS agent_last_role, ac.connection_name AS agent_last_connection
-  FROM task t LEFT JOIN last ON last.task_id = t.id
-  LEFT JOIN task_comment ac ON ac.rowid = last.agent_last
-  WHERE t.member_id = ? AND t.archived_at IS NULL`;
+/**
+ * Tasks with their latest owner and agent comments and the position of the owner's read mark.
+ * Comment order is insertion order (rowid); each figure is read per task through the
+ * (task_id, actor_kind) index, so only the comments of the tasks asked for are read. `scope` narrows
+ * the tasks (a SQL condition on `t`).
+ */
+function candidates(db: DB, memberId: string, scope: string, ...vals: unknown[]): InboxCandidate[] {
+  return all<InboxCandidate>(db, `
+    SELECT c.*, ac.created_at AS agent_last_at, ac.body AS agent_last_body, ac.agent AS agent_last_agent,
+      ac.claimed_role AS agent_last_role, ac.connection_name AS agent_last_connection
+    FROM (
+      SELECT t.*,
+        (SELECT max(oc.rowid) FROM task_comment oc WHERE oc.task_id = t.id AND oc.actor_kind = 'owner') AS owner_last,
+        (SELECT max(xc.rowid) FROM task_comment xc WHERE xc.task_id = t.id AND xc.actor_kind <> 'owner') AS agent_last,
+        (SELECT rc.rowid FROM task_comment rc WHERE rc.id = t.owner_read_comment_id AND rc.task_id = t.id) AS read_last
+      FROM task t WHERE t.member_id = ? AND t.archived_at IS NULL AND (${scope})
+    ) c LEFT JOIN task_comment ac ON ac.rowid = c.agent_last`, memberId, ...vals);
+}
 
 /**
  * Why a task is in "Needs you", or null.
@@ -51,24 +56,32 @@ const CANDIDATE_SQL = `
  *   and not marked read since.
  * - reply: the owner commented, an agent commented after the owner's latest comment, and not marked
  *   read since. A task that is both counts once, as task_for_you.
+ * "Read since" compares comment positions, not times: a read covers the comments up to the one the
+ * owner last saw (none when it saw none), so a later comment is unread even within the same millisecond.
  */
 function needsYou(t: InboxCandidate): { reason: NeedsYouReason; since: string } | null {
   const agentAfterOwner = t.agent_last != null && (t.owner_last == null || t.agent_last > t.owner_last);
-  const since = t.agent_last != null ? t.agent_last_at : t.owner_last == null && t.created_by_kind !== 'owner' ? t.created_at : null;
-  const unread = since != null && (t.owner_read_at == null || time(t.owner_read_at) < time(since));
-  if (!unread) return null;
-  if (t.for_owner === 1 && !FINISHED.includes(t.status) && (agentAfterOwner || (t.agent_last == null && t.owner_last == null))) {
-    return { reason: 'task_for_you', since: since! };
+  const read = t.owner_read_at != null;
+  let since: string | null = null;
+  if (t.agent_last != null) {
+    if (!read || t.agent_last > (t.read_last ?? 0)) since = t.agent_last_at;
+  } else if (t.owner_last == null && t.created_by_kind !== 'owner' && !read) {
+    since = t.created_at;
   }
-  if (t.owner_last != null && agentAfterOwner) return { reason: 'reply', since: since! };
+  if (since == null) return null;
+  if (t.for_owner === 1 && !FINISHED.includes(t.status) && (agentAfterOwner || (t.agent_last == null && t.owner_last == null))) {
+    return { reason: 'task_for_you', since };
+  }
+  if (t.owner_last != null && agentAfterOwner) return { reason: 'reply', since };
   return null;
 }
 
-function inboxTaskRow(db: DB, t: InboxCandidate, since: string | null) {
+function inboxTaskRow(db: DB, t: InboxCandidate, since: string | null, agentRequest: boolean) {
   return {
-    ...taskSummary(db, t),
+    ...taskSummary(db, t, agentRequest),
     waiting_since: since,
     owner_read_at: t.owner_read_at,
+    owner_read_up_to: t.owner_read_comment_id,
     description: excerpt(t.description),
     latest_agent_comment: t.agent_last == null ? null : {
       body: excerpt(t.agent_last_body ?? ''),
@@ -80,12 +93,17 @@ function inboxTaskRow(db: DB, t: InboxCandidate, since: string | null) {
   };
 }
 
-/** Inbox state of one task for its owner page: when it was read and why it is in Needs you. */
+/** Inbox state of one task for its owner page: when it was read, up to which comment, and why it is in Needs you. */
 export function taskInboxState(db: DB, memberId: string, taskId: string) {
-  // An archived task is never in Needs you, but keeps its read time.
-  const t = get<InboxCandidate>(db, `${CANDIDATE_SQL} AND t.id = ?`, memberId, memberId, taskId);
-  const readAt = get<{ owner_read_at: string | null }>(db, 'SELECT owner_read_at FROM task WHERE member_id = ? AND id = ?', memberId, taskId);
-  return { owner_read_at: readAt?.owner_read_at ?? null, needs_you: t ? (needsYou(t)?.reason ?? null) : null };
+  // An archived task is never in Needs you, but keeps its read mark.
+  const t = candidates(db, memberId, 't.id = ?', taskId)[0];
+  const mark = get<{ owner_read_at: string | null; owner_read_comment_id: string | null }>(db,
+    'SELECT owner_read_at, owner_read_comment_id FROM task WHERE member_id = ? AND id = ?', memberId, taskId);
+  return {
+    owner_read_at: mark?.owner_read_at ?? null,
+    owner_read_up_to: mark?.owner_read_comment_id ?? null,
+    needs_you: t ? (needsYou(t)?.reason ?? null) : null,
+  };
 }
 
 /** Title of a review comment's target, for the Inbox rows and the reviews list. */
@@ -97,36 +115,56 @@ export function reviewTargetTitle(db: DB, memberId: string, type: string, id: st
   return get<{ title: string }>(db, `SELECT ${col} AS title FROM ${source} WHERE member_id = ? AND id = ?`, memberId, id)?.title ?? null;
 }
 
-const section = <T>(items: T[]) => ({ total: items.length, items: items.slice(0, LIMITS.listMax) });
+/**
+ * Review threads in one status, longest waiting first, with the exact total. An answered thread waits
+ * on the owner since the agent's latest reply (when it was marked answered without a reply, since
+ * that change); an open thread of the owner waits on agents since the owner's latest word.
+ */
+function reviewThreads(db: DB, memberId: string, which: 'answered' | 'open') {
+  const waitingSince = which === 'answered'
+    ? `coalesce((SELECT max(r.created_at) FROM review_reply r WHERE r.comment_id = c.id AND r.actor_kind <> 'owner'), c.updated_at)`
+    : `max(c.created_at, coalesce((SELECT max(r.created_at) FROM review_reply r WHERE r.comment_id = c.id AND r.actor_kind = 'owner'), c.created_at))`;
+  const where = `c.member_id = ? AND c.status = ?${which === 'open' ? " AND c.actor_kind = 'owner'" : ''}`;
+  const total = get<{ n: number }>(db, `SELECT count(*) AS n FROM review_comment c WHERE ${where}`, memberId, which)!.n;
+  const rows = all<ReviewCommentRow & { waiting_since: string }>(db,
+    `SELECT c.*, ${waitingSince} AS waiting_since FROM review_comment c WHERE ${where}
+     ORDER BY julianday(waiting_since), c.id LIMIT ?`, memberId, which, LIMITS.listMax);
+  return {
+    total,
+    items: rows.map(({ waiting_since, ...c }) => ({
+      ...reviewCommentView(db, c as ReviewCommentRow, { replies: true }),
+      target_title: reviewTargetTitle(db, memberId, c.target_type, c.target_id),
+      waiting_since,
+    })),
+  };
+}
 
 export function ownerInbox(db: DB, memberId: string) {
-  // Only tasks that can be in Needs you or Waiting on agents: for the owner, or with an owner comment.
-  const candidates = all<InboxCandidate>(
-    db,
-    `${CANDIDATE_SQL} AND (t.for_owner = 1 OR last.owner_last IS NOT NULL)`,
-    memberId,
-    memberId,
-  );
-  const forYou: { t: InboxCandidate; since: string }[] = [];
-  const replies: { t: InboxCandidate; since: string }[] = [];
+  // Only tasks that can be in Needs you or Waiting on agents: open tasks for the owner, and tasks with
+  // an owner comment (an agent reply on those counts even when the task is done, spec 3.2 item 2).
+  const tasks = candidates(db, memberId, `(t.for_owner = 1 AND t.status NOT IN ('done','cancelled'))
+    OR EXISTS (SELECT 1 FROM task_comment oc WHERE oc.task_id = t.id AND oc.actor_kind = 'owner')`);
+  type Waiting = { t: InboxCandidate; since: string };
+  const forYou: Waiting[] = [];
+  const replies: Waiting[] = [];
   const waiting: InboxCandidate[] = [];
-  for (const t of candidates) {
+  for (const t of tasks) {
     const state = needsYou(t);
     if (state?.reason === 'task_for_you') forYou.push({ t, since: state.since });
     else if (state?.reason === 'reply') replies.push({ t, since: state.since });
     else if (t.for_owner === 1 && !FINISHED.includes(t.status)) waiting.push(t);
   }
-  const longestWaiting = (a: { t: InboxCandidate; since: string }, b: { t: InboxCandidate; since: string }) =>
-    time(a.since) - time(b.since) || a.t.id.localeCompare(b.t.id);
+  // Same-millisecond ties fall back to comment order, then the task id.
+  const longestWaiting = (a: Waiting, b: Waiting) =>
+    time(a.since) - time(b.since) || (a.t.agent_last ?? 0) - (b.t.agent_last ?? 0) || a.t.id.localeCompare(b.t.id);
   forYou.sort(longestWaiting);
   replies.sort(longestWaiting);
   waiting.sort((a, b) => time(a.updated_at) - time(b.updated_at) || a.id.localeCompare(b.id));
-
-  const answered = listReviewComments(db, memberId, { status: ['answered'], limit: LIMITS.listMax });
-  const reviewReplies = {
-    total: answered.total,
-    items: answered.comments.map((review) => ({ ...review, target_title: reviewTargetTitle(db, memberId, review.target_type, review.target_id) })),
-  };
+  const shownForYou = forYou.slice(0, LIMITS.listMax);
+  const shownReplies = replies.slice(0, LIMITS.listMax);
+  const shownWaiting = waiting.slice(0, LIMITS.listMax);
+  const requests = agentRequestIds(db, [...shownForYou.map((w) => w.t), ...shownReplies.map((w) => w.t), ...shownWaiting]);
+  const row = (t: InboxCandidate, since: string | null) => inboxTaskRow(db, t, since, requests.has(t.id));
 
   const placeholders = CRITICAL_ACTIONS.map(() => '?').join(',');
   const unseen = `FROM event e JOIN member m ON m.id = e.member_id
@@ -147,9 +185,9 @@ export function ownerInbox(db: DB, memberId: string) {
       version: (e.data as { version?: number }).version ?? null,
     }));
 
-  const tasksForYou = { total: forYou.length, items: forYou.slice(0, LIMITS.listMax).map(({ t, since }) => inboxTaskRow(db, t, since)) };
-  const taskReplies = { total: replies.length, items: replies.slice(0, LIMITS.listMax).map(({ t, since }) => inboxTaskRow(db, t, since)) };
-  const waitingTasks = section(waiting);
+  const tasksForYou = { total: forYou.length, items: shownForYou.map(({ t, since }) => row(t, since)) };
+  const taskReplies = { total: replies.length, items: shownReplies.map(({ t, since }) => row(t, since)) };
+  const reviewReplies = reviewThreads(db, memberId, 'answered');
   return {
     count: tasksForYou.total + taskReplies.total + reviewReplies.total + ruleTotal,
     needs_you: {
@@ -159,7 +197,8 @@ export function ownerInbox(db: DB, memberId: string) {
       rule_changes: { total: ruleTotal, items: ruleItems },
     },
     waiting_on_agents: {
-      tasks: { total: waitingTasks.total, items: waitingTasks.items.map((t) => inboxTaskRow(db, t, null)) },
+      tasks: { total: waiting.length, items: shownWaiting.map((t) => row(t, null)) },
+      review_threads: reviewThreads(db, memberId, 'open'),
     },
   };
 }

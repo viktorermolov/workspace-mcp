@@ -377,7 +377,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     ),
   );
   api.get('/log', (c) =>
-    c.json(changes(db, actor(c).memberId, { cursor: Number(c.req.query('cursor') ?? 0) || 0, limit: Number(c.req.query('limit') ?? 100) || 100, entity_type: c.req.query('entity_type') || undefined, entity_id: c.req.query('entity_id') || undefined })),
+    c.json(changes(db, actor(c).memberId, { cursor: Number(c.req.query('cursor') ?? 0) || 0, limit: Number(c.req.query('limit') ?? 100) || 100, entity_type: c.req.query('entity_type') || undefined, entity_id: c.req.query('entity_id') || undefined }, { audience: 'owner' })),
   );
   api.get('/log/latest', (c) => {
     const limit = Math.min(Math.max(Math.trunc(Number(c.req.query('limit') ?? 100)) || 100, 1), 200);
@@ -456,7 +456,13 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.post('/agents/:id/restore', (c) => c.json(setAgentArchived(db, actor(c), c.req.param('id'), false)));
   api.delete('/agents/:id', (c) => c.json(deleteAgent(db, actor(c), c.req.param('id'))));
   api.post('/tasks/:id/claim', async (c) => c.json(claimTask(db, actor(c), { id: c.req.param('id'), role: (await body<{ role?: string }>(c).catch(() => ({}) as { role?: string })).role })));
-  api.post('/tasks/:id/read', (c) => c.json(markTaskRead(db, actor(c), c.req.param('id'))));
+  // Marks read only up to the last comment the owner saw (`up_to`, null when none was shown), so a
+  // comment that arrived while the page was open stays unread (#446).
+  api.post('/tasks/:id/read', async (c) => {
+    const b = await body<{ up_to?: unknown }>(c).catch(() => ({}) as { up_to?: unknown });
+    if (!b || typeof b !== 'object' || !('up_to' in b)) throw new DomainError('invalid', 'up_to is required: the id of the last comment shown, or null when the task has no comments');
+    return c.json(markTaskRead(db, actor(c), c.req.param('id'), b.up_to as string | null));
+  });
   api.post('/tasks/:id/comment', async (c) => c.json(commentTask(db, actor(c), { id: c.req.param('id'), body: String((await body<{ body?: string }>(c)).body ?? '') })));
   const reviewTitle = (memberId: string, type: string, id: string) => reviewTargetTitle(db, memberId, type, id);
   api.get('/reviews/counts', (c) => c.json(reviewCounts(db, actor(c).memberId)));

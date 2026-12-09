@@ -43,6 +43,8 @@ export interface TaskRow {
   creator_agent: string | null;
   /** When the owner last marked the task's conversation as read (#446). Owner-only; not in MCP views. */
   owner_read_at: string | null;
+  /** The last comment the owner saw when marking read (#446); null when it saw none. Owner-only. */
+  owner_read_comment_id: string | null;
   rev: number;
   archived_at: string | null;
   created_at: string;
@@ -96,7 +98,26 @@ export function isAgentRequest(db: DB, t: Pick<TaskRow, 'id' | 'creator_agent'>)
   return !!get(db, `SELECT 1 FROM task t WHERE t.id = ? AND ${agentRequestSql('t')}`, t.id);
 }
 
-export function taskSummary(db: DB, t: TaskRow) {
+/** The ids among `rows` that are requests between agents, in one query per 500 rows (for task lists). */
+export function agentRequestIds(db: DB, rows: readonly Pick<TaskRow, 'id' | 'creator_agent'>[]): Set<string> {
+  const ids = rows.filter((t) => t.creator_agent).map((t) => t.id);
+  const out = new Set<string>();
+  for (let i = 0; i < ids.length; i += 500) {
+    const chunk = ids.slice(i, i + 500);
+    const found = all<{ id: string }>(db, `SELECT t.id FROM task t WHERE t.id IN (${chunk.map(() => '?').join(',')}) AND ${agentRequestSql('t')}`, ...chunk);
+    for (const r of found) out.add(r.id);
+  }
+  return out;
+}
+
+/** List rows: like taskSummary, with the request-between-agents flag read for all rows at once. */
+export function taskSummaries(db: DB, rows: readonly TaskRow[]) {
+  const requests = agentRequestIds(db, rows);
+  return rows.map((t) => taskSummary(db, t, requests.has(t.id)));
+}
+
+/** `agentRequest` is the precomputed flag of a list (agentRequestIds); omitted, it is read for this task. */
+export function taskSummary(db: DB, t: TaskRow, agentRequest?: boolean) {
   return {
     id: t.id,
     title: t.title,
@@ -108,7 +129,7 @@ export function taskSummary(db: DB, t: TaskRow) {
     reviewer: slugOf(db, 'role', t.reviewer_role_id),
     for_owner: t.for_owner === 1,
     from_agent: t.creator_agent,
-    agent_request: isAgentRequest(db, t),
+    agent_request: agentRequest ?? isAgentRequest(db, t),
     number: t.number,
     short_id: taskShortId(db, t),
     progress: taskProgress(db, t.id),
@@ -132,9 +153,9 @@ export function taskIssueLink(t: Pick<TaskRow, 'github_issue_repo' | 'github_iss
 }
 
 /** Compact task row for start and search: the board facts plus blocker and issue link. */
-export function taskListFacts(db: DB, t: TaskRow) {
+export function taskListFacts(db: DB, t: TaskRow, agentRequest?: boolean) {
   return {
-    ...taskSummary(db, t),
+    ...taskSummary(db, t, agentRequest),
     blocking_reason: t.blocking_reason,
     github_issue: taskIssueLink(t),
   };
@@ -696,21 +717,31 @@ export function commentTask(db: DB, actor: Actor, input: { id: string; body: str
 }
 
 /**
- * The owner marks a task's conversation as read (#446): it leaves the Inbox "Needs you" group until an
- * agent comments again. Owner-only: not an MCP tool. Not versioned and not indexed (neither the
- * version text nor the search text changes), and `rev` and `updated_at` stay, so an agent's next
- * save does not conflict; the event is logged in the same transaction.
+ * The owner marks a task's conversation as read (#446), up to `upTo`: the id of the last comment the
+ * owner saw, or null when the task showed no comments. A comment after that one stays unread, so one
+ * that arrives while the page is open keeps the task in the Inbox "Needs you" group. The mark only
+ * moves forward: an older `upTo` than the stored one changes nothing. Owner-only: not an MCP tool.
+ * Not versioned and not indexed (neither the version text nor the search text changes), and `rev`
+ * and `updated_at` stay, so an agent's next save does not conflict; the event is logged in the same
+ * transaction.
  */
-export function markTaskRead(db: DB, actor: Actor, id: string) {
+export function markTaskRead(db: DB, actor: Actor, id: string, upTo: string | null) {
   if (actor.kind !== 'owner') throw new DomainError('forbidden', 'Only the owner can mark a task as read');
+  if (upTo !== null && typeof upTo !== 'string') throw invalid('up_to must be the id of the last comment shown, or null when the task has no comments');
   return tx(db, () => {
     const t = requireTask(db, actor.memberId, id);
+    const position = (commentId: string | null) =>
+      commentId == null ? 0 : get<{ n: number }>(db, 'SELECT rowid AS n FROM task_comment WHERE id = ? AND task_id = ?', commentId, t.id)?.n ?? null;
+    const wanted = position(upTo);
+    if (wanted == null) throw invalid(`up_to is not a comment on task ${t.id}`);
+    const current = t.owner_read_at == null ? -1 : (position(t.owner_read_comment_id) ?? 0);
+    if (wanted <= current) return { task_id: t.id, owner_read_at: t.owner_read_at, up_to: t.owner_read_comment_id, unchanged: true };
     const at = now();
-    run(db, 'UPDATE task SET owner_read_at = ? WHERE id = ?', at, t.id);
+    run(db, 'UPDATE task SET owner_read_at = ?, owner_read_comment_id = ? WHERE id = ?', at, upTo, t.id);
     recordEvent(db, actor, 'task', t.id, 'task.read', `Owner marked task "${t.title}" as read`, {
-      before: { owner_read_at: t.owner_read_at }, after: { owner_read_at: at },
+      before: { owner_read_at: t.owner_read_at, up_to: t.owner_read_comment_id }, after: { owner_read_at: at, up_to: upTo },
     });
-    return { task_id: t.id, owner_read_at: at };
+    return { task_id: t.id, owner_read_at: at, up_to: upTo };
   });
 }
 
