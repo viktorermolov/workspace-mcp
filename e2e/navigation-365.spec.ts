@@ -50,6 +50,37 @@ const overflow = (page: Page) => page.evaluate(() => document.documentElement.sc
 /** The page's own title: the one level-1 heading that is shown. */
 const title = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });
 
+/**
+ * Phone header (spec 2.3): a row of at least 52 px with the page title on the left, or "‹ {parent}" on a
+ * detail page (named by `parent`), and a search button on the right that opens Search.
+ */
+async function checkPhoneHeader(page: Page, parent?: string) {
+  const main = page.locator('main');
+  const search = main.getByRole('link', { name: 'Search', exact: true });
+  await expect(search).toHaveCount(1);
+  await expect(search).toHaveAttribute('href', '/search');
+  const icon = (await search.boundingBox())!;
+  expect(icon.width).toBeGreaterThanOrEqual(44);
+  expect(icon.height).toBeGreaterThanOrEqual(44);
+  const row = main.locator(parent ? '.page-bar' : '.page-head').filter({ has: search });
+  const bar = (await row.boundingBox())!;
+  expect(bar.height).toBeGreaterThanOrEqual(52);
+  expect(Math.abs(icon.x + icon.width - (bar.x + bar.width))).toBeLessThanOrEqual(8);
+  const start = parent
+    ? row.getByRole('link', { name: `Back to ${parent}`, exact: true })
+    : row.getByRole('heading', { level: 1 });
+  await expect(start).toBeVisible();
+  if (parent) {
+    await expect(start).toHaveText(`‹${parent}`);
+    await expect(row.getByRole('heading')).toHaveCount(0);
+  }
+  const left = (await start.boundingBox())!;
+  expect(left.x + left.width).toBeLessThanOrEqual(icon.x);
+  // One row: the search button sits level with the title or the back link.
+  expect(icon.y).toBeLessThan(left.y + left.height);
+  expect(icon.y + icon.height).toBeGreaterThan(left.y);
+}
+
 async function signedIn(env: TestEnv, page: Page) {
   const { browser } = await registerOwner(env);
   await page.context().addCookies([...browser.cookies].map(([name, value]) => ({ name, value, url: env.base })));
@@ -74,6 +105,13 @@ test('each destination opens a page whose title is its label, on the phone and t
         const box = (await tab.boundingBox())!;
         expect(box.width).toBeGreaterThanOrEqual(44);
         expect(box.height).toBeGreaterThanOrEqual(56);
+        // No tab label is cut off at 375: the text is not truncated and fits inside its tab.
+        const label = tab.locator('span').first();
+        const text = await label.innerText();
+        expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), text).toBe(true);
+        const fit = (await label.boundingBox())!;
+        expect(fit.x, text).toBeGreaterThanOrEqual(box.x - 1);
+        expect(fit.x + fit.width, text).toBeLessThanOrEqual(box.x + box.width + 1);
       }
       for (const [label, href] of TABS) {
         const tab = tabbar.getByRole('link', { name: label, exact: true });
@@ -81,6 +119,7 @@ test('each destination opens a page whose title is its label, on the phone and t
         await expect(page).toHaveURL(env.base + href);
         await expect(title(page, label)).toBeVisible();
         await expect(tab).toHaveAttribute('aria-current', 'page');
+        await checkPhoneHeader(page);
         expect(await overflow(page)).toBeLessThanOrEqual(1);
         await capture(page, `tab-${label.toLowerCase()}`);
         // The tab bar stays at the bottom of the viewport, also after scrolling to the end of the page.
@@ -101,6 +140,7 @@ test('each destination opens a page whose title is its label, on the phone and t
         await expect(page).toHaveURL(env.base + href);
         await expect(title(page, label)).toBeVisible();
         await expect(tabbar.getByRole('link', { name: 'More', exact: true })).toHaveAttribute('aria-current', 'page');
+        await checkPhoneHeader(page);
         expect(await overflow(page)).toBeLessThanOrEqual(1);
         await capture(page, `more-${label.toLowerCase()}`);
       }
@@ -119,6 +159,8 @@ test('each destination opens a page whose title is its label, on the phone and t
       }
       const top = page.getByRole('banner');
       await expect(top.getByRole('link', { name: 'Search', exact: true })).toBeVisible();
+      // The search button of the phone header is not shown next to the top bar's search field.
+      await expect(page.locator('main .phone-search')).toBeHidden();
       await expect(top.getByRole('link', { name: 'Inbox', exact: true })).toHaveAttribute('href', '/inbox');
       for (const [label, href] of SIDEBAR) {
         const item = sidebar.getByRole('link', { name: label, exact: true });
@@ -181,6 +223,7 @@ test('Settings lists its pages; each subpage has a back link to Settings, and Ap
       else await expect(page.locator('nav.sidebar').getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page');
       const back = page.getByRole('link', { name: 'Back to Settings', exact: true });
       await expect(back).toHaveAttribute('href', '/settings');
+      if (phone) await checkPhoneHeader(page, 'Settings');
       expect(await overflow(page)).toBeLessThanOrEqual(1);
       await capture(page, `settings-${href.split('/').pop()}`);
       await back.click();
@@ -217,6 +260,21 @@ test('Agent access holds the orchestrator, task assignment and role checks, move
     for (const heading of ['Orchestrator', 'Can assign tasks to any agent', 'Role checks']) {
       await expect(page.getByRole('heading', { name: heading, level: 2 })).toBeVisible();
     }
+    // Under Warn only, the guidance card says what to do before switching role checks to Block.
+    const guidance = page.locator('main .card.notice');
+    await expect(guidance).toBeVisible();
+    await expect(guidance).toContainText('Role checks are set to Warn only');
+    await expect(guidance).toContainText('then switch role checks to Block');
+    await expect(guidance.getByRole('link', { name: 'Platforms', exact: true })).toHaveAttribute('href', '/settings/platforms');
+    // "Role checks" is shown once, as the card's heading; the radio group keeps it as its name for screen readers.
+    const legend = page.locator('main fieldset legend');
+    await expect(legend).toHaveText('Role checks');
+    const legendBox = (await legend.boundingBox())!;
+    expect(legendBox.width * legendBox.height).toBeLessThanOrEqual(1);
+    expect(await page.locator('main').evaluate((main) => [...main.querySelectorAll('*')].filter((el) => {
+      const box = el.getBoundingClientRect();
+      return el.childElementCount === 0 && el.textContent?.trim() === 'Role checks' && box.width > 1 && box.height > 1;
+    }).length)).toBe(1);
 
     const orchestrator = page.getByRole('list', { name: 'Orchestrator roles' }).getByRole('checkbox', { name: /Lead/ });
     await orchestrator.click();
@@ -241,6 +299,7 @@ test('Agent access holds the orchestrator, task assignment and role checks, move
     await save.click();
     await expect(checks.getByRole('radio', { name: /^Block \(current\)/ })).toBeChecked();
     expect((await state()).role_enforcement).toBe('enforce');
+    await expect(guidance).toHaveCount(0);
     await checks.getByRole('radio', { name: /^Warn only/ }).check();
     await page.getByRole('button', { name: 'Save role checks' }).click();
     await expect(checks.getByRole('radio', { name: /^Warn only \(current\)/ })).toBeChecked();
@@ -256,8 +315,13 @@ test('old addresses open their new pages, and back links return to where the own
   const env = await startService({ adminChannel: false, env: { UI_DIR: path.resolve('dist/ui') } });
   try {
     const owner = await signedIn(env, page);
-    await owner.json('/api/owner/projects', { json: { name: 'Example project', slug: 'example-project' } });
-    await owner.json('/api/owner/roles', { json: { name: 'Writer', slug: 'writer', instruction: 'Write the guides.' } });
+    const project = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Example project', slug: 'example-project' } });
+    const role = await owner.json<{ id: string }>('/api/owner/roles', { json: { name: 'Writer', slug: 'writer', instruction: 'Write the guides.' } });
+    const projectDoc = await owner.json<{ id: string }>('/api/owner/documents', {
+      json: { title: 'Release notes', body: 'Synthetic notes.', attach_to: { type: 'project', id: project.id } },
+    });
+    const workspaceDoc = await owner.json<{ id: string }>('/api/owner/documents', { json: { title: 'Style guide', body: 'Synthetic guide.' } });
+    const task = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Check the example', project: 'example-project' } });
 
     for (const [from, to, heading] of [
       ['/changes', '/inbox', 'Inbox'],
@@ -306,6 +370,53 @@ test('old addresses open their new pages, and back links return to where the own
     await expect(page.getByRole('link', { name: 'Back to Team', exact: true })).toHaveAttribute('href', '/team#roles');
     await page.goto(env.base + '/projects/example-project');
     await expect(page.getByRole('link', { name: 'Back to Projects', exact: true })).toHaveAttribute('href', '/projects');
+
+    // Opened directly, every detail page names its parent: no back link is a bare "‹".
+    for (const [path, parent, href] of [
+      [`/documents/${projectDoc.id}`, 'Example project', `/projects/${project.id}`],
+      [`/documents/${workspaceDoc.id}`, 'Documents', '/documents'],
+      [`/log?entity_type=task&entity_id=${task.id}`, 'Activity', '/log'],
+      [`/history/role/${role.id}`, 'Writer', `/roles/${role.id}`],
+      [`/history/document/${projectDoc.id}`, 'Release notes', `/documents/${projectDoc.id}`],
+      [`/projects/${project.id}/documents`, 'Example project', `/projects/${project.id}`],
+      [`/tasks/${task.id}`, 'Tasks', '/tasks'],
+      ['/settings/access', 'Settings', '/settings'],
+    ] as const) {
+      await page.goto(env.base + path);
+      const back = page.getByRole('link', { name: `Back to ${parent}`, exact: true });
+      await expect(back, path).toHaveAttribute('href', href);
+      await expect(back, path).toHaveText(`‹${parent}`);
+      if (phone) await checkPhoneHeader(page, parent);
+    }
+    // Version history is highlighted under its item's destination: Team for a role, Documents for documents and rules.
+    const nav = page.locator(phone ? 'nav.tabbar' : 'nav.sidebar');
+    for (const [path, item, tab] of [
+      [`/history/role/${role.id}`, 'Team', 'Team'],
+      [`/history/document/${workspaceDoc.id}`, 'Documents', 'More'],
+      ['/history/rules', 'Documents', 'More'],
+      [`/history/project/${project.id}`, 'Projects', 'Projects'],
+    ] as const) {
+      await page.goto(env.base + path);
+      await expect(nav.getByRole('link', { name: phone ? tab : item, exact: true }), path).toHaveAttribute('aria-current', 'page');
+      await expect(nav.locator('a[aria-current="page"]'), path).toHaveCount(1);
+    }
+
+    // History of one item in Activity, opened directly: titled as such, and back leads to Activity.
+    await page.goto(env.base + `/log?entity_type=task&entity_id=${task.id}`);
+    await expect(title(page, 'History of one item')).toBeVisible();
+    await page.getByRole('link', { name: 'Back to Activity', exact: true }).click();
+    await expect(page).toHaveURL(env.base + '/log');
+    await expect(title(page, 'Activity')).toBeVisible();
+
+    // A detail page's search button opens Search, which has no search button of its own.
+    if (phone) {
+      await page.goto(env.base + `/tasks/${task.id}`);
+      await page.locator('main .page-bar').getByRole('link', { name: 'Search', exact: true }).click();
+      await expect(page).toHaveURL(/\/search$/);
+      await expect(title(page, 'Search')).toBeVisible();
+      await expect(page.locator('main .phone-search')).toHaveCount(0);
+      await expect(page.getByRole('searchbox', { name: 'Search workspace' })).toBeVisible();
+    }
   } finally {
     await env.close();
   }

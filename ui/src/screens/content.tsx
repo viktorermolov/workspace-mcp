@@ -6,7 +6,7 @@ import { groupChanges } from '../changes.ts';
 import { useEffect, useState } from 'preact/hooks';
 import { api, enc, post, searchAll } from '../api.ts';
 import { navigate } from '../router.ts';
-import { Alert, ArchiveControls, Badge, Button, Card, Diff, Empty, Field, label, Loading, Page, STATUS_TONE, Time, useAction, useData, type DiffLine } from '../ui.tsx';
+import { Alert, ArchiveControls, Badge, Button, Card, Diff, Empty, Field, label, Loading, Page, STATUS_TONE, Time, useAction, useData, type BackTarget, type DiffLine } from '../ui.tsx';
 
 import { useWorkload, WorkloadCounts } from './workload.tsx';
 import { reviewAuthorLabel, type ReviewAuthor } from './reviews.tsx';
@@ -810,7 +810,16 @@ export function DocumentScreen({ id }: { id: string }) {
   const choices = useData(() => api<{ roles: { slug: string; name: string }[]; projects: { slug: string; name: string }[] }>('/choices'));
   const [editing, setEditing] = useState(isNew);
   const d = doc.data;
-  const back = d?.attached_to.type === 'project' && d.attached_to.id ? `/projects/${enc(d.attached_to.id)}` : '/documents';
+  // A project's document leads back to its project, named; until the name is known (or for a project that is
+  // no longer listed), to Projects. Every other document leads back to Documents.
+  const projectName = d?.attached_to.type === 'project'
+    ? choices.data?.projects.find((p) => p.slug === d.attached_to.slug)?.name
+    : undefined;
+  const back: BackTarget = d?.attached_to.type !== 'project'
+    ? '/documents'
+    : projectName && d.attached_to.id
+      ? { href: `/projects/${enc(d.attached_to.id)}`, label: projectName }
+      : { href: '/projects', label: 'Projects' };
   return (
     <Page
       title={isNew ? 'New document' : (d?.title ?? 'Document')}

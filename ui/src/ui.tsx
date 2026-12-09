@@ -101,19 +101,20 @@ export type BackTarget = string | { href: string; label?: string };
 
 /**
  * "‹ {page}" back to the page the owner came from, labelled with that page's title; when the page was
- * opened directly, back to `fallback` (redesign spec, section 3 conventions).
+ * opened directly, back to `fallback`, labelled with the page it opens (redesign spec, section 3
+ * conventions). The label is never empty.
  */
-function BackLink({ fallback }: { fallback: BackTarget }) {
+export function BackLink({ fallback }: { fallback: BackTarget }) {
   const target = typeof fallback === 'string' ? { href: fallback } : fallback;
   const came = cameFrom();
   const viaHistory = !!came.from;
   const href = viaHistory ? came.from! : target.href;
-  const label = (viaHistory ? came.fromTitle || backLabelFor(came.from!) : target.label ?? backLabelFor(target.href)) || '';
+  const label = viaHistory ? came.fromTitle || backLabelFor(came.from!) : target.label || backLabelFor(target.href);
   return (
     <a
       class="back page-back"
       href={href}
-      aria-label={label ? `Back to ${label}` : 'Back'}
+      aria-label={`Back to ${label}`}
       onClick={(e) => {
         if (!viaHistory || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         // Going back through history returns to the exact page, scroll position and filters the owner left.
@@ -127,6 +128,23 @@ function BackLink({ fallback }: { fallback: BackTarget }) {
   );
 }
 
+/**
+ * The search button of the phone header (spec 2.3): right of the page title, or of the back link on a
+ * detail page. The desktop top bar has its own search field, so this is hidden at 900 px and wider.
+ */
+export function PhoneSearch() {
+  if (location.pathname === '/search') return null;
+  return (
+    <a class="phone-search" href="/search" aria-label="Search">
+      <SearchIcon />
+    </a>
+  );
+}
+
+/**
+ * A page: the phone header row, then the title with its actions. A detail page (one with `back`) shows
+ * "‹ {parent}" in the header row instead of the title row; its title follows below.
+ */
 export function Page({ title, actions, children, back, header }: {
   title: string; actions?: ComponentChildren; children: ComponentChildren; back?: BackTarget; header?: keyof typeof HEADER;
 }) {
@@ -135,7 +153,12 @@ export function Page({ title, actions, children, back, header }: {
   }, [title]);
   return (
     <section class="page">
-      {back && <BackLink fallback={back} />}
+      {back && (
+        <div class="page-bar">
+          <BackLink fallback={back} />
+          <PhoneSearch />
+        </div>
+      )}
       <header class={`page-head${header ? ' page-head-featured' : ''}`}>
         {header
           ? <div class="page-title-group">
@@ -145,6 +168,7 @@ export function Page({ title, actions, children, back, header }: {
               <div><h1>{title}</h1><p class="page-subtitle">{HEADER[header].subtitle}</p></div>
             </div>
           : <h1>{title}</h1>}
+        {!back && <PhoneSearch />}
         {actions && <div class="page-actions">{actions}</div>}
       </header>
       {children}

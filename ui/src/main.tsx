@@ -16,7 +16,7 @@ import { OverviewScreen } from './screens/overview.tsx';
 import { MapScreen } from './screens/map.tsx';
 import { SearchScreen, SearchShortcut } from './screens/search.tsx';
 import { TaskScreen, TasksScreen } from './screens/tasks.tsx';
-import { Alert, Button } from './ui.tsx';
+import { Alert, Button, Page } from './ui.tsx';
 import { SHELL_ICON } from './shell-icons.ts';
 import { DESKTOP_NAV, DESKTOP_NAV_SECONDARY, INBOX, isNavActive, MOBILE_TABS, redirectFor, type WorkspaceDestination } from './workspace-nav.ts';
 import './styles.css';
@@ -188,16 +188,12 @@ function Shell({ path }: { path: string }) {
         <a href="/settings/passkeys" class="topbar-owner" aria-label="Account security"><OwnerAvatar name={ownerName} /></a>
       </header>
       <main id="main" class="main">
-        {path !== '/search' && <div class="workspace-search-mobile">
-          <a href="/search" class="workspace-search-entry"><SearchIcon /> Search</a>
-        </div>}
         {screen ?? (
-          <section class="page">
-            <h1>Not found</h1>
+          <Page title="Not found">
             <p>
               This page does not exist. <a href="/">Go to Home</a>
             </p>
-          </section>
+          </Page>
         )}
       </main>
       <nav class="tabbar" aria-label="Main">

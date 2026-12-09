@@ -389,6 +389,15 @@ function RoleAccessSettings({
   const current = (m: 'warn' | 'enforce') => (data.role_enforcement === m ? ' (current)' : '');
   return (
     <>
+      {data.role_enforcement === 'warn' && (
+        <Card class="notice">
+          <p>
+            Role checks are set to <strong>Warn only</strong>: writes still go through, but the server records a warning when a role is missing,
+            unknown, archived, not on a confirmed list, or used to edit someone else’s item. Review each platform’s list on{' '}
+            <a href="/settings/platforms">Platforms</a>, choose the orchestrator, then switch role checks to Block. A week is a reasonable window.
+          </p>
+        </Card>
+      )}
       <Card>
         <h2>Orchestrator</h2>
         <p class="muted small">
@@ -435,7 +444,7 @@ function RoleAccessSettings({
           automatically.
         </p>
         <fieldset class="choices">
-          <legend>Role checks</legend>
+          <legend class="visually-hidden">Role checks</legend>
           <label class="choice">
             <input type="radio" name="role_enforcement" checked={mode === 'warn'} onChange={() => setMode('warn')} />
             <span>
@@ -1199,10 +1208,10 @@ export function LogScreen() {
   const days = groupLogByDay(rows);
   const showSkeleton = first.loading && !rows.length && !first.error;
   return (
-    <Page title={filtered ? 'History of one item' : 'Activity'} back={filtered ? entityHref(et!, eid) ?? undefined : undefined}>
+    <Page title={filtered ? 'History of one item' : 'Activity'} back={filtered ? { href: '/log', label: 'Activity' } : undefined}>
       <p class="muted">
         {filtered ? 'Every recorded change to this item, newest first.' : 'Everything that happened in the workspace, newest first, with who did it and whose item it was.'} The
-        role is the name the agent gave for the change. After you turn on enforcement, the server only accepts a role that
+        role is the name the agent gave for the change. Once you set role checks to Block, the server only accepts a role that
         exists, is not archived, and is on that platform’s confirmed list.
       </p>
       {filtered && (

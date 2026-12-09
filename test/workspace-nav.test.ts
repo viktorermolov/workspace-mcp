@@ -83,7 +83,9 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3)', () => {
     assert.deepEqual(activeTabs('/agents/ada'), ['Team']);
     assert.deepEqual(activeTabs('/roles/writer'), ['Team']);
     assert.deepEqual(activeTabs('/map'), ['Team']);
-    for (const path of ['/more', '/tasks', '/tasks/t1', '/routines/r1', '/documents', '/documents/d1', '/rules', '/read/rules', '/log', '/settings', '/settings/passkeys']) {
+    assert.deepEqual(activeTabs('/history/role/r1'), ['Team']);
+    assert.deepEqual(activeTabs('/history/project/p1'), ['Projects']);
+    for (const path of ['/more', '/tasks', '/tasks/t1', '/routines/r1', '/documents', '/documents/d1', '/rules', '/read/rules', '/history/document/d1', '/history/rules', '/log', '/settings', '/settings/passkeys']) {
       assert.deepEqual(activeTabs(path), ['More'], path);
     }
   });
@@ -97,6 +99,10 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3)', () => {
     assert.deepEqual(active('/log'), ['Activity']);
     assert.deepEqual(active('/settings/access'), ['Settings']);
     assert.deepEqual(active('/history/project/p1'), ['Projects']);
+    assert.deepEqual(active('/history/role/r1'), ['Team']);
+    assert.deepEqual(active('/history/document/d1'), ['Documents']);
+    assert.deepEqual(active('/history/rules'), ['Documents']);
+    assert.deepEqual(active('/history/rules/x1'), ['Documents']);
     assert.deepEqual(active('/more'), []);
     assert.equal(isNavActive('/documents', PROJECTS), false);
     assert.equal(withinPath('/map', '/more'), false);
@@ -150,6 +156,31 @@ describe('back link labels', () => {
     assert.equal(backLabelFor('/settings'), 'Settings');
     assert.equal(backLabelFor('/log'), 'Activity');
     assert.equal(backLabelFor('/'), 'Home');
-    assert.equal(backLabelFor('/projects/p1'), undefined);
+  });
+
+  it('names the destination a page belongs to when it is not a list, so no back link is bare', () => {
+    assert.equal(backLabelFor('/projects/p1'), 'Projects');
+    assert.equal(backLabelFor('/projects/p1/documents'), 'Projects');
+    assert.equal(backLabelFor('/roles/writer'), 'Team');
+    assert.equal(backLabelFor('/agents/ada?from=map'), 'Team');
+    assert.equal(backLabelFor('/documents/d1'), 'Documents');
+    assert.equal(backLabelFor('/read/rules/x1'), 'Documents');
+    assert.equal(backLabelFor('/tasks/t1'), 'Tasks');
+    assert.equal(backLabelFor('/routines/r1'), 'Routines');
+    assert.equal(backLabelFor('/history/role/r1'), 'Team');
+    assert.equal(backLabelFor('/settings/webhooks'), 'Webhooks');
+  });
+
+  it('gives every interface route a non-empty label', () => {
+    for (const path of [
+      '/', '/inbox', '/map', '/search', '/tasks', '/tasks/t1', '/projects', '/projects/p1', '/projects/p1/documents', '/documents',
+      '/documents/d1', '/team', '/roles/r1', '/agents/a1', '/agents/a1/tasks', '/agents/a1/activity', '/rules', '/read', '/read/rules',
+      '/read/rules/x1', '/read/role/r1', '/read/project/p1', '/read/document/d1', '/routines', '/routines/r1', '/history/rules',
+      '/history/project/p1', '/history/role/r1', '/history/document/d1', '/log', '/settings', '/settings/platforms', '/settings/access',
+      '/settings/github', '/settings/webhooks', '/settings/data', '/settings/passkeys', '/more',
+    ]) {
+      const label = backLabelFor(path);
+      assert.ok(label && label !== 'Back', path);
+    }
   });
 });

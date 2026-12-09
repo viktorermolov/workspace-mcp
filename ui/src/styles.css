@@ -498,8 +498,72 @@ a.back.page-back {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.page-back + .page-head {
+.page-bar + .page-head {
   margin-top: 0;
+}
+/*
+ * Phone header (spec 2.3): one 52 px row with the page title on the left and search on the right. A detail
+ * page shows "‹ {parent}" in that row instead, with its title below. The desktop top bar has the search field.
+ */
+.page-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.phone-search {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-right: -8px;
+  border-radius: 10px;
+  color: var(--text);
+}
+.phone-search:hover {
+  background: var(--surface-2);
+}
+@media (max-width: 899px) {
+  .main {
+    padding-top: 4px;
+  }
+  .page-bar {
+    min-height: 52px;
+  }
+  .page-bar a.back.page-back {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin: 0;
+  }
+  .page-head {
+    min-height: 52px;
+  }
+  .page-head > h1, .page-head > .page-title-group {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .page-head > .page-actions {
+    flex: 1 0 100%;
+    justify-content: flex-end;
+  }
+}
+@media (min-width: 900px) {
+  .phone-search {
+    display: none;
+  }
+}
+/* Visible to screen readers only, such as a fieldset legend that repeats the card's heading. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 .section-head {
   display: flex;

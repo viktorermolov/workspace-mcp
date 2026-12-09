@@ -13,8 +13,8 @@ export const PROJECTS: WorkspaceDestination = {
   href: '/projects',
   label: 'Projects',
   icon: WORKSPACE_NAV_ICONS.projects,
-  // `/documents` is the Documents destination; Projects stays active only for version history.
-  also: ['/history'],
+  // A project's version history. Role history belongs to Team, document and rules history to Documents.
+  also: ['/history/project'],
 };
 export const TASKS: WorkspaceDestination = {
   href: '/tasks', label: 'Tasks', icon: WORKSPACE_NAV_ICONS.tasks, description: 'Every task, with plain filters',
@@ -23,8 +23,8 @@ export const TEAM: WorkspaceDestination = {
   href: '/team',
   label: 'Team',
   icon: WORKSPACE_NAV_ICONS.team,
-  // Agent and role pages, and the Team map until the Team slice replaces it.
-  also: ['/agents', '/roles', '/map'],
+  // Agent and role pages with a role's version history, and the Team map until the Team slice replaces it.
+  also: ['/agents', '/roles', '/history/role', '/map'],
 };
 export const ROUTINES: WorkspaceDestination = {
   href: '/routines', label: 'Routines', icon: WORKSPACE_NAV_ICONS.routines, description: 'Scheduled work and its last runs',
@@ -34,7 +34,8 @@ export const DOCUMENTS: WorkspaceDestination = {
   label: 'Documents',
   icon: WORKSPACE_NAV_ICONS.documents,
   description: 'Working rules, role instructions and documents',
-  also: ['/rules', '/read'],
+  // Working rules, Reading, and the version history of documents and rules.
+  also: ['/rules', '/read', '/history/document', '/history/rules'],
 };
 /** The log keeps its `/log` path until the Activity slice adds `/activity` (spec section 5, slice 15). */
 export const ACTIVITY: WorkspaceDestination = {
@@ -125,6 +126,18 @@ const BACK_LABELS: Record<string, string> = {
   '/search': 'Search',
 };
 
-export function backLabelFor(href: string): string | undefined {
-  return BACK_LABELS[href.split(/[?#]/)[0]!];
+/** Every destination, most specific first, for naming the section a page belongs to. */
+const SECTIONS: WorkspaceDestination[] = [...SETTINGS_PAGES, ...DESKTOP_NAV, ...DESKTOP_NAV_SECONDARY, MORE];
+
+/**
+ * The label of a back link to `href`: the title of a known list page, or else the destination the page
+ * belongs to ("‹ Projects" for a project, "‹ Team" for a role). Never empty, so a back link always
+ * names its parent (redesign spec, section 3 conventions).
+ */
+export function backLabelFor(href: string): string {
+  const path = href.split(/[?#]/)[0]!;
+  const known = BACK_LABELS[path];
+  if (known) return known;
+  // Every interface path belongs to a destination; "Back" only guards against a path no route has.
+  return SECTIONS.find((destination) => isNavActive(path, destination))?.label ?? 'Back';
 }
