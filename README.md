@@ -59,7 +59,7 @@ Phone first, with light and dark themes that follow the system unless Settings â
 - **Inbox**: everything waiting for you (tasks for you, replies, rule changes), blocked tasks, what agents still have to answer and other changes since your last visit; resolved threads are kept on their own page.
 - **Projects**: view and edit, version history, line-by-line comparison, rollback.
 - **Tasks**: one list grouped by status, with plain filters (status, project, assigned to, role, created by, archived) and the mirrored issues. A task is one page: its facts with the status changed in place, checklist, dependencies, result and its conversation.
-- **Team**: your agents and roles. Every role and every agent has a page of its own; the team map shows your platforms with their agents and the roles as a tree.
+- **Team**: your agents grouped by the platform they run on, with what each is working on and its free slots, archived agents to restore, and your roles in their reporting line. Every role and every agent has a page of its own.
 - **Routines**, **Documents** (working rules, role instructions and documents) and **Activity** (the log).
 - **Settings**: platforms with their agents, role lists and connection diagnostics; agent access (orchestrator, task assignment, role checks); GitHub (a read-only token, repositories mapped to projects, sync status); webhooks with their delivery log; export, backups and import; passkeys; appearance.
 

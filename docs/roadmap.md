@@ -23,7 +23,7 @@ Strict role checks (enforce mode) are switched on by the owner after this roadma
 | 6 | Tasks: one list with plain filters, no Kanban or Dependencies views, one task page with its conversation. | #368 |
 | 7 | Server: project stage, live and next version. | part of #441 (closed by step 8) |
 | 8 | Projects: portfolio list with stage, version and progress; project page. | #355, #441 |
-| 9 | Team: agents by platform, archived agents with Restore, roles; Team map removed. | part of #440 |
+| 9 | Team: agents by platform, archived agents with Restore, roles; Team map removed. | #478, part of #440 |
 | 10 | Home. | #448 |
 | 11 | Requests between agents. | #444 |
 | 12 | Documents and role documentation, with sync status. | #443 |

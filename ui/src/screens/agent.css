@@ -102,3 +102,12 @@
   margin: 0 0 0.35rem;
   font-size: 1.05rem;
 }
+
+/* Header actions (spec 3.8): "Edit under its platform", then "Restore agent" or the "⋯" menu with "Archive agent". */
+.agent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.agent-actions .btn { min-height: var(--tap); }

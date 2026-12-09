@@ -26,11 +26,15 @@ test('roles and agents show real workload in their existing owner screens', asyn
       const taken = await create('tasks', { title: 'Check the build pipeline', role: role.id, for_agent: '*' });
       await call(client, 'claim_task', { id: taken.id, agent: bea.slug, claimed_role: role.slug });
 
+      // The old roles address opens Team's Roles section (#478); a role row counts open tasks, the role
+      // page splits them into open and in progress.
       await page.goto(`${env.base}/roles`);
-      const row = page.getByRole('link', { name: /Development/ }).filter({ has: page.locator('.workload-counts') });
-      await expect(row).toContainText('2 open');
-      await expect(row).toContainText('1 in progress');
-      await expect(page.getByRole('link', { name: /Research/ })).toContainText('0 open');
+      await expect(page).toHaveURL(/\/team#roles$/);
+      const roleList = page.getByRole('list', { name: 'Roles', exact: true });
+      const row = roleList.getByRole('link', { name: /^Development/ });
+      await expect(row).toContainText('3 open tasks');
+      await expect(row).toContainText('Ada · Example platform, Bea · Example platform');
+      await expect(roleList.getByRole('link', { name: /^Research/ })).toContainText('0 open tasks');
       await page.screenshot({ path: info.outputPath('roles-workload.png') });
       await row.click();
       const detail = page.locator('.workload-detail');
@@ -51,60 +55,53 @@ test('roles and agents show real workload in their existing owner screens', asyn
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
       await page.screenshot({ path: info.outputPath('agent-workload.png') });
 
-      await test.step('the shell opens the combined roster, and both views preserve the owner data', async () => {
+      await test.step('the shell opens Team, which shows agents by platform and roles with their workload', async () => {
         await page.goto(env.base);
         // Team is a tab on the phone and a sidebar item on desktop (#365).
         await page.locator(phone ? '.tabbar' : '.sidebar').getByRole('link', { name: 'Team', exact: true }).click();
         await expect(page).toHaveURL(/\/team$/);
         await expect(page.getByRole('heading', { name: 'Team', level: 1 })).toBeVisible();
-        const roster = page.getByRole('navigation', { name: 'Roster view' });
-        await expect(roster.getByRole('link', { name: 'Agents 2' })).toHaveAttribute('aria-current', 'page');
-        const adaRow = page.getByRole('list', { name: 'Agents', exact: true }).getByRole('link', { name: /Ada/ });
-        await expect(adaRow).toContainText('Example platform');
+        await expect(page.locator('#agents .ui-section-count')).toHaveText('2');
+        const agents = page.getByRole('list', { name: 'Agents on Example platform', exact: true });
+        const adaRow = agents.getByRole('link', { name: /^Ada/ });
         await expect(adaRow).toContainText('Development');
-        await expect(adaRow).toContainText('1 open');
-        await expect(adaRow).toContainText('Active');
-        await expect(adaRow).toContainText('0% load');
-        const beaRow = page.getByRole('list', { name: 'Agents', exact: true }).getByRole('link', { name: /Bea/ });
-        await expect(beaRow).toContainText('Partially busy');
-        await expect(beaRow).toContainText('33% load');
+        await expect(adaRow).toContainText('Idle');
+        await expect(adaRow).toContainText('0 of 3 slots');
+        const beaRow = agents.getByRole('link', { name: /^Bea/ });
+        await expect(beaRow).toContainText('Working on: Check the build pipeline');
+        await expect(beaRow).toContainText('1 of 3 slots');
+        await expect(page.locator('.team-platform').filter({ has: agents })).toContainText('Connected');
         expect((await adaRow.boundingBox())?.height).toBeGreaterThanOrEqual(44);
         for (const theme of ['light', 'dark', 'system']) {
           await page.emulateMedia({ colorScheme: theme === 'light' ? 'light' : 'dark' });
           await page.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
-          const badges = adaRow.locator('.badge-accent, .badge-ok');
-          const contrastTargets = badges.or(roster.locator('a.on, a.on .agent-roster-count'));
+          // The role chip on Ada's row and the platform's Connected pill.
+          const contrastTargets = adaRow.locator('.team-chip').or(page.locator('.team-platform-head .badge-ok'));
           const contrasts = await contrastTargets.evaluateAll((nodes) => nodes.map((node) => {
             const style = getComputedStyle(node);
             const luminance = (value: string) => value.match(/\d+/g)!.slice(0, 3)
               .map((n) => Number(n) / 255)
               .map((n) => n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4)
               .reduce((sum, n, k) => sum + n * [0.2126, 0.7152, 0.0722][k]!, 0);
-            const background = node.matches('.agent-roster-count')
-              ? getComputedStyle(node.parentElement!).backgroundColor
-              : style.backgroundColor;
-            const values = [luminance(style.color), luminance(background)];
+            const values = [luminance(style.color), luminance(style.backgroundColor)];
             return (Math.max(...values) + .05) / (Math.min(...values) + .05);
           }));
-          // Role + platform Active + workload Active status, plus the selected Agents tab and its count.
-          expect(contrasts).toHaveLength(5);
+          expect(contrasts).toHaveLength(2);
           for (const contrast of contrasts) expect(contrast).toBeGreaterThanOrEqual(4.5);
         }
-        await expect(page.locator('.agent-roster-columns')).toHaveCSS('display', phone ? 'none' : 'grid');
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         await adaRow.click();
         await expect(page.getByRole('heading', { name: 'Ada', exact: true })).toBeVisible();
         await page.goBack();
-        await roster.getByRole('link', { name: 'Roles 2' }).click();
-        await expect(page).toHaveURL(/\/team#roles$/);
-        await expect(roster.getByRole('link', { name: 'Roles 2' })).toHaveAttribute('aria-current', 'page');
-        await expect(page.getByRole('link', { name: 'New role', exact: true })).toHaveAttribute('href', '/roles/new');
-        await expect(row).toContainText('2 open');
+        const roles = page.getByRole('region', { name: 'Roles' });
+        await expect(roles.locator('.ui-section-count')).toHaveText('2');
+        await expect(roles.getByRole('link', { name: 'New role', exact: true })).toHaveAttribute('href', '/roles/new');
+        await expect(row).toContainText('3 open tasks');
         await row.click();
         await expect(page.getByRole('heading', { name: 'Development', exact: true })).toBeVisible();
         await page.goto(`${env.base}/roles`);
         await expect(page).toHaveURL(/\/team#roles$/);
-        await expect(roster.getByRole('link', { name: 'Roles 2' })).toHaveAttribute('aria-current', 'page');
+        await expect(row).toBeVisible();
       });
 
       await test.step('agent and project previews count the full set and link to its remaining pages', async () => {
@@ -187,20 +184,24 @@ test('roles and agents show real workload in their existing owner screens', asyn
         await page.goto(`${env.base}/roles/development`);
         await expect(page.getByText(/Taken by/)).toContainText('Ada');
         await expect(page.getByText(/Taken by/)).not.toContainText('Zed');
-        await page.goto(`${env.base}/map`);
-        const platforms = page.getByRole('region', { name: 'Platforms and their agents' });
-        await expect(platforms).toContainText('2 agents');
-        await expect(platforms.locator('li').filter({ has: page.getByRole('link', { name: 'Zed', exact: true }) })).toContainText('Archived');
+        await page.goto(`${env.base}/team`);
+        const agents = page.getByRole('list', { name: 'Agents on Example platform', exact: true });
+        await expect(agents.getByRole('link')).toHaveCount(2);
+        await expect(agents.getByRole('link', { name: /^Zed/ })).toHaveCount(0);
+        await page.getByRole('button', { name: /Archived agents \(1\)/ }).click();
+        const archived = page.getByRole('list', { name: 'Archived agents', exact: true });
+        await expect(archived.getByRole('link', { name: /Zed/ })).toBeVisible();
 
         const path = `/api/owner/agents/${target.id}/restore`;
         expect((await fetch(env.base + path, { method: 'POST', headers: { origin: env.base } })).status).toBe(401);
-        await platforms.getByRole('link', { name: 'Zed', exact: true }).click();
+        await archived.getByRole('link', { name: /Zed/ }).click();
         await page.getByRole('button', { name: 'Restore agent' }).click();
         await expect(page.getByRole('button', { name: 'Restore agent' })).toHaveCount(0);
         await expect(page.getByRole('link', { name: 'Development', exact: true })).toBeVisible();
         await expect(page.getByRole('link', { name: 'Old role (archived)' })).toBeVisible();
-        await page.goto(`${env.base}/map`);
-        await expect(platforms).toContainText('3 agents');
+        await page.goto(`${env.base}/team`);
+        await expect(agents.getByRole('link')).toHaveCount(3);
+        await expect(agents.getByRole('link', { name: /^Zed/ })).toContainText('Development');
       });
     } finally {
       await client.close();

@@ -42,20 +42,40 @@ async function go(name: string) {
   return page.locator('main').getByRole('link', { name: new RegExp(`^${name}`) }).click();
 }
 
-/** Team map is reached from the Team page's actions until slice 9 folds it into Team (#365). */
-async function goMap() {
+/** Team lists the roles in their reporting line; the Team map was folded into it (#478). */
+async function goRoles() {
   await go('Team');
-  await page.locator('.page-actions').getByRole('link', { name: 'Team map', exact: true }).click();
-  await expect(page).toHaveURL(/\/map$/);
+  await expect(page).toHaveURL(/\/team$/);
+  await expect(page.getByRole('heading', { name: 'Roles', exact: true, level: 2 })).toBeVisible();
 }
 
-/** Sideways overflow, in pixels, of the page and of the Map graph (0 means no horizontal scrolling). */
-async function mapOverflow() {
+/** Sideways overflow of the page, in pixels (0 means no horizontal scrolling). */
+async function pageOverflow() {
   return page.evaluate(() => {
     const over = (el: Element) => Math.max(0, el.scrollWidth - el.clientWidth);
-    const wrap = document.querySelector('.graph-wrap');
-    return { doc: over(document.scrollingElement ?? document.documentElement), body: over(document.body), wrap: wrap ? over(wrap) : -1 };
+    return { doc: over(document.scrollingElement ?? document.documentElement), body: over(document.body) };
   });
+}
+
+/** The rows of Team's Roles list, top to bottom: the role's slug and name, where its name starts, and its row's box. */
+async function roleRows() {
+  await expect(page.getByRole('list', { name: 'Roles', exact: true })).toBeVisible();
+  return page.getByRole('list', { name: 'Roles', exact: true }).locator('li').evaluateAll((els) =>
+    els.map((el) => {
+      const link = el.querySelector('a')!;
+      const title = el.querySelector('.team-role-title')!;
+      const row = link.getBoundingClientRect();
+      return {
+        slug: decodeURIComponent(link.getAttribute('href')!.split('/').pop()!),
+        name: title.childNodes[0]?.textContent ?? '',
+        x: title.getBoundingClientRect().left,
+        y: row.top,
+        right: row.right,
+        w: row.width,
+        h: row.height,
+      };
+    }),
+  );
 }
 
 test('first-time setup registers the owner passkey', async () => {
@@ -91,9 +111,11 @@ test('sign out and sign in again with the passkey', async () => {
   await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible();
 });
 
-test('the empty map explains how to start', async () => {
-  await goMap();
-  await expect(page.getByText('No roles yet.')).toBeVisible();
+test('the empty Team explains how to start', async () => {
+  await goRoles();
+  const roles = page.getByRole('region', { name: 'Roles' });
+  await expect(roles.getByText('No roles yet.')).toBeVisible();
+  await expect(roles.getByRole('link', { name: 'New role' }).first()).toHaveAttribute('href', '/roles/new');
 });
 
 test('owner creates roles, a project and a task', async () => {
@@ -122,15 +144,14 @@ test('owner creates roles, a project and a task', async () => {
   await page.getByRole('button', { name: /^(Create|Save)/ }).click();
   await expect(page.getByRole('heading', { name: 'Draft the intro' })).toBeVisible();
 
-  await goMap();
-  await expect(page.locator('.graph')).toBeVisible();
-  // The tree card of a role carries its open-task count; the details are on the role page.
-  await expect(page.locator('.graph-card[data-slug="writer"]')).toContainText('1 open');
+  await goRoles();
+  // A role's row carries its open-task count; the details are on the role page.
+  await expect(page.getByRole('list', { name: 'Roles', exact: true }).getByRole('link', { name: /^Writer/ })).toContainText('1 open task');
   await go('Tasks');
   await expect(page.getByText('Draft the intro')).toBeVisible();
 });
 
-test('the map lays a parent and child out as a tree, including at 390×844', async () => {
+test('Team lists a child role under its parent, including at 390×844', async () => {
   await page.goto('/roles/writer');
   await expect(page.getByRole('heading', { name: 'Writer' })).toBeVisible();
   // The role page opens as a read view; the form is behind Edit.
@@ -150,44 +171,31 @@ test('the map lays a parent and child out as a tree, including at 390×844', asy
   });
   expect(routineRes.ok, `create routine: ${routineRes.status} ${routineRes.text}`).toBeTruthy();
 
-  await goMap();
-  const graph = page.locator('.graph');
-  await expect(graph).toBeVisible();
-  await expect(graph).toHaveAttribute('data-layout', 'tree');
-  // The map lists each role once, in the tree; a tap opens the role page, where its routines are.
-  await expect(page.locator('.cards')).toHaveCount(0);
-  await page.locator('.graph-card[data-slug="writer"]').click();
+  await goRoles();
+  const roles = page.getByRole('list', { name: 'Roles', exact: true });
+  // Team lists each role once, in its reporting line; a tap opens the role page, where its routines are.
+  await roles.getByRole('link', { name: /^Writer/ }).click();
   await expect(page).toHaveURL(/\/roles\/writer$/);
   await expect(page.locator('.routine-item').filter({ hasText: 'Morning check' })).toBeVisible();
   await expect(page.locator('.role-view')).toContainText('reports to Editor');
   await expect(page.locator('.works-with')).toHaveText('is delegated to by @editor');
   await page.goto('/roles/editor');
   await expect(page.locator('.works-with')).toContainText('@writer reports to it');
-  await page.goto('/map');
-  await expect(graph).toBeVisible();
+  await page.goto('/team#roles');
 
-  const box = async (slug: string) => {
-    const b = await page.locator(`.graph-card[data-slug="${slug}"]`).boundingBox();
-    expect(b, `card ${slug} is in the tree`).toBeTruthy();
-    return b!;
-  };
-  const editor = await box('editor');
-  const writer = await box('writer');
+  const rows = await roleRows();
+  const editor = rows.find((r) => r.slug === 'editor')!;
+  const writer = rows.find((r) => r.slug === 'writer')!;
   expect(writer.y, 'child sits below its parent').toBeGreaterThan(editor.y);
   expect(writer.x, 'child is indented under its parent').toBeGreaterThan(editor.x);
-  await expect(page.locator('.graph-card[data-slug="writer"]')).toContainText('1 open');
+  await expect(roles.getByRole('link', { name: /^Writer/ })).toContainText('1 open task');
+  await expect(roles.getByRole('link', { name: /^Writer/ })).toContainText('Reports to Editor');
 
   const prev = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(graph).toBeVisible();
-  expect(await mapOverflow()).toEqual({ doc: 0, body: 0, wrap: 0 });
+  expect(await pageOverflow()).toEqual({ doc: 0, body: 0 });
 
-  const taps = await graph.locator('a.graph-card').evaluateAll((els) =>
-    els.map((el) => {
-      const b = el.getBoundingClientRect();
-      return { w: b.width, h: b.height };
-    }),
-  );
+  const taps = await roleRows();
   expect(taps.length).toBeGreaterThan(0);
   for (const t of taps) {
     expect(t.w).toBeGreaterThanOrEqual(44);
@@ -534,7 +542,7 @@ test('a signed-out authorization goes through sign-in to consent', async () => {
   await approveAndCatchRedirect('Second agent', redirect);
 });
 
-test('an agent is added under its platform and has a page of its own, reachable from the map', async () => {
+test('an agent is added under its platform and has a page of its own, reachable from Team', async () => {
   await page.goto('/settings/platforms');
   const platform = page.locator('.list li').filter({ hasText: 'Agent on my phone' });
   // An agent can take only roles confirmed for its platform, so before that the form offers none.
@@ -553,8 +561,10 @@ test('an agent is added under its platform and has a page of its own, reachable 
   await expect(platform.getByRole('link', { name: 'Ada' })).toBeVisible();
 
   await page.goto('/team');
-  // Roster row accessible name includes @slug / roles / platform; match the row link, not exact "Ada".
-  await page.getByRole('list', { name: 'Agents' }).locator('a.agent-roster-row').filter({ hasText: 'Ada' }).click();
+  // Team groups agents by platform; the row's accessible name includes its roles and state, so match the start.
+  const onPlatform = page.getByRole('list', { name: 'Agents on Agent on my phone', exact: true });
+  await expect(onPlatform.getByRole('link', { name: /^Ada/ })).toContainText('Writer');
+  await onPlatform.getByRole('link', { name: /^Ada/ }).click();
   await expect(page).toHaveURL(/\/agents\/ada$/);
   await expect(page.locator('a.back')).toHaveAttribute('href', '/team');
   await expect(page.locator('a.back')).toHaveAccessibleName('Back to Team');
@@ -563,13 +573,7 @@ test('an agent is added under its platform and has a page of its own, reachable 
   // Earlier serial tests create a workspace document ("Style guide"), which applies to every agent.
   await expect(page.locator('.agent-doc-title', { hasText: 'Style guide' })).toBeVisible();
 
-  await page.goto('/map');
-  const block = page.locator('.platform').filter({ hasText: 'Agent on my phone' });
-  await expect(block.getByRole('link', { name: 'Writer' })).toBeVisible();
-  await block.getByRole('link', { name: 'Ada' }).click();
-  await expect(page).toHaveURL(/\/agents\/ada\?from=map$/);
   await expect(page.getByRole('heading', { name: 'Ada', exact: true })).toBeVisible();
-  await expect(page.locator('a.back')).toHaveAttribute('href', '/map');
   await expect(page.getByText('Runs on')).toContainText('Agent on my phone');
   await expect(page.locator('.chip').filter({ hasText: 'Writer' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Instructions', exact: true })).toBeVisible();
@@ -839,7 +843,7 @@ test('review comments work at 390×844', async () => {
   if (previous) await page.setViewportSize(previous);
 });
 
-test('the map shows a large team as a vertical card tree with no sideways scroll, including at 390×844', async () => {
+test('Team lists a large team in its reporting line with no sideways scroll, including at 390×844', async () => {
   // The shape from #102: the real team (Арина → bots → Hermes) plus leftover unparented [TEST] roles.
   // The old fixed-column forest was over 2,000px wide for this team.
   const team: [string, string, string | null][] = [
@@ -876,29 +880,12 @@ test('the map shows a large team as a vertical card tree with no sideways scroll
   const prev = page.viewportSize();
   for (const width of [prev?.width ?? 1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    await page.goto('/map');
-    const graph = page.locator('.graph[data-layout="tree"]');
-    await expect(graph).toBeVisible();
-    await expect(page.locator('.graph-card[data-slug="hermes"]')).toBeVisible();
-
-    const cards = await graph.locator('a.graph-card').evaluateAll((els) =>
-      els.map((el) => {
-        const b = el.getBoundingClientRect();
-        return {
-          slug: el.getAttribute('data-slug') ?? '',
-          name: el.querySelector('.graph-name')?.textContent ?? '',
-          test: el.classList.contains('test'),
-          x: b.left,
-          y: b.top,
-          right: b.right,
-          w: b.width,
-          h: b.height,
-        };
-      }),
-    );
+    await page.goto('/team#roles');
+    const cards = (await roleRows()).map((r) => ({ ...r, test: /^\s*\[test\]/i.test(r.name) }));
     const at = (slug: string) => cards.find((c) => c.slug === slug)!;
+    expect(at('hermes'), 'Hermes is listed').toBeTruthy();
     expect(cards.length).toBe(team.length + 2); // plus Writer and Editor from the earlier tests
-    expect(cards.reduce((a, b) => (b.y < a.y ? b : a)).slug, 'Арина is the top card').toBe('arina');
+    expect(cards[0]!.slug, 'Арина is the top row').toBe('arina');
     for (const [slug, , parent] of team) {
       if (!parent) continue;
       expect(at(slug).y, `${slug} is below ${parent}`).toBeGreaterThan(at(parent).y);
@@ -907,14 +894,13 @@ test('the map shows a large team as a vertical card tree with no sideways scroll
     const lowestReal = Math.max(...cards.filter((c) => !c.test).map((c) => c.y));
     for (const c of cards.filter((c) => c.test)) expect(c.y, `${c.slug} comes after the real team`).toBeGreaterThan(lowestReal);
     expect(cards.filter((c) => c.test).length).toBe(3);
-    expect(at('hermes').name, 'card names are not cut to a fixed length').toBe('Hermes — админ Raspberry Pi');
+    expect(at('hermes').name, 'role names are not cut to a fixed length').toBe('Hermes — админ Raspberry Pi');
     for (const c of cards) {
       expect(c.x, `${c.slug} starts on screen`).toBeGreaterThanOrEqual(0);
       expect(c.right, `${c.slug} ends on screen`).toBeLessThanOrEqual(width);
       expect(c.h).toBeGreaterThanOrEqual(44);
-      expect(c.w).toBeGreaterThanOrEqual(120);
     }
-    expect(await mapOverflow(), `no sideways scroll at ${width}px`).toEqual({ doc: 0, body: 0, wrap: 0 });
+    expect(await pageOverflow(), `no sideways scroll at ${width}px`).toEqual({ doc: 0, body: 0 });
   }
   if (prev) await page.setViewportSize(prev);
 });
@@ -985,8 +971,8 @@ test('the owner can compensate an audit entry from the log', async () => {
   expect(priority).toBe('normal');
 });
 
-test('muted Map cards keep open-task counts legible in light mode', async () => {
-  await goMap();
+test('archived and test roles keep their open-task counts legible in light mode', async () => {
+  await goRoles();
   const originalTheme = await page.evaluate(() => localStorage.getItem('theme'));
   await page.evaluate(() => localStorage.setItem('theme', 'light'));
   try {
@@ -1009,23 +995,31 @@ test('muted Map cards keep open-task counts legible in light mode', async () => 
     });
     await page.reload();
     for (const slug of seeded) {
-      const badge = page.locator(`.graph-card[data-slug="${slug}"] .graph-count`);
-      await expect(badge).toBeVisible();
-      const ratio = await badge.evaluate((el) => {
-        const rgb = (s: string) => s.match(/\d+(?:\.\d+)?/g)!.slice(0, 3).map(Number);
+      const meta = page.getByRole('list', { name: 'Roles', exact: true }).locator(`li:has(a[href="/roles/${slug}"]) .team-role-meta > span`).last();
+      await expect(meta).toBeVisible();
+      await expect(meta).toContainText(/open task/);
+      const ratio = await meta.evaluate((el) => {
+        const rgba = (s: string) => s.match(/\d+(?:\.\d+)?/g)!.map(Number);
         const luminance = (rgb: number[]) =>
-          rgb.map((channel) => channel / 255)
+          rgb.slice(0, 3).map((channel) => channel / 255)
             .map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
             .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
-        const opacity = Number(getComputedStyle(el.closest('.graph-card')!).opacity);
-        const backdrop = rgb(getComputedStyle(document.body).backgroundColor);
-        const composite = (color: string) => rgb(color).map((v, i) => v * opacity + backdrop[i]! * (1 - opacity));
-        const style = getComputedStyle(el);
-        const text = luminance(composite(style.color));
-        const background = luminance(composite(style.backgroundColor));
+        // The first ancestor with a solid background is what the text sits on.
+        let node: Element | null = el;
+        let back = rgba(getComputedStyle(document.body).backgroundColor);
+        while (node) {
+          const c = rgba(getComputedStyle(node).backgroundColor);
+          if (c.length < 4 || c[3]! > 0.99) { back = c; break; }
+          node = node.parentElement;
+        }
+        let opacity = 1;
+        for (let n: Element | null = el; n; n = n.parentElement) opacity *= Number(getComputedStyle(n).opacity);
+        const fg = rgba(getComputedStyle(el).color).slice(0, 3).map((v, i) => v * opacity + back[i]! * (1 - opacity));
+        const text = luminance(fg);
+        const background = luminance(back);
         return (Math.max(background, text) + 0.05) / (Math.min(background, text) + 0.05);
       });
-      expect(ratio, `composited count contrast for ${slug}`).toBeGreaterThanOrEqual(4.5);
+      expect(ratio, `open-task count contrast for ${slug}`).toBeGreaterThanOrEqual(4.5);
     }
   } finally {
     await page.evaluate((theme) => {

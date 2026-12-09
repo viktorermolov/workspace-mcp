@@ -1,5 +1,5 @@
-// Layout of the Map graph: a vertical, indented tree of role cards that always fits the screen width.
-// Pure functions (no DOM), so they are unit-tested in test/map-layout.test.ts.
+// Order of the Team page's Roles list (spec 3.7): roles in their reporting line, each under the role it
+// reports to, as one indented column. Pure functions (no DOM), so they are unit-tested in test/role-layout.test.ts.
 
 export interface LayoutRole {
   slug: string;
@@ -11,9 +11,9 @@ export interface TreeRow<R extends LayoutRole = LayoutRole> {
   role: R;
   /** 0 for a root. */
   depth: number;
-  /** Position from the top, 0-based; one card per row. */
+  /** Position from the top, 0-based; one role per row. */
   row: number;
-  /** Slug of the parent card this row hangs under, or null for a root. */
+  /** Slug of the parent role this row hangs under, or null for a root. */
   parent: string | null;
   /** The name marks it as a test or fixture role (`[TEST] …`). */
   test: boolean;
@@ -82,43 +82,4 @@ export function layoutTree<R extends LayoutRole>(roles: R[]): TreeLayout<R> {
   // Roles whose parent chain loops never reach a root above; show them rather than drop them.
   for (const r of [...roles].sort(byName)) if (!seen.has(r.slug)) visit(r, 0, null);
   return { rows, maxDepth };
-}
-
-/** Horizontal indent per tree level, in CSS pixels: deep trees indent less, so the cards keep their width. */
-export function indentFor(maxDepth: number, maxIndent = 24, budget = 120): number {
-  if (maxDepth < 1) return maxIndent;
-  return Math.max(8, Math.min(maxIndent, Math.floor(budget / maxDepth)));
-}
-
-export interface ArcInput {
-  from: string;
-  to: string;
-  declared: boolean;
-}
-
-export interface Arc {
-  from: string;
-  to: string;
-  fromRow: number;
-  toRow: number;
-  declared: boolean;
-}
-
-/**
- * Links and interactions other than the reporting line drawn by the tree itself.
- * A declared link that only repeats the reporting line (either direction) is dropped; self-links and links to
- * roles not on the map are dropped.
- */
-export function arcsFor(rows: TreeRow[], pairs: ArcInput[]): Arc[] {
-  const rowOf = new Map(rows.map((r) => [r.role.slug, r]));
-  const out: Arc[] = [];
-  for (const p of pairs) {
-    const a = rowOf.get(p.from);
-    const b = rowOf.get(p.to);
-    if (!a || !b || a === b) continue;
-    const treeEdge = a.parent === b.role.slug || b.parent === a.role.slug;
-    if (treeEdge && p.declared) continue;
-    out.push({ from: p.from, to: p.to, fromRow: a.row, toRow: b.row, declared: p.declared });
-  }
-  return out;
 }

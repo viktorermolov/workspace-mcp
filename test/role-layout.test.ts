@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { arcsFor, indentFor, isTestRole, type LayoutRole, layoutTree } from '../ui/src/map-layout.ts';
+import { isTestRole, type LayoutRole, layoutTree } from '../ui/src/role-layout.ts';
 
 const role = (slug: string, name: string, parent?: string): LayoutRole => ({ slug, name, parent: parent ? { slug: parent } : null });
 
@@ -17,7 +17,7 @@ const LIVE_SHAPE: LayoutRole[] = [
   role('arina', 'Арина'),
 ];
 
-describe('map tree layout', () => {
+describe('role tree layout (Team roles list)', () => {
   it('recognises [TEST] role names', () => {
     assert.equal(isTestRole('[TEST] Builder'), true);
     assert.equal(isTestRole('  [test] chief'), true);
@@ -62,7 +62,7 @@ describe('map tree layout', () => {
     );
   });
 
-  it('treats a role whose parent is not on the map as a root', () => {
+  it('treats a role whose parent is not in the list as a root', () => {
     const { rows } = layoutTree([role('x', 'X', 'gone'), role('y', 'Y', 'x')]);
     assert.deepEqual(
       rows.map((r) => [r.role.slug, r.depth]),
@@ -90,31 +90,5 @@ describe('map tree layout', () => {
     assert.equal(rows.length, roles.length);
     assert.equal(maxDepth, 1);
     assert.equal(rows[0].role.slug, 'head');
-  });
-
-  it('indents less in deep trees so the indent stays within a fixed budget', () => {
-    assert.equal(indentFor(0), 24);
-    assert.equal(indentFor(2), 24);
-    assert.equal(indentFor(10), 12);
-    assert.equal(indentFor(100), 8);
-    for (const d of [1, 3, 5, 8, 15]) assert.ok(indentFor(d) * d <= 120);
-  });
-
-  it('draws arcs only for links the tree does not already show', () => {
-    const { rows } = layoutTree(LIVE_SHAPE);
-    const arcs = arcsFor(rows, [
-      { from: 'builder', to: 'arina', declared: true }, // the reporting line itself (a `parent` link)
-      { from: 'arina', to: 'builder', declared: false }, // a recorded interaction along it is still shown
-      { from: 'dev-guardian', to: 'builder', declared: true },
-      { from: 'builder', to: 'builder', declared: false },
-      { from: 'builder', to: 'nobody', declared: true },
-    ]);
-    assert.deepEqual(
-      arcs.map((a) => [a.from, a.to, a.fromRow, a.toRow, a.declared]),
-      [
-        ['arina', 'builder', 0, 1, false],
-        ['dev-guardian', 'builder', 5, 1, true],
-      ],
-    );
   });
 });

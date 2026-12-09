@@ -41,17 +41,20 @@ export function Section({ title, count, showAll, id, level = 2, class: cls = '',
 /**
  * One row of a list: the whole row is one link at least 56 px tall, with an optional icon, a title, a meta
  * line, something on the right (a pill or a count) and a chevron. Put rows in `<ul class="ui-list">`.
+ * `indent` sets the row in by that many levels (a tree, such as roles under the role they report to); the
+ * indent stops growing after four levels so a deep tree still fits a phone.
  */
-export function ListRow({ href, title, meta, icon, trailing, class: cls = '' }: {
+export function ListRow({ href, title, meta, icon, trailing, indent, class: cls = '' }: {
   href: string;
   title: ComponentChildren;
   meta?: ComponentChildren;
   icon?: ComponentChildren;
   trailing?: ComponentChildren;
+  indent?: number;
   class?: string;
 }) {
   return (
-    <li class={`ui-list-row ${cls}`.trim()}>
+    <li class={`ui-list-row ${cls}`.trim()} style={indent ? `--indent: ${Math.min(indent, 4)}` : undefined} data-indent={indent || undefined}>
       <a href={href}>
         {icon && <span class="ui-list-row-icon" aria-hidden="true">{icon}</span>}
         <span class="ui-list-row-copy">

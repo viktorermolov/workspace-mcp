@@ -12,10 +12,9 @@ import { ReadIndex, ReadItem } from './screens/read.tsx';
 import { InboxScreen, ResolvedThreadsScreen } from './screens/inbox.tsx';
 import { onInboxChanged } from './inbox-events.ts';
 import { AgentActivityScreen, AgentScreen, AgentTasksScreen } from './screens/agent.tsx';
-import { AgentsAndRolesScreen } from './screens/agents.tsx';
+import { TeamScreen } from './screens/team.tsx';
 import { RoutinesScreen } from './screens/routines.tsx';
 import { OverviewScreen } from './screens/overview.tsx';
-import { MapScreen } from './screens/map.tsx';
 import { SearchScreen, SearchShortcut } from './screens/search.tsx';
 import { TaskScreen, TasksScreen } from './screens/tasks.tsx';
 import { Alert, Button, Page } from './ui.tsx';
@@ -32,7 +31,6 @@ const ROUTES: Route[] = [
   ['/', () => <OverviewScreen />],
   ['/inbox', (_p, refresh) => <InboxScreen onChanged={refresh} />],
   ['/inbox/resolved', (_p, refresh) => <ResolvedThreadsScreen onChanged={refresh} />],
-  ['/map', () => <MapScreen />],
   ['/search', () => <SearchScreen />],
   ['/tasks', () => <TasksScreen />],
   ['/tasks/:id', (p) => <TaskScreen key={p.id} id={p.id!} />],
@@ -41,7 +39,7 @@ const ROUTES: Route[] = [
   ['/projects/:id', (p) => <ProjectScreen key={p.id} id={p.id!} />],
   ['/documents', () => <DocumentsHubScreen />],
   ['/documents/:id', (p) => <DocumentScreen key={p.id} id={p.id!} />],
-  ['/team', () => <AgentsAndRolesScreen />],
+  ['/team', () => <TeamScreen />],
   ['/roles/:id', (p) => <RoleScreen key={p.id} id={p.id!} />],
   ['/agents/:id/tasks', (p) => <AgentTasksScreen key={p.id} id={p.id!} />],
   ['/agents/:id/activity', (p) => <AgentActivityScreen key={p.id} id={p.id!} />],

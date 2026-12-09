@@ -28,8 +28,8 @@ export const TEAM: WorkspaceDestination = {
   href: '/team',
   label: 'Team',
   icon: WORKSPACE_NAV_ICONS.team,
-  // Agent and role pages with a role's version history, and the Team map until the Team slice replaces it.
-  also: ['/agents', '/roles', '/history/role', '/map'],
+  // Agent and role pages with a role's version history.
+  also: ['/agents', '/roles', '/history/role'],
 };
 export const ROUTINES: WorkspaceDestination = {
   href: '/routines', label: 'Routines', icon: WORKSPACE_NAV_ICONS.routines, description: 'Scheduled work and its last runs',
@@ -87,6 +87,8 @@ export function isNavActive(path: string, destination: WorkspaceDestination): bo
 /** Old paths that now open a page under a new path. Only paths whose destination exists are listed. */
 const MOVED: Record<string, string> = {
   '/agents': '/team',
+  // The Team map page was folded into Team (spec 2.4): its platforms are Team's Agents, its tree is the Roles list.
+  '/map': '/team',
   '/connections': '/settings/platforms',
   '/github': '/settings/github',
   '/webhooks': '/settings/webhooks',
@@ -141,8 +143,8 @@ function tasksRedirect(path: string, query: URLSearchParams, hash: string): stri
 /**
  * Where an old bookmark now lives, or null when the path is current. Query and fragment are kept, except
  * for the Inbox's old addresses (`inboxRedirect`), the Tasks page's old views (`tasksRedirect`) and the Roles
- * list (`/roles`, `/agents?tab=roles`), which opens Team at `#roles`. Agent and role pages (`/agents/:slug`,
- * `/roles/:slug`) keep their paths.
+ * list (`/roles`, `/agents?tab=roles`, `/team?tab=roles`), which opens Team at `#roles`. Agent and role
+ * pages (`/agents/:slug`, `/roles/:slug`) keep their paths.
  */
 export function redirectFor(path: string, search: string, hash: string): string | null {
   const query = new URLSearchParams(search);
@@ -150,7 +152,7 @@ export function redirectFor(path: string, search: string, hash: string): string 
   if (inbox !== null) return inbox;
   const tasks = tasksRedirect(path, query, hash);
   if (tasks !== null) return tasks;
-  if (path === '/roles' || (path === '/agents' && query.get('tab') === 'roles')) {
+  if (path === '/roles' || ((path === '/agents' || path === '/team') && query.get('tab') === 'roles')) {
     query.delete('tab');
     return `/team${query.size ? `?${query}` : ''}#roles`;
   }
@@ -171,7 +173,6 @@ const BACK_LABELS: Record<string, string> = {
   '/documents': 'Documents',
   '/rules': 'Working rules',
   '/read': 'Reading',
-  '/map': 'Team map',
   '/log': 'Activity',
   '/settings': 'Settings',
   '/more': 'More',

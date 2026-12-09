@@ -133,7 +133,7 @@ test.describe('Overview progress and tile hrefs', () => {
     await agentsTile.click();
     await expect(page).toHaveURL(/\/team$/);
     await expect(page.getByRole('heading', { name: 'Team', exact: true, level: 1 })).toBeVisible();
-    await expect(page.getByRole('navigation', { name: 'Roster view' }).getByRole('link', { name: /^Agents/ })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('heading', { name: 'Agents', exact: true, level: 2 })).toBeVisible();
     await page.goBack();
     await expect(page.getByRole('navigation', { name: 'Workspace totals' })).toBeVisible();
 

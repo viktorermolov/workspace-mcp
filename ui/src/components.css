@@ -69,8 +69,16 @@
   color: var(--text);
   text-decoration: none;
 }
+/* A tree row (roles under the role they report to): set in by `--indent` levels, with a rule on its left. */
+.ui-list-row[data-indent] > a {
+  padding-left: calc(var(--sp-4) + var(--indent) * var(--sp-5));
+  background-image: linear-gradient(var(--border), var(--border));
+  background-repeat: no-repeat;
+  background-size: 2px calc(100% - 2 * var(--sp-2));
+  background-position: calc(var(--indent) * var(--sp-5)) center;
+}
 .ui-list-row > a:hover {
-  background: var(--surface-2);
+  background-color: var(--surface-2);
   text-decoration: none;
 }
 .ui-list-row > a:focus-visible {

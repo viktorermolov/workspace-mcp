@@ -82,7 +82,6 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3)', () => {
     assert.deepEqual(activeTabs('/team'), ['Team']);
     assert.deepEqual(activeTabs('/agents/ada'), ['Team']);
     assert.deepEqual(activeTabs('/roles/writer'), ['Team']);
-    assert.deepEqual(activeTabs('/map'), ['Team']);
     assert.deepEqual(activeTabs('/history/role/r1'), ['Team']);
     assert.deepEqual(activeTabs('/history/project/p1'), ['Projects']);
     for (const path of ['/more', '/tasks', '/tasks/t1', '/routines/r1', '/documents', '/documents/d1', '/rules', '/read/rules', '/history/document/d1', '/history/rules', '/history/task/t1', '/log', '/settings', '/settings/passkeys']) {
@@ -163,9 +162,12 @@ describe('redirects of old paths (redesign spec 2.1)', () => {
     assert.equal(redirectFor('/tasks/new', '?project=atlas&parent=t1', ''), null);
   });
 
-  it('opens Team for the agent list and Team at #roles for the role list', () => {
+  it('opens Team for the agent list and the Team map, and Team at #roles for the role list', () => {
     assert.equal(redirectFor('/agents', '', ''), '/team');
+    assert.equal(redirectFor('/map', '', ''), '/team');
     assert.equal(redirectFor('/agents', '?tab=roles', ''), '/team#roles');
+    assert.equal(redirectFor('/team', '?tab=roles', ''), '/team#roles');
+    assert.equal(redirectFor('/team', '?tab=agents', ''), null);
     assert.equal(redirectFor('/roles', '', ''), '/team#roles');
     assert.equal(redirectFor('/agents/ada', '', ''), null);
     assert.equal(redirectFor('/roles/writer', '', ''), null);
@@ -181,7 +183,7 @@ describe('redirects of old paths (redesign spec 2.1)', () => {
   });
 
   it('leaves paths alone whose new page does not exist yet', () => {
-    for (const path of ['/', '/log', '/map', '/read', '/read/rules', '/read/role/r1', '/read/document/d1', '/more', '/tasks', '/inbox', '/team', '/settings']) {
+    for (const path of ['/', '/log', '/read', '/read/rules', '/read/role/r1', '/read/document/d1', '/more', '/tasks', '/inbox', '/team', '/settings']) {
       assert.equal(redirectFor(path, '?x=1', '#y'), null, path);
     }
   });
@@ -212,7 +214,7 @@ describe('back link labels', () => {
 
   it('gives every interface route a non-empty label', () => {
     for (const path of [
-      '/', '/inbox', '/map', '/search', '/tasks', '/tasks/t1', '/projects', '/projects/p1', '/projects/p1/documents', '/documents',
+      '/', '/inbox', '/search', '/tasks', '/tasks/t1', '/projects', '/projects/p1', '/projects/p1/documents', '/documents',
       '/documents/d1', '/team', '/roles/r1', '/agents/a1', '/agents/a1/tasks', '/agents/a1/activity', '/rules', '/read', '/read/rules',
       '/read/rules/x1', '/read/role/r1', '/read/project/p1', '/read/document/d1', '/routines', '/routines/r1', '/history/rules',
       '/history/project/p1', '/history/role/r1', '/history/document/d1', '/log', '/settings', '/settings/platforms', '/settings/access',
