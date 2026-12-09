@@ -140,6 +140,7 @@ const HEADER = {
   routines: { icon: WORKSPACE_NAV_ICONS.routines, subtitle: 'Recurring processes and automation' },
   inbox: { icon: WORKSPACE_NAV_ICONS.inbox, subtitle: 'Everything waiting for you.' },
   team: { icon: WORKSPACE_NAV_ICONS.team, subtitle: 'Browse workspace agents and roles' },
+  personal: { icon: WORKSPACE_NAV_ICONS.personal, subtitle: 'Personal matters your assistant handles' },
   search: { icon: '', subtitle: 'Find items across your workspace' },
 } as const;
 

@@ -215,7 +215,7 @@ describe('routine run status, next run, history, and optional fields (#293)', ()
         at,
         at,
       );
-      assert.equal(runAppMigrations(db), 9); // migrations 28 to 36 (#475 added 35, #443 added 36)
+      assert.equal(runAppMigrations(db), 10); // migrations 28 to 37 (#475 added 35, #443 added 36, #442 added 37)
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 28')!.name, 'routine-run-fields');
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 29')!.name, 'agent-capacity');
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 30')!.name, 'review-comment-agent');

@@ -1,6 +1,7 @@
-import { all, type DB } from '../db/db.ts';
+import { all, get, type DB } from '../db/db.ts';
 import { ftsQuery, invalid } from '../domain/core.ts';
 import { search, type SearchPart } from '../domain/views.ts';
+import { personalProjectIds } from './personal.ts';
 
 const kinds = ['task', 'document', 'role', 'agent', 'project', 'routine'] as const;
 type Kind = (typeof kinds)[number];
@@ -42,6 +43,21 @@ function searchAgents(db: DB, memberId: string, tokens: string[], includeArchive
   };
 }
 
+/**
+ * True when a hit belongs to a personal project (#442): a personal project itself, or a task, routine or
+ * document of one. Its row carries a "Personal" tag; search still finds it (Personal scope rule).
+ */
+function inPersonalProject(db: DB, personal: Set<string>, type: string, id: string): boolean {
+  if (!personal.size) return false;
+  if (type === 'project') return personal.has(id);
+  const table = type === 'task' ? 'task' : type === 'routine' ? 'routine' : type === 'document' ? 'document' : null;
+  if (!table) return false;
+  const row = table === 'document'
+    ? get<{ project_id: string | null }>(db, "SELECT CASE WHEN scope_type = 'project' THEN scope_id END AS project_id FROM document WHERE id = ?", id)
+    : get<{ project_id: string | null }>(db, `SELECT project_id FROM ${table} WHERE id = ?`, id);
+  return !!row?.project_id && personal.has(row.project_id);
+}
+
 export function ownerWorkspaceSearch(db: DB, memberId: string, input: { query?: string; type?: string; cursor?: string; includeArchived?: boolean }) {
   const query = input.query?.trim() ?? '';
   if (query.length > maxQueryLength) throw invalid('Search queries must be at most 200 characters.');
@@ -53,12 +69,13 @@ export function ownerWorkspaceSearch(db: DB, memberId: string, input: { query?: 
 
   const tokens = words(query).slice(0, 12);
   const selected = type ? [type as Kind] : kinds;
+  const personal = personalProjectIds(db, memberId);
   return {
     groups: selected.map((kind) => {
       const page = kind === 'agent'
         ? searchAgents(db, memberId, tokens, !!input.includeArchived, input.cursor)
         : search(db, memberId, { query, types: [kind], include_archived: input.includeArchived, cursor: input.cursor, limit: pageSize }, undefined, 'parts');
-      return { type: kind, results: page.results.map((hit) => ({ ...hit, title_parts: matchWords(hit.title, tokens) })), total: page.total, total_exact: page.total_exact, next_cursor: page.next_cursor };
+      return { type: kind, results: page.results.map((hit) => ({ ...hit, title_parts: matchWords(hit.title, tokens), personal: inPersonalProject(db, personal, kind, hit.id) })), total: page.total, total_exact: page.total_exact, next_cursor: page.next_cursor };
     }),
   };
 }

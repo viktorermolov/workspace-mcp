@@ -105,6 +105,7 @@ test('Home: Waiting for you, tiles, Projects, Agents now and Routines in the ord
       const projects = page.getByRole('region', { name: 'Projects', exact: true });
       const agents = page.getByRole('region', { name: 'Agents now' });
       const routines = page.getByRole('region', { name: 'Routines', exact: true });
+      const personal = page.getByRole('region', { name: 'Personal', exact: true });
 
       await test.step('the header shows today\'s date', async () => {
         await expect(page.getByRole('heading', { name: 'Home', exact: true, level: 1 })).toBeVisible();
@@ -112,11 +113,12 @@ test('Home: Waiting for you, tiles, Projects, Agents now and Routines in the ord
         await expect(page.locator('main .page-subtitle')).toHaveText(today);
       });
 
-      await test.step('sections in priority order; sections without data yet are absent', async () => {
-        await expect(home.getByRole('heading', { level: 2 })).toHaveText(['Waiting for you', 'Projects', 'Agents now', 'Routines']);
-        // Personal (slice 13) has no data yet, so it is not rendered; no request between agents is open here,
-        // so Agents now has no requests line (#444).
-        await expect(page.getByRole('heading', { name: 'Personal' })).toHaveCount(0);
+      await test.step('sections in priority order, Personal last', async () => {
+        await expect(home.getByRole('heading', { level: 2 })).toHaveText(['Waiting for you', 'Projects', 'Agents now', 'Routines', 'Personal']);
+        // Personal is not set up in this workspace (#442): the card says so and links to its setup.
+        await expect(personal.locator('.empty')).toHaveText("Personal isn't set up yet.");
+        await expect(personal.getByRole('link', { name: 'Set up Personal', exact: true })).toHaveAttribute('href', '/personal?setup=1');
+        // No request between agents is open here, so Agents now has no requests line (#444).
         await expect(page.getByText(/requests? between agents/)).toHaveCount(0);
         await expect(page.getByRole('navigation', { name: 'Workspace totals' })).toHaveCount(0);
         await expect(page.getByRole('heading', { name: 'Tools' })).toHaveCount(0);
@@ -207,15 +209,15 @@ test('Home: Waiting for you, tiles, Projects, Agents now and Routines in the ord
         await page.reload();
         await expect(routines.locator('.ui-list-row')).toHaveCount(4);
         await expect(agents.locator('.ui-list-row')).toHaveCount(2);
-        // The shell's own badge request (`/inbox`) and session check come on top of Home's four.
-        const home = requests.filter((p) => ['/api/owner/overview', '/api/owner/projects', '/api/owner/team'].includes(p));
-        expect(home.sort()).toEqual(['/api/owner/overview', '/api/owner/projects', '/api/owner/team']);
+        // The shell's own badge request (`/inbox`) and session check come on top of Home's five.
+        const home = requests.filter((p) => ['/api/owner/overview', '/api/owner/personal', '/api/owner/projects', '/api/owner/team'].includes(p));
+        expect(home.sort()).toEqual(['/api/owner/overview', '/api/owner/personal', '/api/owner/projects', '/api/owner/team']);
         expect(requests.filter((p) => /^\/api\/owner\/(projects|agents|tasks|routines)\//.test(p))).toEqual([]);
       });
 
-      await test.step(phone ? 'phone: one column in priority order, tiles 2 × 2' : 'computer: tiles across, Projects beside Waiting for you, Agents now beside Routines', async () => {
+      await test.step(phone ? 'phone: one column in priority order, tiles 2 × 2' : 'computer: tiles across, Projects beside Waiting for you, Agents now, Routines and Personal in one row', async () => {
         const t = await Promise.all([0, 1, 2, 3].map((i) => box(tiles.getByRole('link').nth(i))));
-        const [w, p, a, r] = await Promise.all([waiting, projects, agents, routines].map(box));
+        const [w, p, a, r, me] = await Promise.all([waiting, projects, agents, routines, personal].map(box));
         const tileBox = await box(tiles);
         if (phone) {
           expect(Math.abs(t[0]!.y - t[1]!.y)).toBeLessThan(1);
@@ -225,7 +227,8 @@ test('Home: Waiting for you, tiles, Projects, Agents now and Routines in the ord
           expect(tileBox.y + tileBox.height).toBeLessThanOrEqual(p.y);
           expect(p.y + p.height).toBeLessThanOrEqual(a.y);
           expect(a.y + a.height).toBeLessThanOrEqual(r.y);
-          for (const b of [w, p, a, r]) expect(b.width).toBeGreaterThan(330);
+          expect(r.y + r.height).toBeLessThanOrEqual(me.y);
+          for (const b of [w, p, a, r, me]) expect(b.width).toBeGreaterThan(330);
           for (const row of await page.locator('main .ui-list-row > a, main .home-tile').all()) {
             expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
           }
@@ -237,8 +240,13 @@ test('Home: Waiting for you, tiles, Projects, Agents now and Routines in the ord
           expect(Math.abs(p.y - w.y)).toBeLessThan(1);
           expect(p.x + p.width).toBeLessThan(w.x);
           expect(p.width).toBeGreaterThan(w.width * 1.5);
+          // Row 3 (#442): Agents now (6 of 12 columns), Routines (3), Personal (3).
           expect(Math.abs(a.y - r.y)).toBeLessThan(1);
+          expect(Math.abs(r.y - me.y)).toBeLessThan(1);
           expect(a.x + a.width).toBeLessThan(r.x);
+          expect(r.x + r.width).toBeLessThan(me.x);
+          expect(a.width).toBeGreaterThan(r.width * 1.5);
+          expect(Math.abs(r.width - me.width)).toBeLessThan(2);
           expect(a.y).toBeGreaterThanOrEqual(Math.max(p.y + p.height, w.y + w.height) - 1);
         }
         await noSideScroll(page);
@@ -272,6 +280,7 @@ test('Home empty states: each section says what will appear there (#448)', async
     await expect(page.getByRole('region', { name: 'Agents now', exact: true }).locator('.home-empty').getByRole('link', { name: 'Team', exact: true }))
       .toHaveAttribute('href', '/team');
     await expect(empty('Routines')).toHaveText('No routines yet.');
+    await expect(empty('Personal')).toHaveText("Personal isn't set up yet.");
     await noSideScroll(page);
     await capture(page, 'home-empty');
     await page.getByRole('region', { name: 'Projects', exact: true }).getByRole('button', { name: 'New project', exact: true }).click();

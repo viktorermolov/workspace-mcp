@@ -99,13 +99,16 @@ function taskOrigin(db: DB, t: TaskRow) {
   return { agent: t.creator_agent, name: agentName(db, t.member_id, t.creator_agent), platform, role: t.created_by_role };
 }
 
-const projectName = (db: DB, t: TaskRow) =>
-  t.project_id ? get<{ name: string }>(db, 'SELECT name FROM project WHERE id = ?', t.project_id)?.name ?? null : null;
+/** The task's project name, and whether it is a personal project: its row carries a "Personal" tag (#442). */
+function projectFacts(db: DB, t: TaskRow): { project_name: string | null; personal: boolean } {
+  const p = t.project_id ? get<{ name: string; kind: string }>(db, 'SELECT name, kind FROM project WHERE id = ?', t.project_id) : undefined;
+  return { project_name: p?.name ?? null, personal: p?.kind === 'personal' };
+}
 
 function inboxTaskRow(db: DB, t: InboxCandidate, since: string | null, agentRequest: boolean) {
   return {
     ...taskSummary(db, t, agentRequest),
-    project_name: projectName(db, t),
+    ...projectFacts(db, t),
     from: taskOrigin(db, t),
     waiting_since: since,
     owner_read_at: t.owner_read_at,
@@ -136,7 +139,7 @@ function blockedTasks(db: DB, memberId: string) {
     total,
     items: rows.map((t) => ({
       ...taskSummary(db, t, requests.has(t.id)),
-      project_name: projectName(db, t),
+      ...projectFacts(db, t),
       from: taskOrigin(db, t),
       blocking_reason: t.blocking_reason,
       waiting_since: t.updated_at,

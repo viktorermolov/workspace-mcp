@@ -8,13 +8,15 @@ import { requestsWaitingText } from '../request-line.ts';
 import { navigate } from '../router.ts';
 import { Button, Empty, Page, StagePill, StatusPill, Time, useData } from '../ui.tsx';
 import type { InboxData } from './inbox.tsx';
+import type { PersonalData } from '../personal.ts';
+import { dueWords } from './tasks.tsx';
 import { Progress, type ProjectListRow } from './projects.tsx';
 
 /**
  * Home (redesign spec 3.1, #448): in ten seconds, what needs the owner and where each project and agent stands.
  * Read-only. Each section loads on its own from the endpoint of the page it summarises (Inbox, Tasks and Routines
- * counts, Projects, Team), four requests in parallel with no per-item requests, so one failing section leaves
- * the others on screen. Sections whose data does not exist yet (Personal) are absent.
+ * counts, Projects, Team, Personal), five requests in parallel with no per-item requests, so one failing section
+ * leaves the others on screen. Personal projects and their tasks are not in the tiles or the project list (#442).
  */
 
 type ActiveStatus = 'open' | 'in_progress' | 'blocked' | 'in_review';
@@ -26,6 +28,8 @@ interface Overview {
     enabled: number;
     paused: number;
     errors: number;
+    /** Failing routines outside personal projects: the "Failing routines" tile (#442). */
+    work_errors?: number;
     upcoming_runs: { id: string; name: string; next_run_at: string }[];
     failing_runs: { id: string; name: string; last_run_at: string | null }[];
   };
@@ -69,6 +73,7 @@ export function HomeScreen() {
   const overview = useData(() => api<Overview>('/overview'));
   const projects = useData(() => api<{ projects: ProjectListRow[] }>('/projects'));
   const team = useData(() => api<Team>('/team'));
+  const personal = useData(() => api<PersonalData>('/personal'));
   const today = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
 
   return (
@@ -101,7 +106,7 @@ export function HomeScreen() {
                   <Tile href="/tasks?status=blocked" label="Blocked" value={d.statuses.blocked} tone="danger" />
                   <Tile href="/tasks?status=in_review" label="In review" value={d.statuses.in_review} />
                   {/* The Routines list's failing filter is `errors=1` until slice 15 adds `status=failing`. */}
-                  <Tile href="/routines?errors=1" label="Failing routines" value={d.routines.errors} tone="danger" />
+                  <Tile href="/routines?errors=1" label="Failing routines" value={d.routines.work_errors ?? d.routines.errors} tone="danger" />
                 </>
               );
             }}
@@ -146,8 +151,48 @@ export function HomeScreen() {
             }}
           </SectionBody>
         </Section>
+
+        <PersonalCard personal={personal} />
       </div>
     </Page>
+  );
+}
+
+/** How many personal tasks the Home card lists (spec 3.1: the next 3 by due date). */
+const PERSONAL_SHOWN = 3;
+
+/** Personal (spec 3.1): the open personal tasks count and the next three by due date, or how to set it up. */
+function PersonalCard({ personal }: { personal: Loaded<PersonalData> }) {
+  const d = personal.data;
+  const setUp = !!d && d.projects.length > 0;
+  return (
+    <Section title="Personal" count={setUp ? d.tasks.total : undefined} class="home-personal"
+      showAll={setUp ? { href: '/personal', label: 'Open Personal' } : undefined}>
+      <SectionBody data={personal} thing="personal tasks">
+        {(v) => {
+          if (v.projects.length === 0) {
+            return (
+              <div class="home-empty">
+                <Empty>Personal isn't set up yet.</Empty>
+                <a href="/personal?setup=1">Set up Personal</a>
+              </div>
+            );
+          }
+          const next = v.tasks.items.slice(0, PERSONAL_SHOWN);
+          if (next.length === 0) return <Empty>No open personal tasks.</Empty>;
+          const several = v.projects.length > 1;
+          return (
+            <ul class="ui-list">
+              {next.map((t) => (
+                <ListRow key={t.id} href={`/tasks/${enc(t.id)}`} title={t.title}
+                  meta={<>{t.due_date ? <>Due <time dateTime={t.due_date}>{dueWords(t.due_date)}</time></> : 'No due date'}
+                    {several && t.project_name && <> · {t.project_name}</>}</>} />
+              ))}
+            </ul>
+          );
+        }}
+      </SectionBody>
+    </Section>
   );
 }
 

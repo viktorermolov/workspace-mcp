@@ -135,8 +135,9 @@ async function verifyShell(page: Page, base: string, phone: boolean) {
       await mobileSearch.click();
     } else {
       const groupLinks = sidebar.locator('.sidebar-links').getByRole('link');
-      // Seven destinations, a rule, then Activity and Settings (#365); all fit without scrolling (#369).
-      await expect(groupLinks).toHaveCount(9);
+      // Eight destinations (Personal follows Documents, #442), a rule, then Activity and Settings (#365); all fit
+      // without scrolling (#369).
+      await expect(groupLinks).toHaveCount(10);
       for (const link of await groupLinks.all()) {
         await expect(link).toHaveAccessibleName(/\S/);
         await expect(link.locator('svg')).toHaveAttribute('aria-hidden', 'true');

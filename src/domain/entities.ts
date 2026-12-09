@@ -652,9 +652,25 @@ export interface ProjectRow {
   /** When the stage last changed, and who changed it (see `actorRef`). */
   stage_updated_at: string | null;
   stage_updated_by: string | null;
+  /** Work (default) or the owner's personal matters (#442): the dashboard keeps personal projects apart. */
+  kind: ProjectKind;
   archived_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/**
+ * Project kinds (redesign spec 3.12, #442). A personal project's tasks, routines and documents show on the
+ * dashboard's Personal page instead of Tasks, Projects and the Home tiles. The marker only separates what the
+ * dashboard shows: MCP reads are not filtered by it.
+ */
+export const PROJECT_KINDS = ['work', 'personal'] as const;
+export type ProjectKind = (typeof PROJECT_KINDS)[number];
+
+function normalizeKind(value: unknown): ProjectKind | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === 'string' && (PROJECT_KINDS as readonly string[]).includes(value)) return value as ProjectKind;
+  throw invalid('kind must be work or personal');
 }
 
 /** Project stages (redesign spec 3.3, #441). */
@@ -801,6 +817,7 @@ export function projectView(db: DB, p: ProjectRow, withDescription = true) {
     next_version: p.next_version,
     stage_updated_at: p.stage_updated_at,
     stage_updated_by: actorFromRef(db, p.member_id, p.stage_updated_by),
+    kind: p.kind,
     rev: p.rev,
     archived: !!p.archived_at,
     created_at: p.created_at,
@@ -827,6 +844,8 @@ export interface SaveProjectInput {
   live_version?: string | null;
   /** Version in flight; required while the stage is on_staging. */
   next_version?: string | null;
+  /** work (default) or personal (#442); omitted leaves it unchanged. */
+  kind?: ProjectKind;
   idempotency_key?: string;
 }
 
@@ -836,7 +855,9 @@ export function indexProject(db: DB, p: ProjectRow): void {
     p.live_version ? `Live ${p.live_version}` : '',
     p.next_version ? `${p.stage === 'on_staging' ? 'Staging' : 'Next'} ${p.next_version}` : '',
   ].filter(Boolean).join(' · ');
-  indexEntity(db, p.member_id, 'project', p.id, p.name, `${p.slug}\n${stage ? `${stage}\n` : ''}${p.focus}\n${p.state}\n${currentBody(db, p.current_version)}`);
+  // A personal project is found by the word "Personal" too (#442).
+  const kind = p.kind === 'personal' ? 'Personal\n' : '';
+  indexEntity(db, p.member_id, 'project', p.id, p.name, `${p.slug}\n${kind}${stage ? `${stage}\n` : ''}${p.focus}\n${p.state}\n${currentBody(db, p.current_version)}`);
 }
 
 function validateRepos(repos: string[] | undefined): void {
@@ -858,6 +879,7 @@ export function saveProject(db: DB, actor: Actor, input: SaveProjectInput) {
   const stageIn = normalizeStage(input.stage);
   const liveIn = normalizeVersion('live_version', input.live_version);
   const nextIn = normalizeVersion('next_version', input.next_version);
+  const kindIn = normalizeKind(input.kind);
   return tx(db, () => {
     const resolveOwner = (ref: string | null | undefined): string | null | undefined => {
       if (ref === undefined) return undefined;
@@ -887,8 +909,8 @@ export function saveProject(db: DB, actor: Actor, input: SaveProjectInput) {
         run(
           db,
           `INSERT INTO project (id, member_id, slug, name, key, task_seq, focus, state, repos, rev, owner_role_id,
-             stage, live_version, next_version, stage_updated_at, stage_updated_by, created_at, updated_at)
-           VALUES (?,?,?,?,?,0,?,?,?,1,?,?,?,?,?,?,?,?)`,
+             stage, live_version, next_version, stage_updated_at, stage_updated_by, kind, created_at, updated_at)
+           VALUES (?,?,?,?,?,0,?,?,?,1,?,?,?,?,?,?,?,?,?)`,
           id,
           actor.memberId,
           slug,
@@ -903,6 +925,7 @@ export function saveProject(db: DB, actor: Actor, input: SaveProjectInput) {
           nextIn ?? null,
           stage ? at : null,
           stage ? actorRef(actor) : null,
+          kindIn ?? 'work',
           at,
           at,
         );
@@ -913,6 +936,8 @@ export function saveProject(db: DB, actor: Actor, input: SaveProjectInput) {
           ...(p.stage ? { stage: p.stage } : {}),
           ...(p.live_version ? { live_version: p.live_version } : {}),
           ...(p.next_version ? { next_version: p.next_version } : {}),
+          // Only a personal project records its kind; work is the default.
+          ...(p.kind === 'personal' ? { kind: p.kind } : {}),
         };
         recordEvent(db, actor, 'project', id, 'project.created', `Project "${p.name}" created`, withOwnerRole(db, p.owner_role_id, { slug, ...stageFacts }));
         return projectView(db, p);
@@ -978,6 +1003,11 @@ export function saveProject(db: DB, actor: Actor, input: SaveProjectInput) {
       vals.push(nextNext);
       changed.push('next_version');
     }
+    if (kindIn !== undefined && kindIn !== p.kind) {
+      sets.push('kind = ?');
+      vals.push(kindIn);
+      changed.push('kind');
+    }
     let ver: number | undefined;
     if (input.description !== undefined && input.description !== currentBody(db, p.current_version)) {
       ver = addVersion(db, actor, 'project', p.id, input.description, input.note).number;
@@ -997,7 +1027,7 @@ export function saveProject(db: DB, actor: Actor, input: SaveProjectInput) {
     if (updated.owner_role_id !== p.owner_role_id) { before.owner_role_id = p.owner_role_id; afterFields.owner_role_id = updated.owner_role_id; }
     if (updated.focus !== p.focus) { before.focus = p.focus; afterFields.focus = updated.focus; }
     if (updated.state !== p.state) { before.state = { characters: p.state.length }; afterFields.state = { characters: updated.state.length }; }
-    for (const f of ['stage', 'live_version', 'next_version'] as const) {
+    for (const f of ['stage', 'live_version', 'next_version', 'kind'] as const) {
       if (updated[f] !== p[f]) { before[f] = p[f]; afterFields[f] = updated[f]; }
     }
     if (ver) { before.description_version = currentVersionNumber(db, p.current_version); afterFields.description_version = ver; }

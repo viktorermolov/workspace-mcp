@@ -16,6 +16,8 @@ export const WORKSPACE_NAV_ICONS = {
   team: 'M12 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8Zm-7 18v-2a7 7 0 0 1 14 0v2H5Z',
   // Documents hub (#357): open book matching the Reading shell glyph.
   documents: 'M3 4a2 2 0 0 0-2 2v13h8c1.2 0 2 .5 3 1.4 1-.9 1.8-1.4 3-1.4h8V6a2 2 0 0 0-2-2h-6c-1.2 0-2.2.4-3 1.1A4.6 4.6 0 0 0 9 4H3Zm0 2h6c.8 0 1.5.3 2 .9v10.5c-.6-.3-1.3-.4-2-.4H3V6Zm18 0v11h-6c-.7 0-1.4.1-2 .4V6.9c.5-.6 1.2-.9 2-.9h6Z',
+  // Personal (#442): a heart, for the owner's own matters.
+  personal: 'M12 21.2 10.6 20C5.4 15.4 2 12.3 2 8.5 2 5.4 4.4 3 7.5 3c1.7 0 3.4.8 4.5 2.1C13.1 3.8 14.8 3 16.5 3 19.6 3 22 5.4 22 8.5c0 3.8-3.4 6.9-8.6 11.5L12 21.2Z',
   activity: SHELL_ICON.log,
   // Settings: an eight-tooth gear with a hole (even-odd).
   settings: 'M21.8 9.9v4.2h-2.7l-.6 1.4 1.9 1.9-3 3-1.9-1.9-1.4.6v2.7H9.9v-2.7l-1.4-.6-1.9 1.9-3-3 1.9-1.9-.6-1.4H2.2V9.9h2.7l.6-1.4-1.9-1.9 3-3 1.9 1.9 1.4-.6V2.2h4.2v2.7l1.4.6 1.9-1.9 3 3-1.9 1.9.6 1.4h2.7ZM12 8.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 1 0 0-6.4Z',

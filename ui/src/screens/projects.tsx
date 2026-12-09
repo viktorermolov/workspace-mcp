@@ -190,6 +190,8 @@ interface ProjectFull {
   archived: boolean;
   updated_at: string;
   owner_role: string | null;
+  /** `personal` for a project on the Personal page (#442). */
+  kind: 'work' | 'personal';
   stage: ProjectStage | null;
   live_version: string | null;
   next_version: string | null;
@@ -250,7 +252,8 @@ export function ProjectScreen({ id }: { id: string }) {
   return (
     <Page
       title={isNew ? 'New project' : (p?.name ?? 'Project')}
-      back="/projects"
+      // A personal project is not on Projects (#442): opened directly, it goes back to Personal.
+      back={p?.kind === 'personal' ? '/personal' : '/projects'}
       actions={p && !editing ? (
         <div class="project-actions">
           <Button onClick={() => setEditing(true)}>Edit project</Button>
@@ -273,6 +276,7 @@ export function ProjectScreen({ id }: { id: string }) {
             <>
               <div class="project-summary">
                 {p.stage ? <StagePill stage={p.stage} /> : <span class="muted small">No stage set</span>}
+                {p.kind === 'personal' && <Badge>Personal</Badge>}
                 {p.archived && <Badge>Archived</Badge>}
               </div>
               {editing ? form : <ProjectPage p={p} roleName={roleName} />}
@@ -428,6 +432,7 @@ function ProjectForm({ project, roles, onSaved, onCancel }: {
     focus: project?.focus ?? '',
     state: project?.state ?? '',
     owner_role: project?.owner_role ?? '',
+    kind: project?.kind ?? 'work',
     repos: (project?.repos ?? []).join('\n'),
     description: project?.description ?? '',
   }), [project]);
@@ -455,6 +460,7 @@ function ProjectForm({ project, roles, onSaved, onCancel }: {
       };
       const body: Record<string, unknown> = project ? { id: project.id, rev: project.rev, ...common } : { ...common, slug: f.slug || undefined };
       if (f.owner_role !== initial.owner_role) body.owner_role = f.owner_role || null;
+      if (!project || f.kind !== initial.kind) body.kind = f.kind;
       const saved = await post<{ id: string }>('/projects', body);
       release();
       onSaved(saved);
@@ -500,6 +506,12 @@ function ProjectForm({ project, roles, onSaved, onCancel }: {
         <select value={f.owner_role} onChange={set('owner_role')}>
           <option value="">No owner role</option>
           {ownerChoices.map((r) => <option key={r.slug} value={r.slug}>{r.name}</option>)}
+        </select>
+      </Field>
+      <Field label="Kind" hint="A personal project and its tasks, routines and documents appear on Personal, not on Projects or Tasks.">
+        <select value={f.kind} onChange={set('kind')}>
+          <option value="work">Work</option>
+          <option value="personal">Personal</option>
         </select>
       </Field>
       <Field label="Repositories" hint="One owner/name per line. Links only; GitHub issues come from Settings › GitHub.">

@@ -102,9 +102,10 @@ export function listOwnerRoutines(
     values.push(role, role);
   }
   const order = upcoming ? 'julianday(r.next_run_at) ASC, r.name, r.id' : 'r.name, r.id';
-  const rows = all<RoutineRow & { role_slug: string }>(db,
-    `SELECT r.*, role.slug AS role_slug
+  const rows = all<RoutineRow & { role_slug: string; project_kind: string | null }>(db,
+    `SELECT r.*, role.slug AS role_slug, kp.kind AS project_kind
        FROM routine r JOIN role ON role.id = r.role_id AND role.member_id = r.member_id
+       LEFT JOIN project kp ON kp.id = r.project_id
       WHERE ${conditions.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`,
     ...values, ROUTINE_PAGE_SIZE + 1, offset,
   );
@@ -125,7 +126,7 @@ function slugOf(db: DB, table: 'project' | 'agent', id: string | null): string |
   return get<{ slug: string }>(db, `SELECT slug FROM ${table} WHERE id = ?`, id)?.slug ?? null;
 }
 
-function routineListItem(db: DB, r: RoutineRow & { role_slug?: string }) {
+function routineListItem(db: DB, r: RoutineRow & { role_slug?: string; project_kind?: string | null }) {
   return {
     id: r.id,
     name: r.name,
@@ -142,6 +143,8 @@ function routineListItem(db: DB, r: RoutineRow & { role_slug?: string }) {
     timeout_seconds: r.timeout_seconds,
     retries: r.retries,
     archived: r.archived_at !== null,
+    // A routine of a personal project carries a "Personal" tag on the Routines page (#442).
+    personal: r.project_kind === 'personal',
   };
 }
 

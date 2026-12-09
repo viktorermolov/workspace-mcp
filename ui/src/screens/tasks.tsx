@@ -7,7 +7,7 @@ import { Markdown } from '../markdown.ts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { inboxChanged } from '../inbox-events.ts';
 import { api, enc, post } from '../api.ts';
-import { navigate, replaceUrl } from '../router.ts';
+import { cameFrom, navigate, replaceUrl } from '../router.ts';
 import { FilterBar, ListRow, Section } from '../components.tsx';
 import { Alert, ArchiveControls, Badge, Button, Card, Empty, Field, label, Loading, Page, TaskStatusPill, Time, useAction, useData } from '../ui.tsx';
 import { activeFilterCount, taskStatusWord } from '../pills.ts';
@@ -24,7 +24,7 @@ const STATUS_CHOICES = ['open', 'blocked', 'in_review', 'in_progress', 'done', '
 const EMPTY_UNFILTERED = 'No tasks yet. Tasks you or a connected agent create appear here.';
 const EMPTY_FILTERED = 'No tasks match these filters.';
 
-interface TaskSummary {
+export interface TaskSummary {
   id: string;
   title: string;
   status: string;
@@ -59,6 +59,8 @@ interface Issue {
   role: string | null;
 }
 type Named = { slug: string; name: string };
+/** A project choice; `kind` is `personal` for a project on the Personal page (#442). */
+type ProjectChoice = Named & { kind?: 'work' | 'personal' };
 interface Tree {
   tasks: TaskSummary[];
   dependencies: { task_id: string; depends_on_id: string; depends_on_title: string; depends_on_status: string }[];
@@ -76,13 +78,13 @@ interface AgentChoice {
 
 /** Role and project choices for selects. */
 export function useChoices() {
-  return useData(() => api<{ roles: Named[]; projects: Named[]; agents?: AgentChoice[] }>('/choices'));
+  return useData(() => api<{ roles: Named[]; projects: ProjectChoice[]; agents?: AgentChoice[] }>('/choices'));
 }
 
-type Dep = { title: string; status: string };
+export type Dep = { title: string; status: string };
 
 /** A due date as "12 Dec", with the year when it is not this year. */
-function dueWords(date: string): string {
+export function dueWords(date: string): string {
   const [y, m, d] = date.split('-').map(Number);
   if (!y || !m || !d) return date;
   const day = new Date(y, m - 1, d);
@@ -93,10 +95,11 @@ const Dot = () => <span aria-hidden="true"> · </span>;
 
 /**
  * One task in the list (spec 3.5): the title with a High or Urgent tag; "ACM-12 · Acme · In progress · 40%";
- * "Assigned to Ada · created by Otto · due 12 Dec"; what it waits for and why it is blocked.
+ * "Assigned to Ada · created by Otto · due 12 Dec"; what it waits for and why it is blocked. Personal uses the
+ * same row (spec 3.12) and leaves the project out when there is only one personal project (`hideProject`).
  */
-function TaskRow({ t, depth, deps, agentName, creatorName, projectName }: {
-  t: TaskSummary; depth: number; deps: Map<string, Dep[]>; agentName?: string; creatorName?: string; projectName?: string;
+export function TaskRow({ t, depth, deps, agentName, creatorName, projectName, hideProject = false }: {
+  t: TaskSummary; depth: number; deps: Map<string, Dep[]>; agentName?: string; creatorName?: string; projectName?: string; hideProject?: boolean;
 }) {
   // Dependencies come with their own title and status, so a filter never hides what a task waits for.
   const waiting = (deps.get(t.id) ?? []).filter((d) => !['done', 'cancelled'].includes(d.status));
@@ -110,7 +113,7 @@ function TaskRow({ t, depth, deps, agentName, creatorName, projectName }: {
       meta={<>
         <span class="task-row-line">
           {t.short_id && <><span>{t.short_id}</span><Dot /></>}
-          {t.project && <><span>{projectName ?? t.project}</span><Dot /></>}
+          {t.project && !hideProject && <><span>{projectName ?? t.project}</span><Dot /></>}
           <span class={`task-state state-${t.status}`}><i aria-hidden="true" />{taskStatusWord(t.status)}</span>
           {t.progress != null && <><Dot /><span>{t.progress}%</span></>}
         </span>
@@ -338,7 +341,8 @@ export function TasksScreen() {
         </select>
         <select aria-label="Project" value={f.project} onChange={select('project')}>
           <option value="">All projects</option>
-          {projects.map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
+          {/* Personal projects are not listed on Tasks (#442); one named in the address stays selectable. */}
+          {projects.filter((p) => p.kind !== 'personal' || p.slug === f.project).map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
           <option value="-">No project</option>
         </select>
         <select aria-label="Assigned to" value={f.agent} onChange={select('agent')}>
@@ -496,7 +500,7 @@ export function TaskScreen({ id }: { id: string }) {
     <TaskForm
       key={t?.rev ?? 'new'}
       task={t ?? undefined}
-      defaults={{ project: q.get('project') ?? '', parent_id: q.get('parent') ?? '' }}
+      defaults={{ project: q.get('project') ?? '', parent_id: q.get('parent') ?? '', role: q.get('role') ?? '', for_agent: q.get('agent') ?? '' }}
       roles={choices.data?.roles ?? []}
       projects={choices.data?.projects ?? []}
       agents={agents}
@@ -506,7 +510,8 @@ export function TaskScreen({ id }: { id: string }) {
         stopEditing();
         void task.reload();
       }}
-      onCancel={isNew ? () => navigate(lastListUrl) : stopEditing}
+      // Cancel returns where New task was pressed (Tasks, a project, Personal), else to the list.
+      onCancel={isNew ? () => navigate(cameFrom().from ?? lastListUrl) : stopEditing}
       takeFocus={takeFocus}
     />
   );
@@ -588,7 +593,8 @@ function TaskForm({
   takeFocus,
 }: {
   task?: TaskFull;
-  defaults: { project: string; parent_id: string };
+  /** A new task's prefilled fields, from the address (`?project=`, `?parent=`, `?role=`, `?agent=`). */
+  defaults: { project: string; parent_id: string; role?: string; for_agent?: string };
   roles: { slug: string; name: string }[];
   projects: { slug: string; name: string }[];
   agents: AgentChoice[];
@@ -610,8 +616,8 @@ function TaskForm({
     description: task?.description ?? '',
     status: task?.status ?? 'open',
     priority: task?.priority ?? 'normal',
-    role: task?.role ?? '',
-    for_agent: task?.for_agent ?? '',
+    role: task?.role ?? defaults.role ?? '',
+    for_agent: task?.for_agent ?? defaults.for_agent ?? '',
     reviewer: task?.reviewer ?? '',
     for_owner: task?.for_owner ?? false,
     project: task?.project ?? defaults.project,

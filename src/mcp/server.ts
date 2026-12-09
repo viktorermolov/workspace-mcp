@@ -6,7 +6,7 @@ import { DomainError, getVersion, LIMITS, MAX_RESPONSE_CHARS, type Actor } from 
 import { MAX_FILE_LINKS, MAX_FILE_URL } from '../domain/files.ts';
 import { assertCanManageAgents, saveAgent, setAgentArchived } from '../domain/agents.ts';
 import { assertCanReadPlatform, canReadPlatform, registryAgent, registryPlatform } from '../domain/agent-registry.ts';
-import { PROJECT_STAGES, saveDocument, saveProject, saveRole, setArchived, updateRules } from '../domain/entities.ts';
+import { PROJECT_KINDS, PROJECT_STAGES, saveDocument, saveProject, saveRole, setArchived, updateRules } from '../domain/entities.ts';
 import { ROUTINE_STATUSES, saveRoutine } from '../domain/routines.ts';
 import { claimTask, commentTask, PRIORITIES, saveTask, TASK_STATUSES, writeCheckpoint } from '../domain/tasks.ts';
 import { rollbackAuditEntry } from '../domain/audit-rollback.ts';
@@ -459,7 +459,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     'save_project',
     {
       title: 'Create or update a project',
-      description: 'Create a project (omit id) or update one (id + rev). The description is versioned; focus and state say where work stopped. stage is the state of the newest version in flight (on_staging needs next_version); live_version and next_version name the versions. The server records when and by whom the stage was last changed.',
+      description: 'Create a project (omit id) or update one (id + rev). The description is versioned; focus and state say where work stopped. stage is the state of the newest version in flight (on_staging needs next_version); live_version and next_version name the versions. The server records when and by whom the stage was last changed. kind is work (default) or personal: the owner\'s dashboard shows personal projects, their tasks, routines and documents on its Personal page instead of Tasks, Projects and the Home counts; MCP reads are not filtered by kind.',
       inputSchema: z.object({
         id: id.optional(),
         rev: rev.optional(),
@@ -477,6 +477,9 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         ),
         live_version: z.string().max(50).nullable().optional().describe('Version that is live, such as "1.2.0". null or "" clears it; omitted leaves it unchanged.'),
         next_version: z.string().max(50).nullable().optional().describe('Version in flight, such as "1.3.0"; required while stage is on_staging. null or "" clears it; omitted leaves it unchanged.'),
+        kind: z.enum(PROJECT_KINDS).optional().describe(
+          'work (the default) or personal: a project for the owner\'s personal matters, kept apart from work on the owner\'s dashboard. Omitted leaves it unchanged. It does not hide the project from agents.',
+        ),
         claimed_role: z.string().max(200).optional(), agent: agentArg,
         idempotency_key: idem.optional(),
       }),

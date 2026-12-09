@@ -25,7 +25,7 @@ import {
 const pairs = (items: { href: string; label: string }[]) => items.map((item) => [item.href, item.label]);
 
 describe('workspace navigation (#365, #369, redesign spec 2.2–2.3)', () => {
-  it('lists the desktop destinations in the spec order, Activity and Settings below the rule, Personal absent', () => {
+  it('lists the desktop destinations in the spec order, Personal after Documents, Activity and Settings below the rule', () => {
     assert.deepEqual(pairs(DESKTOP_NAV), [
       ['/', 'Home'],
       ['/inbox', 'Inbox'],
@@ -34,13 +34,13 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3)', () => {
       ['/team', 'Team'],
       ['/routines', 'Routines'],
       ['/documents', 'Documents'],
+      ['/personal', 'Personal'],
     ]);
     assert.deepEqual(pairs(DESKTOP_NAV_SECONDARY), [
       ['/log', 'Activity'],
       ['/settings', 'Settings'],
     ]);
     const labels = [...DESKTOP_NAV, ...DESKTOP_NAV_SECONDARY].map((item) => item.label);
-    assert.ok(!labels.includes('Personal'));
     assert.ok(!labels.includes('More'));
   });
 
@@ -54,6 +54,7 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3)', () => {
     ]);
     assert.deepEqual(pairs(MORE_ROWS), [
       ['/tasks', 'Tasks'],
+      ['/personal', 'Personal'],
       ['/routines', 'Routines'],
       ['/documents', 'Documents'],
       ['/log', 'Activity'],
@@ -84,7 +85,7 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3)', () => {
     assert.deepEqual(activeTabs('/roles/writer'), ['Team']);
     assert.deepEqual(activeTabs('/history/role/r1'), ['Team']);
     assert.deepEqual(activeTabs('/history/project/p1'), ['Projects']);
-    for (const path of ['/more', '/tasks', '/tasks/t1', '/routines/r1', '/documents', '/documents/d1', '/rules', '/rules/x1', '/history/document/d1', '/history/rules', '/history/task/t1', '/log', '/settings', '/settings/passkeys']) {
+    for (const path of ['/more', '/tasks', '/tasks/t1', '/personal', '/routines/r1', '/documents', '/documents/d1', '/rules', '/rules/x1', '/history/document/d1', '/history/rules', '/history/task/t1', '/log', '/settings', '/settings/passkeys']) {
       assert.deepEqual(activeTabs(path), ['More'], path);
     }
   });
@@ -218,6 +219,7 @@ describe('back link labels', () => {
     assert.equal(backLabelFor('/team#roles'), 'Team');
     assert.equal(backLabelFor('/settings'), 'Settings');
     assert.equal(backLabelFor('/log'), 'Activity');
+    assert.equal(backLabelFor('/personal'), 'Personal');
     assert.equal(backLabelFor('/'), 'Home');
   });
 

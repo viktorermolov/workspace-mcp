@@ -14,6 +14,7 @@ import { AgentActivityScreen, AgentScreen, AgentTasksScreen } from './screens/ag
 import { TeamScreen } from './screens/team.tsx';
 import { RoutinesScreen } from './screens/routines.tsx';
 import { HomeScreen } from './screens/home.tsx';
+import { PersonalScreen } from './screens/personal.tsx';
 import { SearchScreen, SearchShortcut } from './screens/search.tsx';
 import { TaskScreen, TasksScreen } from './screens/tasks.tsx';
 import { Alert, Button, Page } from './ui.tsx';
@@ -36,6 +37,7 @@ const ROUTES: Route[] = [
   ['/projects', () => <ProjectsScreen />],
   ['/projects/:id/documents', (p) => <ProjectDocumentsScreen key={p.id} id={p.id!} />],
   ['/projects/:id', (p) => <ProjectScreen key={p.id} id={p.id!} />],
+  ['/personal', () => <PersonalScreen />],
   ['/documents', () => <DocumentsScreen />],
   ['/documents/:id', (p) => <DocumentScreen key={p.id} id={p.id!} />],
   ['/team', () => <TeamScreen />],

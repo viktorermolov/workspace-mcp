@@ -50,7 +50,7 @@ Workspace MCP is a modular monolith: one Node.js process, one SQLite file, one c
 | `src/domain/` | All workspace logic, shared by MCP and the owner API: `entities.ts` (rules, roles, projects, documents, archive, purge), `routines.ts` (scheduled routines), `tasks.ts` (tasks, claims, comments, dependencies, checkpoints), `reviews.ts` (owner review comments, replies, re-anchoring, setup-notes history), `versions.ts` (history, comparison, rollback), `views.ts` (`start`, `get`, `search`, `changes`), `agents.ts` (agents on a platform and their roles), `access.ts` (connection allow-lists, `claimed_role` checks, who may edit what), `core.ts` (ids, limits, events, versions, search index). |
 | `src/mcp/` | The MCP server and its 28 tools (`server.ts`), and the `/mcp` endpoint that checks tokens and serves each request statelessly (`endpoint.ts`). |
 | `src/auth/` | better-auth setup (`auth.ts`), connections and revocation (`connections.ts`), OAuth diagnostics (`diagnostics.ts`), setup and recovery codes (`setup.ts`), and the local socket through which the CLI asks the running service for a code (`admin-channel.ts`). |
-| `src/web/` | The HTTP app with security headers and rate limits (`app.ts`), the owner API (`owner-api.ts`) and its read models (`owner-views.ts`; `inbox.ts` for the Inbox "Needs you" items and badge count; `project-list.ts` for the Projects list). |
+| `src/web/` | The HTTP app with security headers and rate limits (`app.ts`), the owner API (`owner-api.ts`) and its read models (`owner-views.ts`; `inbox.ts` for the Inbox "Needs you" items and badge count; `project-list.ts` for the Projects list; `personal.ts` for the Personal page and the Personal scope rule). |
 | `src/webhooks/` | Per-role wake-up webhooks: queueing, coalescing, signing, retries (`dispatcher.ts`) and the SSRF-safe sender (`transport.ts`). |
 | `src/github/` | The read-only issues mirror. |
 | `src/backup/` | Consistent backups and restore (`backup.ts`), the export format and import (`export.ts`). |
@@ -119,9 +119,13 @@ The **Inbox** (`GET /api/owner/inbox`, one request) reads `event` after the owne
 
 ### Projects list
 
-`GET /api/owner/projects` (`src/web/project-list.ts`, one query; `?archived=1` adds archived projects) returns every project with its stage, live and next version, who set the stage and when, owner role and open and done task counts, sorted by stage (On staging, In development, Released, Idea, Paused, not set) and then by name. It is the data for the Projects page (redesign spec 3.3). The stage setter is stored on the project as `owner`, `system`, `agent:<slug>` or `connection:<client id>` and returned as `{ kind, agent, name, platform }`.
+`GET /api/owner/projects` (`src/web/project-list.ts`, one query; `?archived=1` adds archived projects) returns every work project with its stage, live and next version, who set the stage and when, owner role and open and done task counts, sorted by stage (On staging, In development, Released, Idea, Paused, not set) and then by name. It is the data for the Projects page (redesign spec 3.3). The stage setter is stored on the project as `owner`, `system`, `agent:<slug>` or `connection:<client id>` and returned as `{ kind, agent, name, platform }`.
 
 The project page (redesign spec 3.4) reads `GET /api/owner/entity/project/:id`, which adds to the project view (`src/web/owner-previews.ts`, `projectPagePreview`) the open task count per status, up to ten open tasks ordered Blocked, In review, In progress, Open, the project's routines, and the open issues of GitHub repositories mapped to the project, so the page needs one request besides the pickers.
+
+### Personal and the scope rule
+
+A project's `kind` is `work` or `personal` (migration 37, #442). `GET /api/owner/personal` (`src/web/personal.ts`, one request) returns the non-archived personal projects with their owner role, the assistant (active agents that take one of those owner roles, with their current tasks), the open tasks of those projects sorted by due date with no due date last, their routines and documents, and the ten newest events on any of them (owner-only marks left out). The dashboard applies one scope rule in the owner API only: `GET /api/owner/projects`, `GET /api/owner/tasks` (unless its project filter names a personal project) and the task, project and Home "Failing routines" counts of `GET /api/owner/overview` leave personal projects and their tasks out, while Inbox, Routines and workspace search rows carry `personal: true`. MCP reads (`get`, `search`, `summary`, `start`) are not filtered by kind.
 
 ### Webhooks
 
