@@ -237,7 +237,8 @@ test('Projects list and project page with stage and versions (#355, #441)', asyn
 
     await test.step('editing the stage refuses On staging without a version, next to the field and above Save', async () => {
       await page.getByRole('button', { name: 'Edit project' }).click();
-      const stage = page.getByLabel('Stage', { exact: true });
+      // The select's accessible name also carries its chosen option, so it is found by its field's label.
+      const stage = page.locator('.project-form .field').filter({ has: page.locator('.field-label', { hasText: /^Stage$/ }) }).locator('select');
       const next = page.getByLabel('Next version');
       await expect(stage).toHaveValue('in_development');
       await expect(page.getByLabel('Live version')).toHaveValue('2.0.0');
