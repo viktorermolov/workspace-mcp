@@ -1,34 +1,29 @@
 import { SearchIcon } from '../navigation-icons.tsx';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, enc } from '../api.ts';
+import { ListRow, Section } from '../components.tsx';
 import { navigate, useLocation } from '../router.ts';
-import { Alert, Badge, Button, Empty, Loading, Page, useData } from '../ui.tsx';
+import {
+  SEARCH_ARCHIVED_LABEL,
+  SEARCH_CATEGORIES,
+  SEARCH_EMPTY_QUERY,
+  SEARCH_PLACEHOLDER,
+  searchCategory,
+  searchGroupCount,
+  searchNoResults,
+  searchTags,
+  searchUrl,
+  type SearchCategory,
+} from '../search.ts';
+import { Alert, Badge, Button, Empty, Page, useData } from '../ui.tsx';
 import './search.css';
 
-const categories = {
-  task: { label: 'Tasks', route: '/tasks/' },
-  document: { label: 'Documents', route: '/documents/' },
-  role: { label: 'Roles', route: '/roles/' },
-  agent: { label: 'Agents', route: '/agents/' },
-  project: { label: 'Projects', route: '/projects/' },
-  routine: { label: 'Routines', route: '/routines/' },
-};
-type Category = keyof typeof categories;
 type Part = { text: string; match: boolean };
 type Hit = { id: string; title: string; title_parts?: Part[]; snippet?: string; snippet_parts?: Part[]; status?: string; archived?: boolean;
   /** In a personal project (or a personal project itself): the result carries a "Personal" tag (spec 3.14, #442). */
   personal?: boolean };
-type Group = { type: Category; results: Hit[]; total: number; total_exact: boolean; next_cursor: string | null };
+type Group = { type: SearchCategory; results: Hit[]; total: number; total_exact: boolean; next_cursor: string | null };
 type Results = { groups: Group[] };
-
-function searchUrl(query: string, type = '', archived = false, cursor?: string): string {
-  const params = new URLSearchParams();
-  if (query) params.set('q', query);
-  if (type) params.set('type', type);
-  if (archived) params.set('archived', '1');
-  if (cursor) params.set('cursor', cursor);
-  return '/search' + (params.size ? '?' + params : '');
-}
 
 export function SearchShortcut() {
   useEffect(() => {
@@ -49,6 +44,11 @@ function renderParts(parts: Part[] | undefined, fallback: string) {
   return parts ? parts.map((part, index) => part.match ? <mark key={index}>{part.text}</mark> : part.text) : fallback;
 }
 
+/**
+ * Search (redesign spec 3.14, #290): one query across Tasks, Projects, Documents, Roles, Agents and Routines,
+ * each a group with its count. "Show archived" adds archived items, tagged "Archived"; items of a personal
+ * project are tagged "Personal" (spec 3 conventions, #442).
+ */
 export function SearchScreen() {
   const { query: params } = useLocation();
   const query = params.get('q') ?? '';
@@ -81,7 +81,6 @@ export function SearchScreen() {
   };
   return (
     <Page title="Search" header="search">
-      <p class="muted">Find tasks, documents, roles, agents, projects and routines across your workspace.</p>
       <form class="workspace-search-form" role="search" aria-label="Workspace search" onSubmit={(event) => {
         event.preventDefault();
         const next = searchUrl(text.trim(), type, archived);
@@ -92,59 +91,71 @@ export function SearchScreen() {
         <label for="workspace-query" class="workspace-search-label">Search workspace</label>
         <div class="workspace-search-input">
           <SearchIcon />
-          <input id="workspace-query" type="search" maxLength={200} ref={input} value={text} placeholder="Search your workspace"
+          <input id="workspace-query" type="search" maxLength={200} ref={input} value={text} placeholder={SEARCH_PLACEHOLDER}
             onInput={(event) => setText(event.currentTarget.value)} />
         </div>
         <Button kind="primary" type="submit">Search</Button>
       </form>
       <label class="workspace-search-archive check">
         <input type="checkbox" checked={archived} onChange={(event) => navigate(searchUrl(query, type, event.currentTarget.checked))} />
-        Include archived
+        {SEARCH_ARCHIVED_LABEL}
       </label>
       <nav class="workspace-search-filters" aria-label="Search categories">
         <a href={searchUrl(query, '', archived)} aria-current={!type ? 'page' : undefined}>All</a>
-        {(Object.keys(categories) as Category[]).map((category) =>
-          <a href={searchUrl(query, category, archived)} aria-current={type === category ? 'page' : undefined} key={category}>{categories[category].label}</a>
+        {SEARCH_CATEGORIES.map((category) =>
+          <a href={searchUrl(query, category.type, archived)} aria-current={type === category.type ? 'page' : undefined} key={category.type}>{category.label}</a>
         )}
       </nav>
       <h2 ref={heading} tabIndex={-1} class="workspace-search-results-heading">Results</h2>
-      {!query ? <Empty>Enter a word or number to search.</Empty> :
+      {!query ? <Empty>{SEARCH_EMPTY_QUERY}</Empty> :
         search.error && !search.loading ? (
           <div class="stack">
-            <Alert>{search.error}</Alert>
-            <Button onClick={() => void search.reload()}>Try again</Button>
+            <Alert>Couldn't load search results. {search.error}</Alert>
+            <div><Button onClick={() => void search.reload()}>Try again</Button></div>
           </div>
-        ) : (
-          <Loading loading={search.loading}>
-            {!search.loading && (!hits ? <Empty>No results found.</Empty> :
-              groups.filter((group) => group.results.length).map((group) => (
-                <section class="workspace-search-group" aria-label={categories[group.type].label} key={group.type}>
-                  <h3>{categories[group.type].label} <span class="muted">({group.total}{group.total_exact ? '' : '+'})</span></h3>
-                  <ul class="workspace-search-list">
-                    {group.results.map((hit) => (
-                      <li key={hit.id}>
-                        <a href={categories[group.type].route + enc(hit.id)}>
-                          <strong>{renderParts(hit.title_parts, hit.title)}</strong>
-                          {hit.personal && <Badge>Personal</Badge>}
-                          {hit.archived && <Badge>Archived</Badge>}
-                          {hit.snippet && <span class="muted">{renderParts(hit.snippet_parts, hit.snippet)}</span>}
-                        </a>
-                      </li>
-                    ))}
+        ) : search.loading ? (
+          <div class="workspace-search-skeletons" role="status" aria-label="Loading results">
+            {[1, 2, 3].map((n) => <div key={n} class="workspace-search-skeleton" aria-hidden="true" />)}
+          </div>
+        ) : !hits ? <Empty>{searchNoResults(query)}</Empty> :
+          groups.filter((group) => group.results.length && searchCategory(group.type)).map((group) => {
+            const category = searchCategory(group.type)!;
+            return (
+              <div class="workspace-search-group" key={group.type}>
+                <Section
+                  level={3}
+                  title={category.label}
+                  count={searchGroupCount(group.total, group.total_exact)}
+                  showAll={group.next_cursor && !type ? { href: searchUrl(query, group.type, archived), label: `See all ${category.label.toLowerCase()}` } : undefined}
+                >
+                  <ul class="ui-list workspace-search-list">
+                    {group.results.map((hit) => {
+                      const tags = searchTags(hit);
+                      return (
+                        <ListRow
+                          key={hit.id}
+                          href={category.route + enc(hit.id)}
+                          title={renderParts(hit.title_parts, hit.title)}
+                          meta={hit.snippet ? renderParts(hit.snippet_parts, hit.snippet) : undefined}
+                          trailing={tags.length ? tags.map((tag) => <Badge key={tag}>{tag}</Badge>) : undefined}
+                        />
+                      );
+                    })}
                   </ul>
-                  {group.next_cursor && (!type ? (
-                    <a class="workspace-search-more" href={searchUrl(query, group.type, archived)}>See all {categories[group.type].label.toLowerCase()}</a>
-                  ) : (
-                    <Button class="workspace-search-more" onClick={() => transition(searchUrl(query, group.type, archived, group.next_cursor!))}>
-                      Next results
-                    </Button>
-                  ))}
-                  {cursor && <a class="workspace-search-more" href={searchUrl(query, group.type, archived)}>First results</a>}
-                </section>
-              ))
-            )}
-          </Loading>
-        )
+                </Section>
+                {type && (group.next_cursor || cursor) && (
+                  <div class="workspace-search-pages">
+                    {group.next_cursor && (
+                      <Button class="workspace-search-more" onClick={() => transition(searchUrl(query, group.type, archived, group.next_cursor!))}>
+                        Next results
+                      </Button>
+                    )}
+                    {cursor && <a class="workspace-search-more" href={searchUrl(query, group.type, archived)}>First results</a>}
+                  </div>
+                )}
+              </div>
+            );
+          })
       }
     </Page>
   );

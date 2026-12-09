@@ -18,7 +18,8 @@ import { Time } from './ui.tsx';
  */
 export function Section({ title, count, showAll, id, level = 2, class: cls = '', children }: {
   title: string;
-  count?: number;
+  /** A number, or its words when it is not exact ("12+" in Search). */
+  count?: number | string;
   /** The heading level: 2 by default, 3 for a section inside a group with its own `h2` (Inbox "Needs you"). */
   level?: 2 | 3;
   /** Where "Show all" leads; `label` replaces the words "Show all". */

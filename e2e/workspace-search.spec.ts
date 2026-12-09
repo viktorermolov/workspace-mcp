@@ -36,7 +36,7 @@ test('workspace search: shell entry, keyboard, grouped results, filters, links a
     else await page.keyboard.press('Control+k');
     const search = page.getByRole('searchbox', { name: 'Search workspace' });
     await expect(search).toBeFocused();
-    await expect(page.getByText('Enter a word or number to search.')).toBeVisible();
+    await expect(page.getByText('Type to search.')).toBeVisible();
 
     await search.fill('atlas');
     await search.press('Enter');
@@ -76,7 +76,7 @@ test('workspace search: shell entry, keyboard, grouped results, filters, links a
         await page.screenshot({ path: info.outputPath(`workspace-search-${theme}.png`) });
       }
     }
-    const archive = page.getByRole('checkbox', { name: 'Include archived' });
+    const archive = page.getByRole('checkbox', { name: 'Show archived' });
     await expect(page.getByRole('link', { name: /Atlas Retired Routine/ })).toHaveCount(0);
     await archive.check();
     const categories = page.getByRole('navigation', { name: 'Search categories' });
@@ -110,7 +110,7 @@ test('workspace search: shell entry, keyboard, grouped results, filters, links a
     await expect(page.getByRole('link', { name: /Atlas Runner/ })).toBeVisible();
     await search.fill('no-match');
     await search.press('Enter');
-    await expect(page.getByText('No results found.')).toBeVisible();
+    await expect(page.getByText('Nothing matches “no-match”.')).toBeVisible();
   } finally {
     await server.close();
   }
