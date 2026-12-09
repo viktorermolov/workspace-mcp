@@ -102,7 +102,8 @@ export function HomeScreen() {
               return (
                 <>
                   {/* "Open" is the Tasks list's default filter: not done and not cancelled (spec 3 conventions). */}
-                  <Tile href="/tasks?status=open" label="Open tasks" value={open} />
+                  {/* Open is the Tasks list's default, so its address is plain `/tasks`; `?status=open` is an old address that redirects there. */}
+                  <Tile href="/tasks" label="Open tasks" value={open} />
                   <Tile href="/tasks?status=blocked" label="Blocked" value={d.statuses.blocked} tone="danger" />
                   <Tile href="/tasks?status=in_review" label="In review" value={d.statuses.in_review} />
                   {/* The Routines list's failing filter is `errors=1` until slice 15 adds `status=failing`. */}

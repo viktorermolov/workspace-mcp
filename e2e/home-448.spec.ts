@@ -151,7 +151,7 @@ test('Home: Waiting for you, tiles, Projects, Agents now and Routines in the ord
         await expect(tiles.getByRole('link', { name: 'Blocked 1' })).toHaveClass(/home-tile-danger/);
         await expect(tiles.getByRole('link', { name: 'Open tasks 6' })).not.toHaveClass(/home-tile-danger/);
         await tiles.getByRole('link', { name: 'Open tasks 6' }).click();
-        await expect(page).toHaveURL(`${env.base}/tasks?status=open`);
+        await expect(page).toHaveURL(`${env.base}/tasks`);
         await expect(page.locator('main .task-row')).toHaveCount(6);
         await page.goBack();
         await tiles.getByRole('link', { name: 'Failing routines 1' }).click();
