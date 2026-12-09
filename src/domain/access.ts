@@ -125,8 +125,17 @@ export function syncPlatformRoles(db: DB, actor: Actor, clientId: string | null 
   // An unconfirmed platform with no agent roles keeps its draft (a suggestion with no effect).
   if (!confirmedBefore && derived.length === 0) return;
   run(db, 'DELETE FROM platform_role_legacy WHERE client_id = ? AND role_id IN (SELECT ar.role_id FROM agent_role ar JOIN agent a ON a.id = ar.agent_id WHERE a.client_id = ? AND a.archived_at IS NULL)', clientId, clientId);
-  const ids = [...new Set([...derived, ...legacyPlatformRoleIds(db, clientId)])].sort();
+  // A draft has no effect, so a legacy row written while the list was unconfirmed is not carried into the confirmed list.
+  const legacy = confirmedBefore ? legacyPlatformRoleIds(db, clientId) : [];
+  if (!confirmedBefore) run(db, 'DELETE FROM platform_role_legacy WHERE client_id = ?', clientId);
   const beforeIds = listConnectionRoles(db, clientId).map((r) => r.id).sort();
+  let ids = [...new Set([...derived, ...legacy])].sort();
+  if (actor.kind !== 'owner') {
+    // Membership of edit_any roles on a platform list is the owner's (setPlatformRoles); an agent change by a
+    // coordinator leaves it as it was, and a draft's edit_any roles are not confirmed by a coordinator.
+    const editAny = new Set(all<{ id: string }>(db, 'SELECT id FROM role WHERE member_id = ? AND edit_any = 1', actor.memberId).map((r) => r.id));
+    ids = [...new Set([...ids.filter((id) => !editAny.has(id)), ...(confirmedBefore ? beforeIds.filter((id) => editAny.has(id)) : [])])].sort();
+  }
   if (confirmedBefore && JSON.stringify(beforeIds) === JSON.stringify(ids)) return;
   run(db, 'DELETE FROM connection_role WHERE client_id = ?', clientId);
   for (const id of ids) run(db, "INSERT INTO connection_role (client_id, role_id, source) VALUES (?,?, 'owner')", clientId, id);
@@ -737,7 +746,7 @@ export function setPlatformRoles(db: DB, actor: Actor, clientId: string, input: 
       // A role that no active agent holds is a legacy grant: it stays until an agent takes it or it is removed.
       const held = new Set(derivedPlatformRoleIds(db, clientId));
       run(db, 'DELETE FROM platform_role_legacy WHERE client_id = ?', clientId);
-      for (const id of ids) if (!held.has(id)) run(db, 'INSERT INTO platform_role_legacy (client_id, role_id) VALUES (?,?)', clientId, id);
+      if (confirmed) for (const id of ids) if (!held.has(id)) run(db, 'INSERT INTO platform_role_legacy (client_id, role_id) VALUES (?,?)', clientId, id);
       recordEvent(db, actor, 'connection', clientId, confirmed ? 'connection.roles_confirmed' : 'connection.roles_updated', 'Platform role allow-list updated', {
         role_ids: ids, confirmed, before: { role_ids: beforeIds, confirmed: beforeConfirmed },
         after: { role_ids: ids, confirmed }, agent_roles_removed: drops.length,

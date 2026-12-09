@@ -179,4 +179,29 @@ describe('a platform may claim the roles of its active agents (#456)', () => {
     assert.equal(res.agent_roles_removed, 1);
     assert.deepEqual(listed(homeId), ['lead']);
   });
+
+  it('a coordinator archiving or restoring an agent never changes edit_any membership of a platform list (review of #456)', async () => {
+    await owner.json('/api/owner/roles', { json: { name: 'Boss', slug: 'boss' } });
+    await owner.json('/api/owner/roles/boss/edit-any', { json: { edit_any: true } });
+    const bo = await create({ name: 'Boss agent', platform: homeId, roles: ['boss'] });
+    assert.ok(listed(homeId).includes('boss'));
+    // Lea (lead, edit_any) archives and restores the other edit_any agent over MCP: the list keeps `boss`.
+    await call(home, 'archive_agent', { claimed_role: 'lead', agent: 'lea', id: bo.id });
+    assert.ok(listed(homeId).includes('boss'), 'a coordinator\'s archive leaves edit_any membership to the owner');
+    await owner.json(`/api/owner/agents/${bo.id}/restore`, { json: {} });
+    // The owner's own archive does derive it.
+    await owner.json(`/api/owner/agents/${bo.id}/archive`, { json: {} });
+    assert.ok(!listed(homeId).includes('boss'));
+  });
+
+  it('a suggested draft is not carried into the list when the first agent confirms it', async () => {
+    const { client: draft } = await connectAgent(env, owner, 'Draft platform');
+    void draft;
+    const id = (await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections')).connections.find((c) => c.name === 'Draft platform')!.client_id;
+    // The old call, left unconfirmed, writes a draft: it has no effect.
+    await owner.json(`/api/owner/connections/${encodeURIComponent(id)}/roles`, { json: { roles: ['marketer'], confirm: false } });
+    assert.equal(get(env.svc.db, 'SELECT 1 FROM platform_role_legacy WHERE client_id = ?', id), undefined);
+    await owner.json('/api/owner/agents', { json: { name: 'Eli', platform: id, roles: ['editor'] } });
+    assert.deepEqual(listed(id), ['editor']);
+  });
 });
