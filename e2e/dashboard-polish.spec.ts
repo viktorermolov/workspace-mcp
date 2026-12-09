@@ -168,8 +168,8 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
           await page.getByRole('button', { name: 'Kanban', exact: true }).click();
           const switcher = page.getByRole('group', { name: 'Kanban statuses' });
           if (await switcher.isVisible()) await switcher.getByRole('button', { name: /^blocked /i }).click();
-          await expect(page.getByRole('region', { name: 'blocked', exact: true }).locator('.status-pill')).toBeVisible();
-          const blocked = '.task-board-lane[aria-label="blocked"]';
+          await expect(page.getByRole('region', { name: 'Blocked', exact: true }).locator('.status-pill')).toBeVisible();
+          const blocked = '.task-board-lane[aria-label="Blocked"]';
           await assertContrast(`${blocked} .status-pill`, 'body');
           await assertContrast(`${blocked} .task-board-lane-count`, blocked);
           await assertContrast(`${blocked} .task-board-card-meta`, `${blocked} .task-board-card`);

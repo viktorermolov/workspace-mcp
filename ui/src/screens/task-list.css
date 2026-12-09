@@ -35,7 +35,7 @@
     padding: 0;
     z-index: 4;
     font-size: 1.6rem;
-    box-shadow: 0 2px 9px rgb(0 0 0 / 24%);
+    box-shadow: var(--shadow-fab);
   }
   .tasks.task-list-with-fab { padding-bottom: 64px; }
 }

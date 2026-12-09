@@ -139,12 +139,13 @@
   gap: var(--sp-2);
   min-height: var(--control-h);
 }
-.ui-filter-toggle,
-.ui-filter-done {
+/* Phone-only buttons. Scoped under the bar so they outrank `.btn { display: inline-flex }`, which lands later in the built CSS. */
+.ui-filter-bar .ui-filter-toggle,
+.ui-filter-bar .ui-filter-done {
   display: none;
 }
 @media (max-width: 899px) {
-  .ui-filter-toggle {
+  .ui-filter-bar .ui-filter-toggle {
     display: inline-flex;
   }
   .ui-filter-controls {

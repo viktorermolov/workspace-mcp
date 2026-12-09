@@ -55,12 +55,14 @@ test.describe('visual tokens and shared components (#447)', () => {
   let server: Awaited<ReturnType<typeof startService>>;
   let owner: Awaited<ReturnType<typeof registerOwner>>['browser'];
   const ids: Record<string, string> = {};
+  let projectId = '';
 
   test.beforeAll(async () => {
     server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
     owner = (await registerOwner(server)).browser;
     await owner.json('/api/owner/roles', { json: { name: 'Operator', slug: 'operator', instruction: 'Check the release checklist.' } });
     const project = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Atlas', slug: 'atlas', focus: 'Prepare the next release' } });
+    projectId = project.id;
     for (const [title, status] of STATUSES) {
       const task = await owner.json<{ id: string }>('/api/owner/tasks', { json: {
         title, status, project: project.id, role: 'operator',
@@ -68,6 +70,8 @@ test.describe('visual tokens and shared components (#447)', () => {
       } });
       ids[status] = task.id;
     }
+    // A task that waits for the blocked one, so the task page lists a relation with its status.
+    ids.waiting = (await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Announce the release', status: 'open', depends_on: [ids.blocked] } })).id;
     await owner.json('/api/owner/routines', { json: { name: 'Daily build check', role: 'operator', schedule: 'Weekdays at 09:00', status: 'enabled' } });
     await owner.json('/api/owner/documents', { json: { title: 'Launch guide', body: 'How a release ships.', kind: 'guide' } });
   });
@@ -141,6 +145,66 @@ test.describe('visual tokens and shared components (#447)', () => {
       await expect(dot('in_review')).toHaveCSS('background-color', TOKENS[theme].review);
       await expect(dot('in_progress')).toHaveCSS('background-color', theme === 'light' ? TOKENS.light.accent : 'rgb(122, 162, 255)');
     }
+
+    // The same capitalised word wherever a status is printed, not only in the pills.
+    await page.goto(`${server.base}/tasks?status=all`);
+    const statusFilter = page.getByRole('combobox', { name: 'Status', exact: true });
+    for (const [, status, word] of STATUSES) {
+      await expect(page.locator(`.task-state.state-${status}`).first()).toHaveText(word);
+      await expect(statusFilter.locator(`option[value="${status}"]`)).toHaveText(new RegExp(`^${word} \\(\\d+\\)$`));
+    }
+    await page.getByRole('group', { name: 'Task view' }).getByRole('button', { name: 'Kanban', exact: true }).click();
+    for (const [, status, word] of STATUSES) {
+      await expect(page.locator(`.task-board-lane[data-status="${status}"]`)).toHaveAttribute('aria-label', word);
+      await expect(page.locator(`.task-board-switch button[aria-controls="task-lane-${status}"] span`).first()).toHaveText(word);
+    }
+    await page.goto(`${server.base}/tasks/${ids.waiting}`);
+    await expect(page.getByText(/^Waits for:/)).toContainText('Check the sample export (Blocked)');
+    const unfinished = STATUSES.filter(([, status]) => status !== 'done');
+    await page.goto(`${server.base}/projects/${projectId}`);
+    for (const [title, , word] of unfinished) {
+      await expect(page.locator('main .list li').filter({ has: page.getByText(title, { exact: true }) }).locator('.badge')).toHaveText(word);
+    }
+    await page.goto(`${server.base}/roles/operator`);
+    for (const [title, , word] of unfinished) {
+      await expect(page.locator('main .list li').filter({ has: page.getByText(title, { exact: true }) }).locator('.muted.small')).toHaveText(word);
+    }
+  });
+
+  test('FilterBar shows its Filters and Done buttons only on a phone', async ({ page }, info) => {
+    const phone = info.project.name === 'phone';
+    await page.goto(server.base + '/settings');
+    await expect(page.getByRole('heading', { name: 'Settings', level: 1, exact: true })).toBeVisible();
+    // FilterBar's markup (ui/src/components.tsx) on a real page, so the built stylesheet decides what shows;
+    // screens adopt the component in later slices.
+    await page.evaluate(() => {
+      const el = (tag: string, cls: string, text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
+      const bar = el('div', 'ui-filter-bar');
+      const controls = el('div', 'ui-filter-controls');
+      controls.setAttribute('role', 'group');
+      controls.setAttribute('aria-label', 'Sample filters');
+      const select = el('select', '');
+      select.setAttribute('aria-label', 'Sample status');
+      select.append(Object.assign(document.createElement('option'), { value: 'open', textContent: 'Open' }));
+      controls.append(select, Object.assign(el('button', 'btn btn-primary ui-filter-done', 'Done'), { type: 'button' }));
+      bar.append(Object.assign(el('button', 'btn ui-filter-toggle', 'Filters'), { type: 'button' }), controls);
+      document.querySelector('main')!.prepend(bar);
+    });
+    const toggle = page.locator('.ui-filter-toggle');
+    const done = page.locator('.ui-filter-done');
+    const controls = page.getByRole('group', { name: 'Sample filters' });
+    if (!phone) {
+      await expect(controls).toBeVisible();
+      await expect(toggle).toBeHidden();
+      await expect(done).toBeHidden();
+      return;
+    }
+    await expect(toggle).toBeVisible();
+    await expect(controls).toBeHidden();
+    await expect(done).toBeHidden();
+    await page.locator('.ui-filter-bar').evaluate((bar) => bar.classList.add('open'));
+    await expect(controls).toBeVisible();
+    await expect(done).toBeVisible();
   });
 
   test('list rows on More and Settings are whole-row links at least 56 px tall', async ({ page }, info) => {

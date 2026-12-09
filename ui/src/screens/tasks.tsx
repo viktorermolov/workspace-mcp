@@ -10,6 +10,7 @@ import { api, enc, post } from '../api.ts';
 import { navigate, replaceUrl } from '../router.ts';
 import { DependencyGraph, KanbanView } from './task-views.tsx';
 import { Alert, ArchiveControls, Badge, Button, Card, Empty, Field, label, Loading, Page, TaskStatusPill, Time, useAction, useData } from '../ui.tsx';
+import { taskStatusWord } from '../pills.ts';
 
 export const STATUSES = ['open', 'in_progress', 'blocked', 'in_review', 'done', 'cancelled'];
 export const PRIORITIES = ['low', 'normal', 'high', 'urgent'];
@@ -85,7 +86,7 @@ function TaskRow({ t, depth, deps, agentName, projectName }: { t: TaskSummary; d
           <span class="task-list-line">
             {t.short_id && <><span class="muted">{t.short_id}</span> <span aria-hidden="true">·</span></>}
             {t.project && <>{projectName ?? t.project} <span aria-hidden="true">·</span></>}
-            <span class={`task-state state-${t.status}`}><i aria-hidden="true" />{label(t.status)}</span>
+            <span class={`task-state state-${t.status}`}><i aria-hidden="true" />{taskStatusWord(t.status)}</span>
             {t.progress != null && <span class="muted">{t.progress}%</span>}
           </span>
           {t.role && <span>@{t.role}</span>}
@@ -256,7 +257,7 @@ export function TasksScreen() {
           <option value="all">All statuses{countSuffix(STATUSES)}</option>
           {STATUSES.map((s) => (
             <option key={s} value={s}>
-              {label(s)}{countSuffix([s])}
+              {taskStatusWord(s)}{countSuffix([s])}
             </option>
           ))}
         </select>
@@ -486,7 +487,7 @@ function TaskForm({
           <select value={f.status} onChange={set('status')}>
             {STATUSES.map((s) => (
               <option key={s} value={s}>
-                {label(s)}
+                {taskStatusWord(s)}
               </option>
             ))}
           </select>
@@ -604,7 +605,7 @@ function TaskRelations({ labelText, tasks, more }: { labelText: string; tasks: T
       {labelText}: {tasks.map((item, i) => (
         <span key={item.id}>
           {i > 0 && ', '}
-          <a href={`/tasks/${enc(item.id)}`}>{item.title}</a> <span class="muted">({label(item.status)})</span>
+          <a href={`/tasks/${enc(item.id)}`}>{item.title}</a> <span class="muted">({taskStatusWord(item.status)})</span>
         </span>
       ))}
       {!!more && <span class="muted">{tasks.length ? ' · ' : ''}{more} more</span>}

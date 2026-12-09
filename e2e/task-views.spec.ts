@@ -67,7 +67,7 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
       await expect.poll(() => lanes.evaluate((board) => board.scrollLeft)).toBeGreaterThan(0);
       await lanes.evaluate((board) => { board.scrollLeft = 0; });
       await expect(switcher).toBeHidden();
-      const open = lanes.getByRole('region', { name: 'open', exact: true });
+      const open = lanes.getByRole('region', { name: 'Open', exact: true });
       const cards = open.locator('.task-board-card');
       await expect(cards).toHaveCount(4);
       const fourth = (await cards.nth(3).boundingBox())!;
@@ -103,7 +103,7 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
     const confirm = card.getByRole('button', { name: 'Confirm move' });
     const statusPicker = page.getByRole('combobox', { name: 'Status', exact: true });
     const blockedBefore = desktop ? 0 : 1;
-    await expect(statusPicker.locator('option[value="blocked"]')).toHaveText(`blocked (${blockedBefore})`);
+    await expect(statusPicker.locator('option[value="blocked"]')).toHaveText(`Blocked (${blockedBefore})`);
     await expect(page.getByRole('group', { name: 'Task view' }).getByRole('button', { name: 'Kanban', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(lanes.getByRole('region', { name: /^done$/i })).toContainText('Sketch dashboard cards');
     if (!desktop) await switcher.getByRole('button', { name: /^open 56$/i }).click();
@@ -141,7 +141,7 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
     await confirm.click();
     if (!desktop) await switcher.getByRole('button', { name: /^blocked 2$/i }).click();
     await expect(lanes.getByRole('region', { name: /^blocked$/i })).toContainText('Awaiting synthetic acceptance notes.');
-    await expect(statusPicker.locator('option[value="blocked"]')).toHaveText(`blocked (${blockedBefore + 1})`);
+    await expect(statusPicker.locator('option[value="blocked"]')).toHaveText(`Blocked (${blockedBefore + 1})`);
     const audit = all<{ summary: string }>(server.svc.db, "SELECT summary FROM event WHERE entity_id = ? AND action = 'task.updated'", selected.id);
     expect(audit).toHaveLength(2);
     expect(audit.filter(({ summary }) => summary.includes('status'))).toHaveLength(1);
@@ -242,7 +242,7 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
       await expect(parent.getByRole('link', { name: 'Parent task example' })).toHaveAttribute('href', '/tasks/' + root.id);
       const dependents = page.getByText(/^Blocks:/);
       await expect(dependents.getByRole('link', { name: 'Dependent task example' })).toHaveAttribute('href', '/tasks/' + downstream.id);
-      await expect(dependents).toContainText('(open)');
+      await expect(dependents).toContainText('(Open)');
       await expect(dependents.getByRole('link', { name: 'Retired task example' })).toHaveCount(0);
       await expect(page.getByText('Bea · Sample platform as @engineering')).toBeVisible();
       await expect(page.locator('dd').filter({ hasText: /by you/ })).toBeVisible();

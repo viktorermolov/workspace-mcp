@@ -7,6 +7,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { api, enc, post, searchAll } from '../api.ts';
 import { navigate } from '../router.ts';
 import { Alert, ArchiveControls, Badge, Button, Card, Diff, Empty, Field, label, Loading, Page, STATUS_TONE, Time, useAction, useData, type BackTarget, type DiffLine } from '../ui.tsx';
+import { taskStatusWord } from '../pills.ts';
 
 import { useWorkload, WorkloadCounts } from './workload.tsx';
 import { reviewAuthorLabel, type ReviewAuthor } from './reviews.tsx';
@@ -292,7 +293,7 @@ export function RoleScreen({ id }: { id: string }) {
                   <li key={t.id}>
                     <a href={`/tasks/${enc(t.id)}`}>
                       <strong>{t.title}</strong>
-                      <span class="muted small">{label(t.status)}</span>
+                      <span class="muted small">{taskStatusWord(t.status)}</span>
                     </a>
                   </li>
                 ))}
@@ -691,7 +692,7 @@ export function ProjectScreen({ id }: { id: string }) {
                     <a href={`/tasks/${enc(t.id)}`}>
                       <strong>{t.title}</strong>
                       <span class="small">
-                        <Badge tone={STATUS_TONE[t.status]}>{label(t.status)}</Badge> {t.role ? `@${t.role}` : ''}
+                        <Badge tone={STATUS_TONE[t.status]}>{taskStatusWord(t.status)}</Badge> {t.role ? `@${t.role}` : ''}
                       </span>
                     </a>
                   </li>

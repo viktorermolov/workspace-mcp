@@ -43,6 +43,7 @@
   --focus: var(--accent);
   --shadow: 0 1px 2px rgb(0 0 0 / 6%);
   --shadow-sheet: 0 -4px 16px rgb(0 0 0 / 18%);
+  --shadow-fab: 0 2px 9px rgb(0 0 0 / 24%);
   /* One colour per task status and project stage, on every screen (4.4: dot + word, never colour alone). */
   --state-open: var(--neutral);
   --state-in_progress: var(--accent-ink);
@@ -287,10 +288,8 @@ code.big {
   background: var(--count-bg);
   color: var(--count-text);
   border-radius: var(--radius-pill);
-  font-size: 0.68rem;
-  font-weight: 600;
+  font: var(--type-caption);
   padding: 0 6px;
-  line-height: 1.5;
 }
 .boot {
   text-align: center;
@@ -841,7 +840,6 @@ a.back.page-back {
   border-radius: var(--radius-pill);
   padding: 2px 8px;
   font: var(--type-caption);
-  font-weight: 600;
   background: var(--surface-2);
   color: var(--neutral);
   white-space: nowrap;

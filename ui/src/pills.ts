@@ -43,6 +43,9 @@ export function taskStatusPill(status: string): PillStyle {
   return TASK_STATUS[status] ?? { word: words(status), tone: 'neutral', icon: 'dot' };
 }
 
+/** A task status's word, the same everywhere it is shown: "Open", "In progress", "In review" and so on. */
+export const taskStatusWord = (status: string) => taskStatusPill(status).word;
+
 /** The pill for a project stage; an unknown stage keeps its own words in a neutral pill. */
 export function stagePill(stage: string): PillStyle {
   return PROJECT_STAGE[stage] ?? { word: words(stage), tone: 'neutral', icon: 'dot' };

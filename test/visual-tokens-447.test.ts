@@ -4,17 +4,18 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { contrastRows, hue, markdownTable, readTokens, resolve } from '../scripts/token-contrast.ts';
-import { activeFilterCount, filterButtonLabel, PROJECT_STAGE, stagePill, TASK_STATUS, taskStatusPill } from '../ui/src/pills.ts';
+import { activeFilterCount, filterButtonLabel, PROJECT_STAGE, stagePill, TASK_STATUS, taskStatusPill, taskStatusWord } from '../ui/src/pills.ts';
 
 const UI = new URL('../ui/', import.meta.url).pathname;
 
-function cssFiles(dir: string): string[] {
+function filesOf(dir: string, ext: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) return cssFiles(path);
-    return entry.name.endsWith('.css') ? [path] : [];
+    if (entry.isDirectory()) return filesOf(path, ext);
+    return entry.name.endsWith(ext) ? [path] : [];
   });
 }
+const cssFiles = (dir: string) => filesOf(dir, '.css');
 
 describe('visual tokens (redesign spec 4.2-4.4, #447)', () => {
   it('every text/background pair meets WCAG AA in both themes (4.5:1 text, 3:1 borders and marks)', () => {
@@ -128,6 +129,20 @@ describe('status and stage pills (redesign spec 4.4)', () => {
     assert.deepEqual(taskStatusPill('waiting_on_owner'), { word: 'Waiting on owner', tone: 'neutral', icon: 'dot' });
   });
 
+  it('every screen prints a task status with the pill word, never the raw lowercase status', () => {
+    assert.deepEqual(['open', 'in_progress', 'in_review', 'blocked', 'done', 'cancelled'].map(taskStatusWord),
+      ['Open', 'In progress', 'In review', 'Blocked', 'Done', 'Cancelled']);
+    assert.equal(taskStatusWord('waiting_on_owner'), 'Waiting on owner');
+    const raw: string[] = [];
+    for (const file of filesOf(join(UI, 'src'), '.tsx')) {
+      for (const [n, line] of readFileSync(file, 'utf8').split('\n').entries()) {
+        // label() only swaps underscores; a status printed through it reads "in progress" beside a pill's "In progress".
+        if (/\blabel\(\s*(?:s|status|t\.status|item\.status|task\.status)\s*\)/.test(line)) raw.push(`${file}:${n + 1}`);
+      }
+    }
+    assert.deepEqual(raw, []);
+  });
+
   it('project stages have one word and one tone each; Paused is an outline pill', () => {
     assert.deepEqual(
       Object.fromEntries(Object.entries(PROJECT_STAGE).map(([k, v]) => [k, `${v.word}/${v.tone}${v.outline ? '/outline' : ''}`])),
@@ -148,5 +163,14 @@ describe('status and stage pills (redesign spec 4.4)', () => {
     assert.equal(activeFilterCount({ status: undefined, agent: undefined }, { status: 'open' }), 0);
     assert.equal(filterButtonLabel(0), 'Filters');
     assert.equal(filterButtonLabel(2), 'Filters (2)');
+  });
+
+  it('the phone-only FilterBar buttons are hidden by a rule that outranks .btn', () => {
+    // `.btn { display: inline-flex }` lands later in the built CSS, so a single-class rule loses to it.
+    const tsx = readFileSync(join(UI, 'src/components.tsx'), 'utf8');
+    assert.match(tsx, /class="btn ui-filter-toggle"/);
+    assert.match(tsx, /class="btn btn-primary ui-filter-done"/);
+    const css = readFileSync(join(UI, 'src/components.css'), 'utf8');
+    assert.match(css, /\n\.ui-filter-bar \.ui-filter-toggle,\n\.ui-filter-bar \.ui-filter-done \{\n {2}display: none;\n\}/);
   });
 });
