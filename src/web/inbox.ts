@@ -1,5 +1,6 @@
 import { all, get, type DB } from '../db/db.ts';
 import { actorLabel, LIMITS, parseEvent } from '../domain/core.ts';
+import { parseFileLinks } from '../domain/files.ts';
 import { reviewCommentView, type ReviewCommentRow } from '../domain/reviews.ts';
 import { agentRequestIds, taskSummary, type TaskRow } from '../domain/tasks.ts';
 import { CRITICAL_ACTIONS } from './owner-views.ts';
@@ -20,6 +21,7 @@ type InboxCandidate = TaskRow & {
   read_last: number | null;
   agent_last_at: string | null;
   agent_last_body: string | null;
+  agent_last_files: string | null;
   agent_last_agent: string | null;
   agent_last_role: string | null;
   agent_last_connection: string | null;
@@ -38,7 +40,7 @@ const time = (at: string | null) => (at ? Date.parse(at) : Number.NaN);
  */
 function candidates(db: DB, memberId: string, scope: string, ...vals: unknown[]): InboxCandidate[] {
   return all<InboxCandidate>(db, `
-    SELECT c.*, ac.created_at AS agent_last_at, ac.body AS agent_last_body, ac.agent AS agent_last_agent,
+    SELECT c.*, ac.created_at AS agent_last_at, ac.body AS agent_last_body, ac.files AS agent_last_files, ac.agent AS agent_last_agent,
       ac.claimed_role AS agent_last_role, ac.connection_name AS agent_last_connection
     FROM (
       SELECT t.*,
@@ -85,6 +87,8 @@ function inboxTaskRow(db: DB, t: InboxCandidate, since: string | null, agentRequ
     description: excerpt(t.description),
     latest_agent_comment: t.agent_last == null ? null : {
       body: excerpt(t.agent_last_body ?? ''),
+      // Google Drive links on that comment (#455), so a reply that is mostly a shared file is not lost.
+      files: parseFileLinks(t.agent_last_files),
       agent: t.agent_last_agent,
       claimed_role: t.agent_last_role,
       connection_name: t.agent_last_connection,

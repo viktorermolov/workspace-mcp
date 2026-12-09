@@ -8,6 +8,7 @@ import type { DB } from '../db/db.ts';
 import type { Actor } from '../domain/core.ts';
 import { memberByUser } from '../domain/entities.ts';
 import { log } from '../util/log.ts';
+import type { WebhookDispatcher } from '../webhooks/dispatcher.ts';
 import { buildMcpServer } from './server.ts';
 
 export const MAX_MCP_BODY = 1024 * 1024;
@@ -16,15 +17,15 @@ export const MAX_MCP_BODY = 1024 * 1024;
  * /mcp: verifies the bearer token (signature, issuer, audience = this resource, expiry) with better-auth,
  * then checks that the connection is still approved, then serves the request statelessly.
  */
-export function createMcpEndpoint(opts: { config: Config; db: DB; auth: Auth; version: string }) {
-  const { config, db, auth, version } = opts;
+export function createMcpEndpoint(opts: { config: Config; db: DB; auth: Auth; version: string; webhooks?: WebhookDispatcher }) {
+  const { config, db, auth, version, webhooks } = opts;
   const metadataUrl = `${config.publicUrl}/.well-known/oauth-protected-resource/mcp`;
 
   const mcp = createMcpHandler(
     ({ authInfo }) => {
       const actor = authInfo?.extra?.actor as Actor | undefined;
       if (!actor) throw new Error('unauthenticated MCP request reached the server factory');
-      return buildMcpServer(db, () => actor, version, config.sourceUrl);
+      return buildMcpServer(db, () => actor, version, config.sourceUrl, webhooks);
     },
     {
       maxRequestBodySize: MAX_MCP_BODY,

@@ -999,6 +999,19 @@ fieldset .row select {
   padding: 4px 10px;
   margin: 8px 0;
 }
+.file-links {
+  margin: 6px 0;
+}
+.file-links-label {
+  margin: 0 0 2px;
+}
+.file-links ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.file-links li {
+  overflow-wrap: anywhere;
+}
 .checkpoint {
   border-left: 3px solid var(--accent);
   padding-left: 10px;

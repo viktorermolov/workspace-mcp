@@ -5,7 +5,7 @@ import { agentRequestIds, isAgentRequest, markTaskRead, type TaskRow } from '../
 import { call, connectAgent, registerOwner, startService, type Browser, type TestEnv } from './helpers/harness.ts';
 
 type Client = Awaited<ReturnType<typeof connectAgent>>['client'];
-type Row = { id: string; title: string; from_agent: string | null; agent_request: boolean; waiting_since: string | null; latest_agent_comment: { body: string; agent: string | null } | null };
+type Row = { id: string; title: string; from_agent: string | null; agent_request: boolean; waiting_since: string | null; latest_agent_comment: { body: string; agent: string | null; files: { title: string; url: string }[] } | null };
 type Section<T = Row> = { total: number; items: T[] };
 type Inbox = {
   count: number;
@@ -120,6 +120,7 @@ describe('task origin, read state and the Inbox count (#446)', () => {
     const back = box.needs_you.tasks_for_you.items.find((i) => i.id === asked.id)!;
     assert.equal(back.latest_agent_comment?.body, 'The billing service.');
     assert.equal(back.latest_agent_comment?.agent, 'ada');
+    assert.deepEqual(back.latest_agent_comment?.files, []);
     assert.ok(!ids(box.needs_you.task_replies).includes(asked.id), 'counted once, as a task for you');
 
     const stored = get<{ rev: number; updated_at: string }>(env.svc.db, 'SELECT rev, updated_at FROM task WHERE id = ?', asked.id)!;
@@ -356,11 +357,21 @@ describe('task origin, read state and the Inbox count (#446)', () => {
     for (const t of rows) assert.equal(batch.has(t.id), isAgentRequest(env.svc.db, t), t.title);
   });
 
+  it('shows the Google Drive links of the latest agent comment (#455)', async () => {
+    const report = { title: 'Q3 report', url: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view?usp=sharing' };
+    const asked = await call(grok, 'save_task', { title: 'Share the report', role: 'lead', for_agent: 'ada', for_owner: true, ...ada });
+    await ownerComment(asked.id, 'Where is it?');
+    await call(grok, 'comment_task', { id: asked.id, body: 'Here it is.', files: [report], ...ada });
+    const row = (await inbox()).needs_you.tasks_for_you.items.find((i) => i.id === asked.id)!;
+    assert.equal(row.latest_agent_comment?.body, 'Here it is.');
+    assert.deepEqual(row.latest_agent_comment?.files, [report]);
+  });
+
   it('adds owner_read_at in a new migration', () => {
-    assert.equal(get<{ name: string }>(env.svc.db, 'SELECT name FROM app_migration WHERE id = 31')!.name, 'task-owner-read');
+    assert.equal(get<{ name: string }>(env.svc.db, 'SELECT name FROM app_migration WHERE id = 32')!.name, 'task-owner-read');
     const cols = all<{ name: string }>(env.svc.db, 'PRAGMA table_info(task)').map((c) => c.name);
     assert.ok(cols.includes('owner_read_at'));
-    assert.equal(get<{ name: string }>(env.svc.db, 'SELECT name FROM app_migration WHERE id = 32')!.name, 'task-owner-read-comment');
+    assert.equal(get<{ name: string }>(env.svc.db, 'SELECT name FROM app_migration WHERE id = 33')!.name, 'task-owner-read-comment');
     assert.ok(cols.includes('owner_read_comment_id'));
     assert.ok(get(env.svc.db, "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'task_comment_task_actor'"));
   });

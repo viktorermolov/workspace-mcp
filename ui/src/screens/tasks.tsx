@@ -3,6 +3,7 @@ import { Segments } from '../segments.tsx';
 import { TaskPriority } from '../task-priority.tsx';
 import './task-detail.css';
 import './task-list.css';
+import { FileLinks, type FileLink } from '../file-links.tsx';
 import { Markdown } from '../markdown.ts';
 import { useMemo, useState } from 'preact/hooks';
 import { api, enc, post } from '../api.ts';
@@ -333,6 +334,7 @@ interface TaskFull extends TaskSummary {
   description: string;
   result: string;
   blocking_reason: string;
+  files?: FileLink[];
   claimed_by: { role?: string | null; connection?: string | null; agent?: string | null } | null;
   created_by: 'owner' | { role?: string | null } | null;
   parent_task?: { id: string; title: string } | null;
@@ -355,6 +357,7 @@ interface TaskComment {
   connection_name: string | null;
   claimed_role: string | null;
   agent?: string | null;
+  files?: FileLink[];
   created_at: string;
 }
 
@@ -701,6 +704,7 @@ function TaskDetails({ task: t, agents, projectName, tab }: { task: TaskFull; ag
         {t.description ? <Markdown text={t.description} /> : <Empty>No description.</Empty>}
       </Card>
       {t.result && <Card><h2>Result</h2><Markdown text={t.result} /></Card>}
+      {!!t.files?.length && <Card><h2>Files</h2><FileLinks files={t.files} label={null} /></Card>}
       {(t.parent_task || deps.length || t.dependents?.length || t.more_dependencies || t.more_dependents) ? <Card>
         <h2>Related tasks</h2>
         {t.parent_task && <p class="small">Parent: <a href={`/tasks/${enc(t.parent_task.id)}`}>{t.parent_task.title}</a></p>}
@@ -746,6 +750,7 @@ function TaskComments({ task, onChange }: { task: TaskFull; onChange: () => void
               {c.claimed_role ? ` as @${c.claimed_role}` : ''} · <Time at={c.created_at} />
             </div>
             <Markdown text={c.body} />
+            <FileLinks files={c.files} />
           </li>
         ))}
       </ul>

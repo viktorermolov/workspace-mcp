@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { CommentableMarkdown, CommentsPane, type ReviewComment } from './reviews.tsx';
 import { api, enc, searchAll } from '../api.ts';
+import { FileLinks, type FileLink } from '../file-links.tsx';
 import { Markdown } from '../markdown.ts';
 import { navigate, useLocation } from '../router.ts';
 import { Alert, Badge, Button, Diff, Empty, Loading, Page, Time, useData, type DiffLine } from '../ui.tsx';
@@ -66,6 +67,7 @@ interface DocFull {
   archived: boolean;
   updated_at: string;
   attached_to: { type: string; id?: string; slug?: string };
+  files?: FileLink[];
 }
 
 interface VersionInfo {
@@ -417,6 +419,7 @@ export function ReadItem({ type, id }: { type: Kind; id?: string }) {
                     <CommentsPane targetType={type} targetId={e.id} field={fieldForType} version={shownVersion || undefined} comments={comments.data?.comments ?? []} selected={selInstr} onSelect={setSelInstr} onChanged={() => comments.reload()} />
                   </>
                 )}
+                {type === 'document' && <FileLinks files={(e as DocFull).files} label="Google Drive links" />}
                 {type === 'project' && <ProjectRules id={e.id} archivedOk={archivedOk} />}
                 <HistoryBlock type={type} id={id} versions={list} latest={latest} currentHref={(n) => withV(n)} />
               </div>

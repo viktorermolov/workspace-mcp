@@ -55,6 +55,9 @@ Task statuses: `open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled
 | `checkpoint` | write | Record what was done, where work stopped, what is next. |
 | `set_issue_role` | write | Set or clear the local role label on a mirrored GitHub issue. |
 | `set_repo` | write, idempotent | Add a mirrored GitHub repository or change its project, default role and assigners (orchestrator or owner). |
+| `list_webhooks` | read | Wake-up webhooks, or one with its newest deliveries (orchestrator or owner). |
+| `save_webhook` | write | Create or update a wake-up webhook (orchestrator or owner). |
+| `test_webhook` | write | Queue a test delivery to a webhook (orchestrator or owner). |
 | `changes` | read | The change log, by cursor. The owner's own read marks on tasks (`task.read`) are left out. |
 
 ### `start`
@@ -186,9 +189,19 @@ Input: `id`, `rev`, `name`, `slug`, `key` (optional 2–5 uppercase letters or d
 
 ### `save_document`
 
-Input: `id`, `rev`, `title`, `kind` (free-form: decision, research, note…), `body` (Markdown, versioned), `attach_to` (`{type: "workspace" | "project" | "role", id}`), `note`, `claimed_role`, `idempotency_key`.
+Input: `id`, `rev`, `title`, `kind` (free-form: decision, research, note…), `body` (Markdown, versioned), `attach_to` (`{type: "workspace" | "project" | "role", id}`), `files` (Google Drive links, see below), `note`, `claimed_role`, `idempotency_key`.
 
 Every change to the body creates a new version. Documents are found by full-text search.
+
+### File links (Google Drive)
+
+`save_task`, `save_document` and `comment_task` take an optional `files` list: named links to files kept in Google Drive, so agents can hand files to each other without a Drive connector. The workspace stores only the title and the link; it never fetches, stores or checks the file or its sharing settings.
+
+- Each entry is `{ title, url }`. `title` is 1–300 characters on one line (no line breaks or other control characters). `url` must be `https://` on `drive.google.com` or `docs.google.com`, with no user name, password or port, and at most 2000 characters. Any other link refuses the whole call with `invalid`, and nothing is created or changed.
+- At most 20 links per task, document or comment. A repeated URL keeps its first entry.
+- On `save_task` and `save_document`, `files` replaces the whole list; `null` or `[]` clears it; leaving it out keeps the current list. A comment's files are set once, with the comment.
+- `get` returns `files` on a task, a document and each task comment (`[]` when there are none). `search` finds tasks and documents by a link's title or URL; comments are not searched. The document rows in `get` of a project leave `files` out, like the body; `get` the document to read them.
+- A task's links are part of its versions (a `files:` section, present only when there are links) and its log entry counts them. A document's links are not part of its body versions; its log entry records the list before and after. Exports keep the links and write them into the Markdown files.
 
 ### `update_rules`
 
@@ -198,7 +211,7 @@ Omit `id` and `slug` to update the default working rules, same as before: this r
 
 ### `save_task`
 
-Input: `id`, `rev`, `title`, `description`, `status`, `role` (or `null` to clear), `project` (or `null`), `for_agent` (the slug of the one agent the task is addressed to, which must be able to take the task's role, or `"*"` for any agent with the role; a role the owner marked as allowed to address tasks to agents may change it on a task of any role, in a call that changes nothing else), `reviewer` (role slug or id, or `null` to clear), `for_owner` (boolean: when true the task appears in the owner Mine filter), `parent_id` (or `null`), `depends_on` (replaces the list), `priority`, `due_date` (`YYYY-MM-DD` or `null`), `result`, `blocking_reason`, `github_issue` (or `null` to clear), `claimed_role`, `idempotency_key`.
+Input: `id`, `rev`, `title`, `description`, `status`, `role` (or `null` to clear), `project` (or `null`), `for_agent` (the slug of the one agent the task is addressed to, which must be able to take the task's role, or `"*"` for any agent with the role; a role the owner marked as allowed to address tasks to agents may change it on a task of any role, in a call that changes nothing else), `reviewer` (role slug or id, or `null` to clear), `for_owner` (boolean: when true the task appears in the owner Mine filter), `parent_id` (or `null`), `depends_on` (replaces the list), `priority`, `due_date` (`YYYY-MM-DD` or `null`), `result`, `blocking_reason`, `github_issue` (or `null` to clear), `files` (Google Drive links, see [File links](#file-links-google-drive)), `claimed_role`, `idempotency_key`.
 
 A task created with a project receives the next sequential `number` for that project. `get` and list rows include `number`, `short_id` (for example `#CS-12`), `reviewer`, `for_owner`, `progress` (percent of subtasks with status `done`, or `null` when there are no subtasks), `from_agent` (the slug of the agent that created the task, or `null` when the owner or an agent that named no agent created it) and `agent_request` (`true` when the task is a request between agents: an agent created it and addressed it to another agent or, with no agent set, to a role the creating agent does not take). The Checklist tab in the owner UI is the subtask list; there is no separate checklist entity.
 
@@ -220,7 +233,7 @@ Atomically takes an open task that nobody has claimed and sets it to `in_progres
 
 ### `comment_task`
 
-Input: `id`, `body`, `claimed_role`, `idempotency_key`.
+Input: `id`, `body`, `files` (optional Google Drive links, see [File links](#file-links-google-drive)), `claimed_role`, `idempotency_key`. The body is still required.
 
 ### `reply_review_comment`
 
@@ -276,15 +289,25 @@ Input: either `id` (the mirrored issue id from `get` or `search`) **or** `repo` 
 
 This changes only the local role label on a mirrored issue. Nothing is written to GitHub. The label does not grant or remove any rights.
 
-Allowed: the owner; a role the owner has marked as allowed to edit any item; or a role the owner has allowed to assign issue labels on that repository. The owner sets the default role and the assigner list on the GitHub screen, and the orchestrator can set them with `set_repo`; MCP cannot change the GitHub token, the connection, webhooks, sync or remove a repository. In warning mode (the default after an upgrade) a caller who is not allowed still succeeds and the response includes a warning; once enforcement is on, the call is `forbidden`. The connection's confirmed allow-list still applies: being an assigner does not bypass it.
+Allowed: the owner; a role the owner has marked as allowed to edit any item; or a role the owner has allowed to assign issue labels on that repository. The owner sets the default role and the assigner list on the GitHub screen, and the orchestrator can set them with `set_repo`; MCP cannot change the GitHub token, the connection, sync or remove a repository. In warning mode (the default after an upgrade) a caller who is not allowed still succeeds and the response includes a warning; once enforcement is on, the call is `forbidden`. The connection's confirmed allow-list still applies: being an assigner does not bypass it.
 
 ### `set_repo`
 
 Input: `full_name` (`owner/name`), optional `project` (slug or id, or `null` to clear), optional `default_role` (slug or id, or `null` to clear), optional `assigners` (role slugs or ids allowed to set issue role labels on the repository; replaces the list, `[]` clears it), `claimed_role`, `agent`.
 
-Adds a repository to the read-only issue mirror, or changes the settings of one already mirrored. Only the owner or the orchestrator may call this; the check applies in every enforcement mode, including warning mode. The owner must have connected GitHub in the dashboard first (otherwise `invalid`). The call itself makes no request to GitHub: a newly added repository's issues arrive with the next sync, which reads them with the owner's token from the fixed GitHub API address. Nothing is written to GitHub. Returns `id`, `full_name`, `project`, `default_role`, `assigners`, `created_at`, `last_synced_at` and `created`; the token is never returned. Removing a repository, sync, the token, webhooks and connecting or disconnecting GitHub stay owner-only and are not on MCP.
+Adds a repository to the read-only issue mirror, or changes the settings of one already mirrored. Only the owner or the orchestrator may call this; the check applies in every enforcement mode, including warning mode. The owner must have connected GitHub in the dashboard first (otherwise `invalid`). The call itself makes no request to GitHub: a newly added repository's issues arrive with the next sync, which reads them with the owner's token from the fixed GitHub API address. Nothing is written to GitHub. Returns `id`, `full_name`, `project`, `default_role`, `assigners`, `created_at`, `last_synced_at` and `created`; the token is never returned. Removing a repository, sync, the token and connecting or disconnecting GitHub stay owner-only and are not on MCP.
 
 Adding a repository makes its issues readable by every connection of the workspace, as when the owner adds it. Every mirrored repository is also read on each sync with the owner's token, so the orchestrator can add a repository only while the mirror has fewer than 50; beyond that the call fails with `limit`, and only the owner can add more, in the dashboard. Changing the settings of a repository already mirrored is not capped.
+
+### Webhooks
+
+`list_webhooks`, `save_webhook` and `test_webhook` manage the wake-up webhooks described in [webhooks.md](webhooks.md). Only the owner or the orchestrator (a role with `edit_any` on the connection's confirmed list, and a named agent allowed to take it) may call them, in every enforcement mode. All take `claimed_role` and `agent`.
+
+- `list_webhooks`: optional `id` and `deliveries` (1-50, default 10). Without `id`, returns `webhooks` and the list of `events`. Each webhook has `id`, `role`, `role_id`, `role_name`, `url`, `events`, `enabled`, `has_authorization`, delivery counts and `last_delivery`; with `id` it adds `recent_deliveries`.
+- `save_webhook`: omit `id` to create (`role`, `url` and `events` required), or pass `id` and only the fields to change. `authorization` is sent verbatim as the `Authorization` header and stored encrypted; `null` removes it. Changing `url` on a webhook that has an Authorization value requires `authorization` in the same call. `enabled: false` disables the webhook and cancels its pending deliveries. The URL must use `https` and a public address unless the server allows private addresses. The orchestrator cannot create a webhook once the workspace has 50.
+- `test_webhook`: `id`. Queues a delivery whose only event is `test` with id `0`. Refused for a disabled webhook and while an earlier test for it is still pending. Returns `delivery_id`.
+
+No tool returns the Authorization value or the signing secret. Deleting a webhook cannot be undone, so it stays in the owner's web interface; over MCP, disable it with `enabled: false`.
 
 ### `changes`
 

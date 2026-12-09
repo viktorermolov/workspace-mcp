@@ -1,8 +1,8 @@
 import { diffLines } from 'diff';
 import { get, now, run, tx, type DB } from '../db/db.ts';
 import { assertCanEditEntity, entityOwnerRoleId, withOwnerRole } from './access.ts';
-import { addVersion, checkRev, currentVersionNumber, getVersion, indexEntity, invalid, listVersions, notFound, recordEvent, type Actor, type VersionedType } from './core.ts';
-import { findRules, indexProject, indexRole, logLabel, requireDocument, requireProject, requireRole, type ProjectRow, type RoleRow } from './entities.ts';
+import { addVersion, checkRev, currentVersionNumber, getVersion, invalid, listVersions, notFound, recordEvent, type Actor, type VersionedType } from './core.ts';
+import { findRules, indexDocument, indexProject, indexRole, logLabel, requireDocument, requireProject, requireRole, type ProjectRow, type RoleRow } from './entities.ts';
 import { requireTask } from './tasks.ts';
 
 export interface DiffLine {
@@ -107,8 +107,7 @@ export function rollback(db: DB, actor: Actor, type: VersionedType, ref: string 
     if (type === 'rules') run(db, 'UPDATE rules SET rev = rev + 1, updated_at = ? WHERE id = ?', now(), id);
     else run(db, `UPDATE ${entityTable[type]} SET rev = rev + 1, updated_at = ? WHERE id = ?`, now(), id);
     if (type === 'document') {
-      const d = requireDocument(db, actor.memberId, id);
-      indexEntity(db, actor.memberId, 'document', id, d.title, target.body);
+      indexDocument(db, requireDocument(db, actor.memberId, id));
     } else if (type === 'role') {
       indexRole(db, get<RoleRow>(db, 'SELECT * FROM role WHERE id = ?', id)!);
     } else if (type === 'project') {

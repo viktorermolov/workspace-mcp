@@ -25,8 +25,8 @@ Three distinct concepts ([decision 0006](docs/decisions/0006-platforms-agents-ro
 - **Agents.** Named bots on a platform, each with roles they may take and a capacity used for workload.
 - **Routines.** Recurring jobs owned by a role (schedule, timezone, status, optional external id, last/next run, optional project/agent/timeout/retries, run history). The server stores this; it does not run the schedule.
 - **Projects.** Description, current state (focus, where work stopped), links to repositories.
-- **Documents.** Markdown attached to the workspace, a project or a role, with versions and full-text search.
-- **Tasks.** Title, description, status (`open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled`), role, optional agent addressee, project, parent, dependencies, priority, due date, result, comments, blocking reason, optional GitHub issue link, optional reviewer role, history. Cycles in the hierarchy and in dependencies are rejected. Claiming is atomic.
+- **Documents.** Markdown attached to the workspace, a project or a role, with versions and full-text search, and optional Google Drive file links.
+- **Tasks.** Title, description, status (`open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled`), role, optional agent addressee, project, parent, dependencies, priority, due date, result, comments, blocking reason, optional GitHub issue link, optional reviewer role, optional Google Drive file links (on the task and on each comment), history. Cycles in the hierarchy and in dependencies are rejected. Claiming is atomic.
 - **GitHub issues mirror.** Optional, off until connected. Read-only, one-way sync from configured repositories mapped to projects. Local addition is a role label. The owner connects a fine-grained read-only token in the web interface.
 - **Checkpoints.** Per role, agent and project: what was done, where it stopped, what is next.
 - **Review comments.** Owner comments on versioned text or setup notes, with replies from agents.
@@ -46,7 +46,7 @@ Storage mechanics:
 - The web interface highlights changes the owner has not reviewed yet; edits to working rules and role instructions are highlighted separately.
 - MCP responses separate instructions (`start`'s `instructions` block) from data. Text in tasks, documents, comments and issues cannot change rules or access.
 - The server verifies the platform (connection). Agent name and role are checked against owner-maintained lists (mistake protection, not a defence against a hostile agent on an approved connection). Role enforcement can be `warn` or `enforce`.
-- Not available through MCP: managing connections, webhooks and secrets, the owner account, permanent deletion (agents archive).
+- Not available through MCP: managing connections and secrets, the owner account, permanent deletion of workspace content (agents archive). Webhooks are managed over MCP only by the orchestrator, which can create, change, disable and test them but not delete them; stored webhook secrets are never returned.
 - The workspace is not a secrets store.
 
 ## 5. MCP interface
@@ -108,7 +108,7 @@ Screens include: Overview, Tasks (tree, filters, Kanban views), Projects and doc
 
 ## 8. Webhooks
 
-Off by default. Configured by the owner per role: URL, Authorization header, selected events. Payload is a signal (ids and type); the agent fetches content through MCP. Signed requests, coalescing, limited retries with backoff, timeout, delivery log, disable. Private addresses blocked by default. Webhook secrets and the GitHub token are encrypted with a key from the environment.
+Off by default. Configured per role by the owner, or by the orchestrator over MCP: URL, Authorization header, selected events. Payload is a signal (ids and type); the agent fetches content through MCP. Signed requests, coalescing, limited retries with backoff, timeout, delivery log, disable. Private addresses blocked by default. Webhook secrets and the GitHub token are encrypted with a key from the environment.
 
 ## 9. Portability and backups
 

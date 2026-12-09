@@ -1024,9 +1024,19 @@ ALTER TABLE agent ADD COLUMN capacity INTEGER NOT NULL DEFAULT 3 CHECK (capacity
 ALTER TABLE review_comment ADD COLUMN agent TEXT;
 `,
   },
-  // #446: when the owner last marked a task's conversation as read (Inbox "Needs you").
+  // #455: named Google Drive file links (JSON list of { title, url }); the files themselves are never stored.
   {
     id: 31,
+    name: 'file-links',
+    sql: `
+ALTER TABLE task ADD COLUMN files TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE document ADD COLUMN files TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE task_comment ADD COLUMN files TEXT NOT NULL DEFAULT '[]';
+`,
+  },
+  // #446: when the owner last marked a task's conversation as read (Inbox "Needs you").
+  {
+    id: 32,
     name: 'task-owner-read',
     sql: `
 ALTER TABLE task ADD COLUMN owner_read_at TEXT;
@@ -1035,7 +1045,7 @@ ALTER TABLE task ADD COLUMN owner_read_at TEXT;
   // #446: the read mark is the last comment the owner saw, not a time, so a comment that arrives while
   // the page is open stays unread. The index finds a task's latest owner and agent comments.
   {
-    id: 32,
+    id: 33,
     name: 'task-owner-read-comment',
     sql: `
 ALTER TABLE task ADD COLUMN owner_read_comment_id TEXT;

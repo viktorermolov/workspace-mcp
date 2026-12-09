@@ -2,6 +2,7 @@ import { all, get, now, run, tx, type DB } from '../db/db.ts';
 import { addVersion, checkLen, checkRev, DomainError, idempotent, indexEntity, invalid, LIMITS, newId, notFound, recordEvent, type Actor } from './core.ts';
 import { actorRoutesTasks, agentMayTake, assertCanEdit, assertTaskHandler, roleCandidateAgents, taskHandlerConflict, withOwnerRole } from './access.ts';
 import { findRole, requireProject, requireRole } from './entities.ts';
+import { fileLinksText, normalizeFileLinks, parseFileLinks, storeFileLinks, type FileLinkInput } from './files.ts';
 import { closedCommentData, noticeTaskClosed } from './task-notices.ts';
 
 export const TASK_STATUSES = ['open', 'in_progress', 'blocked', 'in_review', 'done', 'cancelled'] as const;
@@ -28,6 +29,8 @@ export interface TaskRow {
   github_issue_repo: string | null;
   github_issue_number: number | null;
   github_issue_url: string | null;
+  /** JSON list of { title, url } Google Drive file links (#455). */
+  files: string;
   claimed_by: string | null;
   claimed_role: string | null;
   /** The one agent this task is addressed to, besides its role (null: any agent with the role). */
@@ -165,6 +168,7 @@ export function taskListFacts(db: DB, t: TaskRow, agentRequest?: boolean) {
 export function taskVersionText(db: DB, t: TaskRow): string {
   const link = taskIssueLink(t);
   const issue = link ? [link.repo ?? '', link.number == null ? '' : String(link.number), link.url ?? ''].filter((part) => part !== '').join(' ') : '';
+  const files = parseFileLinks(t.files);
   const line = (name: string, value: string) => `${name}: ${value}`;
   return [
     line('title', t.title),
@@ -181,6 +185,8 @@ export function taskVersionText(db: DB, t: TaskRow): string {
     ...t.description.split('\n'),
     'result:',
     ...t.result.split('\n'),
+    // Only tasks with file links get this section, so the text of every other task stays as before (#455).
+    ...(files.length ? ['files:', ...fileLinksText(files).split('\n')] : []),
   ].join('\n');
 }
 
@@ -211,6 +217,7 @@ export function taskView(db: DB, t: TaskRow, opts: { comments?: boolean; comment
     result: t.result,
     blocking_reason: t.blocking_reason,
     github_issue: taskIssueLink(t),
+    files: parseFileLinks(t.files),
     claimed_by: t.claimed_by ? { connection: conn ?? t.claimed_by, role: t.claimed_role, ...(t.claimed_agent ? { agent: t.claimed_agent } : {}) } : null,
     created_by: t.created_by_kind === 'owner' ? 'owner' : { role: t.created_by_role },
     depends_on: deps.slice(0, 100).map((d) => ({ id: d.depends_on_id, title: d.title, status: d.status })),
@@ -223,14 +230,14 @@ export function taskView(db: DB, t: TaskRow, opts: { comments?: boolean; comment
   if (opts.comments) {
     // The newest page of comments, oldest first within the page; `comments_cursor` pages back.
     const before = opts.commentsBefore ? decodeCommentCursor(opts.commentsBefore) : null;
-    const page = all<{ id: string; rowid: number; body: string; actor_kind: string; connection_name: string | null; claimed_role: string | null; agent: string | null; created_at: string }>(
+    const page = all<{ id: string; rowid: number; body: string; files: string; actor_kind: string; connection_name: string | null; claimed_role: string | null; agent: string | null; created_at: string }>(
       db,
-      `SELECT rowid, id, body, actor_kind, connection_name, claimed_role, agent, created_at FROM task_comment WHERE task_id = ? ${before ? 'AND rowid < ?' : ''} ORDER BY rowid DESC LIMIT ?`,
+      `SELECT rowid, id, body, files, actor_kind, connection_name, claimed_role, agent, created_at FROM task_comment WHERE task_id = ? ${before ? 'AND rowid < ?' : ''} ORDER BY rowid DESC LIMIT ?`,
       ...(before ? [t.id, before, LIMITS.commentPage + 1] : [t.id, LIMITS.commentPage + 1]),
     );
     const more = page.length > LIMITS.commentPage;
     const shown = page.slice(0, LIMITS.commentPage).reverse();
-    out.comments = shown.map(({ rowid: _r, ...c }) => c);
+    out.comments = shown.map(({ rowid: _r, files, ...c }) => ({ ...c, files: parseFileLinks(files) }));
     out.comments_total = get<{ n: number }>(db, 'SELECT count(*) AS n FROM task_comment WHERE task_id = ?', t.id)!.n;
     out.comments_cursor = more ? `c${shown[0]!.rowid}` : null;
   }
@@ -299,7 +306,7 @@ function assertNoDependencyCycle(db: DB, taskId: string, dependsOn: string): voi
 }
 
 export function indexTask(db: DB, t: TaskRow): void {
-  indexEntity(db, t.member_id, 'task', t.id, t.title, `${t.description}\n${t.result}\n${t.blocking_reason}\n${t.github_issue_url ?? ''}`);
+  indexEntity(db, t.member_id, 'task', t.id, t.title, `${t.description}\n${t.result}\n${t.blocking_reason}\n${t.github_issue_url ?? ''}\n${fileLinksText(parseFileLinks(t.files))}`);
 }
 
 function validDate(d: string | null | undefined): void {
@@ -333,6 +340,8 @@ export interface SaveTaskInput {
   blocking_reason?: string;
   /** Replaces the structured issue link. Null clears it. Omitted leaves it unchanged. */
   github_issue?: { repo?: string | null; number?: number | null; url?: string | null } | null;
+  /** Replaces the Google Drive file links (#455). Null or [] clears them. Omitted leaves them unchanged. */
+  files?: FileLinkInput[] | null;
   idempotency_key?: string;
 }
 
@@ -403,6 +412,7 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
   checkLen('result', input.result, LIMITS.text);
   checkLen('blocking_reason', input.blocking_reason, LIMITS.shortText);
   const issue = normalizeGithubIssue(input.github_issue);
+  const files = normalizeFileLinks(input.files);
   validDate(input.due_date);
   if (input.status && !TASK_STATUSES.includes(input.status)) throw invalid(`status must be one of ${TASK_STATUSES.join(', ')}`);
   if (input.priority && !PRIORITIES.includes(input.priority)) throw invalid(`priority must be one of ${PRIORITIES.join(', ')}`);
@@ -432,9 +442,9 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
         run(
           db,
           `INSERT INTO task (id, member_id, title, description, status, role_id, project_id, number, agent_id, parent_id, priority, due_date, result, blocking_reason,
-             github_issue_repo, github_issue_number, github_issue_url, reviewer_role_id, for_owner,
+             github_issue_repo, github_issue_number, github_issue_url, files, reviewer_role_id, for_owner,
              created_by_kind, created_by_connection, created_by_role, rev, created_at, updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
           id,
           actor.memberId,
           input.title.trim(),
@@ -452,6 +462,7 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
           issue?.repo ?? null,
           issue?.number ?? null,
           issue?.url ?? null,
+          storeFileLinks(files ?? []),
           reviewerRoleId ?? null,
           forOwner ?? 0,
           actor.kind,
@@ -484,7 +495,7 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
 
     const t = requireTask(db, actor.memberId, input.id);
     // A coordinator role may change who a task is addressed to on any task, and only that (#148).
-    const others = [input.title, input.description, input.status, input.role, input.project, input.parent_id, input.depends_on, input.priority, input.due_date, input.result, input.blocking_reason, input.github_issue, input.reviewer, input.for_owner];
+    const others = [input.title, input.description, input.status, input.role, input.project, input.parent_id, input.depends_on, input.priority, input.due_date, input.result, input.blocking_reason, input.github_issue, input.files, input.reviewer, input.for_owner];
     const routingOnly = input.for_agent !== undefined && others.every((v) => v === undefined);
     if (!(routingOnly && actorRoutesTasks(db, actor))) assertCanEdit(db, actor, t.role_id, { what: 'task' });
     checkRev('task', t.id, t.rev, input.rev);
@@ -551,6 +562,15 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
       setField('github_issue_repo', issue.repo);
       setField('github_issue_number', issue.number);
       setField('github_issue_url', issue.url);
+    }
+    if (files) {
+      const next = storeFileLinks(files);
+      // The log keeps counts; the links themselves are in the task's versions.
+      if (next !== storeFileLinks(parseFileLinks(t.files))) {
+        changes.files = { from: { files: parseFileLinks(t.files).length }, to: { files: files.length } };
+        sets.push('files = ?');
+        vals.push(next);
+      }
     }
     const newStatus = input.status ?? t.status;
     if (newStatus === 'blocked' && !(input.blocking_reason ?? t.blocking_reason)) throw invalid('blocking_reason is required when status is blocked');
@@ -689,20 +709,22 @@ export function claimTask(db: DB, actor: Actor, input: { id: string; role?: stri
   });
 }
 
-export function commentTask(db: DB, actor: Actor, input: { id: string; body: string; idempotency_key?: string }) {
+export function commentTask(db: DB, actor: Actor, input: { id: string; body: string; files?: FileLinkInput[]; idempotency_key?: string }) {
   checkLen('body', input.body, LIMITS.comment);
   if (!input.body?.trim()) throw invalid('comment body must not be empty');
+  const files = normalizeFileLinks(input.files) ?? [];
   return tx(db, () =>
     idempotent(db, actor.memberId, input.idempotency_key, 'comment_task', () => {
       const t = requireTask(db, actor.memberId, input.id);
       const id = newId('cmt');
       run(
         db,
-        'INSERT INTO task_comment (id, member_id, task_id, body, actor_kind, connection_id, connection_name, claimed_role, agent, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO task_comment (id, member_id, task_id, body, files, actor_kind, connection_id, connection_name, claimed_role, agent, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
         id,
         actor.memberId,
         t.id,
         input.body,
+        storeFileLinks(files),
         actor.kind,
         actor.connectionId ?? null,
         actor.connectionName ?? null,
@@ -710,8 +732,8 @@ export function commentTask(db: DB, actor: Actor, input: { id: string; body: str
         actor.agent ?? null,
         now(),
       );
-      recordEvent(db, actor, 'task', t.id, 'task.commented', `Comment on task "${t.title}"`, withOwnerRole(db, t.role_id, { role_id: t.role_id, comment_id: id, from_role: actor.role ?? null, ...closedCommentData(db, actor, t) }));
-      return { comment_id: id, task_id: t.id };
+      recordEvent(db, actor, 'task', t.id, 'task.commented', `Comment on task "${t.title}"`, withOwnerRole(db, t.role_id, { role_id: t.role_id, comment_id: id, from_role: actor.role ?? null, ...(files.length ? { files: files.length } : {}), ...closedCommentData(db, actor, t) }));
+      return { comment_id: id, task_id: t.id, ...(files.length ? { files } : {}) };
     }),
   );
 }
