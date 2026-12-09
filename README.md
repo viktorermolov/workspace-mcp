@@ -55,7 +55,7 @@ You confirm which roles a platform may act as, add its agents, and give each age
 
 Phone first, with light and dark themes that follow the system unless Settings › Appearance sets one, served by the same container with no CDN. On a phone the tab bar holds **Home**, **Inbox**, **Projects**, **Team** and **More**; on a computer the sidebar lists every destination:
 
-- **Home**: what needs you, open work and shortcuts.
+- **Home**: the first things waiting for you, open work counts, projects with stage, version and progress, agents active now and routines (failing and next runs).
 - **Inbox**: everything waiting for you (tasks for you, replies, rule changes), blocked tasks, what agents still have to answer and other changes since your last visit; resolved threads are kept on their own page.
 - **Projects**: view and edit, version history, line-by-line comparison, rollback.
 - **Tasks**: one list grouped by status, with plain filters (status, project, assigned to, role, created by, archived) and the mirrored issues. A task is one page: its facts with the status changed in place, checklist, dependencies, result and its conversation.

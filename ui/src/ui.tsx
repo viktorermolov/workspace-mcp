@@ -201,8 +201,10 @@ export function PhoneSearch() {
  * A page: the phone header row, then the title with its actions. A detail page (one with `back`) shows
  * "‹ {parent}" in the header row instead of the title row; its title follows below.
  */
-export function Page({ title, actions, children, back, header }: {
+export function Page({ title, actions, children, back, header, subtitle }: {
   title: string; actions?: ComponentChildren; children: ComponentChildren; back?: BackTarget; header?: keyof typeof HEADER;
+  /** Replaces the header's usual subtitle (Home shows today's date, spec 3.1). */
+  subtitle?: ComponentChildren;
 }) {
   useEffect(() => {
     document.title = `${title} · Workspace`;
@@ -221,7 +223,7 @@ export function Page({ title, actions, children, back, header }: {
               <span class="page-icon">{header === 'search'
                 ? <SearchIcon />
                 : <NavigationIcon d={HEADER[header].icon} />}</span>
-              <div><h1>{title}</h1><p class="page-subtitle">{HEADER[header].subtitle}</p></div>
+              <div><h1>{title}</h1><p class="page-subtitle">{subtitle ?? HEADER[header].subtitle}</p></div>
             </div>
           : <h1>{title}</h1>}
         {!back && <PhoneSearch />}

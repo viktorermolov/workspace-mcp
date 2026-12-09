@@ -26,9 +26,9 @@ test('Inbox keeps review threads, their drafts, legacy links and change links on
     const changeSummary = page.getByText('Checklist was updated.', { exact: true });
     const card = page.locator(`#${review.id}`);
 
-    // Home's attention links open the one Inbox page: the owner's open thread waits on agents, the change is under Other changes.
+    // Home's "Open inbox" opens the one Inbox page (#448): the owner's open thread waits on agents, the change is under Other changes.
     await page.goto(env.base);
-    await page.getByRole('link', { name: /Pending reviews/ }).click();
+    await page.getByRole('region', { name: 'Waiting for you' }).getByRole('link', { name: 'Open inbox', exact: true }).click();
     await expect(page).toHaveURL(/\/inbox$/);
     await expect(page.getByRole('navigation', { name: 'Inbox views' })).toHaveCount(0);
     await expect(waiting.locator('.ui-section-count')).toHaveText('1');
@@ -36,9 +36,9 @@ test('Inbox keeps review threads, their drafts, legacy links and change links on
     await waiting.getByRole('button', { name: /what agents still have to answer/ }).click();
     await expect(card.getByText('Please clarify the checklist.')).toBeVisible();
     await expect(changeSummary).toHaveCount(0);
-    await page.goBack();
-    await page.getByRole('link', { name: /Unreviewed changes/ }).click();
-    await expect(page).toHaveURL(/\/inbox#changes$/);
+    // The Other changes section, as the old Home link to it opened.
+    await page.goto(env.base);
+    await page.goto(`${env.base}/inbox#changes`);
     await expect(other.getByRole('button', { name: '1 other change by agents since you last looked' })).toBeVisible();
     await other.getByRole('button', { name: /other change by agents/ }).click();
     await expect(changeSummary).toBeVisible();

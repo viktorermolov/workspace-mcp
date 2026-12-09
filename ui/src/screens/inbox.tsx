@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useState } from 'preact/hooks';
 import { api, enc, post } from '../api.ts';
+import { taskRowAgent } from '../agent-label.ts';
 import { Section } from '../components.tsx';
 import { FileLinks, type FileLink } from '../file-links.tsx';
 import { inboxChanged } from '../inbox-events.ts';
@@ -69,12 +70,6 @@ export interface InboxData {
 /** Rows a section shows before "Show all {N}" (spec 3.2). */
 const SHOWN = 10;
 
-/** "Ada · Grok": the agent's name, then its platform. */
-function agentLabel(name: string | null | undefined, slug: string | null | undefined, platform: string | null | undefined): string {
-  const who = name || slug || 'An agent';
-  return platform ? `${who} · ${platform}` : who;
-}
-
 /** Shows the first ten items, and "Show all {N}" expands the list in place. */
 function Expandable<T>({ part, render }: { part: Part<T>; render: (items: T[]) => ComponentChildren }) {
   const [all, setAll] = useState(false);
@@ -97,12 +92,8 @@ function TaskRow({ t, kind, onChanged }: { t: InboxTask; kind: RowKind; onChange
   const act = useAction();
   const titleId = useId();
   const c = t.latest_agent_comment ?? null;
-  const commenter = c ? agentLabel(c.agent_name, c.agent, c.connection_name) : null;
-  const creator = t.from ? agentLabel(t.from.name, t.from.agent, t.from.platform) : null;
-  const who = kind === 'reply'
-    ? (commenter ? `Reply from ${commenter}` : null)
-    : kind === 'for_you' ? (creator ? `From ${creator}` : commenter ? `Reply from ${commenter}` : null)
-    : creator ? `From ${creator}` : null;
+  const agent = taskRowAgent(t, kind === 'reply' || kind === 'for_you' ? kind : 'other');
+  const who = agent ? `${agent.reply ? 'Reply from' : 'From'} ${agent.label}` : null;
   const text = kind === 'blocked' ? t.blocking_reason : (c?.body || t.description);
   // Rows that wait on the owner open the conversation with the composer focused (spec 3.2, 3.6).
   const conversation = kind === 'for_you' || kind === 'reply';

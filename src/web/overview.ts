@@ -48,6 +48,12 @@ export function overviewCounts(db: DB, memberId: string) {
      WHERE member_id = ? AND archived_at IS NULL AND status = 'enabled'
        AND next_run_at IS NOT NULL AND julianday(next_run_at) >= julianday('now')
      ORDER BY julianday(next_run_at) ASC, id LIMIT ?`, memberId, PREVIEW_LIMIT);
+  // Failing routines (last run failed), most recent failure first, for Home's Routines card (redesign spec 3.1, #448);
+  // `errors` is their exact count.
+  const failingRuns = all<{ id: string; name: string; last_run_at: string | null }>(db, `
+    SELECT id, name, last_run_at FROM routine
+     WHERE member_id = ? AND archived_at IS NULL AND last_run_status = 'failed'
+     ORDER BY julianday(last_run_at) DESC, id LIMIT ?`, memberId, PREVIEW_LIMIT);
 
   // Requests between agents (spec 3.7, #446) that are not done or cancelled.
   const agentRequests = get<{ total: number }>(db, `
@@ -58,13 +64,13 @@ export function overviewCounts(db: DB, memberId: string) {
   return {
     totals: {
       projects: projectTotal, roles: roleTotal, agents: agentTotal,
-      // Match /tasks default view: open + in_progress only (#386).
-      open_tasks: statuses.open + statuses.in_progress,
+      // "Open" means not done and not cancelled, as the Tasks list's default "Open" filter (redesign spec 3, #448).
+      open_tasks: statuses.open + statuses.in_progress + statuses.blocked + statuses.in_review,
       routines: routines.enabled + routines.paused,
     },
     statuses,
     projects,
-    routines: { ...routines, errors, upcoming, recent_runs: recentRuns, upcoming_runs: upcomingRuns },
+    routines: { ...routines, errors, upcoming, recent_runs: recentRuns, upcoming_runs: upcomingRuns, failing_runs: failingRuns },
     agent_requests: { open: agentRequests },
     reviews: { open: reviews.open, answered: reviews.answered },
   };

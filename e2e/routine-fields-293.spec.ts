@@ -49,9 +49,15 @@ test('routine Errors, Upcoming, run history and optional fields', async ({ page,
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
 
     await page.goto(server.base);
-    await expect(page.getByRole('link', { name: /^Errors/ })).toBeVisible();
-    await expect(page.getByRole('link', { name: /^Upcoming/ })).toBeVisible();
-    await page.getByRole('link', { name: /^Errors/ }).click();
+    // Home (spec 3.1, #448): the Failing routines tile opens the Routines list's failing filter, and the Routines
+    // card lists the failing routine first, once (its next run is not listed again).
+    const failingTile = page.getByRole('navigation', { name: 'At a glance' }).getByRole('link', { name: /^Failing routines/ });
+    await expect(failingTile).toHaveAccessibleName('Failing routines 1');
+    const homeRoutines = page.getByRole('region', { name: 'Routines', exact: true });
+    await expect(homeRoutines.getByRole('link', { name: /Nightly health/ })).toHaveCount(1);
+    await expect(homeRoutines.getByRole('link', { name: /Nightly health/ })).toContainText('Failing');
+    await expect(homeRoutines.getByRole('link', { name: /Quiet success/ })).toHaveCount(0);
+    await failingTile.click();
     await expect(page).toHaveURL(/errors=1/);
     await expect(page.getByRole('link', { name: /Nightly health/ })).toBeVisible();
     await expect(page.getByRole('link', { name: /Quiet success/ })).toHaveCount(0);

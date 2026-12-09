@@ -193,13 +193,20 @@ function reviewThreads(db: DB, memberId: string, which: 'answered' | 'open') {
   const rows = all<ReviewCommentRow & { waiting_since: string }>(db,
     `SELECT c.*, ${waitingSince} AS waiting_since FROM review_comment c WHERE ${where}
      ORDER BY julianday(waiting_since), c.id LIMIT ?`, memberId, which, LIMITS.listMax);
+  // Each agent author carries its display name, so a reply reads "Reply from Ada · Grok", not the slug.
+  const named = <A extends { agent?: string }>(a: A) => (a.agent ? { ...a, agent_name: agentName(db, memberId, a.agent) } : a);
   return {
     total,
-    items: rows.map(({ waiting_since, ...c }) => ({
-      ...reviewCommentView(db, c as ReviewCommentRow, { replies: true }),
-      target_title: reviewTargetTitle(db, memberId, c.target_type, c.target_id),
-      waiting_since,
-    })),
+    items: rows.map(({ waiting_since, ...c }) => {
+      const view = reviewCommentView(db, c as ReviewCommentRow, { replies: true });
+      return {
+        ...view,
+        author: named(view.author),
+        replies: view.replies?.map((r) => ({ ...r, author: named(r.author) })),
+        target_title: reviewTargetTitle(db, memberId, c.target_type, c.target_id),
+        waiting_since,
+      };
+    }),
   };
 }
 

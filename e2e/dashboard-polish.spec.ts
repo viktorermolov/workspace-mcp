@@ -5,7 +5,7 @@ import { recordEvent } from '../src/domain/core.ts';
 import { tx } from '../src/db/db.ts';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
-test('dashboard polish: last runs, shortcuts, responsive routine details and single Inbox heading', async ({ page, context }, info) => {
+test('dashboard polish: Home routines card, responsive routine details and single Inbox heading', async ({ page, context }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
@@ -16,41 +16,18 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
     await owner.json('/api/owner/routines', { json: { name: 'Weekly documentation review', role: 'operator', schedule: 'Saturday at 12:00', status: 'paused' } });
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
     await page.goto(server.base);
-    await expect(page.getByText('No runs recorded yet.')).toBeVisible();
+    // Home's Routines card (spec 3.1, #448) lists failing routines and next runs; these two have neither.
+    const homeRoutines = page.getByRole('region', { name: 'Routines', exact: true });
+    await expect(homeRoutines).toContainText('No routine is failing and none is scheduled to run.');
 
     const run = '2026-11-29T09:00:00.000Z';
     const { rev } = await owner.json<{ rev: number }>(`/api/owner/routines/${routine.id}`);
     await owner.json('/api/owner/routines', { json: { id: routine.id, rev, last_run_at: run } });
     await page.reload();
-    const lastRun = page.getByRole('link', { name: /Daily build check/ });
-    await expect(page.getByRole('heading', { name: 'Last run', exact: true })).toBeVisible();
-    await expect(lastRun.locator('time')).toHaveAttribute('datetime', run);
-    const shortcuts = page.getByRole('navigation', { name: 'Workspace shortcuts' });
-    await expect(shortcuts.getByRole('link', { name: 'Tasks' })).toHaveAccessibleDescription('Tasks & dependencies');
-    await expect(shortcuts.getByRole('link', { name: 'Tasks' })).toHaveAttribute('href', '/tasks');
-    // The shortcut and the nav item have one label and open the same page (#365).
-    const shortcutChanges = shortcuts.getByRole('link', { name: 'Inbox', exact: true });
-    await expect(shortcutChanges).toHaveAttribute('href', '/inbox');
-    await expect(shortcutChanges).toHaveAccessibleDescription('Reviews and changes');
     const navChanges = page.locator(phone ? '.tabbar' : '.sidebar').getByRole('link', { name: 'Inbox', exact: true });
     await expect(navChanges).toHaveAttribute('href', '/inbox');
-    const navIcon = await navChanges.locator('path').getAttribute('d');
-    expect(navIcon).toBeTruthy();
-    expect(await shortcutChanges.locator('path').getAttribute('d')).toBe(navIcon);
-    const toolsBox = await shortcuts.boundingBox();
-    const workBox = await page.getByRole('heading', { name: 'Work status' }).boundingBox();
-    if (phone) {
-      expect(toolsBox!.y + toolsBox!.height).toBeLessThan(workBox!.y);
-      const bar = await page.locator('.tabbar').boundingBox();
-      expect(toolsBox!.y + toolsBox!.height).toBeLessThan(bar!.y);
-    } else {
-      const projectTitle = await page.getByRole('heading', { name: 'Project progress' }).boundingBox();
-      const routinesTitle = await page.getByRole('heading', { name: 'Routines', exact: true }).boundingBox();
-      const toolsTitle = await page.getByRole('heading', { name: 'Tools' }).boundingBox();
-      expect(projectTitle!.x).toBeLessThan(routinesTitle!.x);
-      expect(routinesTitle!.x).toBeLessThan(toolsTitle!.x);
-      expect(Math.abs(projectTitle!.y - routinesTitle!.y)).toBeLessThan(2);
-      expect(toolsBox!.y).toBeLessThan(workBox!.y);
+    expect(await navChanges.locator('path').getAttribute('d')).toBeTruthy();
+    if (!phone) {
       const mark = page.locator('.side-mark rect');
       await expect(mark).toBeVisible();
       // No theme is saved, so the page follows the system (light here): the blue accent of 4.4 (#447).
@@ -60,7 +37,7 @@ test('dashboard polish: last runs, shortcuts, responsive routine details and sin
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
     };
     await checkWidth();
-    await shortcuts.getByRole('link', { name: 'Routines' }).click();
+    await homeRoutines.getByRole('link', { name: 'All routines', exact: true }).click();
     const newRoutine = page.getByRole('link', { name: 'New routine' });
     await expect(newRoutine).toBeVisible();
     expect((await newRoutine.boundingBox())?.height).toBeGreaterThanOrEqual(44);

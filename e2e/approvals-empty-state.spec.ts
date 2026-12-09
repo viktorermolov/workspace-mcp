@@ -2,7 +2,7 @@ import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
-const OVERVIEW_LEAD = 'Nothing needs a decision: no replies are waiting and no changes are unreviewed.';
+const HOME_WAITING_EMPTY = 'Nothing is waiting for you.';
 const INBOX_EMPTY = "Nothing is waiting for you. Agents' questions, replies to your comments and changes to rules will appear here.";
 const RESOLVED_EMPTY = 'No resolved threads yet. Threads you resolve in Inbox are kept here.';
 
@@ -22,11 +22,14 @@ async function expectInboxEmpty(page: Page, text: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 }
 
-async function expectEmptyCopy(page: Page, lead: string) {
-  const empty = page.locator('.empty').filter({ hasText: lead });
+/** Home's Waiting for you (spec 3.1, #448): one sentence and no action; the card's own link opens the Inbox. */
+async function expectHomeWaitingEmpty(page: Page, text: string) {
+  const card = page.getByRole('region', { name: 'Waiting for you' });
+  const empty = card.locator('.empty');
   await expect(empty).toBeVisible();
-  await expect(empty).toContainText(lead);
-  await expect(empty.getByRole('link', { name: 'Documents', exact: true })).toHaveAttribute('href', '/documents');
+  await expect(empty).toHaveText(text);
+  await expect(empty.getByRole('link')).toHaveCount(0);
+  await expect(card.getByRole('link', { name: 'Open inbox', exact: true })).toHaveAttribute('href', '/inbox');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 }
 
@@ -42,7 +45,7 @@ test('Inbox and Home empty states say what will appear there', async ({ context,
       await page.goto(env.base);
       await setTheme(page, theme);
       await page.reload();
-      await expectEmptyCopy(page, OVERVIEW_LEAD);
+      await expectHomeWaitingEmpty(page, HOME_WAITING_EMPTY);
       if (process.env.EMPTY_STATE_CAPTURE === '1') {
         await page.screenshot({
           path: `docs/screenshots/361/overview-empty-${info.project.name}-${theme}.png`,

@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { createReviewComment } from '../src/domain/reviews.ts';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
-test('Overview shows loading, explains errors and retries to the real empty workspace', async ({ page, context }, info) => {
+test('Home shows loading per section, explains errors and retries, while the other sections still render (#448)', async ({ page, context }, info) => {
   const server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
   try {
     const owner = (await registerOwner(server)).browser;
@@ -16,23 +16,29 @@ test('Overview shows loading, explains errors and retries to the real empty work
       await route.fulfill({ status: 503, json: { message: 'Overview is temporarily unavailable.' } });
     }, { times: 1 });
     await page.goto(server.base);
-    const loading = page.getByLabel('Loading overview');
-    const totals = page.getByRole('navigation', { name: 'Workspace totals' });
+    const loading = page.getByLabel('Loading task and routine counts');
+    const tiles = page.getByRole('navigation', { name: 'At a glance' });
     try {
       await expect(loading).toBeVisible();
-      await expect(totals).toHaveCount(0);
+      await expect(page.getByLabel('Loading routines')).toBeVisible();
+      await expect(tiles.getByRole('link')).toHaveCount(0);
+      // Sections with their own data do not wait for the counts (spec 3 conventions).
+      await expect(page.getByRole('region', { name: 'Waiting for you' })).toContainText('Nothing is waiting for you.');
     } finally {
       release();
     }
-    await expect(page.getByRole('alert')).toHaveText('Overview is temporarily unavailable.');
-    await expect(totals).toHaveCount(0);
-    await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(totals.getByRole('link', { name: 'Open tasks 0' })).toBeVisible();
-    await expect(page.getByText('No roles or tasks yet.')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'View roles' })).toHaveAttribute('href', '/team#roles');
+    const alerts = page.getByRole('alert');
+    await expect(alerts).toHaveText([
+      "Couldn't load task and routine counts. Overview is temporarily unavailable.",
+      "Couldn't load routines. Overview is temporarily unavailable.",
+    ]);
+    await expect(tiles.getByRole('link')).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Projects', exact: true })).toContainText('No projects yet.');
+    await page.getByRole('button', { name: 'Try again' }).first().click();
+    await expect(tiles.getByRole('link', { name: 'Open tasks 0' })).toBeVisible();
     await expect(page.getByText('No routines yet.')).toBeVisible();
     await expect(loading).toHaveCount(0);
-    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(alerts).toHaveCount(0);
 
     if (info.project.name === 'phone') {
       const activeTab = page.locator('.tabbar').getByRole('link', { name: 'Home', exact: true });
@@ -54,7 +60,7 @@ test('Overview shows loading, explains errors and retries to the real empty work
     await server.close();
   }
 });
-test.describe('Overview progress and tile hrefs', () => {
+test.describe('Home progress and link hrefs', () => {
   // One shared owner: better-auth keeps a process-wide memory rate limit for
   // /passkey/verify-registration (max 10 / 60s, keyed by IP). Each startService
   // has its own server, but they all share that Map, so a third registerOwner
@@ -74,12 +80,12 @@ test.describe('Overview progress and tile hrefs', () => {
     await server.close();
   });
 
-  test('Overview progress, routine links and shared workspace page headers', async ({ page, context }, info) => {
+  test('Home project progress and shared workspace page headers', async ({ page, context }, info) => {
     const phone = info.project.name === 'phone';
     await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
     await owner.json('/api/owner/roles', { json: { name: 'Operator', slug: 'operator', instruction: 'Check the release checklist.' } });
     const enabled = await owner.json<{ id: string }>('/api/owner/routines', { json: { name: 'Active routine example', role: 'operator', schedule: 'Weekdays', status: 'enabled' } });
-    const paused = await owner.json<{ id: string }>('/api/owner/routines', { json: { name: 'Paused routine example', role: 'operator', schedule: 'Weekends', status: 'paused' } });
+    await owner.json('/api/owner/routines', { json: { name: 'Paused routine example', role: 'operator', schedule: 'Weekends', status: 'paused' } });
     const project = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Workspace dashboard', slug: 'workspace-dashboard' } });
     const empty = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Empty project', slug: 'empty-project' } });
     for (const [title, status] of [['Sketch dashboard', 'done'], ['Implement dashboard', 'open'], ['Not planned', 'cancelled']]) {
@@ -87,12 +93,15 @@ test.describe('Overview progress and tile hrefs', () => {
     }
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
     await page.goto(server.base);
-    const bar = page.getByRole('progressbar', { name: 'Workspace dashboard completion' });
+    const projects = page.getByRole('region', { name: 'Projects', exact: true });
+    const bar = projects.getByRole('progressbar', { name: 'Workspace dashboard: 50% done' });
     await expect(bar).toHaveAttribute('value', '1');
     await expect(bar).toHaveAttribute('max', '2');
-    await expect(page.getByRole('link', { name: /Workspace dashboard.*50%/ })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Empty project.*No tasks/ })).toBeVisible();
-    await expect(page.getByRole('progressbar', { name: 'Empty project completion' })).toHaveCount(0);
+    const dashboardRow = projects.locator('.home-project').filter({ hasText: 'Workspace dashboard' });
+    await expect(dashboardRow).toContainText('1 open · 1 done');
+    await expect(dashboardRow).toContainText('50%');
+    await expect(projects.locator('.home-project').filter({ hasText: 'Empty project' })).toContainText('No tasks yet');
+    await expect(projects.getByRole('progressbar', { name: /^Empty project/ })).toHaveCount(0);
     expect((await bar.boundingBox())?.height).toBeGreaterThanOrEqual(6);
     for (const theme of ['light', 'dark']) {
       await page.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
@@ -105,66 +114,19 @@ test.describe('Overview progress and tile hrefs', () => {
           });
           return r! * .2126 + g! * .7152 + b! * .0722;
         };
-        const colors = [luminance(style.getPropertyValue('--overview-progress-fill')), luminance(style.getPropertyValue('--surface-2'))];
+        // The bar's fill (`--accent-ink`, as on Projects) against its track (`--surface-2`).
+        const colors = [luminance(style.getPropertyValue('--accent-ink')), luminance(style.getPropertyValue('--surface-2'))];
         return (Math.max(...colors) + .05) / (Math.min(...colors) + .05);
       });
       expect(contrast).toBeGreaterThanOrEqual(3);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(phone ? 375 : 1280);
     }
-    const metrics = page.getByRole('navigation', { name: 'Workspace totals' });
-    const agentsTile = metrics.getByRole('link', { name: /^Team/ });
-    const agentGlyph = agentsTile.locator('svg');
-    const routineTile = page.getByRole('link', { name: 'Active 1' });
-    await expect(agentsTile).toHaveAttribute('href', '/team');
-    await expect(metrics.getByRole('link', { name: /^Projects/ })).toHaveAttribute('href', '/projects');
-    await expect(metrics.getByRole('link', { name: /^Open tasks/ })).toHaveAttribute('href', '/tasks');
-    await expect(metrics.getByRole('link', { name: /^Routines/ })).toHaveAttribute('href', '/routines');
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
-    // The Team tile uses the accent tokens and the routines tile the success tokens (redesign spec 4.4, #447).
-    await expect(agentGlyph).toHaveCSS('background-color', 'rgb(230, 237, 252)');
-    await expect(routineTile).toHaveCSS('color', 'rgb(23, 115, 74)');
-    await page.emulateMedia({ colorScheme: 'dark' });
-    await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
-    await expect(agentGlyph).toHaveCSS('background-color', 'rgb(27, 44, 85)');
-    await expect(routineTile).toHaveCSS('color', 'rgb(95, 211, 154)');
     if (!phone) await expect(bar).toBeInViewport();
-    await expect(page.getByRole('link', { name: /^Errors/ })).toHaveCount(0);
-
-    await agentsTile.click();
-    await expect(page).toHaveURL(/\/team$/);
-    await expect(page.getByRole('heading', { name: 'Team', exact: true, level: 1 })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Agents', exact: true, level: 2 })).toBeVisible();
-    await page.goBack();
-    await expect(page.getByRole('navigation', { name: 'Workspace totals' })).toBeVisible();
-
-    const routineList = page.getByRole('region', { name: 'Routine list' });
-    const activeRow = routineList.getByRole('link', { name: /Active routine example/ });
-    const pausedRow = routineList.getByRole('link', { name: /Paused routine example/ });
-    await page.getByRole('link', { name: 'Active 1' }).click();
-    await expect(page).toHaveURL(/\/routines\?status=enabled$/);
-    await expect(routineList.getByRole('button', { name: 'Active', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await expect(activeRow).toBeVisible();
-    await expect(pausedRow).toHaveCount(0);
-
-    await page.goBack();
-    await page.getByRole('link', { name: 'Paused 1' }).click();
-    await expect(page).toHaveURL(/\/routines\?status=paused$/);
-    await expect(pausedRow).toBeVisible();
-    await expect(activeRow).toHaveCount(0);
-    await pausedRow.click();
-    await expect(page).toHaveURL(`${server.base}/routines/${paused.id}?status=paused`);
-    await expect(page.getByRole('heading', { name: 'Paused routine example' })).toBeVisible();
-    await page.goBack();
-    await expect(routineList.getByRole('button', { name: 'Paused', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await expect(pausedRow).toBeVisible();
-    await page.reload();
-    await expect(pausedRow).toBeVisible();
-    await expect(activeRow).toHaveCount(0);
-
-    await routineList.getByRole('button', { name: 'All', exact: true }).click();
-    await expect(page).toHaveURL(`${server.base}/routines`);
-    await expect(activeRow).toBeVisible();
-    await expect(pausedRow).toBeVisible();
+    // The totals tiles and the Tools card are gone (#448); their pages are in the navigation.
+    await expect(page.getByRole('navigation', { name: 'Workspace totals' })).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: 'Workspace shortcuts' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Tools' })).toHaveCount(0);
 
     const { member_id: memberId } = await owner.json<{ member_id: string }>('/api/owner/me');
     const { id: roleId } = await owner.json<{ id: string }>('/api/owner/entity/role/operator');
@@ -248,70 +210,58 @@ test.describe('Overview progress and tile hrefs', () => {
     }
   });
 
-  test('Overview tiles assert their href against the workspace routes', async ({ page, context }, info) => {
+  test('Home links assert their href against the workspace routes, and Open counts match the lists they open (#448)', async ({ page, context }, info) => {
     test.setTimeout(180_000);
     const phone = info.project.name === 'phone';
     await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
     const { rev } = await owner.json<{ rev: number }>(`/api/owner/routines/${fixture.enabledId}`);
-    await owner.json('/api/owner/routines', { json: { id: fixture.enabledId, rev, last_run_at: '2026-11-29T09:00:00.000Z' } });
+    await owner.json('/api/owner/routines', { json: { id: fixture.enabledId, rev, next_run_at: '2099-06-01T09:00:00.000Z' } });
     for (const [title, status] of [['Write notes', 'in_progress'], ['Unblock deploy', 'blocked'], ['Review copy', 'in_review']]) {
       await owner.json('/api/owner/tasks', { json: { title, status, project: fixture.projectId, role: 'operator', ...(status === 'blocked' ? { blocking_reason: 'Waiting for a sample.' } : {}) } });
     }
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
     await page.goto(server.base);
 
-    // One table: tile -> route + heading. Destinations follow ui/src/screens/overview.tsx;
-    // paths must exist in ROUTES in ui/src/main.tsx. A rendered tile missing from this table fails the count check.
-    // Atlas remains from the shared progress setup, so it is part of the expected tile set.
-    const tiles = [
-      { scope: 'totals', name: /^Projects/, href: '/projects', heading: 'Projects', level: 1 },
-      { scope: 'totals', name: /^Team/, href: '/team', heading: 'Team', level: 1 },
-      { scope: 'totals', name: /^Open tasks/, href: '/tasks', heading: 'Tasks' },
-      { scope: 'totals', name: /^Routines/, href: '/routines', heading: 'Routines' },
-      { scope: 'shortcuts', name: 'Tasks', exact: true, href: '/tasks', heading: 'Tasks' },
-      { scope: 'shortcuts', name: 'Routines', exact: true, href: '/routines', heading: 'Routines' },
-      { scope: 'shortcuts', name: 'Inbox', exact: true, href: '/inbox', heading: 'Inbox', level: 1 },
-      { scope: 'routineTiles', name: /^Active/, href: '/routines?status=enabled', heading: 'Routines' },
-      { scope: 'routineTiles', name: /^Paused/, href: '/routines?status=paused', heading: 'Routines' },
-      { scope: 'workStatus', name: /^Open \d/, href: '/tasks?status=open', heading: 'Tasks' },
-      { scope: 'workStatus', name: /^In progress/, href: '/tasks?status=in_progress', heading: 'Tasks' },
-      { scope: 'workStatus', name: /^Blocked/, href: '/tasks?status=blocked', heading: 'Tasks' },
-      { scope: 'workStatus', name: /^In review/, href: '/tasks?status=in_review', heading: 'Tasks' },
-      { scope: 'attention', name: /^Pending reviews/, href: '/inbox', heading: 'Inbox', level: 1 },
-      { scope: 'projects', name: /Workspace dashboard/, href: `/projects/${fixture.projectId}`, heading: 'Workspace dashboard' },
-      { scope: 'projects', name: /Empty project/, href: `/projects/${fixture.emptyId}`, heading: 'Empty project' },
-      { scope: 'projects', name: /Atlas/, href: `/projects/${fixture.atlasId}`, heading: 'Atlas' },
-      { scope: 'lastRuns', name: /Active routine example/, href: `/routines/${fixture.enabledId}`, heading: 'Active routine example' },
-    ] as const;
+    // One table: link -> route + heading. Destinations follow ui/src/screens/home.tsx; paths must exist in ROUTES in
+    // ui/src/main.tsx. A rendered link missing from this table fails the count check. Atlas remains from the shared
+    // progress setup. `rows` is how many tasks the linked Tasks list shows, which must equal the number on the link.
+    const tiles = page.getByRole('navigation', { name: 'At a glance' });
+    const region = (name: string) => page.getByRole('region', { name, exact: true });
+    type HomeLink = { root: typeof tiles; name: string | RegExp; href: string; heading: string; rows?: number; level?: number };
+    const links: HomeLink[] = [
+      { root: tiles, name: 'Open tasks 5', href: '/tasks?status=open', heading: 'Tasks', rows: 5 },
+      { root: tiles, name: 'Blocked 1', href: '/tasks?status=blocked', heading: 'Tasks', rows: 1 },
+      { root: tiles, name: 'In review 1', href: '/tasks?status=in_review', heading: 'Tasks', rows: 1 },
+      { root: tiles, name: 'Failing routines 0', href: '/routines?errors=1', heading: 'Routines' },
+      { root: region('Waiting for you'), name: 'Open inbox', href: '/inbox', heading: 'Inbox' },
+      { root: region('Projects'), name: 'All projects', href: '/projects', heading: 'Projects' },
+      { root: region('Projects'), name: 'Workspace dashboard', href: '/projects/workspace-dashboard', heading: 'Workspace dashboard' },
+      { root: region('Projects'), name: '4 open · 1 done, tasks in Workspace dashboard', href: '/tasks?project=workspace-dashboard', heading: 'Tasks', rows: 4 },
+      { root: region('Projects'), name: 'Empty project', href: '/projects/empty-project', heading: 'Empty project' },
+      { root: region('Projects'), name: 'Atlas', href: '/projects/atlas', heading: 'Atlas' },
+      { root: region('Projects'), name: '1 open · 0 done, tasks in Atlas', href: '/tasks?project=atlas', heading: 'Tasks', rows: 1 },
+      // No agent is active here, so Agents now shows its empty state, which links to Team too (spec 3.1).
+      { root: region('Agents now').locator('.ui-section-head'), name: 'Team', href: '/team', heading: 'Team' },
+      { root: region('Agents now').locator('.home-empty'), name: 'Team', href: '/team', heading: 'Team' },
+      { root: region('Routines'), name: 'All routines', href: '/routines', heading: 'Routines' },
+      // A routine opens beside the list on a computer (h2 under Routines) and as its own page on a phone (h1).
+      { root: region('Routines'), name: /^Active routine example/, href: `/routines/${fixture.enabledId}`, heading: 'Active routine example', level: phone ? 1 : 2 },
+    ];
+    const link = (l: HomeLink) => l.root.getByRole('link', { name: l.name, exact: typeof l.name === 'string' });
 
-    const scopeRoot = (scope: (typeof tiles)[number]['scope']) => {
-      switch (scope) {
-        case 'totals': return page.getByRole('navigation', { name: 'Workspace totals' });
-        case 'shortcuts': return page.getByRole('navigation', { name: 'Workspace shortcuts' });
-        case 'routineTiles': return page.locator('.overview-routine-tiles');
-        case 'workStatus': return page.getByRole('heading', { name: 'Work status' }).locator('xpath=following-sibling::ul');
-        case 'attention': return page.getByRole('heading', { name: 'Needs your attention' }).locator('xpath=following-sibling::ul');
-        case 'projects': return page.getByRole('heading', { name: 'Project progress' }).locator('xpath=following-sibling::ul');
-        case 'lastRuns': return page.getByRole('heading', { name: /^Last run/ }).locator('xpath=following-sibling::ul');
-        default: {
-          const _exhaustive: never = scope;
-          return _exhaustive;
-        }
+    await expect(page.locator('main .home a[href]')).toHaveCount(links.length);
+    for (const l of links) await expect(link(l)).toHaveAttribute('href', l.href);
+
+    for (const l of links) {
+      await expect(tiles.getByRole('link')).toHaveCount(4);
+      await link(l).click();
+      await expect(page).toHaveURL(server.base + l.href);
+      // Label = page title (#365): a destination's h1 is its label.
+      await expect(page.getByRole('heading', { name: l.heading, exact: true, level: l.level ?? 1 })).toBeVisible();
+      if (l.rows !== undefined) {
+        // "Open" is one set everywhere (spec 3 conventions): the number on Home is the number of rows listed.
+        await expect(page.locator('main .task-row')).toHaveCount(l.rows);
       }
-    };
-    const tileLink = (tile: (typeof tiles)[number]) => scopeRoot(tile.scope).getByRole('link', { name: tile.name, exact: 'exact' in tile && tile.exact });
-
-    await expect(page.locator('.overview a[href]')).toHaveCount(tiles.length);
-    for (const tile of tiles) {
-      await expect(tileLink(tile)).toHaveAttribute('href', tile.href);
-    }
-
-    for (const tile of tiles) {
-      await expect(page.getByRole('navigation', { name: 'Workspace totals' })).toBeVisible();
-      await tileLink(tile).click();
-      await expect(page).toHaveURL(server.base + tile.href);
-      // Label = page title (#365): a destination's h1 is its label. Projects also has an h2 "Projects" list.
-      await expect(page.getByRole('heading', { name: tile.heading, exact: true, ...('level' in tile ? { level: tile.level } : {}) })).toBeVisible();
       await page.goto(server.base);
     }
   });

@@ -9,7 +9,7 @@ type Row = { id: string; title: string; from_agent: string | null; agent_request
 type Section<T = Row> = { total: number; items: T[] };
 type Inbox = {
   count: number;
-  needs_you: { tasks_for_you: Section; task_replies: Section; review_replies: Section<{ id: string; status: string; target_title: string | null }>; rule_changes: Section<{ id: number; action: string; agent: string | null }> };
+  needs_you: { tasks_for_you: Section; task_replies: Section; review_replies: Section<{ id: string; status: string; target_title: string | null; replies?: { author: { agent?: string; agent_name?: string | null; connection: string | null } }[] }>; rule_changes: Section<{ id: number; action: string; agent: string | null }> };
   waiting_on_agents: { tasks: Section; review_threads: Section<{ id: string; status: string; waiting_since: string }> };
 };
 
@@ -201,6 +201,10 @@ describe('task origin, read state and the Inbox count (#446)', () => {
     const answered = box.needs_you.review_replies.items.find((r) => r.id === review.id)!;
     assert.equal(answered.status, 'answered');
     assert.equal(answered.target_title, 'Lead');
+    // The reply's author carries the agent's display name, so Home says "Reply from Ada · Grok" (#448).
+    assert.deepEqual(answered.replies?.at(-1)?.author && {
+      agent: answered.replies.at(-1)!.author.agent, agent_name: answered.replies.at(-1)!.author.agent_name, connection: answered.replies.at(-1)!.author.connection,
+    }, { agent: 'ada', agent_name: 'Ada', connection: 'Grok' });
 
     const changesBefore = box.needs_you.rule_changes.total;
     const role = await call(grok, 'get', { type: 'role', id: 'lead', ...ada });

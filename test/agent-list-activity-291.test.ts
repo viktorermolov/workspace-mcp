@@ -7,6 +7,7 @@ type ListAgent = {
   slug: string;
   last_activity_at: string | null;
   current_tasks: { id: string; title: string }[];
+  current_task_count: number;
 };
 
 type MapAgent = {
@@ -81,6 +82,13 @@ describe('agent last activity and current tasks on Platforms and Map (#291)', ()
     assert.deepEqual(new Set(bea.current_tasks.map((t) => t.id)), new Set(extras));
     assert.ok(!bea.current_tasks.some((t) => t.id === open.id));
     assert.ok(bea.current_tasks.every((t) => typeof t.title === 'string' && t.title.length > 0));
+    // The list is capped; the count is exact, so Home's "and N more" is real (#448).
+    assert.equal(ada.current_task_count, 0);
+    assert.equal(bea.current_task_count, AGENT_LIST_CURRENT_TASKS + 1);
+    const team = await owner.json<{ agents: ListAgent[] }>('/api/owner/team');
+    const teamBea = team.agents.find((a) => a.slug === 'bea')!;
+    assert.equal(teamBea.current_task_count, AGENT_LIST_CURRENT_TASKS + 1);
+    assert.deepEqual(teamBea.current_tasks, bea.current_tasks);
 
     const map = await owner.json<{ platforms: { name: string; agents: MapAgent[] }[] }>('/api/owner/map');
     const platform = map.platforms.find((p) => p.name === 'Grok')!;

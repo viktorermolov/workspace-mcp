@@ -1,0 +1,105 @@
+/* Home (redesign spec 3.1, #448). Tokens only. Phone first: one column in priority order; on a computer the
+   tiles span the width, then Projects (8 of 12 columns) beside Waiting for you (4), then Agents now (8) beside
+   Routines (4). The page's DOM order is the phone order, so reading order follows priority at every width. */
+.home {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--section-gap);
+  align-items: start;
+}
+.home > .ui-section { margin: 0; }
+
+/* ---------- At a glance ---------- */
+.home-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+.home-tiles > .home-error,
+.home-tiles > .home-skeleton { grid-column: 1 / -1; }
+.home-tile {
+  display: grid;
+  align-content: space-between;
+  gap: var(--sp-1);
+  min-height: 88px;
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  text-decoration: none;
+}
+.home-tile:hover { background: var(--surface-2); text-decoration: none; }
+.home-tile-label { font: var(--type-small); color: var(--muted); overflow-wrap: anywhere; }
+.home-tile-value { font: var(--type-number); font-variant-numeric: tabular-nums; }
+.home-tile-danger { border-color: var(--danger); background: var(--danger-soft); }
+.home-tile-danger .home-tile-label,
+.home-tile-danger .home-tile-value { color: var(--danger); }
+.home-tile-danger:hover { background: var(--danger-soft); border-color: var(--danger); }
+
+/* ---------- Rows ---------- */
+.home-why { color: var(--text); }
+.home-platform { font-weight: 400; color: var(--muted); }
+.home-empty { display: grid; justify-items: start; gap: var(--sp-3); }
+.home-empty .empty { margin: 0; }
+.ui-section > .home-empty + .ui-list { margin-top: var(--sp-3); }
+
+/* A project row: line 1 name and stage, line 2 version line, line 3 progress; the name's link covers the row
+   and the task counts' own link sits above it (as on Projects, spec 3.3). */
+.home-project-list {
+  list-style: none;
+  margin: 0 calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4));
+  padding: 0;
+  border-top: 1px solid var(--border);
+}
+.home-project {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 1rem;
+  grid-template-areas: 'name stage chevron' 'version version chevron' 'tasks tasks chevron';
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+  min-height: var(--row-min);
+  padding: var(--sp-3) var(--sp-4);
+  font: var(--type-small);
+}
+.home-project + .home-project { border-top: 1px solid var(--border); }
+.home-project:hover { background: var(--surface-2); }
+.home-project:last-child { border-radius: 0 0 var(--radius) var(--radius); }
+.home-project > span { min-width: 0; overflow-wrap: anywhere; }
+.home-project-name { grid-area: name; }
+.home-project-name strong { font: var(--type-body); font-weight: 600; }
+.home-project-stage { grid-area: stage; justify-self: end; }
+.home-project-version { grid-area: version; color: var(--muted); }
+.home-project-tasks { grid-area: tasks; }
+.home-project-chevron { grid-area: chevron; color: var(--muted); font-size: 1.3rem; line-height: 1; }
+.home-project-link { color: var(--text); text-decoration: none; }
+.home-project-link::after { content: ''; position: absolute; inset: 0; }
+.home-project-link:hover { text-decoration: none; }
+.home-project-link:focus-visible { outline: none; }
+.home-project-link:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
+.home-project .project-progress { grid-template-columns: auto minmax(3rem, 1fr) auto; }
+.home-project .project-progress-counts { grid-column: auto; display: inline-flex; align-items: center; min-height: var(--tap); }
+
+/* ---------- States ---------- */
+.home-error { display: grid; justify-items: start; gap: var(--sp-3); }
+.home-error .alert { margin: 0; }
+.home-skeleton { display: grid; gap: var(--sp-2); }
+.home-skeleton > span { display: block; height: var(--row-min); border-radius: var(--radius-sm); background: var(--surface-2); }
+.home-tiles > .home-skeleton { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
+.home-tiles > .home-skeleton > span { height: 88px; border-radius: var(--radius); }
+
+@media (min-width: 900px) {
+  .home-tiles,
+  .home-tiles > .home-skeleton { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@media (min-width: 1100px) {
+  .home { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .home-tiles { grid-column: 1 / -1; grid-row: 1; }
+  .home-projects { grid-column: 1 / span 8; grid-row: 2; }
+  .home-waiting { grid-column: 9 / span 4; grid-row: 2; }
+  .home-agents { grid-column: 1 / span 8; grid-row: 3; }
+  .home-routines { grid-column: 9 / span 4; grid-row: 3; }
+}
