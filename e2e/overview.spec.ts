@@ -189,7 +189,9 @@ test.describe('Overview progress and tile hrefs', () => {
         const heading = header.getByRole('heading', { name: title, exact: true, level: 1 });
         await expect(heading).toBeVisible();
         await expect(page.locator('main h1')).toHaveCount(1);
-        await expect(heading).toHaveCSS('font-size', phone ? '24px' : '28px');
+        // Page title of the type scale (redesign spec 4.2, #447): 22/28 on a phone, 28/34 on a computer.
+        await expect(heading).toHaveCSS('font-size', phone ? '22px' : '28px');
+        await expect(heading).toHaveCSS('line-height', phone ? '28px' : '34px');
         const icon = header.locator('.page-icon');
         const tile = (await icon.boundingBox())!;
         expect(tile.width).toBe(phone ? 40 : 44);
