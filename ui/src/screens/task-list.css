@@ -1,14 +1,29 @@
-.task-link.task-list-entry {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: .6rem;
-  min-height: 44px;
+/* Tasks list (spec 3.5, #368): status groups of ListRows, plain filters, chips and the phone "+" button. */
+.task-groups { display: grid; gap: 0; }
+.task-group .ui-section-head h2::before {
+  content: '';
+  display: inline-block;
+  width: .6rem;
+  height: .6rem;
+  margin-right: var(--sp-2);
+  border-radius: 50%;
+  background: var(--state-open);
+  vertical-align: middle;
 }
-.task-list-entry > .task-list-details, .task-list-entry > .task-deps { grid-column: 1 / -1; }
-.task-list-entry > .task-priority { justify-self: end; align-self: start; }
-.task-list-entry .task-title { min-width: 0; overflow-wrap: anywhere; }
-.task-list-line { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
-.task-list-line .task-state { display: inline-flex; align-items: center; gap: .3rem; }
+.task-group.state-in_progress .ui-section-head h2::before { background: var(--state-in_progress); }
+.task-group.state-blocked .ui-section-head h2::before { background: var(--state-blocked); }
+.task-group.state-in_review .ui-section-head h2::before { background: var(--state-in_review); }
+.task-group.state-done .ui-section-head h2::before { background: var(--state-done); }
+.task-group.state-cancelled .ui-section-head h2::before { background: var(--state-cancelled); }
+/* A subtask is indented under its parent in the same group. */
+.task-row.depth-1 > a { padding-left: calc(var(--sp-4) + 16px); }
+.task-row.depth-2 > a { padding-left: calc(var(--sp-4) + 32px); }
+.task-row.depth-3 > a, .task-row.depth-4 > a { padding-left: calc(var(--sp-4) + 48px); }
+.task-row .task-title { overflow-wrap: anywhere; }
+.task-row-line { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0; row-gap: 2px; }
+.task-row-line .badge { margin-left: var(--sp-2); }
+.task-row-line.task-deps { display: block; }
+.task-state { display: inline-flex; align-items: center; gap: .3rem; }
 .task-state i { width: .45rem; height: .45rem; border-radius: 50%; background: var(--state-open); flex: none; }
 /* One colour per status on every screen (redesign spec 4.4, #447). */
 .task-state.state-in_progress i { background: var(--state-in_progress); }
@@ -16,19 +31,46 @@
 .task-state.state-in_review i { background: var(--state-in_review); }
 .task-state.state-done i { background: var(--state-done); }
 .task-state.state-cancelled i { background: var(--state-cancelled); }
+.task-clear-filters { min-height: var(--control-h); }
+.task-filter-chips { display: none; }
+.task-empty { display: grid; justify-items: start; gap: var(--sp-3); margin: 0 0 var(--section-gap); }
+.task-empty .empty { margin: 0; }
 .task-list-fab.btn { display: none; }
-/* Status is first in .filters; keep "Open and in progress (N)" readable (#366). */
-.filters > select:first-of-type { flex: 1 1 14rem; min-width: min(100%, 14rem); }
 @media (max-width: 899px) {
-  .filters > select:first-of-type { flex: 1 1 100%; }
-  .task-list-entry .task-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .task-row .task-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .task-new-desktop-only.btn { display: none; }
+  .task-clear-filters { min-height: var(--tap); }
+  /* Active filters as removable chips under the header; they wrap, never scroll sideways. */
+  .task-filter-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-2);
+    list-style: none;
+    margin: calc(-1 * var(--sp-2)) 0 var(--sp-4);
+    padding: 0;
+  }
+  .task-filter-chips button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-2);
+    min-height: var(--tap);
+    max-width: 100%;
+    padding: 0 var(--sp-3);
+    border: 1px solid var(--control-border, var(--border));
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    color: var(--text);
+    font: var(--type-small);
+    overflow-wrap: anywhere;
+    text-align: left;
+    cursor: pointer;
+  }
   .task-list-fab.btn {
     display: grid;
     place-items: center;
     position: fixed;
     right: calc(16px + env(safe-area-inset-right));
-    bottom: calc(77px + env(safe-area-inset-bottom));
+    bottom: calc(var(--tabbar-h) + 13px + env(safe-area-inset-bottom));
     width: 56px;
     height: 56px;
     border-radius: 50%;
@@ -37,5 +79,6 @@
     font-size: 1.6rem;
     box-shadow: var(--shadow-fab);
   }
-  .tasks.task-list-with-fab { padding-bottom: 64px; }
+  /* The last group clears the floating "+" button. */
+  .task-groups, .task-empty { padding-bottom: 64px; }
 }

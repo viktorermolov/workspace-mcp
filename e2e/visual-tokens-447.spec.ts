@@ -129,15 +129,15 @@ test.describe('visual tokens and shared components (#447)', () => {
         await page.goto(`${server.base}/tasks/${ids[status]}`);
         await setTheme(page, theme);
         await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
-        const pill = page.locator('.task-detail-facts .status-pill');
+        const pill = page.locator('.task-detail-summary .status-pill');
         await expect(pill).toHaveText(word);
         await expect(pill).toHaveClass(new RegExp(`\\b${tone}\\b`));
         await expect(pill.locator('svg[aria-hidden="true"]')).toHaveCount(1);
-        expect(await contrastOf(page, '.task-detail-facts .status-pill'), `${theme} ${word} pill`).toBeGreaterThanOrEqual(4.5);
+        expect(await contrastOf(page, '.task-detail-summary .status-pill'), `${theme} ${word} pill`).toBeGreaterThanOrEqual(4.5);
       }
       await page.goto(`${server.base}/tasks/${ids.in_review}`);
       await setTheme(page, theme);
-      await expect(page.locator('.task-detail-facts .status-pill')).toHaveCSS('color', TOKENS[theme].review);
+      await expect(page.locator('.task-detail-summary .status-pill')).toHaveCSS('color', TOKENS[theme].review);
       // The list's status dots use the same tokens as the pills.
       await page.goto(`${server.base}/tasks?status=all`);
       await setTheme(page, theme);
@@ -153,16 +153,17 @@ test.describe('visual tokens and shared components (#447)', () => {
       await expect(page.locator(`.task-state.state-${status}`).first()).toHaveText(word);
       await expect(statusFilter.locator(`option[value="${status}"]`)).toHaveText(new RegExp(`^${word} \\(\\d+\\)$`));
     }
-    await page.getByRole('group', { name: 'Task view' }).getByRole('button', { name: 'Kanban', exact: true }).click();
+    // The list's group headings (spec 3.5, #368) use the same words.
     for (const [, status, word] of STATUSES) {
-      await expect(page.locator(`.task-board-lane[data-status="${status}"]`)).toHaveAttribute('aria-label', word);
-      const switchWord = page.locator(`.task-board-switch button[aria-controls="task-lane-${status}"] span`).first();
-      await expect(switchWord).toHaveText(word);
+      const heading = page.locator(`#status-${status} h2`);
+      await expect(heading).toHaveText(word);
       // innerText applies CSS text-transform, so this checks the word as displayed.
-      expect(await switchWord.evaluate((el) => (el as HTMLElement).innerText.trim())).toBe(word);
+      expect(await heading.evaluate((el) => (el as HTMLElement).innerText.trim())).toBe(word);
     }
     await page.goto(`${server.base}/tasks/${ids.waiting}`);
-    await expect(page.getByText(/^Waits for:/)).toContainText('Check the sample export (Blocked)');
+    const dependsOn = page.locator('.task-relations').filter({ has: page.getByRole('heading', { name: 'Depends on', exact: true }) });
+    const prerequisite = dependsOn.locator('li').filter({ has: page.getByRole('link', { name: 'Check the sample export', exact: true }) });
+    await expect(prerequisite.locator('.status-pill')).toHaveText('Blocked');
     const unfinished = STATUSES.filter(([, status]) => status !== 'done');
     await page.goto(`${server.base}/projects/${projectId}`);
     for (const [title, , word] of unfinished) {

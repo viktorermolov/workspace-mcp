@@ -1,22 +1,38 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
 import { all, run, tx } from '../src/db/db.ts';
 import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
-test('owner tasks: switch views, move with validation and audit, and follow dependency edges', async ({ page, context }, info) => {
+/** Picks a list filter: in the row on a computer, in the "Filters" sheet on a phone (spec 3.5, #368). */
+async function choose(page: Page, desktop: boolean, name: string, option: string | { label: string }) {
+  if (!desktop) {
+    const toggle = page.locator('.ui-filter-toggle');
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  }
+  await page.getByRole('combobox', { name, exact: true }).selectOption(option);
+  if (!desktop) await page.locator('.ui-filter-done').click();
+}
+
+test('owner tasks: grouped list, inline status with validation and audit, and dependency edges on the task page', async ({ page, context }, info) => {
+  test.setTimeout(150_000);
   const desktop = info.project.name === 'desktop';
   await page.setViewportSize(desktop ? { width: 1280, height: 800 } : { width: 375, height: 812 });
   const server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
   try {
     const owner = (await registerOwner(server)).browser;
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
-    const emptyCopy = 'No tasks yet. Tasks you or a connected agent create appear here. Use New task, or ask a connected agent to add one.';
+    const emptyCopy = 'No tasks yet. Tasks you or a connected agent create appear here.';
+    const filteredCopy = 'No tasks match these filters.';
     await page.goto(server.base + '/tasks');
     await expect(page.getByText(emptyCopy)).toBeVisible();
-    await expect(page.getByText('No tasks match these filters. Change or clear the filters, or use New task.')).toHaveCount(0);
+    await expect(page.getByText(filteredCopy)).toHaveCount(0);
     const listStatus = page.getByRole('combobox', { name: 'Status', exact: true });
-    await expect(listStatus.locator('option[value="active"]')).toHaveText('Open and in progress (0)');
-    if (!desktop) expect((await listStatus.boundingBox())!.width).toBeGreaterThanOrEqual(300);
+    await expect(listStatus.locator('option[value="open"]')).toHaveText('Open (0)');
+    if (!desktop) {
+      await page.locator('.ui-filter-toggle').click();
+      expect((await listStatus.boundingBox())!.width).toBeGreaterThanOrEqual(300);
+      await page.locator('.ui-filter-done').click();
+    }
 
     await owner.json('/api/owner/roles', { json: { name: 'Design', slug: 'design' } });
     const engineering = await owner.json<{ id: string; slug: string }>('/api/owner/roles', { json: { name: 'Engineering', slug: 'engineering' } });
@@ -33,147 +49,73 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
       await create({ title: 'Blocked demo task', role: 'engineering', status: 'blocked', blocking_reason: 'Waiting for a sample.' });
     }
 
-    await page.goto(server.base + '/tasks');
-    // Default "Open and in progress" counts only open + in_progress (#366).
-    await expect(listStatus.locator('option[value="active"]')).toHaveText(
-      desktop ? 'Open and in progress (5)' : 'Open and in progress (57)',
-    );
-    await expect(page.getByText(emptyCopy)).toHaveCount(0);
-    await listStatus.selectOption('cancelled');
-    await expect(page.getByText('No tasks match these filters. Change or clear the filters, or use New task.')).toBeVisible();
-    // Clear the status query so Kanban still defaults to all statuses.
-    await page.goto(server.base + '/tasks');
-    await expect(listStatus.locator('option[value="active"]')).toHaveText(
-      desktop ? 'Open and in progress (5)' : 'Open and in progress (57)',
-    );
-    await page.getByRole('button', { name: 'Kanban', exact: true }).click();
-    await expect(page).toHaveURL(/view=kanban/);
-    const lanes = page.getByRole('region', { name: 'Kanban board' });
-    await expect(lanes.getByRole('region')).toHaveCount(desktop ? 6 : 1);
-    const switcher = page.getByRole('group', { name: 'Kanban statuses' });
-    const layout = () => lanes.evaluate((board) => ({
-      viewportOverflow: document.documentElement.scrollWidth > innerWidth,
-      boardOverflow: board.scrollWidth > board.clientWidth,
-      laneRows: new Set(Array.from(board.children).filter((lane) => lane.getClientRects().length).map((lane) => lane.getBoundingClientRect().top)).size,
-    }));
-    await expect.poll(layout).toEqual({
-      viewportOverflow: false,
-      boardOverflow: desktop,
-      laneRows: 1,
+    await test.step('the default Open list is grouped by status and counts every open status', async () => {
+      await page.goto(server.base + '/tasks');
+      // "Open" is not done and not cancelled: open, in progress, blocked and in review (#368).
+      await expect(listStatus.locator('option[value="open"]')).toHaveText(desktop ? 'Open (6)' : 'Open (59)');
+      await expect(page.getByText(emptyCopy)).toHaveCount(0);
+      await expect(page.locator('.task-group h2')).toHaveText(
+        desktop ? ['In review', 'In progress', 'Open'] : ['Blocked', 'In review', 'In progress', 'Open'],
+      );
+      await expect(page.locator('.task-group.state-open .ui-section-count')).toHaveText(desktop ? '4' : '56');
+      await expect(page.getByRole('link', { name: /Sketch dashboard cards/ })).toHaveCount(0);
+      await choose(page, desktop, 'Status', 'cancelled');
+      await expect(page.getByText(filteredCopy)).toBeVisible();
+      await expect(page.locator('.task-empty').getByRole('button', { name: 'Clear filters' })).toBeVisible();
+      await choose(page, desktop, 'Status', 'all');
+      await expect(page.locator('.task-group.state-done')).toContainText('Sketch dashboard cards');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     });
-    if (desktop) {
-      await lanes.focus();
-      await page.keyboard.press('ArrowRight');
-      await expect.poll(() => lanes.evaluate((board) => board.scrollLeft)).toBeGreaterThan(0);
-      await lanes.evaluate((board) => { board.scrollLeft = 0; });
-      await expect(switcher).toBeHidden();
-      const open = lanes.getByRole('region', { name: 'Open', exact: true });
-      const cards = open.locator('.task-board-card');
-      await expect(cards).toHaveCount(4);
-      const fourth = (await cards.nth(3).boundingBox())!;
-      expect(fourth.y + fourth.height).toBeLessThanOrEqual(800);
-      if (process.env.KANBAN_ACCESS_CAPTURE === '1') await page.screenshot({ path: 'docs/screenshots/285/desktop.png', fullPage: false });
-    } else {
-      const blocked = switcher.getByRole('button', { name: /^blocked 1$/i });
-      for (const viewport of [{ width: 375, height: 812 }, { width: 390, height: 844 }]) {
-        await page.setViewportSize(viewport);
-        await expect(switcher.getByRole('button')).toHaveCount(6);
-        await expect(switcher.getByRole('button', { name: /^open 56$/i })).toHaveAttribute('aria-pressed', 'true');
-        for (const control of await switcher.getByRole('button').all()) {
-          const b = (await control.boundingBox())!;
-          expect(b.height).toBeGreaterThanOrEqual(44);
-          expect(b.y + b.height).toBeLessThan(viewport.height - 56);
-        }
-        const last = lanes.locator('.task-board-lane.is-active .task-board-card .task-view-title').last();
-        await last.scrollIntoViewIfNeeded();
-        await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(1000);
-        // Viewport intersection only. A click would scroll a static switch back into view.
-        await expect(switcher).toBeInViewport();
-        await blocked.click();
-        await expect(lanes.getByRole('region', { name: /^blocked$/i })).toContainText('Blocked demo task');
-        await expect(lanes.getByRole('region')).toHaveCount(1);
-        if (process.env.KANBAN_ACCESS_CAPTURE === '1') await page.screenshot({ path: `docs/screenshots/285/phone-${viewport.width}.png`, fullPage: false });
-        await switcher.getByRole('button', { name: /^open 56$/i }).click();
-      }
-      await switcher.getByRole('button', { name: /^done 1$/i }).click();
-    }
-    const card = lanes.locator('.task-board-card').filter({ has: page.getByRole('link', { name: 'Build dashboard cards', exact: true }) });
-    const trigger = card.getByRole('button', { name: 'Move Build dashboard cards' });
-    const mover = card.getByRole('combobox', { name: 'Move to' });
-    const confirm = card.getByRole('button', { name: 'Confirm move' });
-    const statusPicker = page.getByRole('combobox', { name: 'Status', exact: true });
-    const blockedBefore = desktop ? 0 : 1;
-    await expect(statusPicker.locator('option[value="blocked"]')).toHaveText(`Blocked (${blockedBefore})`);
-    await expect(page.getByRole('group', { name: 'Task view' }).getByRole('button', { name: 'Kanban', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await expect(lanes.getByRole('region', { name: /^done$/i })).toContainText('Sketch dashboard cards');
-    if (!desktop) await switcher.getByRole('button', { name: /^open 56$/i }).click();
-    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    await expect(mover).toBeHidden();
-    expect((await trigger.boundingBox())?.height).toBeGreaterThanOrEqual(44);
-    await trigger.click();
-    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    await expect(mover).toBeFocused();
-    await expect(mover).toHaveCSS('font-size', '16px');
-    await expect(confirm).toBeDisabled();
-    await mover.selectOption('blocked');
-    await expect(confirm).toBeDisabled();
-    const reason = card.getByLabel('Why it is blocked');
-    await expect(reason).toHaveCSS('font-size', '16px');
-    await reason.press('Escape');
-    await expect(trigger).toBeFocused();
-    await expect(mover).toBeHidden();
 
-    // A genuine concurrent owner change bumps the same task's revision.
-    await trigger.click();
-    await mover.selectOption('blocked');
-    await reason.fill('Stale move is rejected.');
-    await create({ id: selected.id, rev: selected.rev, result: 'Updated by another editor.' });
-    await confirm.click();
-    await expect(card.getByRole('alert')).toBeVisible();
-    await expect(lanes.getByRole('region', { name: /^open$/i })).toContainText('Build dashboard cards');
-    await card.getByRole('button', { name: 'Refresh tasks' }).click();
-    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await test.step('status changes in place on the task page, asks why for Blocked and keeps a stale change out', async () => {
+      await page.goto(server.base + '/tasks/' + selected.id);
+      const facts = page.locator('#task-facts');
+      const status = facts.getByRole('combobox', { name: 'Status', exact: true });
+      await expect(status).toHaveValue('open');
+      await expect(status).toHaveCSS('font-size', '16px');
+      expect((await status.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      await status.selectOption('blocked');
+      const reason = facts.getByLabel('Why is it blocked?');
+      await expect(reason).toBeFocused();
+      await expect(reason).toHaveCSS('font-size', '16px');
+      const saveReason = facts.getByRole('button', { name: 'Save', exact: true });
+      await expect(saveReason).toBeDisabled();
+      await facts.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(status).toHaveValue('open');
+      await expect(reason).toHaveCount(0);
 
-    await trigger.click();
-    await mover.selectOption('blocked');
-    await expect(confirm).toBeDisabled();
-    await reason.fill('Awaiting synthetic acceptance notes.');
-    await confirm.click();
-    if (!desktop) await switcher.getByRole('button', { name: /^blocked 2$/i }).click();
-    await expect(lanes.getByRole('region', { name: /^blocked$/i })).toContainText('Awaiting synthetic acceptance notes.');
-    await expect(statusPicker.locator('option[value="blocked"]')).toHaveText(`Blocked (${blockedBefore + 1})`);
-    const audit = all<{ summary: string }>(server.svc.db, "SELECT summary FROM event WHERE entity_id = ? AND action = 'task.updated'", selected.id);
-    expect(audit).toHaveLength(2);
-    expect(audit.filter(({ summary }) => summary.includes('status'))).toHaveLength(1);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    if (process.env.WORKSPACE_TASK_VIEW_SCREENSHOTS === '1') {
-      await lanes.evaluate((board) => { board.scrollLeft = 0; });
-      await page.screenshot({ path: info.outputPath('kanban.png'), fullPage: true, scale: 'css' });
-      if (desktop) {
-        await lanes.evaluate((board) => { board.scrollLeft = board.scrollWidth; });
-        await page.screenshot({ path: info.outputPath('kanban-scrolled.png'), fullPage: true, scale: 'css' });
-      }
-    }
+      // A genuine concurrent owner change bumps the same task's revision.
+      await status.selectOption('blocked');
+      await reason.fill('Stale move is rejected.');
+      await create({ id: selected.id, rev: selected.rev, result: 'Updated by another editor.' });
+      await saveReason.click();
+      await expect(facts.getByRole('alert')).toBeVisible();
+      await expect(status).toHaveValue('open');
+      await expect(page.locator('.task-detail-summary .status-pill')).toContainText('Open');
+      await facts.getByRole('button', { name: 'Refresh task' }).click();
+      await expect(facts.getByRole('alert')).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Result' })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Dependencies', exact: true }).click();
-    await page.getByRole('combobox', { name: 'Role', exact: true }).selectOption('engineering');
-    await page.getByLabel('Focus task').selectOption(selected.id);
-    const graph = page.getByRole('region', { name: 'Task dependency graph' });
-    await expect(graph.getByRole('region', { name: 'Prerequisites' })).toContainText('Sketch dashboard cards');
-    await expect(graph.getByRole('region', { name: 'Dependent tasks' })).toContainText('Review dashboard cards');
-    await expect(graph.getByRole('link', { name: /Build dashboard cards/ })).toHaveAttribute('href', '/tasks/' + selected.id);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    if (process.env.WORKSPACE_TASK_VIEW_SCREENSHOTS === '1') await page.screenshot({ path: info.outputPath('dependencies.png'), fullPage: true, scale: 'css' });
+      await status.selectOption('blocked');
+      await expect(saveReason).toBeDisabled();
+      await reason.fill('Awaiting synthetic acceptance notes.');
+      await saveReason.click();
+      await expect(page.locator('.task-detail-summary .status-pill')).toContainText('Blocked');
+      await expect(page.getByText('Blocked: Awaiting synthetic acceptance notes.')).toBeVisible();
+      await expect(status).toHaveValue('blocked');
+      const audit = all<{ summary: string }>(server.svc.db, "SELECT summary FROM event WHERE entity_id = ? AND action = 'task.updated'", selected.id);
+      expect(audit).toHaveLength(2);
+      expect(audit.filter(({ summary }) => summary.includes('status'))).toHaveLength(1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
-    await graph.getByRole('button', { name: /Sketch dashboard cards/ }).click();
-    await expect(page).toHaveURL(new RegExp('focus=' + prerequisite.id));
-    await expect(graph.getByRole('region', { name: 'Selected task' })).toContainText('Sketch dashboard cards');
-    await expect(graph.getByRole('region', { name: 'Dependent tasks' })).toContainText('Build dashboard cards');
-    await graph.getByRole('link', { name: /Sketch dashboard cards/ }).click();
-    await page.getByRole('link', { name: 'Back to Tasks', exact: true }).click();
-    await expect(page).toHaveURL(/view=dependencies/);
+      await page.goto(server.base + '/tasks');
+      await expect(page.locator('.task-group.state-blocked')).toContainText('Blocked: Awaiting synthetic acceptance notes.');
+      await expect(listStatus.locator('option[value="blocked"]')).toHaveText(`Blocked (${desktop ? 1 : 2})`);
+      // What a task waits for is on its row, even when the prerequisite is listed in another group.
+      await expect(page.getByRole('link', { name: /Review dashboard cards/ })).toContainText('Waits for: Build dashboard cards');
+    });
 
-    await test.step('task detail renders parent, both edge directions, ownership and bounded remainders', async () => {
+    await test.step('task page renders parent, both edge directions, ownership and bounded remainders', async () => {
       const root = await create({ title: 'Parent task example' });
       const project = dashboard;
       const focus = await create({ title: 'Detailed task sample', description: 'Confirm the layout matches the template.',
@@ -203,15 +145,29 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
       await page.goto(server.base + '/tasks/' + focus.id);
       await expect(page.getByRole('heading', { name: 'Detailed task sample', exact: true })).toBeVisible();
       const facts = page.locator('.task-detail-facts');
-      const tabs = page.getByRole('navigation', { name: 'Task view' });
       const actions = page.locator('.task-detail-actions');
-      await expect(facts.locator('dt')).toHaveText(['Status', 'Role', 'Claimed by', 'Project', 'Priority', 'Progress', 'Created', 'Updated']);
+      await expect(facts.locator('dt')).toHaveText(['Status', 'Project', 'Role', 'Assigned to', 'Created by', 'Claimed by', 'Priority', 'Created', 'Updated']);
       await expect(facts.getByRole('link', { name: '@engineering' })).toHaveAttribute('href', '/roles/engineering');
-      await expect(facts.getByText('Assignee', { exact: true })).toHaveCount(0);
       await expect(facts.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/projects/dashboard');
+      await expect(facts.locator('div').filter({ hasText: /^Assigned to/ }).locator('dd')).toHaveText('No agent');
+      await expect(facts.locator('div').filter({ hasText: /^Created by/ }).locator('dd')).toHaveText('You');
       await expect(page.locator('.task-detail-summary')).toContainText(focus.id);
+      const claimed = page.getByText('Bea · Sample platform as @engineering');
+      const more = page.getByRole('button', { name: 'More details', exact: true });
+      if (desktop) {
+        // A computer shows every fact beside the content; the disclosure is for a phone.
+        await expect(more).toBeHidden();
+        await expect(claimed).toBeVisible();
+      } else {
+        // A phone shows Status, Project and Assigned to; the rest open under "More details" (spec 3.6).
+        await expect(claimed).toBeHidden();
+        await expect(more).toHaveAttribute('aria-expanded', 'false');
+        await more.click();
+        await expect(claimed).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Fewer details', exact: true })).toHaveAttribute('aria-expanded', 'true');
+      }
       const bodyText = page.locator('.task-detail').getByText('Confirm the layout matches the template.');
-      const contrastTargets = facts.locator('dt, dd .status-pill, dd a').or(tabs.getByRole('link')).or(bodyText);
+      const contrastTargets = facts.locator('dt, dd a').or(page.locator('.task-detail-summary .status-pill')).or(bodyText);
       for (const theme of ['light', 'dark']) {
         await page.evaluate((mode) => document.documentElement.setAttribute('data-theme', mode), theme);
         expect(await contrastTargets.evaluateAll((elements) => {
@@ -226,39 +182,61 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
           }));
         })).toBeGreaterThanOrEqual(4.5);
       }
-      await expect(tabs.getByRole('link', { name: 'Details', exact: true })).toHaveAttribute('aria-current', 'page');
-      await expect(tabs.getByRole('link', { name: /^Checklist/ })).toBeVisible();
-      for (const target of await tabs.getByRole('link').or(actions.getByRole('button')).or(actions.getByRole('link')).all()) {
+      await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
+      // One page: no tabs, every section in order, the conversation last.
+      await expect(page.getByRole('navigation', { name: 'Task view' })).toHaveCount(0);
+      await expect(page.locator('.task-main > .ui-section > .ui-section-head h2')).toHaveText(['Description', 'Checklist', 'Dependencies', 'Conversation']);
+      for (const target of await actions.getByRole('button').all()) {
         expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44);
       }
-      await expect(page.getByRole('heading', { name: 'Description' })).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'Comments' })).toBeVisible();
-      await tabs.getByRole('link', { name: 'History', exact: true }).click();
+      const menuToggle = actions.getByRole('button', { name: 'More actions' });
+      await expect(menuToggle).toHaveAttribute('aria-expanded', 'false');
+      await menuToggle.click();
+      await expect(actions.getByRole('button', { name: 'Archive task' })).toBeVisible();
+      await actions.getByRole('link', { name: 'Version history', exact: true }).click();
+      await expect(page).toHaveURL(new RegExp('/history/task/' + focus.id + '$'));
+      await expect(page.getByRole('heading', { name: 'History: Detailed task sample' })).toBeVisible();
+      // A task's versions are read-only: the server refuses to roll a task back.
+      await expect(page.getByRole('button', { name: /^Restore/ })).toHaveCount(0);
+      await page.getByRole('link', { name: 'Back to Detailed task sample', exact: true }).click();
+      await expect(page).toHaveURL(new RegExp('/tasks/' + focus.id + '$'));
+      // The task's own activity, which the History tab showed, is in the same menu.
+      await page.getByRole('button', { name: 'More actions' }).click();
+      await actions.getByRole('link', { name: 'Activity', exact: true }).click();
       await expect(page).toHaveURL(new RegExp('/log\\?entity_type=task&entity_id=' + focus.id + '$'));
       await expect(page.getByRole('heading', { name: 'History of one item' })).toBeVisible();
       await page.getByRole('link', { name: 'Back to Detailed task sample', exact: true }).click();
       await expect(page).toHaveURL(new RegExp('/tasks/' + focus.id + '$'));
-      const parent = page.getByText(/^Parent:/);
+      const parent = page.locator('.task-parent');
+      await expect(parent).toContainText('Subtask of');
       await expect(parent.getByRole('link', { name: 'Parent task example' })).toHaveAttribute('href', '/tasks/' + root.id);
-      const dependents = page.getByText(/^Blocks:/);
+      const relation = (name: string) => page.locator('.task-relations').filter({ has: page.getByRole('heading', { name, exact: true }) });
+      const dependents = relation('Blocks');
       await expect(dependents.getByRole('link', { name: 'Dependent task example' })).toHaveAttribute('href', '/tasks/' + downstream.id);
-      await expect(dependents).toContainText('(Open)');
+      await expect(dependents).toContainText('Open');
       await expect(dependents.getByRole('link', { name: 'Retired task example' })).toHaveCount(0);
-      await expect(page.getByText('Bea · Sample platform as @engineering')).toBeVisible();
-      await expect(page.locator('dd').filter({ hasText: /by you/ })).toBeVisible();
-      await expect(page.getByText(/^Waits for:/)).toContainText('2 more');
-      await tabs.getByRole('link', { name: /^Checklist/ }).click();
-      await expect(page.getByText('2 more subtasks')).toBeVisible();
+      await expect(relation('Depends on')).toContainText('2 more');
+      // Dependencies stay editable: "Change dependencies" opens the form with its "Depends on" picker.
+      await page.getByRole('button', { name: 'Change dependencies' }).click();
+      await expect(page.getByRole('heading', { name: 'Edit task' })).toBeVisible();
+      await expect(page.getByLabel('Depends on')).toBeVisible();
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Edit task' })).toHaveCount(0);
+      const checklist = page.locator('#checklist');
+      await expect(checklist.getByText('2 more subtasks')).toBeVisible();
+      await expect(checklist.getByRole('link', { name: 'Add subtask' })).toHaveAttribute('href', `/tasks/new?parent=${focus.id}&project=dashboard`);
       await page.goto(server.base + '/tasks/' + focus.id);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
       await owner.json('/api/owner/archive', { json: { type: 'task', id: focus.id } });
       await page.reload();
-      await expect(page.getByText('Archived', { exact: true })).toBeVisible();
+      await expect(page.locator('.task-detail-summary').getByText('Archived', { exact: true })).toBeVisible();
       await expect(dependents.getByRole('link', { name: 'Retired task example' })).toBeVisible();
+      await page.getByRole('button', { name: 'More actions' }).click();
+      await expect(page.getByRole('button', { name: 'Restore task' })).toBeVisible();
     });
 
-    await test.step('agent and archived role filters apply before the cap and persist in every task view', async () => {
+    await test.step('agent and archived role filters apply before the cap and persist across reloads', async () => {
       const { client } = await connectAgent(server, owner, 'Synthetic platform');
       await client.close();
       const { connections } = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
@@ -274,28 +252,24 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
       await page.goto(server.base + '/tasks');
       const ava = page.getByRole('link', { name: /Fixture for Ava/ });
       const ben = page.getByRole('link', { name: /Fixture for Ben/ });
-      await expect(ava).toContainText('for Ava');
-      await expect(ben).toContainText('low');
-      const agents = page.getByRole('combobox', { name: 'Agent', exact: true });
-      await agents.selectOption({ label: 'Ava' });
+      await expect(ava).toContainText('Assigned to Ava');
+      await expect(ava.locator('.task-priority')).toContainText(/urgent/i);
+      await expect(ben).toContainText('Assigned to Ben');
+      // Only High and Urgent are tagged on a row (spec 3.5).
+      await expect(ben.locator('.task-priority')).toHaveCount(0);
+      const agents = page.getByRole('combobox', { name: 'Assigned to', exact: true });
+      await choose(page, desktop, 'Assigned to', { label: 'Ava' });
       await expect(page).toHaveURL(/agent=ava/);
       await expect(ava).toBeVisible();
       await expect(ben).toHaveCount(0);
-      await page.getByRole('button', { name: 'Kanban', exact: true }).click();
-      const avaCard = page.locator('.task-board-card').filter({ has: page.getByRole('link', { name: 'Fixture for Ava' }) });
-      await expect(avaCard).toContainText('urgent');
-      await expect(avaCard).toContainText('for Ava');
-      await expect(ben).toHaveCount(0);
-      await page.getByRole('button', { name: 'Dependencies', exact: true }).click();
       await page.reload();
       await expect(agents).toHaveValue('ava');
-      await expect(page.getByLabel('Focus task').locator('option', { hasText: 'Fixture for Ava' })).toHaveCount(1);
-      await expect(page.getByLabel('Focus task').locator('option', { hasText: 'Fixture for Ben' })).toHaveCount(0);
+      await expect(ava).toBeVisible();
+      await expect(ben).toHaveCount(0);
 
-      await page.getByRole('button', { name: 'List', exact: true }).click();
-      await agents.selectOption('-');
+      await choose(page, desktop, 'Assigned to', '-');
       const roleFilter = page.getByRole('combobox', { name: 'Role', exact: true });
-      await roleFilter.selectOption('old-role');
+      await choose(page, desktop, 'Role', 'old-role');
       await expect(roleFilter.locator('optgroup[label="Archived"] option')).toHaveText('Old role (archived)');
       await expect(page.getByRole('link', { name: /Task of archived role/ })).toContainText('No agent assigned');
       await expect(ava).toHaveCount(0);
@@ -313,10 +287,11 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
       const capWarning = page.getByRole('status').filter({ hasText: 'Showing the first 2,000 matching tasks.' });
       await expect(capWarning).toBeVisible();
       await expect(page.getByRole('link', { name: /Task of archived role/ })).toHaveCount(0);
-      await agents.selectOption({ label: 'Ben' });
+      await choose(page, desktop, 'Assigned to', { label: 'Ben' });
       await expect(capWarning).toHaveCount(0);
-      await expect(page.getByText('No tasks match these filters. Change or clear the filters, or use New task.')).toBeVisible();
+      await expect(page.getByText(filteredCopy)).toBeVisible();
     });
+
     await test.step('mobile list action clears the last row and priority is readable in both themes', async () => {
       const project = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Mobile list project', slug: 'mobile-list' } });
       for (let i = 0; i < 14; i++) await create({
@@ -324,9 +299,9 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
         project: project.id, priority: (['urgent', 'high', 'low', 'normal'] as const)[i % 4],
       });
       await page.goto(server.base + '/tasks?project=mobile-list');
-      const rows = page.locator('.task-list-entry');
+      const rows = page.locator('.task-row');
       await expect(rows).toHaveCount(14);
-      await expect(rows.first().locator('.task-list-line')).toContainText(/Mobile list project\s*·\s*Open/);
+      await expect(rows.first().locator('.task-row-line').first()).toContainText(/Mobile list project\s*·\s*Open/);
       const fab = page.getByRole('button', { name: 'New task', exact: true });
       if (!desktop) {
         await expect(rows.first().locator('.task-title')).toHaveCSS('-webkit-line-clamp', '2');
@@ -349,7 +324,8 @@ test('owner tasks: switch views, move with validation and audit, and follow depe
           const a = luminance(style.color), b = luminance(style.backgroundColor);
           return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
         }));
-        expect(ratios).toHaveLength(11);
+        // Four urgent and four high; Normal and Low carry no tag on a row.
+        expect(ratios).toHaveLength(8);
         for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       }

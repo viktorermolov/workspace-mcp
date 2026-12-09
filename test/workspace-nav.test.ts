@@ -85,7 +85,7 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3)', () => {
     assert.deepEqual(activeTabs('/map'), ['Team']);
     assert.deepEqual(activeTabs('/history/role/r1'), ['Team']);
     assert.deepEqual(activeTabs('/history/project/p1'), ['Projects']);
-    for (const path of ['/more', '/tasks', '/tasks/t1', '/routines/r1', '/documents', '/documents/d1', '/rules', '/read/rules', '/history/document/d1', '/history/rules', '/log', '/settings', '/settings/passkeys']) {
+    for (const path of ['/more', '/tasks', '/tasks/t1', '/routines/r1', '/documents', '/documents/d1', '/rules', '/read/rules', '/history/document/d1', '/history/rules', '/history/task/t1', '/log', '/settings', '/settings/passkeys']) {
       assert.deepEqual(activeTabs(path), ['More'], path);
     }
   });
@@ -103,6 +103,7 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3)', () => {
     assert.deepEqual(active('/history/document/d1'), ['Documents']);
     assert.deepEqual(active('/history/rules'), ['Documents']);
     assert.deepEqual(active('/history/rules/x1'), ['Documents']);
+    assert.deepEqual(active('/history/task/t1'), ['Tasks']);
     assert.deepEqual(active('/more'), []);
     assert.equal(isNavActive('/documents', PROJECTS), false);
     assert.equal(withinPath('/map', '/more'), false);
@@ -137,6 +138,29 @@ describe('redirects of old paths (redesign spec 2.1)', () => {
     assert.equal(redirectFor('/inbox', '', '#rc_1'), null);
     assert.equal(redirectFor('/inbox', '', '#changes'), null);
     assert.equal(redirectFor('/inbox/resolved', '', ''), null);
+  });
+
+  it('opens the one Tasks list for the old views and the Inbox for "Mine" (#368)', () => {
+    assert.equal(redirectFor('/tasks', '?mine=1', ''), '/inbox');
+    assert.equal(redirectFor('/tasks', '?scope=mine&project=atlas', ''), '/inbox');
+    // Kanban and Dependencies showed every status: the list keeps that and the other filters.
+    assert.equal(redirectFor('/tasks', '?view=kanban', ''), '/tasks?status=all');
+    assert.equal(redirectFor('/tasks', '?view=board&role=writer', ''), '/tasks?role=writer&status=all');
+    assert.equal(redirectFor('/tasks', '?view=dependencies&focus=t1&agent=ada', ''), '/tasks?agent=ada&status=all');
+    assert.equal(redirectFor('/tasks', '?view=kanban&status=blocked', ''), '/tasks?status=blocked');
+    assert.equal(redirectFor('/tasks', '?view=list&project=atlas', ''), '/tasks?project=atlas');
+    assert.equal(redirectFor('/tasks', '?mine=&scope=all', ''), '/tasks');
+    // "Open and in progress" and "open" are the default "Open" now.
+    assert.equal(redirectFor('/tasks', '?status=active&role=writer', ''), '/tasks?role=writer');
+    assert.equal(redirectFor('/tasks', '?status=open', ''), '/tasks');
+    for (const search of ['', '?status=blocked', '?status=all&archived=1', '?project=-&from=agents']) {
+      assert.equal(redirectFor('/tasks', search, ''), null, search);
+    }
+    // A task's old tabs: Checklist opens its section, Details the page.
+    assert.equal(redirectFor('/tasks/t1', '?tab=checklist', ''), '/tasks/t1#checklist');
+    assert.equal(redirectFor('/tasks/t1', '?tab=details', '#conversation'), '/tasks/t1#conversation');
+    assert.equal(redirectFor('/tasks/t1', '?edit=1', ''), null);
+    assert.equal(redirectFor('/tasks/new', '?project=atlas&parent=t1', ''), null);
   });
 
   it('opens Team for the agent list and Team at #roles for the role list', () => {
@@ -182,6 +206,7 @@ describe('back link labels', () => {
     assert.equal(backLabelFor('/tasks/t1'), 'Tasks');
     assert.equal(backLabelFor('/routines/r1'), 'Routines');
     assert.equal(backLabelFor('/history/role/r1'), 'Team');
+    assert.equal(backLabelFor('/history/task/t1'), 'Tasks');
     assert.equal(backLabelFor('/settings/webhooks'), 'Webhooks');
   });
 

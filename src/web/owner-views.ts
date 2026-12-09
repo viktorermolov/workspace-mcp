@@ -294,7 +294,9 @@ export function taskTree(db: DB, memberId: string, f: { project?: string; role?:
   if (f.mine) conds.push('t.for_owner = 1');
   const from = taskFromCondition(f.from, memberId);
   if (from) (conds.push(from.sql), vals.push(...from.vals));
-  if (f.project) (conds.push('(p.slug = ? OR p.id = ?)'), vals.push(f.project, f.project));
+  // "-" is "No project" (#368), like "-" for no role and no agent.
+  if (f.project === '-') conds.push('t.project_id IS NULL');
+  else if (f.project) (conds.push('(p.slug = ? OR p.id = ?)'), vals.push(f.project, f.project));
   if (f.role === '-') conds.push('t.role_id IS NULL');
   else if (f.role) (conds.push('(r.slug = ? OR r.id = ?)'), vals.push(f.role, f.role));
   if (f.agent === '-') conds.push('t.agent_id IS NULL');
@@ -320,7 +322,8 @@ export function taskTree(db: DB, memberId: string, f: { project?: string; role?:
   ).filter((d) => ids.has(d.task_id));
   const issueConds = ['i.member_id = ?'];
   const issueVals: unknown[] = [memberId];
-  if (f.project) (issueConds.push('(p.slug = ? OR p.id = ?)'), issueVals.push(f.project, f.project));
+  if (f.project === '-') issueConds.push('r.project_id IS NULL');
+  else if (f.project) (issueConds.push('(p.slug = ? OR p.id = ?)'), issueVals.push(f.project, f.project));
   if (f.role === '-') issueConds.push('i.role_id IS NULL');
   else if (f.role) (issueConds.push('(ro.slug = ? OR ro.id = ?)'), issueVals.push(f.role, f.role));
   if (f.status?.length) {

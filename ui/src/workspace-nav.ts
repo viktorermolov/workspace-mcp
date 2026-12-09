@@ -17,7 +17,12 @@ export const PROJECTS: WorkspaceDestination = {
   also: ['/history/project'],
 };
 export const TASKS: WorkspaceDestination = {
-  href: '/tasks', label: 'Tasks', icon: WORKSPACE_NAV_ICONS.tasks, description: 'Every task, with plain filters',
+  href: '/tasks',
+  label: 'Tasks',
+  icon: WORKSPACE_NAV_ICONS.tasks,
+  description: 'Every task, with plain filters',
+  // A task's version history, opened from the task page (#368).
+  also: ['/history/task'],
 };
 export const TEAM: WorkspaceDestination = {
   href: '/team',
@@ -105,15 +110,46 @@ function inboxRedirect(path: string, query: URLSearchParams, hash: string): stri
   return `/inbox${hash}`;
 }
 
+/** Views of the Tasks page before it became one list (#368). */
+const OLD_TASK_VIEWS = ['list', 'kanban', 'board', 'dependencies', 'graph'];
+
+/**
+ * The Tasks page's old addresses (spec 3.5, #368). "Mine" (`?mine=1`, `?scope=mine`) is the Inbox's
+ * "Tasks for you" now. The Kanban and Dependencies views are gone: their filters are kept, and since both
+ * showed every status, an address without a status opens "All statuses". "Open and in progress" (`active`)
+ * and `open` are the default "Open". A task's old Checklist tab opens the task at `#checklist`.
+ */
+function tasksRedirect(path: string, query: URLSearchParams, hash: string): string | null {
+  if (path.startsWith('/tasks/')) {
+    const tab = query.get('tab');
+    if (tab === null) return null;
+    query.delete('tab');
+    return `${path}${query.size ? `?${query}` : ''}${tab === 'checklist' ? '#checklist' : hash}`;
+  }
+  if (path !== '/tasks') return null;
+  if (query.get('mine') === '1' || query.get('scope') === 'mine') return '/inbox';
+  const view = query.get('view');
+  const status = query.get('status');
+  const old = query.has('view') || query.has('focus') || query.has('mine') || query.has('scope') || status === 'active' || status === 'open';
+  if (!old) return null;
+  for (const key of ['view', 'focus', 'mine', 'scope']) query.delete(key);
+  if (status === 'active' || status === 'open') query.delete('status');
+  else if (!status && view && OLD_TASK_VIEWS.includes(view) && view !== 'list') query.set('status', 'all');
+  return `/tasks${query.size ? `?${query}` : ''}${hash}`;
+}
+
 /**
  * Where an old bookmark now lives, or null when the path is current. Query and fragment are kept, except
- * for the Inbox's old addresses (`inboxRedirect`) and the Roles list (`/roles`, `/agents?tab=roles`), which
- * opens Team at `#roles`. Agent and role pages (`/agents/:slug`, `/roles/:slug`) keep their paths.
+ * for the Inbox's old addresses (`inboxRedirect`), the Tasks page's old views (`tasksRedirect`) and the Roles
+ * list (`/roles`, `/agents?tab=roles`), which opens Team at `#roles`. Agent and role pages (`/agents/:slug`,
+ * `/roles/:slug`) keep their paths.
  */
 export function redirectFor(path: string, search: string, hash: string): string | null {
   const query = new URLSearchParams(search);
   const inbox = inboxRedirect(path, query, hash);
   if (inbox !== null) return inbox;
+  const tasks = tasksRedirect(path, query, hash);
+  if (tasks !== null) return tasks;
   if (path === '/roles' || (path === '/agents' && query.get('tab') === 'roles')) {
     query.delete('tab');
     return `/team${query.size ? `?${query}` : ''}#roles`;
