@@ -227,7 +227,7 @@ test.describe('Home progress and link hrefs', () => {
     // progress setup. `rows` is how many tasks the linked Tasks list shows, which must equal the number on the link.
     const tiles = page.getByRole('navigation', { name: 'At a glance' });
     const region = (name: string) => page.getByRole('region', { name, exact: true });
-    type HomeLink = { root: typeof tiles; name: string | RegExp; href: string; heading: string; rows?: number; level?: number };
+    type HomeLink = { root: typeof tiles; name: string | RegExp; href: string; heading: string; rows?: number; level?: number; url?: string };
     const links: HomeLink[] = [
       { root: tiles, name: 'Open tasks 5', href: '/tasks?status=open', heading: 'Tasks', rows: 5 },
       { root: tiles, name: 'Blocked 1', href: '/tasks?status=blocked', heading: 'Tasks', rows: 1 },
@@ -246,6 +246,8 @@ test.describe('Home progress and link hrefs', () => {
       { root: region('Routines'), name: 'All routines', href: '/routines', heading: 'Routines' },
       // A routine opens beside the list on a computer (h2 under Routines) and as its own page on a phone (h1).
       { root: region('Routines'), name: /^Active routine example/, href: `/routines/${fixture.enabledId}`, heading: 'Active routine example', level: phone ? 1 : 2 },
+      // Personal is not set up here, so its card offers setup; the Personal page opens the form and tidies the address (#442).
+      { root: region('Personal'), name: 'Set up Personal', href: '/personal?setup=1', url: '/personal', heading: 'Personal' },
     ];
     const link = (l: HomeLink) => l.root.getByRole('link', { name: l.name, exact: typeof l.name === 'string' });
 
@@ -255,7 +257,7 @@ test.describe('Home progress and link hrefs', () => {
     for (const l of links) {
       await expect(tiles.getByRole('link')).toHaveCount(4);
       await link(l).click();
-      await expect(page).toHaveURL(server.base + l.href);
+      await expect(page).toHaveURL(server.base + (l.url ?? l.href));
       // Label = page title (#365): a destination's h1 is its label.
       await expect(page.getByRole('heading', { name: l.heading, exact: true, level: l.level ?? 1 })).toBeVisible();
       if (l.rows !== undefined) {
