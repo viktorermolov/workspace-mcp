@@ -34,7 +34,7 @@ Task statuses: `open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled
 | `summary` | read | Exact workspace counts and workload by role and agent. |
 | `save_role` | write | Create or update a role (after bootstrap: owner or orchestrator only). |
 | `save_agent` | write | Create or update an agent (coordinator / `edit_any` only). |
-| `set_platform_roles` | write | Replace or amend a platform role allow-list (confirmed coordinator or owner). |
+| `set_platform_roles` | write | Older way to change a platform's role list, kept for older agents; the list is now derived from the platform's active agents (confirmed coordinator or owner). |
 | `set_role_routing` | write | Toggle `routes_tasks` (confirmed coordinator or owner). |
 | `save_platform` | write | Rename a platform or set its sole-agent mode (confirmed coordinator or owner). |
 | `archive_agent` | write, idempotent | Archive an agent (coordinator / `edit_any` only). |
@@ -67,7 +67,7 @@ Input: `role` (optional, slug or id), `agent` (optional, your agent slug), `proj
 
 **By agent name.** Pass `agent` and no `role` to get everything you may work on in one call. An agent with one role gets exactly what `start` with that role returns. An agent with several roles gets `instructions.role_instructions` (one entry per role: `role`, `instruction`) and `data.my_roles`, one entry per role with the same fields `start` returns for a single role (`role`, `open_tasks`, `owner_comments_waiting_on_tasks`, `last_checkpoint`, `role_routines`, `review_comments`), plus `data.last_checkpoint`: the agent's own most recent checkpoint across its roles, with its `role`. Pass `role` as well to get one of your roles only. A named agent has its own marker for `changes_since_previous_start`, so another agent of the same role on the same platform does not use up its changes.
 
-Input details: When enforcement is on, the given role must be on the connection's confirmed allow-list (`forbidden` if it is not).
+Input details: When enforcement is on, the given role must be a role of an active agent on the connection's platform, or a legacy grant (see `set_platform_roles`); `forbidden` if it is not.
 
 Returns two blocks:
 
@@ -173,7 +173,7 @@ There is no MCP tool that deletes an agent. Permanent delete stays owner-only in
 
 ### Coordinator platform writes
 
-- `set_platform_roles`: pass a platform ID as `platform`, a replacement `roles` list or `add` / `remove` arrays of role slugs or IDs, and optionally `confirm` (otherwise preserve current confirmation). Returns `role_ids`, `confirmed`, and `agent_roles_removed`. Only the owner can change membership or activation of `edit_any` roles. A replacement `roles` list may keep a role that was archived after it was put on the list; an archived role is never added.
+- `set_platform_roles`: pass a platform ID as `platform`, a replacement `roles` list or `add` / `remove` arrays of role slugs or IDs, and optionally `confirm` (otherwise preserve current confirmation). Returns `role_ids`, `confirmed`, `agent_roles_removed` and a `note`. Since #456 a platform's role list is derived: it is the roles of the platform's active agents, kept in step in the same transaction as every `save_agent`, archive, restore, move or removal, and logged as `connection.roles_derived` with the roles added and removed and the agent that caused it. The tool stays for older agents: a role added here that no active agent holds is a *legacy grant* that keeps working until an agent takes it or it is removed here; a role removed here is also taken off the platform's agents, as before. New work should give the role to an agent with `save_agent` instead. Only the owner can change membership or activation of `edit_any` roles. A replacement `roles` list may keep a role that was archived after it was put on the list; an archived role is never added.
 - `set_role_routing`: pass role `id` (ID or slug) and `routes_tasks`. It never changes `edit_any`.
 - `save_platform`: pass platform `id`, and `name`, `sole_agent`, or both. Sole-agent mode needs exactly one active agent. Implicit identity changes when `sole_agent` is turned on or off, and indirectly when creating, moving, archiving or restoring an agent ends sole-agent mode. Such a change is owner-only when the platform's role list has an `edit_any` role, or when the platform has an active agent exclusively bound to a role and a role bound to any agent of that platform (archived agents and archived roles included) has `edit_any`. Otherwise the coordinator may make it, with the same check as the other tools. Authentication and revocation are not exposed.
 - The three tools require a claimed role with confirmed `edit_any` and a valid acting agent when named, even in warning mode.

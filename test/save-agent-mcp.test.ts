@@ -245,7 +245,7 @@ describe('save_agent over MCP for the coordinator', () => {
     assert.deepEqual(roleSlugs(env.svc.db, adaBefore.id), adaRoles);
   });
 
-  it('assigning or removing an edit_any role is forbidden; an unconfirmed role is invalid', async () => {
+  it('assigning or removing an edit_any role is forbidden; a role the platform did not list joins its derived list (#456)', async () => {
     const subject = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Reed', platform: grokId, roles: ['intern'] } });
     const before = rowOf(env.svc.db, 'reed');
     const beforeRoles = roleSlugs(env.svc.db, subject.id);
@@ -268,12 +268,12 @@ describe('save_agent over MCP for the coordinator', () => {
       (e) => err(e).error === 'forbidden' && /edit_any/.test(err(e).message),
     );
     assert.deepEqual(roleSlugs(env.svc.db, holder.id).sort(), ['coordinator', 'developer']);
-    const before2 = rowOf(env.svc.db, 'reed');
-    await assert.rejects(
-      call(grok, 'save_agent', asCoord({ id: subject.id, rev: restored.rev, roles: ['intern', 'secret'] })),
-      (e) => err(e).error === 'invalid' && /not confirmed for the platform/.test(err(e).message),
-    );
-    assert.deepEqual(rowOf(env.svc.db, 'reed'), before2);
+    const listed = () => all<{ slug: string }>(env.svc.db, 'SELECT r.slug FROM connection_role cr JOIN role r ON r.id = cr.role_id WHERE cr.client_id = ? ORDER BY r.slug', grokId).map((r) => r.slug);
+    assert.ok(!listed().includes('secret'));
+    const withSecret = await call<AgentView>(grok, 'save_agent', asCoord({ id: subject.id, rev: restored.rev, roles: ['intern', 'secret'] }));
+    assert.ok(listed().includes('secret'), 'the role joins the platform list with the agent that holds it');
+    await call<AgentView>(grok, 'save_agent', asCoord({ id: subject.id, rev: withSecret.rev, roles: ['intern'] }));
+    assert.ok(!listed().includes('secret'), 'and leaves it with the last agent that held it');
   });
 
   it('updates and role changes on a revoked platform are refused; archive of an ordinary agent there remains allowed', async () => {

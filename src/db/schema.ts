@@ -1127,4 +1127,26 @@ UPDATE document SET
 ALTER TABLE project ADD COLUMN kind TEXT NOT NULL DEFAULT 'work' CHECK (kind IN ('work','personal'));
 `,
   },
+  // #456: a platform's role list follows the roles of its active agents. A role on a confirmed list that no
+  // active agent on the platform holds yet keeps working as a legacy grant until an agent takes it or the
+  // owner removes it, so an upgrade stops nothing. Agent-held roles are not listed here: they are derived.
+  {
+    id: 38,
+    name: 'platform-roles-derived',
+    sql: `
+CREATE TABLE platform_role_legacy (
+  client_id TEXT NOT NULL REFERENCES connection(client_id) ON DELETE CASCADE,
+  role_id TEXT NOT NULL REFERENCES role(id) ON DELETE CASCADE,
+  PRIMARY KEY (client_id, role_id)
+);
+CREATE INDEX platform_role_legacy_role ON platform_role_legacy (role_id);
+INSERT INTO platform_role_legacy (client_id, role_id)
+SELECT cr.client_id, cr.role_id FROM connection_role cr
+JOIN connection c ON c.client_id = cr.client_id AND c.roles_confirmed_at IS NOT NULL
+WHERE NOT EXISTS (
+  SELECT 1 FROM agent a JOIN agent_role ar ON ar.agent_id = a.id
+  WHERE a.client_id = cr.client_id AND a.archived_at IS NULL AND ar.role_id = cr.role_id
+);
+`,
+  },
 ];

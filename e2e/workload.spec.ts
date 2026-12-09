@@ -46,7 +46,7 @@ test('roles and agents show real workload in their existing owner screens', asyn
       await page.goto(`${env.base}/settings/platforms`);
       const platformRow = page.locator('.version-row').filter({ has: page.getByRole('link', { name: 'Ada', exact: true }) });
       await expect(platformRow).toContainText('1 open');
-      await page.getByRole('link', { name: 'Bea', exact: true }).click();
+      await page.locator('.connection-roles.agents').getByRole('link', { name: 'Bea', exact: true }).click();
       await expect(detail).toContainText('0 open');
       await expect(detail).toContainText('1 in progress');
       await expect(detail).toContainText('Partially busy');

@@ -475,6 +475,7 @@ const AUDIT_FIELDS: Record<string, readonly string[]> = {
   'connection.sole_agent_updated': ['sole_agent'],
   'connection.roles_updated': ['confirmed', 'role_count'],
   'connection.roles_confirmed': ['confirmed', 'role_count'],
+  'connection.roles_derived': ['confirmed', 'role_count'],
   'role.privilege_updated': ['edit_any', 'routes_tasks'],
   'settings.role_enforcement': ['mode'],
   'settings.changes_reviewed': ['cursor'],
@@ -552,7 +553,7 @@ export function ownerAuditPage(db: DB, memberId: string, before: number, limit: 
   `, ...args, limit + 1);
   const hasMore = rows.length > limit;
   const page = rows.slice(0, limit).map(parseEvent);
-  const roleListActions = ['connection.roles_updated', 'connection.roles_confirmed'];
+  const roleListActions = ['connection.roles_updated', 'connection.roles_confirmed', 'connection.roles_derived'];
   const roleSlugs = page.some((r) => roleListActions.includes(r.action))
     ? new Map(all<{ id: string; slug: string }>(db, 'SELECT id, slug FROM role WHERE member_id = ?', memberId).map((r) => [r.id, r.slug]))
     : new Map<string, string>();

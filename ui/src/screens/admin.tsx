@@ -1,6 +1,6 @@
 import { agentRoleLabel } from '../agent-role-label.ts';
 import { AgentListMeta } from '../agent-list-meta.tsx';
-import { newAgentSlugClash, roleListChanges } from '../agent-form.ts';
+import { newAgentSlugClash } from '../agent-form.ts';
 import { useEffect, useState } from 'preact/hooks';
 import { api, del, enc, post, request } from '../api.ts';
 import { formatLogTime, groupLogByDay } from '../log-days.ts';
@@ -62,6 +62,11 @@ interface AllowedRole {
   slug: string;
   name: string;
   source: 'owner' | 'suggested';
+  /** Active agents on the platform that hold the role (#456). */
+  agents?: { slug: string; name: string }[];
+  /** On the list from before it was derived, or added over the old call, and held by no agent. */
+  legacy?: boolean;
+  archived?: boolean;
 }
 interface WorkspaceRole {
   id: string;
@@ -127,8 +132,6 @@ export function ConnectionsScreen() {
   const agents = useData(() => api<{ agents: Agent[]; removed_slugs?: string[] }>('/agents'));
   const workload = useWorkload();
   const [diagFor, setDiagFor] = useState<string | null>(null);
-  // Roles ticked in a platform's list but not saved yet, by platform: its agent form says so (#452).
-  const [unsavedRoles, setUnsavedRoles] = useState<Record<string, string[]>>({});
   const [showManual, setShowManual] = useState(false);
   const act = useAction();
   const conns = list.data?.connections ?? [];
@@ -243,10 +246,6 @@ export function ConnectionsScreen() {
                 <ConnectionRoleList
                   key={`${c.client_id}:${c.roles_confirmed_at ?? ''}`}
                   connection={c}
-                  workspaceRoles={list.data.roles}
-                  onUnsaved={(names) =>
-                    setUnsavedRoles((cur) => (JSON.stringify(cur[c.client_id] ?? []) === JSON.stringify(names) ? cur : { ...cur, [c.client_id]: names }))
-                  }
                   onSaved={() => {
                     list.reload();
                     agents.reload();
@@ -257,7 +256,6 @@ export function ConnectionsScreen() {
                 <AgentList workload={workload} connection={c} agents={(agents.data?.agents ?? []).filter((a) => a.platform?.id === c.client_id)} workspaceRoles={list.data.roles}
                   allAgents={agents.data?.agents ?? []}
                   removedSlugs={agents.data?.removed_slugs ?? []}
-                  unsavedRoles={unsavedRoles[c.client_id] ?? []}
                   onChanged={() => {
                     agents.reload();
                     list.reload();
@@ -441,8 +439,8 @@ function RoleAccessSettings({
       <Card>
         <h2>Role checks</h2>
         <p class="muted small">
-          Each agent write must name a role that exists, is not archived, and is on that platform’s confirmed list. A suggested list from history is a draft
-          and has no effect until you confirm it on <a href="/settings/platforms">Platforms</a>. Only you can switch role checks to Block; they do not switch
+          Each agent write must name a role that exists, is not archived, and is a role of one of that platform’s active agents. A suggested list from history
+          is a draft and has no effect until an agent on <a href="/settings/platforms">Platforms</a> takes the role. Only you can switch role checks to Block; they do not switch
           automatically.
         </p>
         <fieldset class="choices">
@@ -472,7 +470,7 @@ function RoleAccessSettings({
             </ul>
             <label class="row">
               <input type="checkbox" checked={override} onChange={(e) => setOverride((e.target as HTMLInputElement).checked)} />{' '}
-              Block anyway (recorded in the log). Writes from a platform with an unconfirmed list will be refused until you confirm its list.
+              Block anyway (recorded in the log). Writes from a platform with no agent roles will be refused until an agent on it takes a role.
             </label>
           </>
         )}
@@ -501,7 +499,7 @@ interface Agent {
 
 /**
  * Agents that came in with a zip import: connections are never exported, so each waits here until the
- * owner says which platform it runs on. It keeps the roles that are confirmed for that platform.
+ * owner says which platform it runs on. It keeps its roles.
  */
 function UnattachedAgents({ agents, platforms, onChanged, workload }: { agents: Agent[]; platforms: Connection[]; onChanged: () => void; workload: ReturnType<typeof useWorkload> }) {
   const [target, setTarget] = useState<Record<string, string>>({});
@@ -510,9 +508,8 @@ function UnattachedAgents({ agents, platforms, onChanged, workload }: { agents: 
   const attach = (a: Agent) => {
     const p = platforms.find((c) => c.client_id === target[a.id]);
     if (!p) return;
-    const confirmed = new Set(p.roles_confirmed ? (p.roles ?? []).map((r) => r.id) : []);
     act.run(async () => {
-      await post('/agents', { id: a.id, rev: a.rev, platform: p.client_id, roles: a.roles.filter((r) => confirmed.has(r.id)).map((r) => r.id) });
+      await post('/agents', { id: a.id, rev: a.rev, platform: p.client_id, roles: a.roles.map((r) => r.id) });
       onChanged();
     });
   };
@@ -527,8 +524,7 @@ function UnattachedAgents({ agents, platforms, onChanged, workload }: { agents: 
     <Card class="notice">
       <h2>Agents without a platform</h2>
       <p class="small">
-        These agents came from an import. Connect their platform, confirm its roles, then attach each agent. An agent keeps the roles that are confirmed for
-        the platform you choose; the others are dropped and can be given again later.
+        These agents came from an import. Connect their platform, then attach each agent. An agent keeps its roles, and the platform may then claim them.
       </p>
       {act.error && <Alert>{act.error}</Alert>}
       <ul class="plain">
@@ -576,7 +572,6 @@ function AgentList({
   agents,
   allAgents,
   removedSlugs,
-  unsavedRoles,
   workspaceRoles,
   onChanged,
   workload,
@@ -585,7 +580,6 @@ function AgentList({
   agents: Agent[];
   allAgents: Agent[];
   removedSlugs: string[];
-  unsavedRoles: string[];
   workspaceRoles: WorkspaceRole[];
   onChanged: () => void;
   workload: ReturnType<typeof useWorkload>;
@@ -607,7 +601,7 @@ function AgentList({
   };
   return (
     <div class="connection-roles agents">
-      <p class="small muted">Agents on this platform. Each may take some of the roles confirmed for the platform above.</p>
+      <p class="small muted">Agents on this platform. The platform may claim the roles of its active agents.</p>
       {activeAgents.length === 1 && (
         <label class="row small">
           <input
@@ -637,7 +631,6 @@ function AgentList({
                 agent={a}
                 agents={allAgents}
                 removedSlugs={removedSlugs}
-                unsavedRoles={unsavedRoles}
                 workspaceRoles={workspaceRoles}
                 onDone={() => {
                   setEditing(null);
@@ -681,7 +674,6 @@ function AgentList({
           connection={connection}
           agents={allAgents}
           removedSlugs={removedSlugs}
-          unsavedRoles={unsavedRoles}
           workspaceRoles={workspaceRoles}
           onDone={() => {
             setEditing(null);
@@ -703,7 +695,6 @@ function AgentForm({
   agent,
   agents,
   removedSlugs,
-  unsavedRoles,
   workspaceRoles,
   onDone,
   onCancel,
@@ -712,7 +703,6 @@ function AgentForm({
   agent?: Agent;
   agents: Agent[];
   removedSlugs: string[];
-  unsavedRoles: string[];
   workspaceRoles: WorkspaceRole[];
   onDone: () => void;
   onCancel: () => void;
@@ -725,10 +715,8 @@ function AgentForm({
   const needsSlug = !agent && name.trim() !== '' && !/[a-z0-9]/i.test(name.normalize('NFKD'));
   const [selected, setSelected] = useState<Set<string>>(new Set((agent?.roles ?? []).map((r) => r.id)));
   const act = useAction();
-  // The platform's confirmed list is the ceiling; a role the agent already holds stays visible so it can be removed.
-  const onPlatform = new Set(connection.roles_confirmed ? (connection.roles ?? []).map((r) => r.id) : []);
-  const held = new Set((agent?.roles ?? []).map((r) => r.id));
-  const offered: { id: string; slug: string; name: string; archived?: boolean }[] = workspaceRoles.filter((r) => onPlatform.has(r.id) || held.has(r.id));
+  // Every active role can be given; the platform may claim the roles of its active agents (#456).
+  const offered: { id: string; slug: string; name: string; archived?: boolean }[] = [...workspaceRoles];
   // A role archived since the agent got it is not in the workspace list; show it so it can be taken off (#451).
   for (const r of agent?.roles ?? []) if (r.archived && !offered.some((o) => o.id === r.id)) offered.push({ id: r.id, slug: r.slug, name: r.name, archived: true });
   // The short name a new agent would get may belong to an archived agent or to a deleted one (#453).
@@ -835,23 +823,14 @@ function AgentForm({
       </Field>
       <fieldset>
         <legend>Roles it may take</legend>
-        {!onPlatform.size && <p class="small muted">Confirm the roles for this platform first (the list above). An agent can take only roles from that list.</p>}
-        {unsavedRoles.length > 0 && (
-          <p class="small form-notice" role="status">
-            Ticked for this platform above but not saved yet: {unsavedRoles.join(', ')}. Save the platform’s list (“Save and confirm this list”) to offer{' '}
-            {unsavedRoles.length === 1 ? 'it' : 'them'} here.
-          </p>
-        )}
+        {!offered.length && <p class="small muted">Create a role first, then give it to the agent here.</p>}
+        <p class="small muted">The platform may claim whatever roles its active agents hold.</p>
         <ul class="plain">
           {offered.map((r) => (
             <li key={r.id}>
               <label class="row">
                 <input type="checkbox" checked={selected.has(r.id)} onChange={() => toggle(r.id)} /> {r.name} <span class="muted small">@{r.slug}</span>
-                {r.archived ? (
-                  <Badge tone="warn">archived: grants nothing</Badge>
-                ) : (
-                  !onPlatform.has(r.id) && <Badge tone="warn">not confirmed for this platform</Badge>
-                )}
+                {r.archived && <Badge tone="warn">archived: grants nothing</Badge>}
               </label>
             </li>
           ))}
@@ -870,81 +849,60 @@ function AgentForm({
 }
 
 /**
- * The roles a platform may act as. Ticks take effect only when the list is saved, so the list says
- * plainly what is not saved yet and reports a failed save next to its button (#452).
+ * The roles a platform may act as are the roles of its active agents (#456): read-only here, each with a link to
+ * the agents that hold it. A role on the list that no agent holds (a legacy grant) can be removed.
  */
-function ConnectionRoleList({
-  connection,
-  workspaceRoles,
-  onUnsaved,
-  onSaved,
-}: {
-  connection: Connection;
-  workspaceRoles: WorkspaceRole[];
-  onUnsaved: (names: string[]) => void;
-  onSaved: () => void;
-}) {
-  const savedIds = (connection.roles ?? []).map((r) => r.id);
-  const suggested = new Set((connection.roles ?? []).filter((r) => r.source === 'suggested').map((r) => r.id));
-  const [selected, setSelected] = useState<Set<string>>(new Set(savedIds));
+function ConnectionRoleList({ connection, onSaved }: { connection: Connection; onSaved: () => void }) {
   const act = useAction();
-  const active = new Set(workspaceRoles.map((r) => r.id));
-  // A role archived after it was put on the list is still on it; show it so it can be taken off.
-  const shown: { id: string; slug: string; name: string; archived?: boolean }[] = [
-    ...workspaceRoles,
-    ...(connection.roles ?? []).filter((r) => !active.has(r.id)).map((r) => ({ id: r.id, slug: r.slug, name: r.name, archived: true })),
-  ];
-  const nameOf = (id: string) => shown.find((r) => r.id === id)?.name ?? id;
-  const changes = roleListChanges(savedIds, selected);
-  const dirty = changes.added.length > 0 || changes.removed.length > 0;
-  const addedNames = changes.added.map(nameOf);
-  const addedKey = addedNames.join('\n');
-  useEffect(() => onUnsaved(addedKey ? addedKey.split('\n') : []), [addedKey]);
-  const toggle = (id: string) =>
-    setSelected((cur) => {
-      const next = new Set(cur);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  const save = () =>
+  const roles = connection.roles ?? [];
+  const suggestedOnly = !connection.roles_confirmed && roles.length > 0;
+  const removeLegacy = (id: string) =>
     act.run(async () => {
-      await post(`/connections/${enc(connection.client_id)}/roles`, { roles: [...selected], confirm: true });
+      await post(`/connections/${enc(connection.client_id)}/roles`, { roles: roles.filter((r) => r.id !== id).map((r) => r.id), confirm: true });
       onSaved();
     });
   return (
     <div class="connection-roles">
       <p class="small muted">
-        Roles this platform may act as. Its agents can take only roles from this list.
-        {connection.roles_confirmed ? ' List confirmed.' : ' Not confirmed — a suggested list is a draft and has no effect in enforce.'}
+        Roles this platform may act as: the roles of its active agents. To change the list, give a role to an agent or take it away below.
       </p>
-      {!workspaceRoles.length && <p class="small muted">Create a role first, then add it here.</p>}
-      <ul class="plain">
-        {shown.map((r) => (
-          <li key={r.id}>
-            <label class="row">
-              <input type="checkbox" checked={selected.has(r.id)} onChange={() => toggle(r.id)} /> {r.name}{' '}
-              <span class="muted small">@{r.slug}</span>
-              {r.archived && <Badge tone="warn">archived: grants nothing</Badge>}
-              {suggested.has(r.id) && !connection.roles_confirmed && <Badge>from this platform’s history</Badge>}
-            </label>
-          </li>
-        ))}
-      </ul>
-      {act.error && <Alert>{act.error}</Alert>}
-      {dirty ? (
-        <p class="small form-notice connection-roles-unsaved" role="status">
-          Not saved yet
-          {addedNames.length ? `: adds ${addedNames.join(', ')}` : ''}
-          {changes.removed.length ? `${addedNames.length ? ';' : ':'} takes off ${changes.removed.map(nameOf).join(', ')}` : ''}. Agents get a role from this
-          list only after you save it.
+      {suggestedOnly ? (
+        <p class="small muted">
+          Suggested from this platform’s history, no effect yet: {roles.map((r) => r.name).join(', ')}. Add an agent with one of these roles to make it count.
         </p>
+      ) : !roles.length ? (
+        <p class="small muted">No roles yet. Add an agent on this platform and give it roles.</p>
       ) : (
-        connection.roles_confirmed && <p class="small muted">Everything ticked here is saved.</p>
+        <ul class="plain">
+          {roles.map((r) => (
+            <li key={r.id} class="row">
+              <strong>{r.name}</strong> <span class="muted small">@{r.slug}</span>
+              {r.archived && <Badge tone="warn">archived: grants nothing</Badge>}
+              {r.legacy ? (
+                <>
+                  <Badge tone="warn">no agent holds it</Badge>
+                  <Button kind="quiet" onClick={() => removeLegacy(r.id)} busy={act.busy}>
+                    Remove
+                  </Button>
+                </>
+              ) : (
+                <span class="small">
+                  {(r.agents ?? []).map((a, i) => (
+                    <span key={a.slug}>
+                      {i > 0 ? ', ' : ''}
+                      <a href={`/agents/${enc(a.slug)}`}>{a.name}</a>
+                    </span>
+                  ))}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
-      <Button kind={dirty ? 'primary' : 'default'} onClick={save} busy={act.busy} disabled={!dirty && !!connection.roles_confirmed}>
-        Save and confirm this list
-      </Button>
+      {roles.some((r) => r.legacy) && (
+        <p class="small muted">A role no agent holds stays on the list from before it followed agents. Give it to an agent, or remove it.</p>
+      )}
+      {act.error && <Alert>{act.error}</Alert>}
     </div>
   );
 }
