@@ -55,9 +55,10 @@ Task statuses: `open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled
 | `checkpoint` | write | Record what was done, where work stopped, what is next. |
 | `set_issue_role` | write | Set or clear the local role label on a mirrored GitHub issue. |
 | `set_repo` | write, idempotent | Add a mirrored GitHub repository or change its project, default role and assigners (orchestrator or owner). |
-| `list_webhooks` | read | Wake-up webhooks, or one with its newest deliveries (orchestrator or owner). |
-| `save_webhook` | write | Create or update a wake-up webhook (orchestrator or owner). |
-| `test_webhook` | write | Queue a test delivery to a webhook (orchestrator or owner). |
+| `list_webhooks` | read | Wake-up webhooks, or one with its newest deliveries (orchestrator or owner: all; another agent: its own). |
+| `save_webhook` | write | Create or update a wake-up webhook for a role or an agent (orchestrator or owner: any; another agent: its own, up to 2). |
+| `test_webhook` | write | Queue a test delivery to a webhook (orchestrator or owner: any; another agent: its own). |
+| `delete_webhook` | write | Delete a webhook and its delivery log (orchestrator or owner). |
 | `changes` | read | The change log, by cursor. The owner's own read marks on tasks (`task.read`) are left out. |
 
 ### `start`
@@ -301,13 +302,14 @@ Adding a repository makes its issues readable by every connection of the workspa
 
 ### Webhooks
 
-`list_webhooks`, `save_webhook` and `test_webhook` manage the wake-up webhooks described in [webhooks.md](webhooks.md). Only the owner or the orchestrator (a role with `edit_any` on the connection's confirmed list, and a named agent allowed to take it) may call them, in every enforcement mode. All take `claimed_role` and `agent`.
+`list_webhooks`, `save_webhook`, `test_webhook` and `delete_webhook` manage the wake-up webhooks described in [webhooks.md](webhooks.md). A webhook targets a role or one agent. The owner or the orchestrator (a role with `edit_any` on the connection's confirmed list, and a named agent allowed to take it) manages every webhook. Any other named agent (named by `agent`, or the only agent of its platform) may list, create, change and test only webhooks that target itself, at most 2, may set only a public `https` URL, and may not delete them; anything else is `forbidden`. This applies in every enforcement mode. All take `claimed_role` and `agent`.
 
-- `list_webhooks`: optional `id` and `deliveries` (1-50, default 10). Without `id`, returns `webhooks` and the list of `events`. Each webhook has `id`, `role`, `role_id`, `role_name`, `url`, `events`, `enabled`, `has_authorization`, delivery counts and `last_delivery`; with `id` it adds `recent_deliveries`.
-- `save_webhook`: omit `id` to create (`role`, `url` and `events` required), or pass `id` and only the fields to change. `authorization` is sent verbatim as the `Authorization` header and stored encrypted; `null` removes it. Changing `url` on a webhook that has an Authorization value requires `authorization` in the same call. `enabled: false` disables the webhook and cancels its pending deliveries. The URL must use `https` and a public address unless the server allows private addresses. The orchestrator cannot create a webhook once the workspace has 50.
+- `list_webhooks`: optional `id` and `deliveries` (1-50, default 10). Without `id`, returns `webhooks` and the list of `events`. For an agent other than the orchestrator, only its own webhooks, with `scope` and `limit`. Each webhook has `id`, `target` (`role` or `agent`), `role`, `role_id`, `role_name`, `agent`, `agent_id`, `agent_name`, `agent_archived`, `url`, `events`, `enabled`, `has_authorization`, delivery counts and `last_delivery`; with `id` it adds `recent_deliveries`.
+- `save_webhook`: omit `id` to create (a target, `url` and `events` required; the target is `role` or `for_agent`, not both, and for an agent's own webhook it defaults to the agent), or pass `id` and only the fields to change; passing `role` or `for_agent` on an update moves the webhook to that target (the owner or orchestrator only). `authorization` is sent verbatim as the `Authorization` header and stored encrypted; `null` removes it. Changing `url` on a webhook that has an Authorization value requires `authorization` in the same call. `enabled: false` disables the webhook and cancels its pending deliveries. The URL must use `https` and a public address unless the server allows private addresses. No agent can create a webhook once the workspace has 50.
+- `delete_webhook`: `id`. Deletes the webhook and its delivery log; returns `{ id, deleted: true }`. Owner and orchestrator only; the log entry records the number of deleted deliveries.
 - `test_webhook`: `id`. Queues a delivery whose only event is `test` with id `0`. Refused for a disabled webhook and while an earlier test for it is still pending. Returns `delivery_id`.
 
-No tool returns the Authorization value or the signing secret. Deleting a webhook cannot be undone, so it stays in the owner's web interface; over MCP, disable it with `enabled: false`.
+No tool returns the Authorization value or the signing secret. Deleting a webhook cannot be undone, so only the owner and the orchestrator can do it; an agent disables its own webhook with `enabled: false`.
 
 ### `changes`
 

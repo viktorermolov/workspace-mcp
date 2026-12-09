@@ -80,6 +80,7 @@ describe('role checks on writes', () => {
         [31, 'file-links'],
         [32, 'task-owner-read'],
         [33, 'task-owner-read-comment'],
+        [34, 'webhook-agent-target'],
       ],
     );
   });

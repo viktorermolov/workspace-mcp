@@ -1,5 +1,6 @@
 import type { Config } from '../config.ts';
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
+import { agentMayTake } from '../domain/access.ts';
 import { DomainError, newId, onEvent, recordEvent, type Actor, type EventRecord } from '../domain/core.ts';
 import { requireRole } from '../domain/entities.ts';
 import { decryptSecret, encryptSecret, hmacSha256Hex, randomToken } from '../util/crypto.ts';
@@ -7,9 +8,9 @@ import { errMessage, log } from '../util/log.ts';
 import { postJson, validateWebhookUrl, type PostResult } from './transport.ts';
 
 /**
- * Wake-up webhooks per role. A request carries only a signal (event ids and types, role id, time);
- * the agent fetches the content through MCP. Deliveries are queued in the same transaction as the
- * change, coalesced for a short window, signed, retried with backoff and logged.
+ * Wake-up webhooks per role or per agent (#464). A request carries only a signal (event ids and types,
+ * the role or agent it targets, time); the agent fetches the content through MCP. Deliveries are queued
+ * in the same transaction as the change, coalesced for a short window, signed, retried with backoff and logged.
  */
 export const WEBHOOK_EVENTS = ['task.assigned', 'task.updated', 'task.commented', 'task.unblocked', 'role.updated', 'review.commented'] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
@@ -21,11 +22,16 @@ export const BACKOFF_MS = [30_000, 120_000, 600_000, 1_800_000, 7_200_000];
 export const MAX_ATTEMPTS = BACKOFF_MS.length + 1;
 /** Webhooks a workspace may have before MCP refuses to create another (the owner's dashboard is not capped). */
 export const MAX_MCP_WEBHOOKS = 50;
+/** Webhooks targeting one agent that the agent itself may have before self-service creation is refused (#464). */
+export const MAX_SELF_WEBHOOKS = 2;
+/** The refusal when an agent reaches for a webhook that does not target itself. */
+export const SELF_ONLY = 'an agent can manage only webhooks that target itself';
 
 export interface WebhookRow {
   id: string;
   member_id: string;
-  role_id: string;
+  role_id: string | null;
+  agent_id: string | null;
   url: string;
   auth_enc: string | null;
   signing_secret_enc: string;
@@ -37,9 +43,15 @@ export interface WebhookRow {
 
 type Sender = (url: string, headers: Record<string, string>, body: string) => Promise<PostResult>;
 
+/**
+ * One reason to wake. `roleId` is the role it concerns (role webhooks match it, agent webhooks match an
+ * agent holding it). `creatorAgent` is the slug of a task's creator, for a notice to that creator.
+ */
+type Target = { roleId: string | null; type: WebhookEvent; notice?: boolean; creatorAgent?: string | null; alsoTask?: boolean };
+
 /** Maps a log event to the roles it should wake, or an empty list. */
-function classify(db: DB, e: EventRecord): { roleId: string; type: WebhookEvent; notice?: boolean }[] {
-  const d = e.data as { role_id?: string | null; target_type?: string; responsible_role_id?: string | null; creator?: { role_id?: string | null } };
+function classify(db: DB, e: EventRecord): Target[] {
+  const d = e.data as { role_id?: string | null; target_type?: string; responsible_role_id?: string | null; creator?: { role_id?: string | null; agent?: string | null } };
   switch (e.action) {
     case 'review.commented': {
       if (d.target_type === 'rules') {
@@ -52,21 +64,29 @@ function classify(db: DB, e: EventRecord): { roleId: string; type: WebhookEvent;
     case 'task.unblocked':
       return d.role_id ? [{ roleId: d.role_id, type: e.action }] : [];
     case 'task.commented': {
-      const out: { roleId: string; type: WebhookEvent; notice?: boolean }[] = d.role_id ? [{ roleId: d.role_id, type: 'task.commented' }] : [];
+      const out: Target[] = d.role_id ? [{ roleId: d.role_id, type: 'task.commented' }] : [];
       // A comment on a closed task also wakes the creator's role (#183). The creator is recorded only when
       // someone else wrote the comment, so it is woken even when the writer has the same role.
       const creatorRole = d.creator?.role_id;
       if (creatorRole) {
         const same = out.find((o) => o.roleId === creatorRole);
-        if (same) same.notice = true;
-        else out.push({ roleId: creatorRole, type: 'task.commented', notice: true });
+        if (same) {
+          // One entry serves the role webhook; agent webhooks still owe the task's own wake (alsoTask).
+          same.notice = true;
+          same.creatorAgent = d.creator?.agent ?? null;
+          same.alsoTask = true;
+        } else out.push({ roleId: creatorRole, type: 'task.commented', notice: true, creatorAgent: d.creator?.agent ?? null });
+      } else if (d.creator?.agent) {
+        out.push({ roleId: null, type: 'task.commented', notice: true, creatorAgent: d.creator.agent });
       }
       return out;
     }
     case 'task.closed':
       // The creator's notice that its task was closed (#183), sent with the existing task.updated type so
       // subscriptions made before it keep working. It is written only when someone else closed the task.
-      return d.creator?.role_id ? [{ roleId: d.creator.role_id, type: 'task.updated', notice: true }] : [];
+      return d.creator?.role_id || d.creator?.agent
+        ? [{ roleId: d.creator.role_id ?? null, type: 'task.updated', notice: true, creatorAgent: d.creator.agent ?? null }]
+        : [];
     case 'task.updated':
     case 'task.claimed': {
       const t = get<{ role_id: string | null }>(db, 'SELECT role_id FROM task WHERE id = ?', e.entity_id);
@@ -78,6 +98,35 @@ function classify(db: DB, e: EventRecord): { roleId: string; type: WebhookEvent;
     default:
       return [];
   }
+}
+
+type AgentHook = WebhookRow & { agent_slug: string; agent_client: string | null };
+
+/**
+ * Enabled webhooks of active agents: of one agent, or of every agent that may act as an active role now
+ * (granted, confirmed for its platform and, for an exclusive role, its bound agent: the rule writes use).
+ */
+function agentHooks(db: DB, memberId: string, by: { agentId: string } | { roleId: string }): AgentHook[] {
+  const base = `SELECT w.*, a.slug AS agent_slug, a.client_id AS agent_client FROM webhook w JOIN agent a ON a.id = w.agent_id
+    WHERE w.member_id = ? AND w.enabled = 1 AND a.archived_at IS NULL`;
+  if ('agentId' in by) return all<AgentHook>(db, `${base} AND a.id = ?`, memberId, by.agentId);
+  return all<AgentHook>(
+    db,
+    `${base} AND EXISTS (SELECT 1 FROM agent_role ar JOIN role r ON r.id = ar.role_id WHERE ar.agent_id = a.id AND ar.role_id = ? AND r.archived_at IS NULL)`,
+    memberId,
+    by.roleId,
+  ).filter((h) => agentMayTake(db, h.agent_id!, by.roleId));
+}
+
+/**
+ * The agent made this change itself: it named itself, or it named no agent and wrote from its own
+ * platform under one of its roles (the role webhook's rule, narrowed to the agent's platform).
+ */
+function selfChange(db: DB, e: EventRecord, h: AgentHook): boolean {
+  if (e.actor_kind !== 'agent') return false;
+  if (e.agent) return e.agent === h.agent_slug;
+  if (!e.claimed_role || !e.connection_id || e.connection_id !== h.agent_client) return false;
+  return !!get(db, 'SELECT 1 FROM agent_role ar JOIN role r ON r.id = ar.role_id WHERE ar.agent_id = ? AND (r.slug = ? OR r.id = ?)', h.agent_id, e.claimed_role, e.claimed_role);
 }
 
 export class WebhookDispatcher {
@@ -104,37 +153,95 @@ export class WebhookDispatcher {
   private enqueue(db: DB, e: EventRecord): void {
     const classified = classify(db, e);
     for (const c of classified) {
-    const role = get<{ slug: string }>(db, 'SELECT slug FROM role WHERE id = ?', c.roleId);
-    // Changes made by the same role do not wake it. A notice to a task's creator already leaves out the creator's own changes.
-    if (!c.notice && role && e.claimed_role && (e.claimed_role === role.slug || e.claimed_role === c.roleId)) continue;
-    const hooks = all<WebhookRow>(db, 'SELECT * FROM webhook WHERE role_id = ? AND enabled = 1', c.roleId);
-    for (const h of hooks) {
-      if (!(JSON.parse(h.events) as string[]).includes(c.type)) continue;
-      const signal = { id: e.id, type: c.type, at: e.at };
-      // Coalesce only into a delivery that is not on the wire: appending to one being sent would
-      // mark events as delivered that the receiver never got.
-      const pending = get<{ id: string; events: string }>(
-        db,
-        "SELECT id, events FROM webhook_delivery WHERE webhook_id = ? AND status = 'pending' AND attempts = 0 ORDER BY created_at DESC LIMIT 1",
-        h.id,
-      );
-      const evs = pending && !this.sending.has(pending.id) ? (JSON.parse(pending.events) as unknown[]) : null;
-      if (pending && evs && evs.length < 100) {
-        evs.push(signal);
-        run(db, 'UPDATE webhook_delivery SET events = ? WHERE id = ?', JSON.stringify(evs), pending.id);
-      } else {
-        run(
-          db,
-          "INSERT INTO webhook_delivery (id, webhook_id, member_id, status, events, attempts, next_attempt_at, created_at) VALUES (?,?,?,'pending',?,0,?,?)",
-          newId('dlv'),
-          h.id,
-          h.member_id,
-          JSON.stringify([signal]),
-          new Date(Date.now() + COALESCE_MS).toISOString(),
-          now(),
-        );
+      if (!c.roleId) continue;
+      const role = get<{ slug: string }>(db, 'SELECT slug FROM role WHERE id = ?', c.roleId);
+      // Changes made by the same role do not wake it. A notice to a task's creator already leaves out the creator's own changes.
+      if (!c.notice && role && e.claimed_role && (e.claimed_role === role.slug || e.claimed_role === c.roleId)) continue;
+      for (const h of all<WebhookRow>(db, 'SELECT * FROM webhook WHERE role_id = ? AND enabled = 1', c.roleId)) {
+        if ((JSON.parse(h.events) as string[]).includes(c.type)) this.queue(db, h, { id: e.id, type: c.type, at: e.at });
       }
     }
+    this.enqueueAgents(db, e, classified);
+  }
+
+  /**
+   * Agent webhooks (#464). A task addressed to an agent (for_agent) wakes that agent only; any other
+   * event wakes every agent holding the role it concerns, as the agent's roles stand now. A notice to a
+   * task's creator wakes the creating agent when it is known. A change the agent made itself does not wake it.
+   */
+  private enqueueAgents(db: DB, e: EventRecord, classified: Target[]): void {
+    const wanted = new Map<string, { hook: AgentHook; types: Set<WebhookEvent> }>();
+    const add = (hooks: AgentHook[], type: WebhookEvent, notice: boolean) => {
+      for (const h of hooks) {
+        if (!notice && selfChange(db, e, h)) continue;
+        if (!(JSON.parse(h.events) as string[]).includes(type)) continue;
+        const w = wanted.get(h.id) ?? { hook: h, types: new Set<WebhookEvent>() };
+        w.types.add(type);
+        wanted.set(h.id, w);
+      }
+    };
+    const task = e.entity_type === 'task' && e.entity_id
+      ? get<{ agent_id: string | null }>(db, 'SELECT agent_id FROM task WHERE id = ?', e.entity_id)
+      : undefined;
+    for (const c of classified) {
+      if (c.notice) {
+        const creator = c.creatorAgent ? get<{ id: string }>(db, 'SELECT id FROM agent WHERE member_id = ? AND slug = ?', e.member_id, c.creatorAgent) : undefined;
+        if (creator) add(agentHooks(db, e.member_id, { agentId: creator.id }), c.type, true);
+        // With no named creator, the notice goes to the creator role's holders, but not to the agent that
+        // wrote the change: that one already knows.
+        else if (c.roleId) add(agentHooks(db, e.member_id, { roleId: c.roleId }), c.type, false);
+        // A creator notice that shares the task's role also stands for the task's own wake: the
+        // addressee or the role's holders hear about it too, as they would without a creator.
+        if (!c.alsoTask) continue;
+      }
+      if (task?.agent_id) add(agentHooks(db, e.member_id, { agentId: task.agent_id }), c.type, false);
+      else if (c.roleId) add(agentHooks(db, e.member_id, { roleId: c.roleId }), c.type, false);
+    }
+    // Re-addressing a task without changing its role writes no task.assigned; for an agent it is one.
+    // The agent it was taken from hears that the task changed.
+    if (e.action === 'task.updated') {
+      const changes = (e.data as { changes?: Record<string, { from?: unknown; to?: unknown }> }).changes ?? {};
+      const moved = changes.agent_id;
+      if (moved && typeof moved.to === 'string' && !changes.role_id) {
+        const hooks = agentHooks(db, e.member_id, { agentId: moved.to });
+        add(hooks, 'task.assigned', false);
+        // The new addressee hears that it has the task, not also that the task changed.
+        for (const h of hooks) {
+          const w = wanted.get(h.id);
+          if (w?.types.has('task.assigned')) w.types.delete('task.updated');
+        }
+      }
+      if (moved && typeof moved.from === 'string') add(agentHooks(db, e.member_id, { agentId: moved.from }), 'task.updated', false);
+    }
+    for (const { hook, types } of wanted.values()) {
+      for (const type of types) this.queue(db, hook, { id: e.id, type, at: e.at });
+    }
+  }
+
+  /** Adds one signal to the webhook's next delivery, or starts a delivery. */
+  private queue(db: DB, h: WebhookRow, signal: { id: number; type: string; at: string }): void {
+    // Coalesce only into a delivery that is not on the wire: appending to one being sent would
+    // mark events as delivered that the receiver never got.
+    const pending = get<{ id: string; events: string }>(
+      db,
+      "SELECT id, events FROM webhook_delivery WHERE webhook_id = ? AND status = 'pending' AND attempts = 0 ORDER BY created_at DESC LIMIT 1",
+      h.id,
+    );
+    const evs = pending && !this.sending.has(pending.id) ? (JSON.parse(pending.events) as unknown[]) : null;
+    if (pending && evs && evs.length < 100) {
+      evs.push(signal);
+      run(db, 'UPDATE webhook_delivery SET events = ? WHERE id = ?', JSON.stringify(evs), pending.id);
+    } else {
+      run(
+        db,
+        "INSERT INTO webhook_delivery (id, webhook_id, member_id, status, events, attempts, next_attempt_at, created_at) VALUES (?,?,?,'pending',?,0,?,?)",
+        newId('dlv'),
+        h.id,
+        h.member_id,
+        JSON.stringify([signal]),
+        new Date(Date.now() + COALESCE_MS).toISOString(),
+        now(),
+      );
     }
   }
 
@@ -181,13 +288,16 @@ export class WebhookDispatcher {
     }
     const events = JSON.parse(d.events) as { id: number; type: string; at: string }[];
     const last = events[events.length - 1]!;
-    const role = get<{ slug: string }>(this.db, 'SELECT slug FROM role WHERE id = ?', h.role_id);
+    const role = h.role_id ? get<{ slug: string }>(this.db, 'SELECT slug FROM role WHERE id = ?', h.role_id) : undefined;
+    const agent = h.agent_id ? get<{ slug: string }>(this.db, 'SELECT slug FROM agent WHERE id = ?', h.agent_id) : undefined;
     const payload = {
       delivery_id: d.id,
       type: last.type,
       event_id: last.id,
       role_id: h.role_id,
       role: role?.slug ?? null,
+      agent_id: h.agent_id,
+      agent: agent?.slug ?? null,
       at: last.at,
       events: events.map((e) => ({ id: e.id, type: e.type, at: e.at })),
       sent_at: now(),
@@ -249,12 +359,17 @@ export class WebhookDispatcher {
 
   // ---------- management: the owner's web interface, and over MCP the owner or the orchestrator ----------
 
-  list(memberId: string) {
-    return all<WebhookRow>(this.db, 'SELECT * FROM webhook WHERE member_id = ? ORDER BY created_at', memberId).map((h) => this.view(h));
+  /** Every webhook, or only those targeting one agent. */
+  list(memberId: string, onlyAgentId?: string) {
+    return (onlyAgentId
+      ? all<WebhookRow>(this.db, 'SELECT * FROM webhook WHERE member_id = ? AND agent_id = ? ORDER BY created_at', memberId, onlyAgentId)
+      : all<WebhookRow>(this.db, 'SELECT * FROM webhook WHERE member_id = ? ORDER BY created_at', memberId)
+    ).map((h) => this.view(h));
   }
 
   private view(h: WebhookRow) {
-    const role = get<{ slug: string; name: string }>(this.db, 'SELECT slug, name FROM role WHERE id = ?', h.role_id);
+    const role = h.role_id ? get<{ slug: string; name: string }>(this.db, 'SELECT slug, name FROM role WHERE id = ?', h.role_id) : undefined;
+    const agent = h.agent_id ? get<{ slug: string; name: string; archived_at: string | null }>(this.db, 'SELECT slug, name, archived_at FROM agent WHERE id = ?', h.agent_id) : undefined;
     const stats = get<{ delivered: number; failed: number; pending: number; last_at: string | null }>(
       this.db,
       "SELECT sum(status='delivered') AS delivered, sum(status='failed') AS failed, sum(status='pending') AS pending, max(created_at) AS last_at FROM webhook_delivery WHERE webhook_id = ?",
@@ -267,9 +382,14 @@ export class WebhookDispatcher {
     );
     return {
       id: h.id,
+      target: h.agent_id ? ('agent' as const) : ('role' as const),
       role_id: h.role_id,
       role: role?.slug ?? null,
       role_name: role?.name ?? null,
+      agent_id: h.agent_id,
+      agent: agent?.slug ?? null,
+      agent_name: agent?.name ?? null,
+      ...(agent?.archived_at ? { agent_archived: true } : {}),
       url: h.url,
       has_authorization: !!h.auth_enc,
       events: JSON.parse(h.events) as string[],
@@ -283,22 +403,43 @@ export class WebhookDispatcher {
     };
   }
 
-  /** One webhook without its secrets, with its newest deliveries. */
-  getOne(memberId: string, id: string, deliveryLimit = 10) {
+  /** One webhook without its secrets, with its newest deliveries. With onlyAgentId, one targeting that agent. */
+  getOne(memberId: string, id: string, deliveryLimit = 10, onlyAgentId?: string) {
     const h = get<WebhookRow>(this.db, 'SELECT * FROM webhook WHERE id = ? AND member_id = ?', id, memberId);
     if (!h) throw new DomainError('not_found', `webhook not found: ${id}`);
+    if (onlyAgentId && h.agent_id !== onlyAgentId) throw new DomainError('forbidden', SELF_ONLY);
     return { ...this.view(h), recent_deliveries: this.deliveries(memberId, h.id, deliveryLimit) };
   }
 
-  count(memberId: string): number {
-    return get<{ n: number }>(this.db, 'SELECT count(*) AS n FROM webhook WHERE member_id = ?', memberId)!.n;
+  /** Webhooks in the workspace, or targeting one agent. */
+  count(memberId: string, agentId?: string): number {
+    return agentId
+      ? get<{ n: number }>(this.db, 'SELECT count(*) AS n FROM webhook WHERE member_id = ? AND agent_id = ?', memberId, agentId)!.n
+      : get<{ n: number }>(this.db, 'SELECT count(*) AS n FROM webhook WHERE member_id = ?', memberId)!.n;
+  }
+
+  /** The target of a stored webhook, or undefined. */
+  targetOf(memberId: string, id: string): { role_id: string | null; agent_id: string | null } | undefined {
+    return get<{ role_id: string | null; agent_id: string | null }>(this.db, 'SELECT role_id, agent_id FROM webhook WHERE id = ? AND member_id = ?', id, memberId);
   }
 
   private auditConfig(h: WebhookRow) {
-    return { exists: true, enabled: h.enabled === 1, role_id: h.role_id, authorization_configured: h.auth_enc !== null };
+    return { exists: true, enabled: h.enabled === 1, role_id: h.role_id, ...(h.agent_id ? { agent_id: h.agent_id } : {}), authorization_configured: h.auth_enc !== null };
   }
 
-  save(actor: Actor, input: { id?: string; role?: string; url?: string; authorization?: string | null; events?: string[]; enabled?: boolean }) {
+  /** The agent a webhook is to target. An archived agent is refused, unless it is already the webhook's target (`current`). */
+  private requireTargetAgent(memberId: string, ref: string, current?: string | null): string {
+    const a = get<{ id: string; slug: string; archived_at: string | null }>(this.db, 'SELECT id, slug, archived_at FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)', memberId, ref, ref);
+    if (!a) throw new DomainError('not_found', `agent not found: ${ref}`);
+    if (a.archived_at && a.id !== current) throw new DomainError('invalid', `agent "${a.slug}" is archived`);
+    return a.id;
+  }
+
+  /**
+   * Create or update. The target is a role (`role`) or one agent (`for_agent`), never both; giving
+   * one on update replaces the other.
+   */
+  save(actor: Actor, input: { id?: string; role?: string; for_agent?: string; url?: string; authorization?: string | null; events?: string[]; enabled?: boolean }) {
     const memberId = actor.memberId;
     const events = input.events?.filter((e): e is WebhookEvent => (WEBHOOK_EVENTS as readonly string[]).includes(e));
     if (input.events && (!events || !events.length)) throw new DomainError('invalid', `Choose at least one event: ${WEBHOOK_EVENTS.join(', ')}`);
@@ -312,18 +453,23 @@ export class WebhookDispatcher {
     }
     if (input.authorization && input.authorization.length > 4000) throw new DomainError('invalid', 'Authorization value too long');
     if (input.authorization && /[\r\n]/.test(input.authorization)) throw new DomainError('invalid', 'Authorization value must be one line');
+    const role = input.role?.trim() || undefined;
+    const forAgent = input.for_agent?.trim() || undefined;
+    if (role && forAgent) throw new DomainError('invalid', 'a webhook targets a role or an agent: pass role or for_agent, not both');
     return tx(this.db, () => {
       const t = now();
       if (!input.id) {
-        if (!input.role || !input.url || !events) throw new DomainError('invalid', 'role, url and events are required');
-        const role = requireRole(this.db, memberId, input.role);
+        if ((!role && !forAgent) || !input.url || !events) throw new DomainError('invalid', 'a target (role or for_agent), url and events are required');
+        const roleId = role ? requireRole(this.db, memberId, role).id : null;
+        const agentId = forAgent ? this.requireTargetAgent(memberId, forAgent) : null;
         const id = newId('whk');
         run(
           this.db,
-          'INSERT INTO webhook (id, member_id, role_id, url, auth_enc, signing_secret_enc, events, enabled, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+          'INSERT INTO webhook (id, member_id, role_id, agent_id, url, auth_enc, signing_secret_enc, events, enabled, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
           id,
           memberId,
-          role.id,
+          roleId,
+          agentId,
           input.url,
           input.authorization ? encryptSecret(this.config.encryptionKey, input.authorization) : null,
           encryptSecret(this.config.encryptionKey, randomToken(32)),
@@ -340,12 +486,14 @@ export class WebhookDispatcher {
       }
       const h = get<WebhookRow>(this.db, 'SELECT * FROM webhook WHERE id = ? AND member_id = ?', input.id, memberId);
       if (!h) throw new DomainError('not_found', `webhook not found: ${input.id}`);
-      const roleId = input.role ? requireRole(this.db, memberId, input.role).id : h.role_id;
+      const roleId = role ? requireRole(this.db, memberId, role).id : forAgent ? null : h.role_id;
+      const agentId = forAgent ? this.requireTargetAgent(memberId, forAgent, h.agent_id) : role ? null : h.agent_id;
       const auth = input.authorization === undefined ? h.auth_enc : input.authorization ? encryptSecret(this.config.encryptionKey, input.authorization) : null;
       run(
         this.db,
-        'UPDATE webhook SET role_id = ?, url = ?, auth_enc = ?, events = ?, enabled = ?, updated_at = ? WHERE id = ?',
+        'UPDATE webhook SET role_id = ?, agent_id = ?, url = ?, auth_enc = ?, events = ?, enabled = ?, updated_at = ? WHERE id = ?',
         roleId,
+        agentId,
         input.url ?? h.url,
         auth,
         events ? JSON.stringify(events) : h.events,
@@ -362,6 +510,7 @@ export class WebhookDispatcher {
         destination_changed: h.url !== saved.url,
         authorization_written: input.authorization !== undefined,
         subscription_changed: h.events !== saved.events,
+        target_changed: h.role_id !== saved.role_id || h.agent_id !== saved.agent_id,
         cancelled_deliveries: cancelled,
         irreversible: cancelled > 0 || input.authorization !== undefined,
       });
@@ -369,14 +518,16 @@ export class WebhookDispatcher {
     });
   }
 
-  remove(actor: Actor, id: string): void {
-    tx(this.db, () => {
+  remove(actor: Actor, id: string): { id: string; deleted: true } {
+    return tx(this.db, () => {
       const h = get<WebhookRow>(this.db, 'SELECT * FROM webhook WHERE id = ? AND member_id = ?', id, actor.memberId);
       if (!h) throw new DomainError('not_found', `webhook not found: ${id}`);
+      const deliveries = get<{ n: number }>(this.db, 'SELECT count(*) AS n FROM webhook_delivery WHERE webhook_id = ?', id)!.n;
       run(this.db, 'DELETE FROM webhook WHERE id = ?', id);
       recordEvent(this.db, actor, 'webhook', id, 'webhook.deleted', 'Webhook deleted', {
-        before: this.auditConfig(h), after: { exists: false }, irreversible: true,
+        before: this.auditConfig(h), after: { exists: false }, deleted_deliveries: deliveries, irreversible: true,
       });
+      return { id, deleted: true as const };
     });
   }
 
@@ -388,10 +539,11 @@ export class WebhookDispatcher {
   }
 
   /** Queues an immediate test delivery. */
-  test(actor: Actor, id: string, opts: { onePending?: boolean } = {}): string {
+  test(actor: Actor, id: string, opts: { onePending?: boolean; onlyAgentId?: string } = {}): string {
     const did = tx(this.db, () => {
       const h = get<WebhookRow>(this.db, 'SELECT * FROM webhook WHERE id = ? AND member_id = ?', id, actor.memberId);
       if (!h) throw new DomainError('not_found', `webhook not found: ${id}`);
+      if (opts.onlyAgentId && h.agent_id !== opts.onlyAgentId) throw new DomainError('forbidden', SELF_ONLY);
       // Over MCP: no test for a disabled webhook, and one pending test at a time, so an agent cannot
       // turn the service into a request generator. The owner's dashboard keeps its behaviour.
       if (opts.onePending && !h.enabled) throw new DomainError('invalid', 'the webhook is disabled; enable it before sending a test');
