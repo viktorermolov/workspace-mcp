@@ -630,14 +630,15 @@ describe('agents name themselves', () => {
     assert.ok(unnamed.id);
   });
 
-  it('the platform list is the ceiling: an agent gets only roles confirmed for its platform, for start and for writes alike', async () => {
-    // Home server is confirmed for developer only, so Hal cannot be given marketer there.
+  it('the platform list follows its agents: a role given to an agent is on the list, and start and writes use the same check (#456)', async () => {
+    // Home server was confirmed for developer only; giving Hal marketer puts marketer on its list.
     const hal = (await owner.json<{ agents: AgentView[] }>('/api/owner/agents')).agents.find((a) => a.slug === 'hal')!;
     const res = await owner.fetch('/api/owner/agents', { json: { id: hal.id, rev: hal.rev, roles: ['developer', 'marketer'] } });
-    assert.equal(res.status, 400);
-    assert.match(((await res.json()) as { message: string }).message, /not confirmed for the platform "Home server": marketer/);
+    assert.equal(res.status, 200, await res.clone().text());
+    const slugsOn = (id: string) => (all<{ slug: string }>(env.svc.db, 'SELECT r.slug FROM connection_role cr JOIN role r ON r.id = cr.role_id WHERE cr.client_id = ? ORDER BY r.slug', id)).map((r) => r.slug);
+    assert.deepEqual(slugsOn(otherId), ['developer', 'marketer']);
     const fresh = await owner.fetch('/api/owner/agents', { json: { name: 'Eve', platform: otherId, roles: ['marketer'] } });
-    assert.equal(fresh.status, 400);
+    assert.equal(fresh.status, 200);
     // Taking marketer off Grok takes it off Bob too: start and a write refuse it the same way.
     await confirmRoles(owner, grokId, ['developer']);
     const bob = (await owner.json<{ agents: AgentView[] }>('/api/owner/agents')).agents.find((a) => a.slug === 'bob')!;

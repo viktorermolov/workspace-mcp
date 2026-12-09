@@ -1,5 +1,5 @@
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
-import { addWarning, agentMayTake, assertCanManageAgents, assertMayChangeSoleAgent, isRoleAllowedForConnection, roleByRef, soleAgent } from './access.ts';
+import { addWarning, agentMayTake, assertCanManageAgents, assertMayChangeSoleAgent, roleByRef, soleAgent, syncPlatformRoles } from './access.ts';
 import { checkLen, checkRev, currentBody, DomainError, idempotent, invalid, LIMITS, newId, notFound, recordEvent, slugify, type Actor } from './core.ts';
 import { documentView, findRules, type DocumentRow, type RoleRow } from './entities.ts';
 
@@ -233,14 +233,6 @@ function resolveRoles(db: DB, memberId: string, refs: string[], keepArchived: Re
   return [...out.values()];
 }
 
-/** The platform's confirmed list is the ceiling: an agent can be given only roles the owner confirmed for its platform. */
-function assertOnPlatform(db: DB, platform: { client_id: string; name: string }, roles: { id: string; slug: string }[]): void {
-  const off = roles.filter((r) => !isRoleAllowedForConnection(db, platform.client_id, r.id)).map((r) => r.slug);
-  if (off.length) {
-    throw new DomainError('invalid', `not confirmed for the platform "${platform.name}": ${off.join(', ')}. Confirm the platform's role list first, then give the role to the agent`, { roles: off });
-  }
-}
-
 /**
  * A platform marked as running one agent stops being one whenever its set of agents changes: an agent
  * joins, leaves or is removed. From then on a call that names nobody is nobody's again, so nothing is
@@ -322,12 +314,12 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
         }
         const roles = resolveRoles(db, actor.memberId, input.roles ?? []);
         assertPrivilegedRolesUnchanged(db, actor, new Set(), roles);
-        assertOnPlatform(db, platform, roles);
         const sideEffects = endSoleAgent(db, actor, platform.client_id);
         const id = newId('agt');
         const at = now();
         run(db, 'INSERT INTO agent (id, member_id, client_id, slug, name, capacity, rev, created_at, updated_at) VALUES (?,?,?,?,?,?,1,?,?)', id, actor.memberId, platform.client_id, slug, input.name.trim(), capacityOnCreate, at, at);
         setRoles(db, id, roles);
+        syncPlatformRoles(db, actor, platform.client_id, { reason: 'agent_created', agent: slug });
         const created = requireAgent(db, actor.memberId, id);
         const after = agentSnapshot(db, created);
         recordEvent(db, actor, 'agent', id, 'agent.created', `Agent "${input.name.trim()}" added on ${platform.name}`, {
@@ -391,8 +383,6 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
       vals.push(platform!.client_id);
       changed.push('platform');
       sideEffects.push(...endSoleAgent(db, actor, platform!.client_id), ...endSoleAgent(db, actor, a.client_id));
-      // On a new platform every role must be confirmed there, also the ones the agent keeps.
-      if (input.roles === undefined) assertOnPlatform(db, platform!, held.filter((r) => !r.archived_at));
     }
     if (input.roles !== undefined) {
       const heldArchived = new Set(held.filter((r) => r.archived_at).map((r) => r.id));
@@ -403,11 +393,8 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
       if (privilegedExclusive && exclusiveRoles.some(({ role_id: id }) => heldIds.has(id) !== nextIds.has(id))) {
         throw new DomainError('forbidden', 'only the owner can change an exclusive role assignment of an agent bound to a role allowed to edit any item');
       }
-      // A role the agent already holds may stay while its platform list is unconfirmed; only what is added is checked.
-      // An archived role kept from before is never checked: it grants nothing until it is restored.
-      const added = (moved ? next : next.filter((r) => !heldIds.has(r.id))).filter((r) => !heldArchived.has(r.id));
+      const added = next.filter((r) => !heldIds.has(r.id));
       if (!platform && added.length) throw invalid(`agent "${a.slug}" has no platform yet: attach it to a platform before giving it roles`);
-      if (platform) assertOnPlatform(db, platform, added);
       const heldSorted = held
         .map((r) => r.id)
         .sort();
@@ -420,6 +407,10 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
     sets.push('rev = rev + 1', 'updated_at = ?');
     vals.push(now(), a.id);
     run(db, `UPDATE agent SET ${sets.join(', ')} WHERE id = ?`, ...vals);
+    if (changed.includes('roles') || moved) {
+      syncPlatformRoles(db, actor, a.client_id, { reason: moved ? 'agent_moved' : 'agent_roles_changed', agent: a.slug });
+      if (moved) syncPlatformRoles(db, actor, platform!.client_id, { reason: 'agent_moved', agent: a.slug });
+    }
     const updated = requireAgent(db, actor.memberId, a.id);
     const view = agentView(db, updated);
     const after = agentSnapshot(db, updated);
@@ -457,6 +448,7 @@ export function setAgentArchived(db: DB, actor: Actor, ref: string, archived: bo
     // An active sole agent is affected only by archiving it or by restoring another.
     const sideEffects = endSoleAgent(db, actor, a.client_id);
     run(db, 'UPDATE agent SET archived_at = ?, rev = rev + 1, updated_at = ? WHERE id = ?', archived ? now() : null, now(), a.id);
+    syncPlatformRoles(db, actor, a.client_id, { reason: archived ? 'agent_archived' : 'agent_restored', agent: a.slug });
     const updated = requireAgent(db, actor.memberId, a.id);
     const view = agentView(db, updated);
     const after = agentSnapshot(db, updated);
@@ -485,6 +477,7 @@ export function deleteAgent(db: DB, actor: Actor, ref: string) {
     const webhooks = all<{ id: string }>(db, 'SELECT id FROM webhook WHERE agent_id = ?', a.id).map((w) => w.id);
     run(db, 'DELETE FROM webhook WHERE agent_id = ?', a.id);
     run(db, 'DELETE FROM agent WHERE id = ?', a.id);
+    syncPlatformRoles(db, actor, a.client_id, { reason: 'agent_deleted', agent: a.slug });
     recordEvent(db, actor, 'agent', a.id, 'agent.deleted', `Agent "${a.name}" removed`, {
       slug: a.slug,
       before: { exists: true, name: a.name, platform_id: a.client_id },

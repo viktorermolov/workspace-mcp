@@ -84,6 +84,7 @@ describe('role checks on writes', () => {
         [35, 'project-stage'],
         [36, 'document-sync'],
         [37, 'project-kind'],
+        [38, 'platform-roles-derived'],
       ],
     );
   });

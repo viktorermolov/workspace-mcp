@@ -80,27 +80,30 @@ describe('an archived role does not block saving an agent or a platform list (#4
     assert.equal(get<{ n: number }>(env.svc.db, "SELECT count(*) AS n FROM agent WHERE slug = 'fresh'")!.n, 0);
   });
 
-  it('a platform list that still holds an archived role saves with new roles, and the agent can take them at once (#452)', async () => {
-    const before = await owner.json<{ connections: { client_id: string; roles: { id: string }[] }[] }>('/api/owner/connections');
-    // The archived role is still on the saved list; the dashboard sends it back with the new ticks.
-    assert.ok(before.connections[0]!.roles.some((r) => r.id === retired.id));
-    const saved = await roleList(owner, platform, { roles: [developer.id, reviewer.id, retired.id, coordinator.id], confirm: true });
-    assert.equal(saved.status, 200, await saved.clone().text());
-    const roles = all<{ slug: string }>(env.svc.db, 'SELECT r.slug FROM connection_role cr JOIN role r ON r.id = cr.role_id WHERE cr.client_id = ? ORDER BY r.slug', platform);
-    assert.deepEqual(roles.map((r) => r.slug), ['coordinator', 'developer', 'retired', 'reviewer']);
+  it('a role archived while an agent holds it stays on the derived platform list, grants nothing, and leaves with the agent\'s last use of it (#452, #456)', async () => {
+    const listed = async () => all<{ role_id: string }>(env.svc.db, 'SELECT role_id FROM connection_role WHERE client_id = ?', platform).map((r) => r.role_id);
+    const keeper = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Keeper', platform, roles: [developer.id, coordinator.id] } });
+    assert.ok((await listed()).includes(coordinator.id), 'a role given to an agent is on its platform list at once');
+    await owner.json('/api/owner/archive', { json: { type: 'role', id: coordinator.id } });
+    assert.ok((await listed()).includes(coordinator.id), 'archiving a role leaves it on the list');
+    // The edit form resends what the agent holds, the archived role included.
+    const saved = await owner.json<AgentView>('/api/owner/agents', { json: { id: keeper.id, rev: keeper.rev, capacity: 30, roles: [developer.id, coordinator.id] } });
+    assert.equal(saved.capacity, 30);
+    assert.deepEqual(saved.roles.map((r) => [r.slug, r.usable]), [['coordinator', false], ['developer', true]]);
 
-    const duo = await agentNamed('duo');
-    const given = await owner.json<AgentView>('/api/owner/agents', { json: { id: duo.id, rev: duo.rev, roles: [developer.id, reviewer.id, coordinator.id] } });
-    assert.deepEqual(given.roles.map((r) => [r.slug, r.usable]), [['coordinator', true], ['developer', true], ['reviewer', true]]);
-
-    // An archived role is never added to a list it is not on, by a full list or by add.
+    // An archived role is never added anew: not to an agent, and not to a platform list over the old call.
     const other = await owner.json<Role>('/api/owner/roles', { json: { name: 'Gone', slug: 'gone' } });
     await owner.json('/api/owner/archive', { json: { type: 'role', id: other.id } });
     assert.equal((await roleList(owner, platform, { roles: [developer.id, other.id], confirm: true })).status, 400);
-    const unticked = await roleList(owner, platform, { roles: [developer.id, reviewer.id, coordinator.id], confirm: true });
-    assert.equal(unticked.status, 200);
-    // Unticking the archived role takes it off the list.
-    assert.ok(!all<{ role_id: string }>(env.svc.db, 'SELECT role_id FROM connection_role WHERE client_id = ?', platform).some((r) => r.role_id === retired.id));
+    assert.equal((await owner.fetch('/api/owner/agents', { json: { id: keeper.id, rev: saved.rev, roles: [developer.id, other.id] } })).status, 400);
+
+    // Taking the archived role off its last agent takes it off the platform list, with a log entry that says why.
+    await owner.json('/api/owner/agents', { json: { id: keeper.id, rev: saved.rev, roles: [developer.id] } });
+    assert.ok(!(await listed()).includes(coordinator.id));
+    const event = get<{ data: string }>(env.svc.db, "SELECT data FROM event WHERE action = 'connection.roles_derived' ORDER BY id DESC LIMIT 1")!;
+    const data = JSON.parse(event.data) as { removed: string[]; cause: { reason: string; agent: string } };
+    assert.deepEqual(data.removed, ['coordinator']);
+    assert.deepEqual(data.cause, { reason: 'agent_roles_changed', agent: 'keeper' });
   });
 });
 

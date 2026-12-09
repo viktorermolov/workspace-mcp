@@ -18,7 +18,7 @@ async function shot(page: Page, name: string) {
   }
 }
 
-test('Platforms: unsaved role ticks are shown, archived roles do not block saves, and a removed agent comes back under its short name (#451, #452, #453)', async ({ context, page }, info) => {
+test('Platforms: the role list follows its agents, archived roles do not block saves, and a removed agent comes back under its short name (#451, #453, #456)', async ({ context, page }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   page.on('dialog', (dialog) => void dialog.accept());
@@ -47,24 +47,20 @@ test('Platforms: unsaved role ticks are shown, archived roles do not block saves
       const platformRoles = platform.locator('.connection-roles:not(.agents)');
       const agents = platform.locator('.connection-roles.agents');
 
-      await test.step('a tick in the platform list is marked as not saved, also in the agent form (#452)', async () => {
+      await test.step('the platform list is read-only, follows its agents and links to them (#456)', async () => {
         await expect(platformRoles.getByText('archived: grants nothing')).toBeVisible();
-        await expect(platformRoles.getByText('Everything ticked here is saved.')).toBeVisible();
-        await expect(platformRoles.getByRole('button', { name: 'Save and confirm this list' })).toBeDisabled();
-        await platformRoles.getByLabel(/Coordinator/).check();
-        const unsaved = platformRoles.locator('.connection-roles-unsaved');
-        await expect(unsaved).toContainText('Not saved yet: adds Coordinator');
+        await expect(platformRoles.getByRole('checkbox')).toHaveCount(0);
+        await expect(platformRoles.getByRole('button', { name: 'Save and confirm this list' })).toHaveCount(0);
+        const developerRow = platformRoles.locator('li').filter({ hasText: '@developer' });
+        await expect(developerRow.getByRole('link', { name: 'Duet' })).toBeVisible();
+        await expect(developerRow.getByRole('link', { name: 'Zed' })).toBeVisible();
         await agents.getByRole('button', { name: 'Add an agent' }).click();
         const form = agents.locator('.agent-form');
         await expect(form.getByRole('heading', { name: 'Add an agent on Example platform' })).toBeVisible();
-        await expect(form.getByText('Ticked for this platform above but not saved yet: Coordinator')).toBeVisible();
-        await expect(form.getByLabel(/Coordinator/)).toHaveCount(0);
-        await unsaved.scrollIntoViewIfNeeded();
-        await shot(page, 'platform-roles-unsaved');
+        await expect(form.getByLabel(/Coordinator/)).toBeVisible();
+        await platformRoles.scrollIntoViewIfNeeded();
+        await shot(page, 'platform-roles-derived');
         await form.getByRole('button', { name: 'Cancel' }).click();
-        await platformRoles.getByRole('button', { name: 'Save and confirm this list' }).click();
-        await expect(unsaved).toHaveCount(0);
-        await expect(platformRoles.getByText('Everything ticked here is saved.')).toBeVisible();
         await expect(platform.getByRole('alert')).toHaveCount(0);
       });
 

@@ -91,6 +91,56 @@ export function listConnectionRoles(db: DB, clientId: string): AllowedRole[] {
   );
 }
 
+/**
+ * A platform may claim the roles of its active agents (#456). `connection_role` stays the one place the
+ * checks read; it is kept equal to the derived list plus any legacy grant, in the same transaction as the
+ * change to an agent that moves it. A legacy grant is a role on a list confirmed before derivation, or one
+ * added over the old `set_platform_roles`, that no active agent holds yet: it keeps working until an agent
+ * takes it or the owner removes it.
+ */
+export function derivedPlatformRoleIds(db: DB, clientId: string): string[] {
+  return all<{ role_id: string }>(
+    db,
+    `SELECT DISTINCT ar.role_id FROM agent_role ar JOIN agent a ON a.id = ar.agent_id
+     WHERE a.client_id = ? AND a.archived_at IS NULL ORDER BY ar.role_id`,
+    clientId,
+  ).map((r) => r.role_id);
+}
+
+export function legacyPlatformRoleIds(db: DB, clientId: string): string[] {
+  const derived = new Set(derivedPlatformRoleIds(db, clientId));
+  return all<{ role_id: string }>(db, 'SELECT role_id FROM platform_role_legacy WHERE client_id = ? ORDER BY role_id', clientId)
+    .map((r) => r.role_id).filter((id) => !derived.has(id));
+}
+
+export interface RolesDerivedCause { reason: string; agent?: string }
+
+/** Recomputes a platform's role list after its agents changed. Writes one log entry when the list changes. */
+export function syncPlatformRoles(db: DB, actor: Actor, clientId: string | null | undefined, cause: RolesDerivedCause): void {
+  if (!clientId) return;
+  const c = get<{ roles_confirmed_at: string | null }>(db, 'SELECT roles_confirmed_at FROM connection WHERE member_id = ? AND client_id = ?', actor.memberId, clientId);
+  if (!c) return;
+  const derived = derivedPlatformRoleIds(db, clientId);
+  const confirmedBefore = !!c.roles_confirmed_at;
+  // An unconfirmed platform with no agent roles keeps its draft (a suggestion with no effect).
+  if (!confirmedBefore && derived.length === 0) return;
+  run(db, 'DELETE FROM platform_role_legacy WHERE client_id = ? AND role_id IN (SELECT ar.role_id FROM agent_role ar JOIN agent a ON a.id = ar.agent_id WHERE a.client_id = ? AND a.archived_at IS NULL)', clientId, clientId);
+  const ids = [...new Set([...derived, ...legacyPlatformRoleIds(db, clientId)])].sort();
+  const beforeIds = listConnectionRoles(db, clientId).map((r) => r.id).sort();
+  if (confirmedBefore && JSON.stringify(beforeIds) === JSON.stringify(ids)) return;
+  run(db, 'DELETE FROM connection_role WHERE client_id = ?', clientId);
+  for (const id of ids) run(db, "INSERT INTO connection_role (client_id, role_id, source) VALUES (?,?, 'owner')", clientId, id);
+  if (!confirmedBefore) run(db, 'UPDATE connection SET roles_confirmed_at = ? WHERE client_id = ?', now(), clientId);
+  const slugOf = (id: string) => ownerSlug(db, id) ?? id;
+  recordEvent(db, actor, 'connection', clientId, 'connection.roles_derived', 'Platform roles now follow its agents', {
+    role_ids: ids, confirmed: true,
+    before: { role_ids: beforeIds, confirmed: confirmedBefore }, after: { role_ids: ids, confirmed: true },
+    added: ids.filter((id) => !beforeIds.includes(id)).map(slugOf),
+    removed: beforeIds.filter((id) => !ids.includes(id)).map(slugOf),
+    cause,
+  });
+}
+
 /** The platform authenticates the caller; an agent slug alone is not a credential. */
 function assertBoundRole(db: DB, actor: Actor, role: { id: string; slug: string; bound_agent_id: string | null }, namedId?: string): void {
   if (!role.bound_agent_id) return;
@@ -629,6 +679,10 @@ export function prefillAllConnectionRoles(db: DB, memberId: string): void {
   for (const r of rows) prefillConnectionRoles(db, r.client_id);
 }
 
+export const PLATFORM_ROLES_DERIVED_NOTE =
+  'A platform\'s role list is now derived from its active agents: give a role to an agent (save_agent) and the platform may claim it. '
+  + 'A role added here that no agent holds stays as a legacy grant until an agent takes it or it is removed; a role removed here is also taken off the platform\'s agents.';
+
 /** A full replacement or a delta. Existing privileged roles and their activation stay owner-controlled. */
 export function setPlatformRoles(db: DB, actor: Actor, clientId: string, input: { roles?: string[]; add?: string[]; remove?: string[]; confirm?: boolean }, audit?: { reverts_event_id: number }) {
   assertCanManageAgents(db, actor);
@@ -680,6 +734,10 @@ export function setPlatformRoles(db: DB, actor: Actor, clientId: string, input: 
       for (const id of new Set(drops.map((drop) => drop.agent_id))) run(db, 'UPDATE agent SET rev = rev + 1, updated_at = ? WHERE id = ?', now(), id);
       if (confirmed !== beforeConfirmed) run(db, 'UPDATE connection SET roles_confirmed_at = ? WHERE client_id = ?', confirmed ? now() : null, clientId);
       if (!confirmed && !c.roles_suggested_at) run(db, 'UPDATE connection SET roles_suggested_at = ? WHERE client_id = ?', now(), clientId);
+      // A role that no active agent holds is a legacy grant: it stays until an agent takes it or it is removed.
+      const held = new Set(derivedPlatformRoleIds(db, clientId));
+      run(db, 'DELETE FROM platform_role_legacy WHERE client_id = ?', clientId);
+      for (const id of ids) if (!held.has(id)) run(db, 'INSERT INTO platform_role_legacy (client_id, role_id) VALUES (?,?)', clientId, id);
       recordEvent(db, actor, 'connection', clientId, confirmed ? 'connection.roles_confirmed' : 'connection.roles_updated', 'Platform role allow-list updated', {
         role_ids: ids, confirmed, before: { role_ids: beforeIds, confirmed: beforeConfirmed },
         after: { role_ids: ids, confirmed }, agent_roles_removed: drops.length,
@@ -689,7 +747,10 @@ export function setPlatformRoles(db: DB, actor: Actor, clientId: string, input: 
         ...audit,
       });
     }
-    return { id: clientId, confirmed, role_ids: ids, agent_roles_removed: drops.length };
+    return {
+      id: clientId, confirmed, role_ids: ids, agent_roles_removed: drops.length,
+      note: PLATFORM_ROLES_DERIVED_NOTE,
+    };
   });
 }
 
@@ -775,8 +836,22 @@ export function connectionAccessView(db: DB, memberId: string, clientId: string)
   const stored = listConnectionRoles(db, clientId);
   // A locked empty draft (roles_suggested_at set, no rows) must not be replaced with a fresh scan.
   const roles = stored.length > 0 || c?.roles_suggested_at ? stored : suggestedRolesFromHistory(db, memberId, clientId);
+  const legacy = new Set(legacyPlatformRoleIds(db, clientId));
+  const holders = all<{ role_id: string; slug: string; name: string }>(
+    db,
+    `SELECT ar.role_id, a.slug, a.name FROM agent_role ar JOIN agent a ON a.id = ar.agent_id
+     WHERE a.client_id = ? AND a.archived_at IS NULL ORDER BY a.name, a.slug`,
+    clientId,
+  );
+  const archived = new Set(all<{ id: string }>(db, 'SELECT id FROM role WHERE member_id = ? AND archived_at IS NOT NULL', memberId).map((r) => r.id));
+  const withAgents = roles.map((r) => ({
+    ...r,
+    archived: archived.has(r.id),
+    agents: holders.filter((h) => h.role_id === r.id).map(({ slug, name }) => ({ slug, name })),
+    legacy: !!c?.roles_confirmed_at && legacy.has(r.id),
+  }));
   return {
-    roles,
+    roles: withAgents,
     roles_confirmed_at: c?.roles_confirmed_at ?? null,
     roles_suggested_at: c?.roles_suggested_at ?? null,
     roles_confirmed: !!c?.roles_confirmed_at,
