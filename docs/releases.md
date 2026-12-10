@@ -96,7 +96,7 @@ After merge, the release workflow publishes from `master`. A success recorded fo
 
 1. Open the release pull request with the version and changelog edits in place, or open it as a draft and mark it ready after the edits.
 2. Follow the [merging rules](../AGENTS.md#merge-gate). The notify workflow leaves one handoff comment on the release pull request and mentions no account. QA reviews the pull request and posts only the one-line comment "QA review passed". Do not edit that comment, and do not write the commit status by hand.
-3. Do not merge other pull requests until the release workflow has created the draft Release. A later commit with a different tree requires its own PASS at the new head SHA.
+3. Do not merge other pull requests until the release workflow has published the Release. A later commit with a different tree requires its own PASS at the new head SHA.
 
 ### Expedited hotfix QA
 
