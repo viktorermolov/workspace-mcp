@@ -1,0 +1,159 @@
+import { mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
+
+/** Phone layout fixes: tap targets (#320, #322), one h1 per page (#376) and the Activity rail (#396). */
+
+const noSideScroll = async (page: Page) =>
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+
+/** Every visible match is a hit area of at least 44 px (and `width` wide, when given). */
+async function tappable(loc: Locator, width = 0) {
+  expect(await loc.count()).toBeGreaterThan(0);
+  // The 44 px rule is the phone's; a computer keeps its denser controls.
+  if ((await loc.page().viewportSize())!.width >= 900) return;
+  for (const el of await loc.all()) {
+    const box = (await el.boundingBox())!;
+    expect(box.height, await el.innerText()).toBeGreaterThanOrEqual(43.5);
+    expect(box.width, await el.innerText()).toBeGreaterThanOrEqual(width - 0.5);
+  }
+}
+
+async function capture(page: Page, name: string) {
+  const dir = process.env.SCREENSHOT_DIR;
+  if (!dir) return;
+  mkdirSync(dir, { recursive: true });
+  for (const theme of ['light', 'dark'] as const) {
+    await page.evaluate((mode) => document.documentElement.setAttribute('data-theme', mode), theme);
+    await page.screenshot({ path: join(dir, `320-${name}-${page.viewportSize()!.width}-${theme}.png`), fullPage: false });
+  }
+  await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
+}
+
+const LONG = 'Coordinator of the very long agent name';
+
+test('Tap targets, one h1 and a continuous Activity rail (#320, #322, #376, #396)', async ({ page, context }, info) => {
+  const phone = info.project.name === 'phone';
+  await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
+  const env = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
+  try {
+    const owner = (await registerOwner(env)).browser;
+    await owner.json('/api/owner/roles', { json: { name: 'Builder', slug: 'builder', instruction: '# Builder rules\n\nBuild things.' } });
+    const { client } = await connectAgent(env, owner, 'Example platform');
+    const { connections } = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
+    const platform = connections.find((c) => c.name === 'Example platform')!.client_id;
+    await owner.json(`/api/owner/connections/${encodeURIComponent(platform)}/roles`, { json: { roles: ['builder'], confirm: true } });
+    const agent = await owner.json<{ id: string; slug?: string }>('/api/owner/agents', { json: { name: LONG, platform, roles: ['builder'] } });
+    await owner.json('/api/owner/projects', { json: { name: 'Clipstay', slug: 'clipstay' } });
+    const asked = await call(client, 'save_task', { title: 'Choose the launch date', role: 'builder', project: 'clipstay', for_owner: true, for_agent: '*', claimed_role: 'builder', agent: 'coordinator-of-the-very-long-agent-name' });
+    const task = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Write the press release', role: 'builder', project: 'clipstay', for_agent: '*' } });
+    const doc = await owner.json<{ id: string }>('/api/owner/documents', { json: { title: 'Launch guide', body: '# Guide heading\n\nText.\n\n## Part two\n\nMore.', kind: 'guide', attach_to: { type: 'role', id: 'builder' } } });
+    await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: env.base })));
+    void asked;
+
+    await test.step('#320: the archived filter is a 44 px target (Tasks, Projects, Documents)', async () => {
+      for (const path of ['/tasks', '/projects', '/documents']) {
+        await page.goto(env.base + path);
+        if (phone) {
+          const filters = page.getByRole('button', { name: /^Filters/ });
+          if (await filters.count()) await filters.click();
+        }
+        const check = page.locator('label.check', { hasText: 'archived' }).first();
+        await expect(check).toBeVisible();
+        await tappable(check);
+        const box = await check.locator('input[type=checkbox]').boundingBox();
+        expect(box!.width).toBeGreaterThanOrEqual(19.5);
+        await noSideScroll(page);
+      }
+    });
+
+    await test.step('#322: detail-page links and chips are 44 px; a long agent name wraps between words', async () => {
+      await page.goto(`${env.base}/tasks/${task.id}`);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await tappable(page.locator('a.back'));
+      await tappable(page.locator('.task-detail-facts dd a:visible'));
+      await noSideScroll(page);
+      await capture(page, 'task');
+
+      await page.goto(`${env.base}/agents/${agent.id}`);
+      await expect(page.getByRole('heading', { level: 1 })).toContainText('Coordinator');
+      const edit = page.getByRole('link', { name: 'Edit under its platform' });
+      await tappable(edit);
+      await tappable(page.locator('a.chip'));
+      await tappable(page.locator('a.back'));
+      if (phone) {
+        const h1 = (await page.getByRole('heading', { level: 1 }).boundingBox())!;
+        const editBox = (await edit.boundingBox())!;
+        expect(editBox.y, 'the edit link is not in the title row').toBeGreaterThanOrEqual(h1.y + h1.height - 1);
+        // Wrapped between words: no line holds a fragment of a word ("Coordinato" / "r").
+        const lines = await page.getByRole('heading', { level: 1 }).evaluate((h) => {
+          const r = document.createRange();
+          const text = h.firstChild!;
+          const out: string[] = [];
+          let top = -1;
+          let line = '';
+          const s = text.textContent ?? '';
+          for (let i = 0; i < s.length; i++) {
+            r.setStart(text, i);
+            r.setEnd(text, i + 1);
+            const y = Math.round(r.getBoundingClientRect().top);
+            if (top !== -1 && y !== top) { out.push(line.trim()); line = ''; }
+            top = y;
+            line += s[i];
+          }
+          out.push(line.trim());
+          return out;
+        });
+        expect(lines.join(' ')).toBe(LONG);
+      }
+      await noSideScroll(page);
+      await capture(page, 'agent');
+
+      await page.goto(`${env.base}/projects/clipstay`);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await tappable(page.locator('a.back'));
+      await noSideScroll(page);
+
+      await page.goto(`${env.base}/map`);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      for (const chip of await page.locator('a.chip, a.platform-agent').all()) await tappable(chip);
+      await noSideScroll(page);
+      await capture(page, 'map');
+    });
+
+    await test.step('#376: role and document pages have one h1', async () => {
+      for (const path of ['/roles/builder', `/documents/${doc.id}`]) {
+        await page.goto(env.base + path);
+        await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+      }
+      await expect(page.getByRole('heading', { level: 2, name: 'Guide heading' })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 3, name: 'Part two' })).toBeVisible();
+    });
+
+    await test.step('#396: the log rail runs from node to node within a day', async () => {
+      await page.goto(`${env.base}/activity`);
+      const rows = page.locator('.log > li.log-event');
+      await expect(rows.nth(2)).toBeVisible();
+      const n = await rows.count();
+      for (let i = 0; i < n - 1; i++) {
+        const row = rows.nth(i);
+        const rowBox = (await row.boundingBox())!;
+        const sameDay = (await row.evaluate((el) => !!el.nextElementSibling));
+        if (!sameDay) continue;
+        const line = await row.locator('.log-rail').evaluate((el) => {
+          const after = getComputedStyle(el, '::after');
+          const r = el.getBoundingClientRect();
+          return { top: r.top + parseFloat(after.top), bottom: r.bottom - parseFloat(after.bottom), content: after.content };
+        });
+        expect(line.content).not.toBe('none');
+        // The line reaches the bottom edge of its row, where the next row (and its node) begins.
+        expect(line.bottom).toBeGreaterThanOrEqual(rowBox.y + rowBox.height - 0.5);
+      }
+      await noSideScroll(page);
+      await capture(page, 'activity');
+    });
+  } finally {
+    await env.close();
+  }
+});

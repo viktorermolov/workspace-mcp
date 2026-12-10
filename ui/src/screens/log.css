@@ -58,6 +58,8 @@
   width: 1.25rem;
   min-height: 1.25rem;
   justify-self: center;
+  /* As tall as the row, so the line below the node reaches the next row's node (#396). */
+  align-self: stretch;
 }
 
 .log-node {

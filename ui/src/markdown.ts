@@ -1024,7 +1024,7 @@ function renderBlock(b: Block, key: number): ComponentChild {
     case 'p':
       return h('p', { key, 'data-lines': lines }, ...renderInlines(b.children));
     case 'h': {
-      const tag = (`h${Math.min(6, Math.max(1, b.level))}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6');
+      const tag = (`h${Math.min(6, Math.max(1, b.level) + headingShift)}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6');
       return h(tag, { key, 'data-lines': lines }, ...renderInlines(b.children));
     }
     case 'pre':
@@ -1058,19 +1058,29 @@ function renderBlock(b: Block, key: number): ComponentChild {
   }
 }
 
-/** Parse and render Markdown to a Preact VNode tree. On error or a nesting limit, falls back to <pre>. */
-export function renderMarkdown(text: string): ComponentChild {
+/** Levels added to every heading while a render is running (see Markdown). */
+let headingShift = 0;
+
+/**
+ * Parse and render Markdown to a Preact VNode tree. On error or a nesting limit, falls back to <pre>.
+ * `shift` moves every heading down that many levels (h6 is the floor), so a page keeps one h1.
+ */
+export function renderMarkdown(text: string, shift = 0): ComponentChild {
   if (!text.trim()) return h('p', { class: 'muted' }, 'Empty.');
   try {
     const doc = parseMarkdown(text);
+    headingShift = shift;
     return h('div', { class: 'md' }, ...renderBlocks(doc.blocks));
   } catch {
     return h('pre', { class: 'prose' }, text);
+  } finally {
+    headingShift = 0;
   }
 }
 
+/** Content Markdown on a page: the page title is the h1, so body headings start at h2. */
 export function Markdown({ text }: { text: string }): ComponentChild {
-  return renderMarkdown(text);
+  return renderMarkdown(text, 1);
 }
 
 /** Walk a VNode tree and collect every href (for tests). */
