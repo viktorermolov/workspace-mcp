@@ -3,6 +3,7 @@ import { groupAgentDocuments, type AgentDocumentItem } from '../agent-documents.
 import { agentRoleLabel } from '../agent-role-label.ts';
 import { api, enc, post } from '../api.ts';
 import { Markdown } from '../markdown.ts';
+import { AgentOpenTasks } from './current-work.tsx';
 import { OverflowMenu, RequestRows, Section, SyncLine } from '../components.tsx';
 import type { RequestList } from '../request-line.ts';
 import { Alert, Button, Empty, Loading, Page, StatusPill, TaskStatusPill, Time, useAction, useData } from '../ui.tsx';
@@ -344,6 +345,7 @@ export function AgentScreen({ id }: { id: string }) {
                 <span class="muted">· @{a.slug}</span>
               </p>
               <RequestsSection requests={a.requests} />
+              <AgentOpenTasks slug={a.slug} />
               <div class="section-head">
                 <h2>Assigned roles</h2>
               </div>

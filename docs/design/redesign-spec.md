@@ -579,3 +579,5 @@ The owner's goal is to see what each agent is working on and the stage of each t
 - "Agents now" is removed from Home; the requests-between-agents line moved under Current work.
 
 On the task page (#505), Conversation follows the description, Priority and Assigned to are edited in place (the agents that take the task's role), and Tasks list rows show the comment count.
+
+On the agent page (#507), "Open tasks" comes first after the requests: every open task the agent holds (current work, not capped), each opening its task page. Team agent rows add the agent's counts by stage.
