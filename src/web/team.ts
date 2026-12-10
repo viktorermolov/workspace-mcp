@@ -3,6 +3,7 @@ import { listAgents } from '../domain/agents.ts';
 import { agentWorkloadById } from '../domain/agent-load.ts';
 import { documentSyncCutoff } from '../domain/entities.ts';
 import { openAgentRequests } from './agent-requests.ts';
+import { notInPersonalProjectSql } from './personal.ts';
 
 export interface TeamPlatform {
   /** The platform's client id, as `platform.id` on an agent. */
@@ -66,7 +67,7 @@ export function teamView(db: DB, memberId: string) {
     db,
     `SELECT r.id, r.slug, r.name, r.area, r.parent_id, r.edit_any, r.archived_at,
        (SELECT count(*) FROM task t WHERE t.member_id = r.member_id AND t.role_id = r.id AND t.archived_at IS NULL
-          AND t.status NOT IN ('done', 'cancelled')) AS open,
+          AND t.status NOT IN ('done', 'cancelled') AND ${notInPersonalProjectSql('t')}) AS open,
        (SELECT count(*) FROM document d WHERE d.member_id = r.member_id AND d.scope_type = 'role' AND d.scope_id = r.id
           AND d.archived_at IS NULL) AS documents,
        (SELECT count(*) FROM document d WHERE d.member_id = r.member_id AND d.scope_type = 'role' AND d.scope_id = r.id

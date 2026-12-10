@@ -69,7 +69,7 @@ export const ROUTINE_PAGE_SIZE = 200;
 export function listOwnerRoutines(
   db: DB,
   memberId: string,
-  options: { status?: string; role?: string; agent?: string; offset?: string; archived?: string; errors?: string; upcoming?: string },
+  options: { status?: string; role?: string; agent?: string; offset?: string; archived?: string; errors?: string; upcoming?: string; group?: string },
   { workOnly = false }: { workOnly?: boolean } = {},
 ) {
   const { status, role, agent, archived } = options;
@@ -108,11 +108,17 @@ export function listOwnerRoutines(
     conditions.push('r.agent_id = (SELECT id FROM agent WHERE member_id = r.member_id AND slug = ?)');
     values.push(agent);
   }
-  const order = upcoming ? 'julianday(r.next_run_at) ASC, r.name, r.id' : 'r.name, r.id';
+  // The owner's page groups by project or by agent (#526): ordering by the group first keeps each group in one
+  // run across the 200-routine pages, the group with no project or no agent last.
+  const grouped = options.group === 'project'
+    ? 'kp.id IS NULL, lower(kp.name), kp.slug, '
+    : options.group === 'agent' ? 'ga.id IS NULL, lower(ga.name), ga.slug, ' : '';
+  const order = upcoming ? 'julianday(r.next_run_at) ASC, r.name, r.id' : `${grouped}r.name, r.id`;
   const rows = all<RoutineRow & { role_slug: string; project_kind: string | null }>(db,
     `SELECT r.*, role.slug AS role_slug, kp.kind AS project_kind
        FROM routine r JOIN role ON role.id = r.role_id AND role.member_id = r.member_id
        LEFT JOIN project kp ON kp.id = r.project_id
+       LEFT JOIN agent ga ON ga.id = r.agent_id
       WHERE ${conditions.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`,
     ...values, ROUTINE_PAGE_SIZE + 1, offset,
   );
