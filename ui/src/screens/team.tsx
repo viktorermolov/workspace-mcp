@@ -1,10 +1,15 @@
-import { useEffect, useState } from 'preact/hooks';
+import { createContext } from 'preact';
+import { useContext, useEffect, useState } from 'preact/hooks';
 import { api, enc, post } from '../api.ts';
 import { ListRow, RequestRows, Section, StaleDot } from '../components.tsx';
 import type { RequestList } from '../request-line.ts';
 import { layoutTree } from '../role-layout.ts';
 import { Alert, Button, Empty, Page, StatusPill, Time, useAction, useData } from '../ui.tsx';
+import { stageSummary, useCurrentWork } from './current-work.tsx';
 import './team.css';
+
+/** What each agent holds by stage ("1 blocked · 3 open"), from current work, keyed by the agent's slug (#507). */
+const WorkSummary = createContext<Map<string, string>>(new Map());
 
 interface TeamAgent {
   id: string;
@@ -63,6 +68,7 @@ function RoleChip({ name, orchestrator, note }: { name: string; orchestrator: bo
 function AgentRow({ agent, orchestrators }: { agent: TeamAgent; orchestrators: Set<string> }) {
   const roles = agent.roles.filter((r) => !r.archived);
   const [current, ...more] = agent.current_tasks;
+  const held = useContext(WorkSummary).get(agent.slug);
   const slots = agent.workload?.capacity != null ? `${agent.workload.in_progress} of ${agent.workload.capacity} ${agent.workload.capacity === 1 ? 'slot' : 'slots'}` : null;
   return (
     <ListRow
@@ -77,7 +83,7 @@ function AgentRow({ agent, orchestrators }: { agent: TeamAgent; orchestrators: S
           </span>
         )}
         {!roles.length && <span>No roles</span>}
-        <span class="team-agent-now">{current ? <>Working on: {current.title}{more.length ? ` and ${more.length} more` : ''}</> : 'Idle'}</span>
+        <span class="team-agent-now">{current ? <>Working on: {current.title}{more.length ? ` and ${more.length} more` : ''}</> : 'Idle'}{held && <> · {held}</>}</span>
         <span>
           {slots && <>{slots} · </>}
           {agent.last_activity_at ? <>last active <Time at={agent.last_activity_at} /></> : 'no activity yet'}
@@ -260,6 +266,8 @@ function RequestsSection({ requests }: { requests: RequestList }) {
  */
 export function TeamScreen() {
   const team = useData(() => api<TeamData>('/team'));
+  const work = useCurrentWork();
+  const held = new Map((work.data?.groups ?? []).filter((g) => g.agent).map((g) => [g.agent!, stageSummary(g.counts)]));
   const data = team.data;
   const fragment = location.hash.slice(1);
   useEffect(() => {
@@ -276,13 +284,13 @@ export function TeamScreen() {
       )}
       {!data && !team.error && <div class="team-skeleton" role="status" aria-label="Loading the team"><span /><span /><span /></div>}
       {data && (
-        <div class="team-layout">
+        <WorkSummary.Provider value={held}><div class="team-layout">
           <AgentsSection data={data} orchestrators={orchestrators} onRestored={() => void team.reload()} />
           <div class="team-side">
             <RequestsSection requests={data.requests} />
             <RolesSection roles={data.roles} />
           </div>
-        </div>
+        </div></WorkSummary.Provider>
       )}
     </Page>
   );

@@ -109,3 +109,32 @@ export function CurrentWork({ data, heading = 'Current work', level = 2, shown =
 export function useCurrentWork() {
   return useData(() => api<CurrentWorkData>('/current-work'));
 }
+
+/**
+ * Every open task this agent holds, with stage and priority, at the top of its page (#507): the owner sees
+ * the agent's current work first and opens a task to comment on it. Not capped, unlike "Recent tasks" below.
+ */
+export function AgentOpenTasks({ slug }: { slug: string }) {
+  const data = useCurrentWork();
+  const group = data.data?.groups.find((g) => g.agent === slug);
+  return (
+    <Section title="Open tasks" count={data.data ? group?.tasks.length ?? 0 : undefined} class="cw cw-agent"
+      showAll={{ href: `/tasks?agent=${enc(slug)}`, label: 'In the task list' }}>
+      {data.error ? (
+        <div class="home-error">
+          <div class="alert alert-error" role="alert">Couldn't load open tasks. {data.error}</div>
+          <Button busy={data.loading} onClick={() => void data.reload()}>Try again</Button>
+        </div>
+      ) : !data.data ? (
+        <div class="home-skeleton" role="status" aria-label="Loading open tasks"><span /><span /></div>
+      ) : !group ? (
+        <Empty>No open tasks. This agent holds nothing right now.</Empty>
+      ) : (
+        <>
+          <p class="small muted cw-counts">{stageSummary(group.counts)}</p>
+          <ul class="ui-list">{group.tasks.map((t) => <TaskLine key={t.id} t={t} />)}</ul>
+        </>
+      )}
+    </Section>
+  );
+}
