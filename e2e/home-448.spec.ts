@@ -143,6 +143,8 @@ test('Home: Waiting for you, Current work, tiles, Projects and Routines in the o
         await expect(rows.nth(0).getByRole('link')).toHaveAttribute('href', `/tasks/${asked.id}#conversation`);
         await expect(waiting.getByText('Your comment on Writer')).toHaveCount(0);
         await expect(waiting.getByRole('link', { name: 'Open inbox', exact: true })).toHaveAttribute('href', '/inbox');
+        // The count says four and three rows are listed, so the fourth is named and linked (#518).
+        await expect(waiting.getByRole('link', { name: 'and 1 more in the Inbox' })).toHaveAttribute('href', '/inbox');
       });
 
       await test.step('tiles count work only in the sets of the lists they open', async () => {
@@ -183,7 +185,7 @@ test('Home: Waiting for you, Current work, tiles, Projects and Routines in the o
 
       await test.step('Current work: every open task per agent with its stage; unassigned last; no activity window', async () => {
         const groups = work.locator('.cw-group');
-        await expect(groups.locator('h3')).toHaveText([`Ada · ${PLATFORM}`, 'Unassigned']);
+        await expect(groups.locator('h3')).toHaveText([`Ada · ${PLATFORM}`, 'For you', 'Unassigned']);
         await expect(work.locator('.ui-section-count')).toHaveText('6');
         const ada = groups.nth(0);
         await expect(ada.locator('.cw-counts')).toHaveText('1 in progress');
@@ -191,15 +193,20 @@ test('Home: Waiting for you, Current work, tiles, Projects and Routines in the o
         await expect(ada.locator('.cw-task')).toContainText('Write the press release');
         await expect(ada.locator('.cw-task')).toContainText(/in progress/i);
         await expect(ada.getByRole('link', { name: 'Ada', exact: true })).toHaveAttribute('href', '/agents/ada');
-        const rest = groups.nth(1);
-        await expect(rest.locator('.cw-counts')).toHaveText('1 blocked · 1 in review · 3 open');
-        // Blocked first, with its reason; then in review; four rows are listed and the link says how many more.
+        // Tasks that wait on the owner and that no agent holds are "For you", not "Unassigned" (#519).
+        const forYou = groups.nth(1);
+        await expect(forYou.locator('.cw-counts')).toHaveText('2 open');
+        await expect(forYou.locator('.cw-task strong')).toHaveText(['Pick the venue', 'Choose the launch date']);
+        await expect(forYou.getByRole('link', { name: 'For you' })).toHaveCount(0);
+        const rest = groups.nth(2);
+        await expect(rest.locator('.cw-counts')).toHaveText('1 blocked · 1 in review · 1 open');
+        // Blocked first, with its reason; then in review.
         const rows = rest.locator('.cw-task');
-        await expect(rows).toHaveCount(4);
+        await expect(rows).toHaveCount(3);
         await expect(rows.nth(0)).toContainText('Publish the page');
         await expect(rows.nth(0)).toContainText('Blocked: Needs the domain key');
         await expect(rows.nth(1)).toContainText('Review the copy');
-        await expect(rest.getByRole('link', { name: 'and 1 more' })).toHaveAttribute('href', '/tasks');
+        await expect(rest.getByRole('link', { name: /^and \d+ more/ })).toHaveCount(0);
         await expect(work.getByText('Bea')).toHaveCount(0);
         await expect(work.getByRole('link', { name: 'All tasks', exact: true })).toHaveAttribute('href', '/tasks');
         // A row opens the task, where the owner comments, changes status and reassigns.
@@ -225,14 +232,14 @@ test('Home: Waiting for you, Current work, tiles, Projects and Routines in the o
         requests.length = 0;
         await page.reload();
         await expect(routines.locator('.ui-list-row')).toHaveCount(4);
-        await expect(work.locator('.cw-task')).toHaveCount(5);
+        await expect(work.locator('.cw-task')).toHaveCount(6);
         // The shell's own badge request (`/inbox`) and session check come on top of Home's five.
         const home = requests.filter((p) => ['/api/owner/current-work', '/api/owner/overview', '/api/owner/personal', '/api/owner/projects', '/api/owner/team'].includes(p));
         expect(home.sort()).toEqual(['/api/owner/current-work', '/api/owner/overview', '/api/owner/personal', '/api/owner/projects', '/api/owner/team']);
         expect(requests.filter((p) => /^\/api\/owner\/(projects|agents|tasks|routines)\//.test(p))).toEqual([]);
       });
 
-      await test.step(phone ? 'phone: one column in priority order, tiles 2 × 2' : 'computer: tiles across, Waiting for you beside Current work, then Projects, Routines and Personal in one row', async () => {
+      await test.step(phone ? 'phone: one column in priority order, tiles 2 × 2' : 'computer: tiles across, Waiting for you beside Current work, then Projects beside Routines and Personal', async () => {
         const t = await Promise.all([0, 1, 2, 3].map((i) => box(tiles.getByRole('link').nth(i))));
         const [w, c, p, r, me] = await Promise.all([waiting, work, projects, routines, personal].map(box));
         const tileBox = await box(tiles);
@@ -254,15 +261,16 @@ test('Home: Waiting for you, Current work, tiles, Projects and Routines in the o
         } else {
           for (const b of t.slice(1)) expect(Math.abs(b.y - t[0]!.y)).toBeLessThan(1);
           expect(tileBox.y + tileBox.height).toBeLessThanOrEqual(Math.min(c.y, w.y));
-          // Row 2: what waits for you beside the current work; row 3: Projects, Routines and Personal.
+          // Row 2: what waits for you beside the current work; row 3: Projects beside Routines over Personal (#520).
           expect(Math.abs(c.y - w.y)).toBeLessThan(1);
           expect(w.x + w.width).toBeLessThan(c.x);
           expect(c.width).toBeGreaterThan(w.width);
           expect(Math.abs(p.y - r.y)).toBeLessThan(1);
-          expect(Math.abs(r.y - me.y)).toBeLessThan(1);
+          expect(Math.abs(r.x - me.x)).toBeLessThan(1);
+          expect(me.y).toBeGreaterThanOrEqual(r.y + r.height - 1);
           expect(p.x + p.width).toBeLessThan(r.x);
-          expect(r.x + r.width).toBeLessThan(me.x);
-          expect(p.width).toBeGreaterThan(r.width * 1.5);
+          // Routines and Personal are wide enough for a routine name on one or two lines.
+          expect(r.width).toBeGreaterThan(400);
           expect(Math.abs(r.width - me.width)).toBeLessThan(2);
           expect(p.y).toBeGreaterThanOrEqual(Math.max(c.y + c.height, w.y + w.height) - 1);
         }

@@ -88,10 +88,14 @@ export function HomeScreen() {
           <SectionBody data={inbox} thing="the inbox">
             {(d) => {
               const rows = waitingForYou(d.needs_you);
+              const hidden = d.count - rows.length;
               return rows.length === 0 ? <Empty>Nothing is waiting for you.</Empty> : (
-                <ul class="ui-list">
-                  {rows.map((r) => <WaitingItem key={r.key} r={r} onRead={() => { void inbox.reload(); void work.reload(); }} />)}
-                </ul>
+                <>
+                  <ul class="ui-list">
+                    {rows.map((r) => <WaitingItem key={r.key} r={r} onRead={() => { void inbox.reload(); void work.reload(); }} />)}
+                  </ul>
+                  {hidden > 0 && <a class="cw-more small" href="/inbox">and {hidden} more in the Inbox</a>}
+                </>
               );
             }}
           </SectionBody>

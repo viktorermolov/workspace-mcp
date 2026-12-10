@@ -63,7 +63,7 @@ test('UX check of the built dashboard: wrapping, separators, alignment, wording 
       await expect(row('Publish the page')).toContainText('created by Ada');
       await expect(row('Write the press release')).toContainText('Picked up by Ada');
       await expect(row('Write the press release')).not.toContainText('No agent assigned');
-      await expect(row('Choose the launch date')).toContainText('No agent assigned');
+      await expect(row('Choose the launch date')).toContainText('For you');
       await noSideScroll(page);
       await capture(page, 'tasks');
     });

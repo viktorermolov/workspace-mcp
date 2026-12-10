@@ -3,7 +3,8 @@ import { all, type DB } from '../db/db.ts';
 /**
  * Current work (#503): every task that is not done and not cancelled, grouped by who holds it, so the owner sees
  * what each agent is working on and the stage of each task. A task belongs to the agent that claimed it while it
- * is in progress, otherwise to its addressee; a task with neither is listed under "Unassigned". Tasks of
+ * is in progress, otherwise to its addressee; a task with neither that is waiting on the owner is listed under
+ * "For you", and any other under "Unassigned". Tasks of
  * personal projects are left out (they live on Personal). Groups with a blocked task come first, then the ones
  * with work in progress, then by name.
  */
@@ -30,6 +31,8 @@ export interface CurrentWorkTask {
 export interface CurrentWorkGroup {
   /** The agent's slug, or null for tasks nobody holds. */
   agent: string | null;
+  /** True for the "For you" group: tasks no agent holds that wait on the owner (#519). */
+  owner: boolean;
   name: string;
   platform: string | null;
   counts: Record<(typeof ACTIVE)[number], number>;
@@ -37,15 +40,18 @@ export interface CurrentWorkGroup {
 }
 
 interface Row extends Omit<CurrentWorkTask, 'last_comment_by'> {
+  for_owner: number;
   holder_slug: string | null;
   holder_name: string | null;
   platform: string | null;
   last_kind: string | null;
 }
 
+const groupRank = (g: CurrentWorkGroup) => (g.agent ? 0 : g.owner ? 1 : 2);
+
 export function currentWork(db: DB, memberId: string): { total: number; groups: CurrentWorkGroup[] } {
   const rows = all<Row>(db, `
-    SELECT t.id, t.title, t.status, t.priority, t.due_date, t.blocking_reason, t.updated_at,
+    SELECT t.id, t.title, t.status, t.priority, t.due_date, t.blocking_reason, t.updated_at, t.for_owner,
       p.name AS project_name, r.name AS role_name,
       h.slug AS holder_slug, h.name AS holder_name, c.name AS platform,
       (SELECT count(*) FROM task_comment tc WHERE tc.task_id = t.id) AS comments,
@@ -61,13 +67,15 @@ export function currentWork(db: DB, memberId: string): { total: number; groups: 
       AND (p.id IS NULL OR p.kind <> 'personal')`, memberId, ...ACTIVE);
 
   const groups = new Map<string, CurrentWorkGroup>();
-  for (const { holder_slug, holder_name, platform, last_kind, ...t } of rows) {
-    const key = holder_slug ?? '';
+  for (const { holder_slug, holder_name, platform, last_kind, for_owner, ...t } of rows) {
+    const owner = !holder_slug && for_owner === 1;
+    const key = holder_slug ?? (owner ? '\0owner' : '');
     let g = groups.get(key);
     if (!g) {
       g = {
         agent: holder_slug,
-        name: holder_name ?? 'Unassigned',
+        owner,
+        name: holder_name ?? (owner ? 'For you' : 'Unassigned'),
         platform,
         counts: { open: 0, in_progress: 0, blocked: 0, in_review: 0 },
         tasks: [],
@@ -84,7 +92,7 @@ export function currentWork(db: DB, memberId: string): { total: number; groups: 
       || a.updated_at.localeCompare(b.updated_at) * -1 || a.id.localeCompare(b.id));
   }
   list.sort((a, b) =>
-    Number(!a.agent) - Number(!b.agent) // Unassigned last
+    groupRank(a) - groupRank(b) // agents, then "For you", then "Unassigned"
     || Number(b.counts.blocked > 0) - Number(a.counts.blocked > 0)
     || b.counts.in_progress - a.counts.in_progress
     || a.name.localeCompare(b.name));

@@ -30,6 +30,8 @@ export interface CurrentWorkTask {
 
 export interface CurrentWorkGroup {
   agent: string | null;
+  /** The "For you" group: tasks no agent holds that wait on the owner (#519). */
+  owner?: boolean;
   name: string;
   platform: string | null;
   counts: Record<Stage, number>;
@@ -87,9 +89,9 @@ export function CurrentWork({ data, heading = 'Current work', level = 2, shown =
         <div class="cw-groups">
           {d.groups.map((g) => {
             const hidden = g.tasks.length - shown;
-            const all = g.agent ? `/tasks?agent=${enc(g.agent)}` : '/tasks';
+            const all = g.agent ? `/tasks?agent=${enc(g.agent)}` : g.owner ? '/inbox' : '/tasks';
             return (
-              <section class="cw-group" key={g.agent ?? 'unassigned'} aria-label={g.name}>
+              <section class="cw-group" key={g.agent ?? (g.owner ? 'owner' : 'unassigned')} aria-label={g.name}>
                 <header class="cw-head">
                   <h3>{g.agent ? <a href={`/agents/${enc(g.agent)}`}>{g.name}</a> : g.name}{g.platform && <span class="muted"> · {g.platform}</span>}</h3>
                   <span class="cw-counts small muted">{stageSummary(g.counts)}</span>

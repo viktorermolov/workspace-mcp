@@ -4,7 +4,7 @@ import { call, connectAgent, registerOwner, startService, type Browser, type Tes
 
 type Client = Awaited<ReturnType<typeof connectAgent>>['client'];
 type Task = { id: string; title: string; status: string; priority: string; comments: number; last_comment_by: string | null; blocking_reason: string; project_name: string | null };
-type Group = { agent: string | null; name: string; platform: string | null; counts: Record<string, number>; tasks: Task[] };
+type Group = { agent: string | null; owner: boolean; name: string; platform: string | null; counts: Record<string, number>; tasks: Task[] };
 type Work = { total: number; groups: Group[] };
 
 describe('current work per agent (#503)', () => {
@@ -65,5 +65,17 @@ describe('current work per agent (#503)', () => {
     const before = (await work()).total;
     await owner.json('/api/owner/tasks', { json: { title: 'Call the dentist', role: 'lead', for_agent: '*', project: 'diary' } });
     assert.equal((await work()).total, before);
+  });
+
+  it('lists a task nobody holds that waits on the owner under "For you", before "Unassigned" (#519)', async () => {
+    await call(grok, 'save_task', { title: 'Choose a date', role: 'lead', project: 'atlas', for_owner: true, for_agent: '*', ...ada });
+    const w = await work();
+    assert.deepEqual(w.groups.map((g) => g.name), ['Ada', 'Bea', 'For you', 'Unassigned']);
+    const [, , forYou, rest] = w.groups as [Group, Group, Group, Group];
+    assert.equal(forYou.agent, null);
+    assert.equal(forYou.owner, true);
+    assert.deepEqual(forYou.tasks.map((t) => t.title), ['Choose a date']);
+    assert.equal(rest.owner, false);
+    assert.deepEqual(rest.tasks.map((t) => t.title), ['Pick a venue']);
   });
 });
