@@ -104,6 +104,9 @@
   /* Phone: Status, Project and Assigned to; the rest behind "More details" (spec 3.6). */
   .task-detail-facts:not(.show-more) > .task-fact-more { display: none; }
   .task-more-facts { display: inline-flex; align-items: center; min-height: var(--tap); }
+  /* A link in the facts (project, role) is a 44 px target; the fact's row grows with it (#322). */
+  .task-detail-facts dd a { display: inline-flex; align-items: center; min-height: var(--tap); }
+  .task-detail-facts > div { padding-block: 0; }
 }
 @media (max-width: 599px) {
   .page-actions:has(.task-detail-actions) { flex-basis: 100%; }

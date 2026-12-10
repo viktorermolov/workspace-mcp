@@ -164,6 +164,24 @@ describe('autolinks, images and internal links', () => {
   });
 });
 
+describe('heading shift (#376)', () => {
+  const headings = (shift?: number) => collectTags(renderMarkdown('# One\n\n## Two\n\n###### Six\n\ntext', shift)).filter((t) => /^h[1-6]$/.test(t));
+
+  it('keeps heading levels by default', () => {
+    assert.deepEqual(headings(), ['h1', 'h2', 'h6']);
+  });
+
+  it('moves every heading down by the shift, with h6 as the floor, so a page keeps one h1', () => {
+    assert.deepEqual(headings(1), ['h2', 'h3', 'h6']);
+    assert.deepEqual(headings(2), ['h3', 'h4', 'h6']);
+  });
+
+  it('does not leak the shift into the next render', () => {
+    headings(1);
+    assert.deepEqual(headings(), ['h1', 'h2', 'h6']);
+  });
+});
+
 function unclosedBacktickRuns(n: number): string {
   let s = '';
   for (let len = 1; s.length < n; len++) s += '`'.repeat(len) + 'x';

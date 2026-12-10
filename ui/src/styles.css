@@ -886,6 +886,24 @@ textarea.mono {
   align-items: center;
   gap: 8px;
   margin: 6px 0;
+  cursor: pointer;
+}
+.check input[type='checkbox'] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+/* The whole label row is the hit area on a phone (#320). */
+@media (max-width: 899px) {
+  .check { min-height: var(--tap); margin: 0; }
+  /* Chips that link (an agent's roles) and links in a task's facts are 44 px targets on a phone (#322). */
+  a.chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+  .platform-roles { gap: 0 6px; }
 }
 fieldset {
   border: 1px solid var(--border);
