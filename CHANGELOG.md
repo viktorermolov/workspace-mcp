@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows [Kee
 
 Unreleased changes are recorded as fragments in `changelog.d/` and assembled into a version section at release.
 
+## [0.19.0] - 2026-12-10
+
+### Fixed
+
+- Home: "Waiting for you" now says "and N more in the Inbox" when the count is larger than the rows listed (#518).
+- Tasks that wait on the owner and that no agent holds are labelled "For you" in Current work, the Inbox and the Tasks list, instead of "Unassigned" / "No agent assigned" (#519).
+- Home at 1280 px: Routines and Personal sit in a wider column beside Projects instead of three cramped cards in one row (#520).
+- The agent workload badge says "Busy" at 100% load or more instead of "Partially busy" (#521).
+- The agent page lists each open task once, under Open tasks; the duplicate "Recent tasks addressed to it" and "Other recent tasks it has taken" lists are now links with their counts (#522).
+- A routine's own panel no longer repeats its name and schedule above the Comment button (#523).
+- A role page and Team no longer list or count personal routines and personal tasks; they stay on Personal (#524).
+- Routines: a group heading is read as "Atlas launch, 2" by screen readers instead of "Atlas launch2" (#525).
+- Routines: the server orders each page by project or agent first, so a group stays in one run across the 200-routine pages, and a group cut by a page edge says "on this page" next to its count (#526).
+
+### Upgrade
+
+- Make a consistent local backup of the database before upgrading, for example with `cli backup` or with the container stopped.
+- No migrations: the database stays at version 40, so going back to 0.18.0 needs no restore. The MCP tool list is unchanged (32 tools) and there are no new environment variables.
+- `GET /api/owner/routines` accepts an optional `group=project|agent` that orders each page by that group first; without it the order is unchanged. `GET /api/owner/current-work` groups have a new boolean `owner`, true for the "For you" group. MCP reads are unchanged.
+
 ## [0.18.0] - 2026-12-10
 
 ### Changed
