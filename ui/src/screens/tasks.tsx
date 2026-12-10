@@ -47,6 +47,8 @@ export interface TaskSummary {
   updated_at: string;
   blocking_reason: string | null;
   archived: boolean;
+  /** How many comments the task has (#505). */
+  comment_count?: number;
 }
 interface Issue {
   id: string;
@@ -126,6 +128,7 @@ export function TaskRow({ t, depth, deps, agentName, creatorName, claimedName, p
             : 'No agent assigned'}</span>
           {t.from_agent && <><Dot /><span>created by {creatorName ?? t.from_agent}</span></>}
           {t.due_date && <><Dot /><span>due <time dateTime={t.due_date}>{dueWords(t.due_date)}</time></span></>}
+          {!!t.comment_count && <><Dot /><span>{t.comment_count} {t.comment_count === 1 ? 'comment' : 'comments'}</span></>}
           {t.archived && <> <Badge>Archived</Badge></>}
         </span>
         {waiting.length > 0 && <span class="task-row-line task-deps">Waits for: {waiting.map((d) => d.title).join(', ')}</span>}
@@ -863,12 +866,54 @@ function StatusFact({ task, onSaved }: { task: TaskFull; onSaved: () => void }) 
   );
 }
 
+/**
+ * A fact the owner changes on the spot (#505): Priority and Assigned to save as soon as the owner picks a value,
+ * as Status does, so reassigning or reprioritising takes one tap and no Edit form.
+ */
+function InlineSelect({ task, field, label: text, value, options, onSaved }: {
+  task: TaskFull;
+  field: 'priority' | 'for_agent';
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onSaved: () => void;
+}) {
+  const [picked, setPicked] = useState(value);
+  const act = useAction();
+  return (
+    <div class="task-status-edit">
+      <select aria-label={text} value={picked} disabled={act.busy || task.archived} onChange={(e) => {
+        const next = e.currentTarget.value;
+        setPicked(next);
+        act.setError(null);
+        void act.run(async () => {
+          await post('/tasks', { id: task.id, rev: task.rev, [field]: next || null });
+          inboxChanged();
+          onSaved();
+          return true;
+        }).then((saved) => {
+          if (!saved) setPicked(value);
+        });
+      }}>
+        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+      {act.error && <><Alert>{act.error}</Alert><Button onClick={onSaved}>Refresh task</Button></>}
+    </div>
+  );
+}
+
 function TaskPage({ task: t, agents, projectName, form, onEdit, onChange }: {
   task: TaskFull; agents: AgentChoice[]; projectName?: string; form: ComponentChildren; onEdit: () => void; onChange: () => void;
 }) {
   const [moreFacts, setMoreFacts] = useState(false);
   const deps = t.depends_on.filter((d): d is TaskRelation => typeof d !== 'string');
   const agentName = (slug: string) => agents.find((a) => a.slug === slug)?.name ?? slug;
+  // Who the owner can hand the task to without the Edit form: the agents that take its role, and the current one.
+  const agentOptions = agents
+    .filter((a) => a.slug === t.for_agent || (t.role && a.roles.includes(t.role)))
+    .map((a) => ({ value: a.slug, label: `${a.name} · ${a.platform}` }));
+  const assignees = t.for_agent ? agentOptions : [{ value: '', label: 'No agent' }, ...agentOptions];
+  const canReassign = agentOptions.length > 1 || (agentOptions.length === 1 && !t.for_agent);
   const claimant = t.claimed_by;
   const claimantName = [claimant?.agent ? agentName(claimant.agent) : null, claimant?.connection].filter(Boolean).join(' · ');
   const authorRole = t.created_by && t.created_by !== 'owner' ? t.created_by.role : null;
@@ -907,7 +952,11 @@ function TaskPage({ task: t, agents, projectName, form, onEdit, onChange }: {
             <TaskFact label="Project">{project || <span class="muted">No project</span>}</TaskFact>
             {t.role && <TaskFact label="Role" more><a href={`/roles/${enc(t.role)}`}>@{t.role}</a></TaskFact>}
             <TaskFact label="Assigned to">
-              {t.for_agent ? <a href={`/agents/${enc(t.for_agent)}`}>{agentName(t.for_agent)}</a> : <span class="muted">No agent</span>}
+              {canReassign ? (
+                <InlineSelect key={`${t.id}:${t.rev}:agent`} task={t} field="for_agent" label="Assigned to" value={t.for_agent ?? ''}
+                  options={assignees} onSaved={onChange} />
+              ) : t.for_agent ? <a href={`/agents/${enc(t.for_agent)}`}>{agentName(t.for_agent)}</a> : <span class="muted">No agent</span>}
+              {t.for_agent && canReassign && <a class="small task-agent-link" href={`/agents/${enc(t.for_agent)}`}>Open {agentName(t.for_agent)}</a>}
             </TaskFact>
             {t.reviewer && <TaskFact label="Reviewer" more><a href={`/roles/${enc(t.reviewer)}`}>@{t.reviewer}</a></TaskFact>}
             <TaskFact label="Created by" more>
@@ -918,7 +967,10 @@ function TaskPage({ task: t, agents, projectName, form, onEdit, onChange }: {
             {claimant && (claimantName || claimant.role) && <TaskFact label="Picked up by" more>
               {claimantName}{claimant.role ? `${claimantName ? ' as ' : ''}@${claimant.role}` : ''}
             </TaskFact>}
-            <TaskFact label="Priority" more>{label(t.priority).replace(/^./, (c) => c.toUpperCase())}</TaskFact>
+            <TaskFact label="Priority">
+              <InlineSelect key={`${t.id}:${t.rev}:priority`} task={t} field="priority" label="Priority" value={t.priority}
+                options={PRIORITIES.map((p) => ({ value: p, label: label(p).replace(/^./, (c) => c.toUpperCase()) }))} onSaved={onChange} />
+            </TaskFact>
             {t.due_date && <TaskFact label="Due" more><time dateTime={t.due_date}>{dueWords(t.due_date)}</time></TaskFact>}
             <TaskFact label="Created" more><Time at={t.created_at} /></TaskFact>
             <TaskFact label="Updated" more><Time at={t.updated_at} /></TaskFact>
@@ -935,6 +987,8 @@ function TaskPage({ task: t, agents, projectName, form, onEdit, onChange }: {
           <Section title="Description">
             {t.description ? <Markdown text={t.description} /> : <Empty>No description.</Empty>}
           </Section>
+          {/* The conversation comes right after the description, so the owner reads and answers before the checklist (#505). */}
+          <TaskComments key={`${t.id}-${t.comments_total}`} task={t} agents={agents} onChange={onChange} />
           <Section id="checklist" title="Checklist" count={checklistCount || undefined}>
             {t.progress != null && (
               <p class="task-progress">
@@ -966,7 +1020,7 @@ function TaskPage({ task: t, agents, projectName, form, onEdit, onChange }: {
           {t.result && <Section title="Result"><Markdown text={t.result} /></Section>}
           {!!t.files?.length && <Section title="Files"><FileLinks files={t.files} label={null} /></Section>}
         </>}
-        <TaskComments key={`${t.id}-${t.comments_total}`} task={t} agents={agents} onChange={onChange} />
+        {form && <TaskComments key={`${t.id}-${t.comments_total}`} task={t} agents={agents} onChange={onChange} />}
       </div>
     </div>
   </div>;
