@@ -1,7 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
-import { run, tx } from '../src/db/db.ts';
-import { recordEvent } from '../src/domain/core.ts';
+import { run } from '../src/db/db.ts';
 import { connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
 test('workspace search: shell entry, keyboard, grouped results, filters, links and retry', async ({ page, context }, info) => {
@@ -21,8 +20,8 @@ test('workspace search: shell entry, keyboard, grouped results, filters, links a
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
     const { member_id: memberId } = await owner.json<{ member_id: string }>('/api/owner/me');
     run(server.svc.db, 'UPDATE member SET name = ? WHERE id = ?', 'Morgan Chen', memberId);
-    // The badge counts what needs the owner (#370): an agent's change to a role's instruction.
-    tx(server.svc.db, () => recordEvent(server.svc.db, { kind: 'agent', memberId, role: 'atlas-editor' }, 'role', role.id, 'role.instruction_updated', 'Editor instruction changed.'));
+    // The badge counts what needs the owner (#370): a task an agent left for the owner (#503: not an instruction change).
+    run(server.svc.db, "UPDATE task SET for_owner = 1, created_by_kind = 'agent' WHERE id = ?", task.id);
     await test.step('check both shell themes using the existing signed-in owner', () => verifyShell(page, server.base, phone));
 
     await connectAgent(server, owner, 'Synthetic platform');

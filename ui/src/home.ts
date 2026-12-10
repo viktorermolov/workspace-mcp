@@ -25,27 +25,17 @@ export interface NeedsYouThread {
   replies?: { author: { kind: string; agent?: string; agent_name?: string | null; connection: string | null; owner?: boolean }; created_at: string }[];
 }
 
-export interface NeedsYouChange {
-  id: number;
-  at: string;
-  action: string;
-  entity_type: string;
-  entity_id: string | null;
-  summary: string;
-}
-
 export interface NeedsYou {
   tasks_for_you: { items: NeedsYouTask[] };
   task_replies: { items: NeedsYouTask[] };
   review_replies: { items: NeedsYouThread[] };
-  rule_changes: { items: NeedsYouChange[] };
 }
 
 export interface WaitingRow {
   key: string;
   href: string;
   title: string;
-  /** Why it is here: "Ada · Grok asked", "Reply from Otto · Claude", "Rules changed", "Instructions changed". */
+  /** Why it is here: "Ada · Grok asked", "Reply from Otto · Claude". */
   why: string;
   project: string | null;
   /** Since when it waits for the owner. */
@@ -86,22 +76,12 @@ function threadRow(c: NeedsYouThread): WaitingRow {
   };
 }
 
-function changeRow(c: NeedsYouChange): WaitingRow {
-  const rules = c.entity_type === 'rules';
-  // The history page shows what changed, line by line, as the Inbox's "See what changed" does.
-  const href = rules
-    ? (c.entity_id ? `/history/rules/${enc(c.entity_id)}` : '/history/rules')
-    : c.entity_id ? `/history/role/${enc(c.entity_id)}` : '/inbox';
-  return { key: `change-${c.id}`, href, title: c.summary, why: rules ? 'Rules changed' : 'Instructions changed', project: null, at: c.at };
-}
-
 /** The first `limit` Needs you items, in the Inbox's order. */
 export function waitingForYou(needs: NeedsYou, limit = WAITING_SHOWN): WaitingRow[] {
   const rows = [
     ...needs.tasks_for_you.items.map((t) => taskRow(t, 'for_you')),
     ...needs.task_replies.items.map((t) => taskRow(t, 'reply')),
     ...needs.review_replies.items.map(threadRow),
-    ...needs.rule_changes.items.map(changeRow),
   ];
   return rows.slice(0, limit);
 }

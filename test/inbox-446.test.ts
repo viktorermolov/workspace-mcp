@@ -9,7 +9,7 @@ type Row = { id: string; title: string; from_agent: string | null; agent_request
 type Section<T = Row> = { total: number; items: T[] };
 type Inbox = {
   count: number;
-  needs_you: { tasks_for_you: Section; task_replies: Section; review_replies: Section<{ id: string; status: string; target_title: string | null; replies?: { author: { agent?: string; agent_name?: string | null; connection: string | null } }[] }>; rule_changes: Section<{ id: number; action: string; agent: string | null }> };
+  needs_you: { tasks_for_you: Section; task_replies: Section; review_replies: Section<{ id: string; status: string; target_title: string | null; replies?: { author: { agent?: string; agent_name?: string | null; connection: string | null } }[] }> };
   waiting_on_agents: { tasks: Section; review_threads: Section<{ id: string; status: string; waiting_since: string }> };
 };
 
@@ -30,7 +30,7 @@ describe('task origin, read state and the Inbox count (#446)', () => {
     owner.json<{ task_id: string; owner_read_at: string; up_to: string | null; unchanged?: boolean }>(`/api/owner/tasks/${id}/read`, { json: { up_to: upTo } });
   const agentComment = (c: Client, id: string, body: string, who: Record<string, string>) => call(c, 'comment_task', { id, body, ...who });
   const ids = (s: Section<{ id: string | number }>) => s.items.map((i) => i.id);
-  const sumOf = (b: Inbox) => b.needs_you.tasks_for_you.total + b.needs_you.task_replies.total + b.needs_you.review_replies.total + b.needs_you.rule_changes.total;
+  const sumOf = (b: Inbox) => b.needs_you.tasks_for_you.total + b.needs_you.task_replies.total + b.needs_you.review_replies.total;
 
   before(async () => {
     env = await startService();
@@ -186,7 +186,7 @@ describe('task origin, read state and the Inbox count (#446)', () => {
     assert.ok(!ids(after.needs_you.task_replies).includes(second.id));
   });
 
-  it('counts answered review threads and unseen rule and instruction changes, on the server', async () => {
+  it('counts answered review threads on the server, and leaves rule and instruction changes out', async () => {
     const roles = await owner.json<{ roles: { id: string; slug: string }[] }>('/api/owner/choices');
     const lead = roles.roles.find((r) => r.slug === 'lead')!;
     const leadRole = await owner.json<{ id: string }>(`/api/owner/entity/role/lead`);
@@ -206,29 +206,16 @@ describe('task origin, read state and the Inbox count (#446)', () => {
       agent: answered.replies.at(-1)!.author.agent, agent_name: answered.replies.at(-1)!.author.agent_name, connection: answered.replies.at(-1)!.author.connection,
     }, { agent: 'ada', agent_name: 'Ada', connection: 'Grok' });
 
-    const changesBefore = box.needs_you.rule_changes.total;
+    // Changes to rules and instructions are read in the agent's card, not in the Inbox or its badge (#503).
+    const countBefore = box.count;
     const role = await call(grok, 'get', { type: 'role', id: 'lead', ...ada });
     await call(grok, 'save_role', { id: role.id, rev: role.rev, instruction: 'Plan the work. Name the reviewer.', ...ada });
-    await call(grok, 'save_task', { title: 'Unrelated change', role: 'lead', for_agent: 'ada', ...ada });
-    box = await inbox();
-    assert.equal(box.needs_you.rule_changes.total, changesBefore + 1, 'only the instruction change counts');
-    assert.equal(box.needs_you.rule_changes.items.at(-1)?.action, 'role.instruction_updated');
-    assert.equal(box.needs_you.rule_changes.items.at(-1)?.agent, 'ada');
-    assert.equal(box.count, sumOf(box), 'the badge is exactly the Needs you sections');
-
-    // A change to the working rules counts too.
     const rules = await call(grok, 'get', { type: 'rules', ...ada });
     await call(grok, 'update_rules', { text: `${rules.text}\nName the reviewer.`, rev: rules.rev, ...ada });
     box = await inbox();
-    assert.equal(box.needs_you.rule_changes.total, changesBefore + 2);
-    assert.equal(box.needs_you.rule_changes.items.at(-1)?.action, 'rules.updated');
-    assert.equal(box.count, sumOf(box));
-
-    const feed = await owner.json<{ review_up_to: number }>('/api/owner/changes');
-    await owner.json('/api/owner/changes/reviewed', { json: { up_to: feed.review_up_to } });
-    box = await inbox();
-    assert.equal(box.needs_you.rule_changes.total, 0);
-    assert.equal(box.count, sumOf(box));
+    assert.equal(box.count, countBefore, 'instruction and rule changes do not count');
+    assert.equal(box.count, sumOf(box), 'the badge is exactly the Needs you sections');
+    assert.ok(!('rule_changes' in box.needs_you));
   });
 
   it('keeps marking as read owner-only', async () => {

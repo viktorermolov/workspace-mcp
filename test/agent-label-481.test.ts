@@ -11,7 +11,6 @@ const needs = (parts: Partial<{ [K in keyof NeedsYou]: NeedsYou[K]['items'] }> =
   tasks_for_you: { items: parts.tasks_for_you ?? [] },
   task_replies: { items: parts.task_replies ?? [] },
   review_replies: { items: parts.review_replies ?? [] },
-  rule_changes: { items: parts.rule_changes ?? [] },
 });
 
 describe('agent labels on Inbox review cards and for unknown agents (#481)', () => {

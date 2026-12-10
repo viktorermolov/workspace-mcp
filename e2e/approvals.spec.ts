@@ -96,7 +96,7 @@ test('Inbox keeps review threads, their drafts, legacy links and change links on
     await expect(card.getByText('Checklist updated.')).toBeVisible();
     await card.getByRole('button', { name: 'Resolve' }).click();
     await expect(card).toHaveCount(0);
-    await expect(page.getByText("Nothing is waiting for you. Agents' questions, replies to your comments and changes to rules will appear here.")).toBeVisible();
+    await expect(page.getByText("Nothing is waiting for you. Agents' questions and replies to your comments will appear here.")).toBeVisible();
 
     await test.step('compact cards fit, actions are paired, and long comments can be expanded', async () => {
       const writer = { kind: 'agent' as const, memberId, role: 'writer' };
@@ -148,7 +148,10 @@ test('Inbox keeps review threads, their drafts, legacy links and change links on
     const writer = { kind: 'agent' as const, memberId, role: 'writer' };
     updateRules(env.svc.db, writer, { id: named.id, rev: named.rev, text: 'Verify the launch checklist.' });
     const summary = 'Atlas checklist updated to version 2';
-    for (const path of ['/inbox', '/activity']) {
+    // The Inbox no longer lists changes to rules and instructions (#503); Activity still does.
+    await page.goto(env.base + '/inbox');
+    await expect(page.getByRole('link', { name: summary, exact: true })).toHaveCount(0);
+    for (const path of ['/activity']) {
       await page.goto(env.base + path);
       const link = page.getByRole('link', { name: summary, exact: true });
       // #443: a rules set is read on its own page, /rules/:id (Reading is gone).
@@ -157,9 +160,6 @@ test('Inbox keeps review threads, their drafts, legacy links and change links on
       await expect(page.getByRole('heading', { name: 'Atlas checklist', exact: true })).toBeVisible();
       await expect(page.locator('.md').getByText('Verify the launch checklist.', { exact: true })).toBeVisible();
     }
-    await page.goto(env.base + '/inbox');
-    await expect(page.getByRole('region', { name: 'Changes to rules and instructions' }).getByRole('link', { name: 'See what changed' }))
-      .toHaveAttribute('href', `/history/rules/${named.id}`);
 
     await test.step('item history starts newest and the next page contains only older events', async () => {
       const task = await browser.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Event paging fixture' } });

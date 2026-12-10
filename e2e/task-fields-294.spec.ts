@@ -45,13 +45,13 @@ test('task short number, reviewer, progress, checklist, and the old Mine address
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
 
     // "Mine" is gone from Tasks (#368): the owner's tasks are in Inbox, and the old address leads there. This
-    // one waits on Ada, so it is under "Waiting on agents"; the agent-only task is not in Inbox at all.
+    // one waits on Ada, so it is under "Waiting on agents"; the agent-only task is only in "In progress" (#503).
     await page.goto(`${server.base}/tasks?mine=1`);
     await expect(page).toHaveURL(new RegExp(`${server.base}/inbox$`));
     const waiting = page.getByRole('region', { name: 'Waiting on agents' });
     await waiting.getByRole('button', { name: /what agents still have to answer/ }).click();
     await expect(waiting.getByRole('link', { name: /Export the current project to PDF/ })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Agent-only task/ })).toHaveCount(0);
+    await expect(page.locator('.inbox-group, .inbox-waiting').getByRole('link', { name: /Agent-only task/ })).toHaveCount(0);
 
     await page.goto(`${server.base}/tasks`);
     await expect(page.getByRole('group', { name: 'Task scope' })).toHaveCount(0);

@@ -156,7 +156,7 @@ test('requests between agents on Team, Task, Project, Agent and Home (#444)', as
 
     await test.step('Home says how many requests are waiting and opens them on Team', async () => {
       await page.goto(env.base);
-      const line = page.getByRole('region', { name: 'Agents now' }).getByRole('link', { name: '3 requests between agents are waiting' });
+      const line = page.getByRole('region', { name: 'Current work', exact: true }).getByRole('link', { name: '3 requests between agents are waiting' });
       await expect(line).toHaveAttribute('href', '/team#requests');
       expect(await overflow(page)).toBeLessThanOrEqual(1);
       await shot(page, 'home', line);

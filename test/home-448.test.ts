@@ -10,7 +10,6 @@ const needs = (parts: Partial<{ [K in keyof NeedsYou]: NeedsYou[K]['items'] }> =
   tasks_for_you: { items: parts.tasks_for_you ?? [] },
   task_replies: { items: parts.task_replies ?? [] },
   review_replies: { items: parts.review_replies ?? [] },
-  rule_changes: { items: parts.rule_changes ?? [] },
 });
 
 describe('Home: Waiting for you (#448, spec 3.1)', () => {
@@ -38,12 +37,11 @@ describe('Home: Waiting for you (#448, spec 3.1)', () => {
     assert.equal(taskRowAgent({ from: null, latest_agent_comment: null }, 'reply'), null);
   });
 
-  it('takes the first three Needs you items in the Inbox order: tasks for you, replies, threads, rule changes', () => {
+  it('takes the first three Needs you items in the Inbox order: tasks for you, replies, threads', () => {
     const rows = waitingForYou(needs({
       tasks_for_you: [task('a')],
       task_replies: [task('b')],
       review_replies: [{ id: 'rc_1', target_title: 'Writer', updated_at: '2026-12-01T09:00:00.000Z', waiting_since: '2026-12-01T09:00:00.000Z' }],
-      rule_changes: [{ id: 7, at: '2026-12-01T08:00:00.000Z', action: 'rules.updated', entity_type: 'rules', entity_id: 'rules', summary: 'Working rules updated' }],
     }));
     assert.deepEqual(rows.map((r) => r.key), ['task-a', 'task-b', 'thread-rc_1']);
     // The order is the Inbox's, not one merged by time: the older thread still comes after the tasks.
@@ -87,14 +85,6 @@ describe('Home: Waiting for you (#448, spec 3.1)', () => {
       key: 'thread-rc_2', href: '/inbox#rc_2', title: 'Your comment on Writer', why: 'Reply from Otto · Claude', project: null, at: '2026-12-01T09:30:00.000Z',
     });
 
-    const [rules, instructions] = waitingForYou(needs({
-      rule_changes: [
-        { id: 7, at: '2026-12-01T08:00:00.000Z', action: 'rules.updated', entity_type: 'rules', entity_id: 'rules', summary: 'Working rules updated' },
-        { id: 8, at: '2026-12-01T08:10:00.000Z', action: 'role.instruction_updated', entity_type: 'role', entity_id: 'role_1', summary: 'Writer instructions updated' },
-      ],
-    }));
-    assert.deepEqual([rules!.why, rules!.href], ['Rules changed', '/history/rules/rules']);
-    assert.deepEqual([instructions!.why, instructions!.href, instructions!.title], ['Instructions changed', '/history/role/role_1', 'Writer instructions updated']);
   });
 });
 

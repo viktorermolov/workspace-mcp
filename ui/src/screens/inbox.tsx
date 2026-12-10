@@ -6,6 +6,7 @@ import { Section } from '../components.tsx';
 import { FileLinks, type FileLink } from '../file-links.tsx';
 import { inboxChanged } from '../inbox-events.ts';
 import { Alert, Badge, Button, Empty, Page, Time, useAction, useData } from '../ui.tsx';
+import { CurrentWork, useCurrentWork } from './current-work.tsx';
 import { entityHref } from './content.tsx';
 import { CommentCard, type ReviewComment } from './reviews.tsx';
 import './inbox.css';
@@ -62,7 +63,6 @@ export interface InboxData {
     tasks_for_you: Part<InboxTask>;
     task_replies: Part<InboxTask>;
     review_replies: Part<ReviewComment>;
-    rule_changes: Part<Change>;
   };
   blocked_tasks: Part<InboxTask>;
   waiting_on_agents: { tasks: Part<InboxTask>; review_threads: Part<ReviewComment> };
@@ -171,11 +171,9 @@ function ChangeRow({ c, diff = false }: { c: Change; diff?: boolean }) {
 
 function MarkAllSeen({ data, onChanged }: { data: InboxData; onChanged: () => void }) {
   const act = useAction();
-  const rules = data.needs_you.rule_changes.total;
-  const all = data.other_changes.total + rules;
+  const all = data.other_changes.total;
   const mark = () => {
-    const question = `Mark all ${all} ${all === 1 ? 'change' : 'changes'} as seen?${rules
-      ? ` This includes ${rules} ${rules === 1 ? 'change' : 'changes'} to rules and instructions.` : ''}`;
+    const question = `Mark all ${all} ${all === 1 ? 'change' : 'changes'} as seen?`;
     if (!confirm(question)) return;
     void act.run(async () => {
       // Up to the newest change when the Inbox was read, so one that arrived since stays unseen.
@@ -252,6 +250,7 @@ function useLinkedThread(fragment: string, data: InboxData | undefined) {
 
 export function InboxScreen({ onChanged }: { onChanged?: () => void }) {
   const inbox = useData(() => api<InboxData>('/inbox'));
+  const work = useCurrentWork();
   const data = inbox.data;
   const fragment = location.hash.slice(1);
   const linked = useLinkedThread(fragment, data);
@@ -266,6 +265,7 @@ export function InboxScreen({ onChanged }: { onChanged?: () => void }) {
 
   const needs = data?.needs_you;
   const waitingTotal = data ? data.waiting_on_agents.tasks.total + data.waiting_on_agents.review_threads.total : 0;
+  const cw = <CurrentWork data={work} heading="In progress" shown={10} />;
   const empty = data && data.count === 0 && data.blocked_tasks.total === 0 && waitingTotal === 0 && data.other_changes.total === 0;
   const waitingLinked = Boolean(data?.waiting_on_agents.review_threads.items.some((c) => c.id === fragment));
 
@@ -286,8 +286,9 @@ export function InboxScreen({ onChanged }: { onChanged?: () => void }) {
         )}
         {linked.error && <Alert kind="error">{linked.error}</Alert>}
         {empty && (
-          <Empty>Nothing is waiting for you. Agents' questions, replies to your comments and changes to rules will appear here.</Empty>
+          <Empty>Nothing is waiting for you. Agents' questions and replies to your comments will appear here.</Empty>
         )}
+        {data && empty && cw}
         {data && needs && !empty && (
           <>
             <section class="inbox-group" aria-labelledby="inbox-needs-you">
@@ -311,16 +312,8 @@ export function InboxScreen({ onChanged }: { onChanged?: () => void }) {
                   <ThreadList part={needs.review_replies} onChanged={reload} />
                 </Section>
               )}
-              {needs.rule_changes.total > 0 && (
-                <Section level={3} title="Changes to rules and instructions" count={needs.rule_changes.total} class="inbox-section">
-                  <Expandable part={needs.rule_changes} render={(items) => (
-                    <ul class="inbox-changes">{items.map((c) => <ChangeRow key={c.id} c={c} diff />)}</ul>
-                  )} />
-                  {/* With no other changes, the Other changes section is hidden: its one button lives here. */}
-                  {data.other_changes.total === 0 && <MarkAllSeen data={data} onChanged={reload} />}
-                </Section>
-              )}
             </section>
+            {cw}
             {data.blocked_tasks.total > 0 && (
               <Section title="Blocked tasks" count={data.blocked_tasks.total} class="inbox-section">
                 <TaskList part={data.blocked_tasks} kind="blocked" onChanged={reload} />

@@ -35,7 +35,7 @@ describe('Inbox badge, blocked order and project export (#473)', () => {
     await call(agent, 'save_role', { id: role.id, rev: role.rev, instruction: 'Plan the work. Name the reviewer.', ...who });
     const full = await owner.json<{ count: number }>('/api/owner/inbox');
     const badge = await owner.json<Record<string, unknown>>('/api/owner/inbox/count');
-    assert.ok(full.count >= 2);
+    assert.ok(full.count >= 1);
     assert.deepEqual(badge, { count: full.count });
   });
 

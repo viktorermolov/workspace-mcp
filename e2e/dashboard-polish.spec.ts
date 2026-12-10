@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
 import { createReviewComment } from '../src/domain/reviews.ts';
 import { recordEvent } from '../src/domain/core.ts';
-import { tx } from '../src/db/db.ts';
+import { run as runSql, tx } from '../src/db/db.ts';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
 test('dashboard polish: Home routines card, responsive routine details and single Inbox heading', async ({ page, context }, info) => {
@@ -85,7 +85,7 @@ test('dashboard polish: Home routines card, responsive routine details and singl
     await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
     // One page heading; an empty Inbox says what will appear there (#370).
     await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
-    await expect(page.getByText("Nothing is waiting for you. Agents' questions, replies to your comments and changes to rules will appear here.")).toBeVisible();
+    await expect(page.getByText("Nothing is waiting for you. Agents' questions and replies to your comments will appear here.")).toBeVisible();
     await checkWidth();
 
     const { member_id: memberId } = await owner.json<{ member_id: string }>('/api/owner/me');
@@ -100,8 +100,10 @@ test('dashboard polish: Home routines card, responsive routine details and singl
     const actor = { kind: 'owner' as const, memberId };
     createReviewComment(server.svc.db, actor, { target_type: 'role', target_id: roleId, field: 'instruction', body: 'Confirm the release checklist.' });
     tx(server.svc.db, () => recordEvent(server.svc.db, { kind: 'agent', memberId, role: 'operator' }, 'role', roleId, 'role.updated', 'Updated the release checklist.'));
-    // The badge counts only what needs the owner (#370): an agent's change to a role's instruction does.
-    tx(server.svc.db, () => recordEvent(server.svc.db, { kind: 'agent', memberId, role: 'operator' }, 'role', roleId, 'role.instruction_updated', 'Changed the Operator instruction.'));
+    // The badge counts only what needs the owner (#370): a task for the owner does; an instruction change does not (#503).
+    await owner.json('/api/owner/tasks', { json: { title: 'Choose the release date', project: 'atlas', role: 'operator' } });
+    runSql(server.svc.db, "UPDATE task SET for_owner = 1, created_by_kind = 'agent' WHERE title = 'Choose the release date'");
+    expect((await owner.json<{ count: number }>('/api/owner/inbox/count')).count).toBe(1);
 
     const assertContrast = async (selector: string, under: string) => {
       const sample = page.locator(selector).first();
