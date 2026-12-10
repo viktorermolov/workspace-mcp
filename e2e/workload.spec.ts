@@ -51,7 +51,7 @@ test('roles and agents show real workload in their existing owner screens', asyn
       await expect(detail).toContainText('1 in progress');
       await expect(detail).toContainText('Partially busy');
       await expect(detail).toContainText('33% load');
-      await expect(page.locator('.agent-view .list').getByRole('link', { name: /Check the build pipeline/ })).toBeVisible();
+      await expect(page.locator('.agent-view .cw-agent').getByRole('link', { name: /Check the build pipeline/ })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
       await page.screenshot({ path: info.outputPath('agent-workload.png') });
 
@@ -143,9 +143,10 @@ test('roles and agents show real workload in their existing owner screens', asyn
         await expect(page.getByRole('link', { name: /Assigned fixture/ })).toHaveCount(52);
 
         await page.goto(`${env.base}/agents/${ada.slug}`);
-        await expect(page.getByRole('heading', { name: 'Recent tasks addressed to it (53)' })).toBeVisible();
-        await expect(page.getByText('3 more addressed tasks')).toBeVisible();
-        await expect(page.getByText('2 more taken tasks')).toBeVisible();
+        // Open tasks lists each task once; the addressed and taken lists are links with their counts (#522).
+        await expect(page.getByRole('link', { name: 'All addressed tasks (53)' })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'All other taken tasks (52)' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: /Recent tasks addressed|Other recent tasks/ })).toHaveCount(0);
         await expect(page.getByText('32 more changes')).toBeVisible();
         for (const [from, list, remaining] of [
           ['All addressed tasks', /Assigned fixture|Prepare the next build/, 3],

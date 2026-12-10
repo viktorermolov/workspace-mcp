@@ -579,7 +579,8 @@ test('an agent is added under its platform and has a page of its own, reachable 
   await expect(page.locator('.chip').filter({ hasText: 'Writer' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Instructions', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: /^Documents/ })).toBeVisible();
-  await expect(page.getByText('No open task is addressed to this agent.')).toBeVisible();
+  await expect(page.getByText('No open tasks. This agent holds nothing right now.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'All addressed tasks (0)' })).toBeVisible();
   const over = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth));
   expect(over).toBe(0);
   await page.locator('.chip').filter({ hasText: 'Writer' }).click();

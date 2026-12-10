@@ -854,7 +854,7 @@ function AgentForm({
           value={capacity}
           onInput={(e) => setCapacity((e.target as HTMLInputElement).value)}
         />
-        <span class="small muted">How many in-progress tasks count as 100% load. Status is Partially busy when any task is in progress.</span>
+        <span class="small muted">How many in-progress tasks count as 100% load. Status is Partially busy when some task is in progress, and Busy at full load.</span>
       </Field>
       <fieldset>
         <legend>Roles it may take</legend>

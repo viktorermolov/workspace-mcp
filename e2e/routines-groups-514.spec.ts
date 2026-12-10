@@ -100,6 +100,13 @@ test('Routines over 200: a group cut by the page edge says its count is for this
     await page.getByRole('button', { name: 'Next page' }).click();
     await expect(headings).toHaveText(['Beta, 5 on this page']);
     await noSideScroll(page);
+
+    // The routine's own panel does not repeat its name and schedule above the Comment button (#523).
+    await page.locator('.routine-group a:visible', { hasText: 'Check 200' }).first().click();
+    const panel = page.locator('.routine-comments');
+    await expect(panel.getByRole('button', { name: 'Comment' })).toBeVisible();
+    await expect(panel.locator('strong')).toHaveCount(0);
+    await expect(panel).not.toContainText('Check 200');
   } finally {
     await env.close();
   }
