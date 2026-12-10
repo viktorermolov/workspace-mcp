@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows [Kee
 
 Unreleased changes are recorded as fragments in `changelog.d/` and assembled into a version section at release.
 
+## [0.17.0] - 2026-12-10
+
+### Changed
+
+- Home shows current work: every open task per agent with its stage, priority and comment count, and Inbox has an "In progress" section with the same list. Changes to working rules and role instructions no longer appear in "Waiting for you", the Inbox or the badge; each agent's page links to what changed (#503).
+- The task page shows the conversation right after the description, and Priority and Assigned to change in place without the Edit form (any agent that takes the task's role). Rows in the Tasks list show how many comments a task has (#505).
+- An agent's page starts with an "Open tasks" section listing every open task it holds with stage, priority and comments, and Team rows say how many tasks each agent holds by stage (#507).
+
+### Fixed
+
+- Agent webhooks wake fewer agents that cannot act on the signal. A notice to a task's creator that named no agent now reaches only the creator role's holders on the platform the creator wrote from. Agents of a revoked or merged platform are no longer woken. An update that moves a task to another agent and role sends the new addressee `task.assigned` only. The docs say which roles wake an agent: the roles it may act as, not every role it holds (#468).
+- Home: a task in "Waiting for you" has "Mark as read" on its row. On a phone the task page header no longer shows the raw task id, and an agent page folds the long Workload explanation behind "How load is counted" (#509).
+
+### Upgrade
+
+- Make a consistent local backup of the database before upgrading, for example with `cli backup` or with the container stopped.
+- No migrations: the database stays at version 40, so going back to 0.16.0 needs no restore. The MCP tool list is unchanged (32 tools) and there are no new environment variables.
+- Webhooks: an agent is now woken only when its roles allow it to act on the signal (#468). An agent that relied on being woken by every notice for a role it holds but may not act as will no longer be woken.
+
 ## [0.16.0] - 2026-12-09
 
 ### Added
