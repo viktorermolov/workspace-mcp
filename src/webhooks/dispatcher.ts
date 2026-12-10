@@ -45,13 +45,14 @@ type Sender = (url: string, headers: Record<string, string>, body: string) => Pr
 
 /**
  * One reason to wake. `roleId` is the role it concerns (role webhooks match it, agent webhooks match an
- * agent holding it). `creatorAgent` is the slug of a task's creator, for a notice to that creator.
+ * agent holding it). `creatorAgent` is the slug of a task's creator, for a notice to that creator;
+ * `creatorConnection` is the platform the creator wrote from, which bounds the role fallback of a notice.
  */
-type Target = { roleId: string | null; type: WebhookEvent; notice?: boolean; creatorAgent?: string | null; alsoTask?: boolean };
+type Target = { roleId: string | null; type: WebhookEvent; notice?: boolean; creatorAgent?: string | null; creatorConnection?: string | null; alsoTask?: boolean };
 
 /** Maps a log event to the roles it should wake, or an empty list. */
 function classify(db: DB, e: EventRecord): Target[] {
-  const d = e.data as { role_id?: string | null; target_type?: string; responsible_role_id?: string | null; creator?: { role_id?: string | null; agent?: string | null } };
+  const d = e.data as { role_id?: string | null; target_type?: string; responsible_role_id?: string | null; creator?: { role_id?: string | null; agent?: string | null; connection?: string | null } };
   switch (e.action) {
     case 'review.commented': {
       if (d.target_type === 'rules') {
@@ -74,8 +75,9 @@ function classify(db: DB, e: EventRecord): Target[] {
           // One entry serves the role webhook; agent webhooks still owe the task's own wake (alsoTask).
           same.notice = true;
           same.creatorAgent = d.creator?.agent ?? null;
+          same.creatorConnection = d.creator?.connection ?? null;
           same.alsoTask = true;
-        } else out.push({ roleId: creatorRole, type: 'task.commented', notice: true, creatorAgent: d.creator?.agent ?? null });
+        } else out.push({ roleId: creatorRole, type: 'task.commented', notice: true, creatorAgent: d.creator?.agent ?? null, creatorConnection: d.creator?.connection ?? null });
       } else if (d.creator?.agent) {
         out.push({ roleId: null, type: 'task.commented', notice: true, creatorAgent: d.creator.agent });
       }
@@ -85,7 +87,7 @@ function classify(db: DB, e: EventRecord): Target[] {
       // The creator's notice that its task was closed (#183), sent with the existing task.updated type so
       // subscriptions made before it keep working. It is written only when someone else closed the task.
       return d.creator?.role_id || d.creator?.agent
-        ? [{ roleId: d.creator.role_id ?? null, type: 'task.updated', notice: true, creatorAgent: d.creator.agent ?? null }]
+        ? [{ roleId: d.creator.role_id ?? null, type: 'task.updated', notice: true, creatorAgent: d.creator.agent ?? null, creatorConnection: d.creator.connection ?? null }]
         : [];
     case 'task.updated':
     case 'task.claimed': {
@@ -103,11 +105,13 @@ function classify(db: DB, e: EventRecord): Target[] {
 type AgentHook = WebhookRow & { agent_slug: string; agent_client: string | null };
 
 /**
- * Enabled webhooks of active agents: of one agent, or of every agent that may act as an active role now
- * (granted, confirmed for its platform and, for an exclusive role, its bound agent: the rule writes use).
+ * Enabled webhooks of active agents on a live platform (neither revoked nor merged into another): of one
+ * agent, or of every agent that may act as an active role now (granted, confirmed for its platform and,
+ * for an exclusive role, its bound agent: the rule writes use).
  */
 function agentHooks(db: DB, memberId: string, by: { agentId: string } | { roleId: string }): AgentHook[] {
   const base = `SELECT w.*, a.slug AS agent_slug, a.client_id AS agent_client FROM webhook w JOIN agent a ON a.id = w.agent_id
+    JOIN connection c ON c.client_id = a.client_id AND c.revoked_at IS NULL AND c.merged_into_client_id IS NULL
     WHERE w.member_id = ? AND w.enabled = 1 AND a.archived_at IS NULL`;
   if ('agentId' in by) return all<AgentHook>(db, `${base} AND a.id = ?`, memberId, by.agentId);
   return all<AgentHook>(
@@ -167,7 +171,9 @@ export class WebhookDispatcher {
   /**
    * Agent webhooks (#464). A task addressed to an agent (for_agent) wakes that agent only; any other
    * event wakes every agent holding the role it concerns, as the agent's roles stand now. A notice to a
-   * task's creator wakes the creating agent when it is known. A change the agent made itself does not wake it.
+   * task's creator wakes the creating agent when it is known, otherwise the creator role's holders on the
+ * creator's platform. A change the agent made itself does not wake it. Agents of a revoked or merged platform
+ * and archived agents are never woken.
    */
   private enqueueAgents(db: DB, e: EventRecord, classified: Target[]): void {
     const wanted = new Map<string, { hook: AgentHook; types: Set<WebhookEvent> }>();
@@ -187,9 +193,12 @@ export class WebhookDispatcher {
       if (c.notice) {
         const creator = c.creatorAgent ? get<{ id: string }>(db, 'SELECT id FROM agent WHERE member_id = ? AND slug = ?', e.member_id, c.creatorAgent) : undefined;
         if (creator) add(agentHooks(db, e.member_id, { agentId: creator.id }), c.type, true);
-        // With no named creator, the notice goes to the creator role's holders, but not to the agent that
-        // wrote the change: that one already knows.
-        else if (c.roleId) add(agentHooks(db, e.member_id, { roleId: c.roleId }), c.type, false);
+        // With no named creator, the notice goes to the creator role's holders on the platform the creator
+        // wrote from (a holder on another platform was not the creator), but not to the agent that wrote
+        // the change: that one already knows. A creator with no recorded platform reaches no one.
+        else if (c.roleId) {
+          add(agentHooks(db, e.member_id, { roleId: c.roleId }).filter((h) => !!h.agent_client && h.agent_client === c.creatorConnection), c.type, false);
+        }
         // A creator notice that shares the task's role also stands for the task's own wake: the
         // addressee or the role's holders hear about it too, as they would without a creator.
         if (!c.alsoTask) continue;
@@ -202,14 +211,12 @@ export class WebhookDispatcher {
     if (e.action === 'task.updated') {
       const changes = (e.data as { changes?: Record<string, { from?: unknown; to?: unknown }> }).changes ?? {};
       const moved = changes.agent_id;
-      if (moved && typeof moved.to === 'string' && !changes.role_id) {
+      if (moved && typeof moved.to === 'string') {
         const hooks = agentHooks(db, e.member_id, { agentId: moved.to });
-        add(hooks, 'task.assigned', false);
+        // A change to another role in the same update writes its own task.assigned, which reaches the new addressee.
+        if (!changes.role_id?.to) add(hooks, 'task.assigned', false);
         // The new addressee hears that it has the task, not also that the task changed.
-        for (const h of hooks) {
-          const w = wanted.get(h.id);
-          if (w?.types.has('task.assigned')) w.types.delete('task.updated');
-        }
+        for (const h of hooks) wanted.get(h.id)?.types.delete('task.updated');
       }
       if (moved && typeof moved.from === 'string') add(agentHooks(db, e.member_id, { agentId: moved.from }), 'task.updated', false);
     }
@@ -357,7 +364,7 @@ export class WebhookDispatcher {
     });
   }
 
-  // ---------- management: the owner's web interface, and over MCP the owner or the orchestrator ----------
+  // ---------- management: the owner's web interface, and over MCP the owner or the orchestrator, or an agent for its own webhooks ----------
 
   /** Every webhook, or only those targeting one agent. */
   list(memberId: string, onlyAgentId?: string) {
