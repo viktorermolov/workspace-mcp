@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
 const HOME_WAITING_EMPTY = 'Nothing is waiting for you.';
-const INBOX_EMPTY = "Nothing is waiting for you. Agents' questions, replies to your comments and changes to rules will appear here.";
+const INBOX_EMPTY = "Nothing is waiting for you. Agents' questions and replies to your comments will appear here.";
 const RESOLVED_EMPTY = 'No resolved threads yet. Threads you resolve in Inbox are kept here.';
 
 async function setTheme(page: Page, theme: 'light' | 'dark') {

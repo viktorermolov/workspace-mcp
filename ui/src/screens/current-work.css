@@ -1,0 +1,6 @@
+.cw-groups { display: flex; flex-direction: column; gap: var(--sp-4); }
+.cw-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-bottom: 4px; }
+.cw-head h3 { margin: 0; font-size: 1rem; }
+.cw-trailing { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
+.cw-note { color: var(--danger); overflow-wrap: anywhere; }
+.cw-more { display: inline-block; margin-top: 4px; }

@@ -9,7 +9,7 @@ import { CRITICAL_ACTIONS } from './owner-views.ts';
 /**
  * The owner's Inbox (#446, #370, redesign spec 2.5 and 3.2). "Needs you" holds exactly what the badge
  * counts: tasks for the owner where an agent spoke last, agent replies on tasks the owner commented
- * on, answered review threads, and unseen changes to working rules and role instructions. Each
+ * on, answered review threads,. Changes to working rules and role instructions are not here (#503): they are read in each agent's card. Each
  * section lists at most LIMITS.listMax items, longest waiting first, with its exact total. Blocked
  * tasks, Waiting on agents and Other changes are listed too, without counting in the badge, so the
  * Inbox page needs one request.
@@ -216,11 +216,6 @@ export function withAgentNames<A extends { agent?: string }, V extends { author:
   return { ...view, author: named(view.author), ...(view.replies ? { replies: view.replies.map((r) => ({ ...r, author: named(r.author) })) } : {}) };
 }
 
-/** Events of an agent after the owner's "seen" mark that change working rules or role instructions (they need the owner). */
-const UNSEEN_RULE_CHANGES = `FROM event e JOIN member m ON m.id = e.member_id
-    WHERE m.id = ? AND e.id > m.last_review_event_id AND e.actor_kind <> 'owner' AND e.action IN (${CRITICAL_ACTIONS.map(() => '?').join(',')})`;
-const ruleChangeTotal = (db: DB, memberId: string) =>
-  get<{ n: number }>(db, `SELECT count(*) AS n ${UNSEEN_RULE_CHANGES}`, memberId, ...CRITICAL_ACTIONS)!.n;
 
 /**
  * The Inbox badge: the "Needs you" count and nothing else (#473). The dashboard asks for it on every
@@ -231,7 +226,7 @@ export function ownerInboxCount(db: DB, memberId: string): number {
     OR EXISTS (SELECT 1 FROM task_comment oc WHERE oc.task_id = t.id AND oc.actor_kind = 'owner')`);
   const taskCount = tasks.filter((t) => needsYou(t) !== null).length;
   const answered = get<{ n: number }>(db, "SELECT count(*) AS n FROM review_comment WHERE member_id = ? AND status = 'answered'", memberId)!.n;
-  return taskCount + answered + ruleChangeTotal(db, memberId);
+  return taskCount + answered;
 }
 
 export function ownerInbox(db: DB, memberId: string) {
@@ -261,11 +256,6 @@ export function ownerInbox(db: DB, memberId: string) {
   const requests = agentRequestIds(db, [...shownForYou.map((w) => w.t), ...shownReplies.map((w) => w.t), ...shownWaiting]);
   const row = (t: InboxCandidate, since: string | null) => inboxTaskRow(db, t, since, requests.has(t.id));
 
-  const unseen = UNSEEN_RULE_CHANGES;
-  const ruleTotal = ruleChangeTotal(db, memberId);
-  const ruleItems = all<Record<string, unknown>>(db, `SELECT e.* ${unseen} ORDER BY e.id LIMIT ?`, memberId, ...CRITICAL_ACTIONS, LIMITS.listMax)
-    .map(parseEvent)
-    .map(changeItem);
   // Every other change by agents since the owner's watermark: the exact count and the newest few. "Mark all
   // changes as seen" moves the one watermark (`member.last_review_event_id`) to `seen_up_to`, the newest event
   // when the Inbox was read, so a change that arrives later stays unseen.
@@ -283,12 +273,11 @@ export function ownerInbox(db: DB, memberId: string) {
   const taskReplies = { total: replies.length, items: shownReplies.map(({ t, since }) => row(t, since)) };
   const reviewReplies = reviewThreads(db, memberId, 'answered');
   return {
-    count: tasksForYou.total + taskReplies.total + reviewReplies.total + ruleTotal,
+    count: tasksForYou.total + taskReplies.total + reviewReplies.total,
     needs_you: {
       tasks_for_you: tasksForYou,
       task_replies: taskReplies,
       review_replies: reviewReplies,
-      rule_changes: { total: ruleTotal, items: ruleItems },
     },
     blocked_tasks: blockedTasks(db, memberId),
     waiting_on_agents: {

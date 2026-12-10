@@ -14,7 +14,7 @@ type Row = {
 type Change = { id: number; action: string; summary: string };
 type Inbox = {
   count: number;
-  needs_you: { tasks_for_you: { total: number; items: Row[] }; task_replies: { total: number; items: Row[] }; rule_changes: { total: number; items: Change[] } };
+  needs_you: { tasks_for_you: { total: number; items: Row[] }; task_replies: { total: number; items: Row[] } };
   blocked_tasks: { total: number; items: Row[] };
   other_changes: { total: number; items: Change[]; seen_up_to: number };
 };
@@ -83,7 +83,6 @@ describe('the Inbox page in one request (#370)', () => {
     await owner.json('/api/owner/changes/reviewed', { json: { up_to: box.other_changes.seen_up_to } });
     box = await inbox();
     assert.equal(box.other_changes.total, 0);
-    assert.equal(box.needs_you.rule_changes.total, 0);
 
     const titles = Array.from({ length: 12 }, (_, n) => `Step ${n + 1}`);
     for (const title of titles) await call(grok, 'save_task', { title, role: 'lead', for_agent: 'ada', ...ada });
@@ -94,7 +93,6 @@ describe('the Inbox page in one request (#370)', () => {
     await call(grok, 'save_role', { id: role.id, rev: role.rev, instruction: 'Plan the work. Name the reviewer.', ...ada });
     box = await inbox();
     assert.equal(box.other_changes.total, others, 'the instruction change is not an other change');
-    assert.equal(box.needs_you.rule_changes.total, 1);
     assert.equal(box.other_changes.items.length, 10);
     assert.match(box.other_changes.items[0]!.summary, /Step 12/, 'newest first');
     assert.ok(box.other_changes.items.every((c) => c.action !== 'role.instruction_updated'));
@@ -104,7 +102,6 @@ describe('the Inbox page in one request (#370)', () => {
     await call(grok, 'save_task', { title: 'Late step', role: 'lead', for_agent: 'ada', ...ada });
     await owner.json('/api/owner/changes/reviewed', { json: { up_to: seen } });
     box = await inbox();
-    assert.equal(box.needs_you.rule_changes.total, 0);
     assert.ok(box.other_changes.total >= 1);
     assert.ok(box.other_changes.items.every((c) => c.id > seen), 'only what arrived after the read');
     assert.match(box.other_changes.items.at(-1)!.summary, /Late step/);

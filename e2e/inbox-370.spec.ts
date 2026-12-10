@@ -75,20 +75,21 @@ test('Inbox: sections in order, a badge equal to Needs you, mark as read, and re
         await page.goto(`${env.base}/inbox`);
         await expect(page.getByRole('heading', { name: 'Inbox', exact: true, level: 1 })).toBeVisible();
         await expect(page.getByText('Everything waiting for you.', { exact: true })).toBeVisible();
-        const headings = page.locator('main .inbox').getByRole('heading');
-        await expect(headings).toHaveText([
-          'Needs you', 'Tasks for you', 'Replies on tasks', 'Replies to your comments', 'Changes to rules and instructions',
-          'Blocked tasks', 'Waiting on agents', 'Other changes',
-        ]);
+        const headings = page.locator('main .inbox').getByRole('heading', { level: 2 });
+        await expect(headings).toHaveText(['Needs you', 'In progress', 'Blocked tasks', 'Waiting on agents', 'Other changes']);
+        await expect(page.locator('.inbox-group').getByRole('heading', { level: 3 }))
+          .toHaveText(['Tasks for you', 'Replies on tasks', 'Replies to your comments']);
+        // Changes to rules and instructions are read on the agent's page, not here (#503).
+        await expect(page.getByRole('heading', { name: 'Changes to rules and instructions' })).toHaveCount(0);
         await expect(page.getByRole('heading', { name: 'Needs you', level: 2 })).toBeVisible();
         await expect(page.getByRole('heading', { name: 'Tasks for you', level: 3 })).toBeVisible();
         await expect(page.getByRole('navigation', { name: 'Inbox views' })).toHaveCount(0);
         await expect(page.getByRole('navigation', { name: 'Review status' })).toHaveCount(0);
         await expect(page.getByText('reviewed', { exact: false })).toHaveCount(0);
 
-        // The badge is the Needs you count: one task for you, one reply, one answered thread, one instruction change.
-        await expect(needsYouCount(page)).toHaveText('4');
-        await expect(badge(page, phone)).toHaveText('4');
+        // The badge is the Needs you count: one task for you, one reply, one answered thread (no instruction change).
+        await expect(needsYouCount(page)).toHaveText('3');
+        await expect(badge(page, phone)).toHaveText('3');
 
         const asked = row(page, 'Choose the launch date');
         await expect(asked.getByRole('link')).toHaveAttribute('href', `/tasks/${ids.asked}#conversation`);
@@ -99,15 +100,15 @@ test('Inbox: sections in order, a badge equal to Needs you, mark as read, and re
         await expect(replied).toContainText('Reply from Ada · Example platform');
         await expect(replied).toContainText('Shortened to 120 words.');
         await expect(page.locator(`#${ids.answered}`)).toContainText('Added a reviewer line.');
-        const rules = page.getByRole('region', { name: 'Changes to rules and instructions' });
-        await expect(rules.getByRole('link', { name: 'See what changed' })).toHaveAttribute('href', /^\/history\/role\//);
+        // In progress lists the open tasks by agent, with their stage.
+        await expect(page.getByRole('region', { name: 'In progress' }).locator('.cw-task').first()).toBeVisible();
         await expect(row(page, 'Publish the page')).toContainText('Blocked: Needs the domain key');
         await expect(row(page, 'Publish the page').getByRole('button', { name: 'Mark as read' })).toHaveCount(0);
 
         // Waiting on agents is collapsed and does not count.
         const waiting = page.getByRole('region', { name: 'Waiting on agents' });
         await expect(waiting.locator('.ui-section-count')).toHaveText('2');
-        await expect(page.getByText('Confirm the budget')).toHaveCount(0);
+        await expect(waiting.getByText('Confirm the budget')).toHaveCount(0);
         await waiting.getByRole('button', { name: /what agents still have to answer/ }).click();
         await expect(row(page, 'Confirm the budget')).toBeVisible();
         await expect(page.locator(`#${ids.open}`)).toContainText('Shorten the intro.');
@@ -138,13 +139,13 @@ test('Inbox: sections in order, a badge equal to Needs you, mark as read, and re
         await call(client, 'comment_task', { id: ids.replied, body: 'Also added a quote from the lead.', ...WHO });
         await replied.getByRole('button', { name: 'Mark as read' }).click();
         await expect(replied).toContainText('Also added a quote from the lead.');
-        await expect(needsYouCount(page)).toHaveText('4');
-        await expect(badge(page, phone)).toHaveText('4');
+        await expect(needsYouCount(page)).toHaveText('3');
+        await expect(badge(page, phone)).toHaveText('3');
         await replied.getByRole('button', { name: 'Mark as read' }).click();
         await expect(replied).toHaveCount(0);
         await expect(page.getByRole('heading', { name: 'Replies on tasks' })).toHaveCount(0);
-        await expect(needsYouCount(page)).toHaveText('3');
-        await expect(badge(page, phone)).toHaveText('3');
+        await expect(needsYouCount(page)).toHaveText('2');
+        await expect(badge(page, phone)).toHaveText('2');
       });
 
       await test.step('a row opens the conversation with the composer focused, and Mark as read sits beside it', async () => {
@@ -159,13 +160,13 @@ test('Inbox: sections in order, a badge equal to Needs you, mark as read, and re
         await capture(page, 'task-conversation');
         await read.click();
         await expect(read).toHaveCount(0);
-        await expect(badge(page, phone)).toHaveText('2');
+        await expect(badge(page, phone)).toHaveText('1');
         await page.getByRole('link', { name: 'Back to Inbox' }).click();
         await expect(page.getByRole('heading', { name: 'Tasks for you' })).toHaveCount(0);
-        await expect(needsYouCount(page)).toHaveText('2');
+        await expect(needsYouCount(page)).toHaveText('1');
       });
 
-      await test.step('Mark all changes as seen confirms with the counts and clears rule changes too', async () => {
+      await test.step('Mark all changes as seen confirms with the count; the Needs you count stays', async () => {
         const other = page.locator('#changes');
         let question = '';
         page.once('dialog', (dialog) => {
@@ -173,11 +174,16 @@ test('Inbox: sections in order, a badge equal to Needs you, mark as read, and re
           void dialog.accept();
         });
         await other.getByRole('button', { name: 'Mark all changes as seen' }).click();
-        await expect(page.getByRole('heading', { name: 'Changes to rules and instructions' })).toHaveCount(0);
         await expect(page.locator('#changes')).toHaveCount(0);
-        expect(question).toMatch(/^Mark all \d+ changes as seen\? This includes 1 change to rules and instructions\.$/);
+        expect(question).toMatch(/^Mark all \d+ changes as seen\?$/);
         await expect(needsYouCount(page)).toHaveText('1');
         await expect(badge(page, phone)).toHaveText('1');
+      });
+
+      await test.step('the agent page links each instruction to what changed (#503)', async () => {
+        await page.goto(`${env.base}/agents/ada`);
+        await expect(page.getByRole('link', { name: 'What changed' }).first()).toHaveAttribute('href', /^\/history\/(role\/|rules)/);
+        await page.goto(`${env.base}/inbox`);
       });
 
       await test.step('a resolved thread leaves the Inbox and is kept on Resolved threads', async () => {

@@ -20,6 +20,7 @@ import { log } from '../util/log.ts';
 import { changeFeed, mapView, ownerAuditPage, taskTree } from './owner-views.ts';
 import { ownerInbox, ownerInboxCount, reviewTargetTitle, taskInboxState, withAgentNames } from './inbox.ts';
 import { workspaceOverview } from './overview.ts';
+import { currentWork } from './current-work.ts';
 import { ownerWorkspaceSearch } from './workspace-search.ts';
 import { projectList } from './project-list.ts';
 import { personalView } from './personal.ts';
@@ -310,6 +311,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     }),
   );
   api.get('/overview', (c) => c.json(workspaceOverview(db, actor(c).memberId)));
+  api.get('/current-work', (c) => c.json(currentWork(db, actor(c).memberId)));
   // The Personal page in one request (spec 3.12, #442).
   api.get('/personal', (c) => c.json(personalView(db, actor(c).memberId)));
   api.get('/map', (c) => c.json(mapView(db, actor(c).memberId)));

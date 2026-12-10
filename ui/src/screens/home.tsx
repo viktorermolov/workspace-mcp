@@ -2,7 +2,7 @@ import './home.css';
 import type { ComponentChildren } from 'preact';
 import { api, enc } from '../api.ts';
 import { ListRow, Section } from '../components.tsx';
-import { agentsNow, routineRows, waitingForYou, workingOn, type TeamAgent } from '../home.ts';
+import { routineRows, waitingForYou, type TeamAgent } from '../home.ts';
 import { versionLine } from '../project-stage.ts';
 import { requestsWaitingText } from '../request-line.ts';
 import { navigate } from '../router.ts';
@@ -10,6 +10,7 @@ import { Button, Empty, Page, StagePill, StatusPill, Time, useData } from '../ui
 import type { InboxData } from './inbox.tsx';
 import type { PersonalData } from '../personal.ts';
 import { dueWords } from './tasks.tsx';
+import { CurrentWork, useCurrentWork } from './current-work.tsx';
 import { Progress, type ProjectListRow } from './projects.tsx';
 
 /**
@@ -74,6 +75,7 @@ export function HomeScreen() {
   const projects = useData(() => api<{ projects: ProjectListRow[] }>('/projects'));
   const team = useData(() => api<Team>('/team'));
   const personal = useData(() => api<PersonalData>('/personal'));
+  const work = useCurrentWork();
   const today = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
 
   return (
@@ -94,6 +96,8 @@ export function HomeScreen() {
             }}
           </SectionBody>
         </Section>
+
+        <CurrentWork data={work} footer={<RequestsLine team={team} />} />
 
         <nav class="home-tiles" aria-label="At a glance">
           <SectionBody data={overview} thing="task and routine counts" rows={4}>
@@ -128,8 +132,6 @@ export function HomeScreen() {
             )}
           </SectionBody>
         </Section>
-
-        <AgentsNow team={team} />
 
         <Section title="Routines" class="home-routines" showAll={{ href: '/routines', label: 'All routines' }}>
           <SectionBody data={overview} thing="routines">
@@ -227,37 +229,8 @@ function ProjectRow({ p }: { p: ProjectListRow }) {
   );
 }
 
-function AgentsNow({ team }: { team: Loaded<Team> }) {
-  const now = team.data ? agentsNow(team.data.agents) : [];
-  return (
-    <Section title="Agents now" count={team.data ? now.length : undefined} class="home-agents" showAll={{ href: '/team', label: 'Team' }}>
-      <SectionBody data={team} thing="agents">
-        {(d) => <>{now.length === 0 ? (
-          <div class="home-empty">
-            <Empty>No agent has been active in the last 24 hours.</Empty>
-            <a href="/team">Team</a>
-          </div>
-        ) : (
-          <ul class="ui-list">
-            {now.map((a) => {
-              // The server lists at most three current tasks; "and N more" uses its exact count.
-              const doing = workingOn(a);
-              return (
-                <ListRow key={a.slug} href={`/agents/${enc(a.slug)}`}
-                  title={<>{a.name}{a.platform && <span class="home-platform"> · {a.platform.name}</span>}</>}
-                  meta={doing
-                    ? <>Working on: {doing.title}{doing.more > 0 && ` and ${doing.more} more`}</>
-                    : <>Last active <Time at={a.last_activity_at} /></>} />
-              );
-            })}
-          </ul>
-        )}
-        {/* Requests between agents that are waiting (spec 3.1, #444): shown only when there are some. */}
-        {d.requests.total > 0 && (
-          <p class="home-requests"><a href="/team#requests">{requestsWaitingText(d.requests.total)}</a></p>
-        )}
-        </>}
-      </SectionBody>
-    </Section>
-  );
+/** Requests between agents that are waiting (spec 3.1, #444): shown only when there are some. */
+function RequestsLine({ team }: { team: Loaded<Team> }) {
+  const n = team.data?.requests.total ?? 0;
+  return n > 0 ? <p class="home-requests"><a href="/team#requests">{requestsWaitingText(n)}</a></p> : null;
 }

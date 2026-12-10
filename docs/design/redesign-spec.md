@@ -569,3 +569,11 @@ Applied on 2026-12-08 from the UX review (`ux-review.md`, must-fix items):
 7. Project stage model: `staging_version` dropped; Stage is the newest version in flight; "On staging" requires a next version; version line rule; "Stage set … by …" shown on the list (3.3, 3.4, slice 7).
 8. Personal: marker renamed `kind` (roles already have `area`); one scope rule for where personal items appear; assistant = agents of the Personal project's owner role; "New personal task" prefilled; Routines "Area" filter replaced by a "Personal" tag (section 3 conventions, 3.10, 3.12, 3.14).
 9. Slices reordered so every step leaves a usable dashboard: new server slice 2 (creator agent, conversation state, Inbox endpoint); nav shell shows only existing destinations, retitled; Inbox before Tasks; `/read/*` redirects with the Documents slice; Home renders only sections with data; MCP `for_owner` description updated with Inbox (2.1, 2.2, 3.1, section 5, section 6).
+
+## Change after the owner's review (#503)
+
+The owner's goal is to see what each agent is working on and the stage of each task, and to act on it. Sections 2.5, 3.1 and 3.2 above counted unseen changes to rules and role instructions in "Needs you", the badge and Home's "Waiting for you"; they cannot be answered there, and they filled Home when no task waited. Replaced by:
+
+- **Needs you and the badge** hold only what the owner can answer: tasks for you, replies on tasks, answered review threads. Changes to rules and instructions are not listed in the Inbox or on Home; they are read on the agent's page, whose Instructions block links "What changed" to the version history.
+- **Current work** (Home, second section) lists every open task (open, in progress, blocked, in review) grouped by the agent that holds it (the claimant while in progress, otherwise the addressee), with stage, priority, project, comment count and whether an agent spoke last. Groups with a blocked task come first, the group nobody holds last. No activity window applies. The Inbox shows the same list as "In progress". `GET /api/owner/current-work`.
+- "Agents now" is removed from Home; the requests-between-agents line moved under Current work.
