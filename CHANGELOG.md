@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows [Kee
 
 Unreleased changes are recorded as fragments in `changelog.d/` and assembled into a version section at release.
 
+## [0.18.0] - 2026-12-10
+
+### Changed
+
+- Routines leaves out the routines of personal projects (they are on Personal, and still open by their address), so its chip counts and Home's routine rows match the list. The list is grouped by project, or by agent with **Group by**, each group named with its project or agent and each row naming the other one, so it is clear what each periodic check belongs to (#514).
+
+### Fixed
+
+- Phone: the archived filter, an agent's role chips and the links in a task's facts are 44 px tall tap targets, and the filter's checkbox is 20 px. Role and document pages have one h1: headings inside rendered Markdown start at h2. The Activity timeline rail runs from one event to the next within a day (#320, #322, #376, #396).
+
+### Upgrade
+
+- Make a consistent local backup of the database before upgrading, for example with `cli backup` or with the container stopped.
+- No migrations: the database stays at version 40, so going back to 0.17.0 needs no restore. The MCP tool list is unchanged (32 tools) and there are no new environment variables.
+- The owner Routines page and `GET /api/owner/routines` no longer list routines of personal projects, and the routine counts and rows in `GET /api/owner/overview` leave them out too; they are on the Personal page and open by their address. MCP reads are unchanged.
+
 ## [0.17.0] - 2026-12-10
 
 ### Changed
