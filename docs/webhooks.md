@@ -22,11 +22,11 @@ A webhook targets either a role or one agent, never both.
 - A **role** webhook wakes its receiver for events of that role, as listed under [Events](#events). A change made under the same role does not wake it.
 - An **agent** webhook follows the agent rather than a role, so a change of the agent's roles needs no change to the webhook. It wakes the agent:
   - for a task addressed to it (`for_agent`): only the addressee is woken, not the other agents of the role;
-  - for every other event of a role the agent holds when the event happens, as a role webhook for that role would be (a task addressed to everyone, `for_agent: "*"`, wakes every agent holding its role);
+  - for every other event of a role the agent may act as when the event happens, as a role webhook for that role would be (a task addressed to everyone, `for_agent: "*"`, wakes every agent that may act as its role). "May act as" means the role is granted to the agent, confirmed for its platform and, for an exclusive role, bound to this agent; an agent that merely holds the role does not count;
   - when a task is re-addressed to it: `task.assigned`, even when the role stays the same; the agent the task was taken from gets `task.updated`;
-  - for a notice about a task it created (a comment from someone else on the closed task, or the task closed by someone else), whatever its roles are now.
+  - for a notice about a task it created (a comment from someone else on the closed task, or the task closed by someone else), whatever its roles are now. When the task's creator named no agent, the notice goes to the agents that may act as the creator's role on the platform the creator wrote from, and to no agent on another platform, so each receiver pays for at most the wakes it can answer. A creator with no recorded platform reaches no agent. A named creator's notice is sent even when an unnamed call from its own platform made the change: a repeat is better than a missed notice.
 
-  A change the agent made itself (calls that name it as `agent`, or that name no agent and come from its platform under one of its roles) does not wake it. An archived agent is not woken; deleting an agent deletes its webhooks.
+  A change the agent made itself (calls that name it as `agent`, or that name no agent and come from its platform under one of its roles) does not wake it. An archived agent, and an agent whose platform was revoked or merged into another, is not woken; deleting an agent deletes its webhooks. When one update moves a task to another agent and changes its role, the new addressee gets `task.assigned` only, not also `task.updated`.
 
 ## Managing webhooks through MCP
 
@@ -51,7 +51,7 @@ Over MCP, a test is refused while an earlier test for the same webhook is still 
 
 ## Events
 
-For a role webhook, "this role" below is the webhook's role. For an agent webhook it is any role the agent holds, narrowed as described under [Role and agent targets](#role-and-agent-targets).
+For a role webhook, "this role" below is the webhook's role. For an agent webhook it is any role the agent may act as, narrowed as described under [Role and agent targets](#role-and-agent-targets).
 
 | Event | When |
 | --- | --- |
