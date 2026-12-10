@@ -1,12 +1,15 @@
 import './home.css';
 import type { ComponentChildren } from 'preact';
-import { api, enc } from '../api.ts';
+import { useId } from 'preact/hooks';
+import { api, enc, post } from '../api.ts';
+import { inboxChanged } from '../inbox-events.ts';
+import type { WaitingRow } from '../home.ts';
 import { ListRow, Section } from '../components.tsx';
 import { routineRows, waitingForYou, type TeamAgent } from '../home.ts';
 import { versionLine } from '../project-stage.ts';
 import { requestsWaitingText } from '../request-line.ts';
 import { navigate } from '../router.ts';
-import { Button, Empty, Page, StagePill, StatusPill, Time, useData } from '../ui.tsx';
+import { Alert, Button, Empty, Page, StagePill, StatusPill, Time, useAction, useData } from '../ui.tsx';
 import type { InboxData } from './inbox.tsx';
 import type { PersonalData } from '../personal.ts';
 import { dueWords } from './tasks.tsx';
@@ -87,10 +90,7 @@ export function HomeScreen() {
               const rows = waitingForYou(d.needs_you);
               return rows.length === 0 ? <Empty>Nothing is waiting for you.</Empty> : (
                 <ul class="ui-list">
-                  {rows.map((r) => (
-                    <ListRow key={r.key} href={r.href} title={r.title}
-                      meta={<><span class="home-why">{r.why}</span>{r.project && <> · {r.project}</>}{r.at && <> · <Time at={r.at} /></>}</>} />
-                  ))}
+                  {rows.map((r) => <WaitingItem key={r.key} r={r} onRead={() => { void inbox.reload(); void work.reload(); }} />)}
                 </ul>
               );
             }}
@@ -158,6 +158,33 @@ export function HomeScreen() {
         <PersonalCard personal={personal} />
       </div>
     </Page>
+  );
+}
+
+/** A "Waiting for you" row. A task row has "Mark as read" under it, as in the Inbox; the link stays the whole row above it. */
+function WaitingItem({ r, onRead }: { r: WaitingRow; onRead: () => void }) {
+  const act = useAction();
+  const titleId = useId();
+  const meta = <><span class="home-why">{r.why}</span>{r.project && <> · {r.project}</>}{r.at && <> · <Time at={r.at} /></>}</>;
+  if (!r.read) return <ListRow href={r.href} title={r.title} meta={meta} />;
+  const { task, upTo } = r.read;
+  return (
+    <li class="ui-list-row home-waiting-row">
+      <a href={r.href}>
+        <span class="ui-list-row-copy">
+          <strong id={titleId}>{r.title}</strong>
+          <span class="ui-list-row-meta">{meta}</span>
+        </span>
+        <span class="ui-list-row-chevron" aria-hidden="true">›</span>
+      </a>
+      <div class="home-row-foot">
+        <Button busy={act.busy} aria-describedby={titleId}
+          onClick={() => void act.run(async () => { await post(`/tasks/${enc(task)}/read`, { up_to: upTo }); inboxChanged(); onRead(); })}>
+          Mark as read
+        </Button>
+      </div>
+      {act.error && <Alert>{act.error}</Alert>}
+    </li>
   );
 }
 

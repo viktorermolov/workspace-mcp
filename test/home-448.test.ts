@@ -60,7 +60,10 @@ describe('Home: Waiting for you (#448, spec 3.1)', () => {
     const [byComment, byCreator, unnamed] = waitingForYou(needs({ tasks_for_you: [commented, created, ownTask] }));
     assert.deepEqual(byComment, {
       key: 'task-t1', href: '/tasks/t1#conversation', title: 'Task t1', why: 'Otto · Claude asked', project: 'Atlas', at: '2026-12-01T10:00:00.000Z',
+      read: { task: 't1', upTo: null },
     });
+    // A task row can be marked read up to the comment it shows; a thread row cannot.
+    assert.deepEqual(waitingForYou(needs({ tasks_for_you: [task('t9', { latest_agent_comment: { id: 'c1', agent: 'ada', agent_name: 'Ada', connection_name: 'Grok' } })] }))[0]!.read, { task: 't9', upTo: 'c1' });
     assert.equal(byCreator!.why, 'Otto · Claude asked');
     assert.equal(byCreator!.at, '2026-12-02T00:00:00.000Z');
     assert.equal(unnamed!.why, 'An agent asked');

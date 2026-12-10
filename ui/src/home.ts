@@ -14,7 +14,7 @@ export interface NeedsYouTask {
   from: Who | null;
   waiting_since: string | null;
   updated_at: string;
-  latest_agent_comment?: { agent: string | null; agent_name: string | null; connection_name: string | null } | null;
+  latest_agent_comment?: { id?: string; agent: string | null; agent_name: string | null; connection_name: string | null } | null;
 }
 
 export interface NeedsYouThread {
@@ -40,6 +40,8 @@ export interface WaitingRow {
   project: string | null;
   /** Since when it waits for the owner. */
   at: string | null;
+  /** A task row can be marked read where it stands: up to the comment the row shows, so a later one stays unread (#446). */
+  read?: { task: string; upTo: string | null };
 }
 
 /** How many Needs you items Home shows (spec 3.1). */
@@ -61,6 +63,7 @@ function taskRow(t: NeedsYouTask, kind: 'for_you' | 'reply'): WaitingRow {
     why,
     project: t.project_name,
     at: t.waiting_since ?? t.updated_at,
+    read: { task: t.id, upTo: t.latest_agent_comment?.id ?? null },
   };
 }
 

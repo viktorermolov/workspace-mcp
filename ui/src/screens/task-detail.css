@@ -12,6 +12,8 @@
   gap: var(--sp-2) var(--sp-3);
 }
 .task-detail-summary code { font-size: .8rem; }
+/* The raw id is for a computer; on a phone it only crowds the header, and the page's address carries it (#506). */
+@media (max-width: 899px) { .task-detail-summary code { display: none; } }
 .task-parent { margin: 0; }
 .task-page { display: grid; gap: var(--section-gap); min-width: 0; }
 .task-main, .task-facts { min-width: 0; }
