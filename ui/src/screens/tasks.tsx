@@ -125,6 +125,7 @@ export function TaskRow({ t, depth, deps, agentName, creatorName, claimedName, p
           {/* A task nobody was assigned but an agent picked up is not "No agent assigned" (#440). */}
           <span>{t.for_agent ? `Assigned to ${agentName ?? t.for_agent}`
             : t.claimed_agent && t.status === 'in_progress' ? `Picked up by ${claimedName ?? t.claimed_agent}`
+            : t.for_owner ? 'For you'
             : 'No agent assigned'}</span>
           {t.from_agent && <><Dot /><span>created by {creatorName ?? t.from_agent}</span></>}
           {t.due_date && <><Dot /><span>due <time dateTime={t.due_date}>{dueWords(t.due_date)}</time></span></>}
