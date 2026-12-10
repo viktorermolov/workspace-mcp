@@ -77,7 +77,7 @@ jobs:
           # An earlier version of this workflow left a draft Release after the build, so a draft means this version is
           # fully built, signed and tagged in the registry: it is never rebuilt, and publish-draft publishes it.
           if grep -qxF "${TAG} true" <<<"$RELEASES"; then
-            echo "draft=true" >> "$GITHUB_OUTPUT"
+            { echo "draft=true"; echo "version=${VERSION}"; echo "tag=${TAG}"; } >> "$GITHUB_OUTPUT"
             skip "${TAG} is built and waits as a draft Release; publish-draft publishes it. A built version is never rebuilt."
           fi
           # From here on package.json names an unreleased version, so this commit is meant to be its release,
