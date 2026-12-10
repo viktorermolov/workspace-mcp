@@ -370,30 +370,17 @@ export function AgentScreen({ id }: { id: string }) {
                 <details class="workload-how">
                   <summary>How load is counted</summary>
                   <p class="small muted workload-explain">
-                  Status is Active with no in-progress work, or Partially busy when any task is in progress.
+                  Status is Active with no in-progress work, Partially busy when some tasks are in progress, and Busy at 100% load or more.
                   Load is in-progress tasks divided by capacity ({workload.data?.agents[a.id]?.capacity ?? a.capacity ?? '—'}).
                   Open tasks are addressed to this agent. In-progress tasks count here if this agent took them, or they are addressed to it and no agent has taken them.
                   </p>
                 </details>
               </section>
-              <div class="section-head">
-                <h2>Recent tasks addressed to it ({a.tasks_for_agent_total})</h2>
-              </div>
-              <TaskList tasks={a.tasks_for_agent} empty={ADDRESSED_EMPTY} />
-              {a.tasks_for_agent_total > a.tasks_for_agent.length && (
-                <p class="muted">{a.tasks_for_agent_total - a.tasks_for_agent.length} more addressed tasks</p>
-              )}
-              <p><a href={`/agents/${enc(id)}/tasks`}>All addressed tasks</a></p>
-              {a.tasks_claimed.length > 0 && (
-                <>
-                  <div class="section-head">
-                    <h2>Other recent tasks it has taken ({a.tasks_claimed_total})</h2>
-                  </div>
-                  <TaskList tasks={a.tasks_claimed} empty="" />
-                  {a.tasks_claimed_total > a.tasks_claimed.length && <p class="muted">{a.tasks_claimed_total - a.tasks_claimed.length} more taken tasks</p>}
-                  <p><a href={`/agents/${enc(id)}/tasks?kind=taken`}>All other taken tasks</a></p>
-                </>
-              )}
+              {/* Every open task is listed once, under Open tasks above; these are the full lists (#522). */}
+              <p class="agent-task-lists">
+                <a href={`/agents/${enc(id)}/tasks`}>All addressed tasks ({a.tasks_for_agent_total})</a>
+                {a.tasks_claimed_total > 0 && <> · <a href={`/agents/${enc(id)}/tasks?kind=taken`}>All other taken tasks ({a.tasks_claimed_total})</a></>}
+              </p>
               <div class="section-head">
                 <h2>Last checkpoint</h2>
               </div>

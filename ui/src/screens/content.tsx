@@ -191,11 +191,12 @@ export function RoutineItem({ routine, link = true }: { routine: Omit<NonNullabl
   return (
     <li class="routine-item">
       <div class="version-row">
-        <div>
-          <strong>{link ? <a href={`/routines/${enc(routine.id)}`}>{routine.name}</a> : routine.name}</strong>
+        {/* In the routine's own panel the name, status and schedule are already shown above (#523). */}
+        {link && <div>
+          <strong><a href={`/routines/${enc(routine.id)}`}>{routine.name}</a></strong>
           {routine.status === 'paused' && <Badge tone="warn">paused</Badge>}
           <div class="small muted">{routine.schedule}</div>
-        </div>
+        </div>}
         {!open && (
           <Button kind="quiet" onClick={() => setOpen(true)}>
             Comment
