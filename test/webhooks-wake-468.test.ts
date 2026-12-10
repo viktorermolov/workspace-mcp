@@ -62,9 +62,10 @@ describe('fewer unneeded wakes (#468)', () => {
       ['Ada', 'Field', ['builder']],
       ['Wren', 'Field', ['worker']],
       ['Sam', 'Spare', ['builder', 'worker']],
+      ['Kit', 'Hub', ['worker']],
     ] as const) {
       agents[name.toLowerCase()] = (await owner.json<{ id: string }>('/api/owner/agents', { json: { name, platform: ids[platform]!, roles } })).id;
-      if (name !== 'Boss') await owner.json('/api/owner/webhooks', { json: { for_agent: name.toLowerCase(), url: `http://127.0.0.1:${port}/${name.toLowerCase()}`, events: ALL } });
+      if (name !== 'Boss') await owner.json('/api/owner/webhooks', { json: { for_agent: name.toLowerCase(), url: `http://127.0.0.1:${port}/${name.toLowerCase()}`, events: name === 'Kit' ? ['task.updated'] : ALL } });
     }
   });
 
@@ -118,5 +119,14 @@ describe('fewer unneeded wakes (#468)', () => {
     const by = await wake();
     assert.deepEqual(by['/hana'], ['task.assigned'], 'the new addressee hears that it has the task, not also that it changed');
     assert.equal(by['/ada'], undefined, 'the agent that moved it knows');
+  });
+
+  it('still wakes a new addressee that subscribed to task.updated only', async () => {
+    const t = await call<{ id: string; rev: number }>(clients.Hub!, 'save_task', { title: 'Pass on', role: 'worker', for_agent: 'hana', ...boss });
+    await wake();
+    await call(clients.Hub!, 'save_task', { id: t.id, rev: t.rev, for_agent: 'kit', claimed_role: 'worker', agent: 'hana' });
+    const by = await wake();
+    assert.deepEqual(by['/kit'], ['task.updated'], 'without a task.assigned subscription the change is its only wake');
+    assert.deepEqual(by['/hana'], undefined);
   });
 });

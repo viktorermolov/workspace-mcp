@@ -172,8 +172,8 @@ export class WebhookDispatcher {
    * Agent webhooks (#464). A task addressed to an agent (for_agent) wakes that agent only; any other
    * event wakes every agent holding the role it concerns, as the agent's roles stand now. A notice to a
    * task's creator wakes the creating agent when it is known, otherwise the creator role's holders on the
- * creator's platform. A change the agent made itself does not wake it. Agents of a revoked or merged platform
- * and archived agents are never woken.
+   * creator's platform. A change the agent made itself does not wake it. Agents of a revoked or merged platform
+   * and archived agents are never woken.
    */
   private enqueueAgents(db: DB, e: EventRecord, classified: Target[]): void {
     const wanted = new Map<string, { hook: AgentHook; types: Set<WebhookEvent> }>();
@@ -216,7 +216,8 @@ export class WebhookDispatcher {
         // A change to another role in the same update writes its own task.assigned, which reaches the new addressee.
         if (!changes.role_id?.to) add(hooks, 'task.assigned', false);
         // The new addressee hears that it has the task, not also that the task changed.
-        for (const h of hooks) wanted.get(h.id)?.types.delete('task.updated');
+        // Only when it subscribed to task.assigned: otherwise task.updated is the only wake it has.
+        for (const h of hooks) if ((JSON.parse(h.events) as string[]).includes('task.assigned')) wanted.get(h.id)?.types.delete('task.updated');
       }
       if (moved && typeof moved.from === 'string') add(agentHooks(db, e.member_id, { agentId: moved.from }), 'task.updated', false);
     }
