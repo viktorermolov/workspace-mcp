@@ -58,7 +58,7 @@ export function mapView(db: DB, memberId: string) {
 
   const counts = all<{ role_id: string; status: string; n: number }>(
     db,
-    "SELECT role_id, status, count(*) AS n FROM task WHERE member_id = ? AND role_id IS NOT NULL AND archived_at IS NULL AND status NOT IN ('done','cancelled') GROUP BY role_id, status",
+    `SELECT role_id, status, count(*) AS n FROM task t WHERE member_id = ? AND role_id IS NOT NULL AND archived_at IS NULL AND status NOT IN ('done','cancelled') AND ${notInPersonalProjectSql('t')} GROUP BY role_id, status`,
     memberId,
   );
   const countByRole = new Map<string, Record<string, number>>();
@@ -70,8 +70,8 @@ export function mapView(db: DB, memberId: string) {
 
   const openRows = all<{ id: string; title: string; status: string; role_id: string }>(
     db,
-    `SELECT id, title, status, role_id FROM task
-     WHERE member_id = ? AND role_id IS NOT NULL AND archived_at IS NULL AND status NOT IN ('done','cancelled')
+    `SELECT id, title, status, role_id FROM task t
+     WHERE member_id = ? AND role_id IS NOT NULL AND archived_at IS NULL AND status NOT IN ('done','cancelled') AND ${notInPersonalProjectSql('t')}
      ORDER BY role_id, updated_at DESC`,
     memberId,
   );
@@ -85,8 +85,8 @@ export function mapView(db: DB, memberId: string) {
 
   const routineRows = all<{ id: string; name: string; schedule: string; status: string; last_run_at: string | null; role_id: string }>(
     db,
-    `SELECT id, name, schedule, status, last_run_at, role_id FROM routine
-     WHERE member_id = ? AND archived_at IS NULL AND role_id IS NOT NULL
+    `SELECT id, name, schedule, status, last_run_at, role_id FROM routine r
+     WHERE member_id = ? AND archived_at IS NULL AND role_id IS NOT NULL AND ${notInPersonalProjectSql('r')}
      ORDER BY name, id`,
     memberId,
   );

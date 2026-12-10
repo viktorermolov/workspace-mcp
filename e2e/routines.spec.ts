@@ -15,10 +15,10 @@ test('owner routines: list, filters, details, create/edit, pause/resume, comment
     await expect(page.getByText('No routines yet.')).toBeVisible();
 
     const failList = (route: import('@playwright/test').Route) => route.fulfill({ status: 503, json: { message: 'Temporary fixture error' } });
-    await page.route('**/api/owner/routines', failList);
+    await page.route(/\/api\/owner\/routines(\?.*)?$/, failList);
     await page.reload();
     await expect(page.getByRole('alert')).toContainText('Temporary fixture error');
-    await page.unroute('**/api/owner/routines', failList);
+    await page.unroute(/\/api\/owner\/routines(\?.*)?$/, failList);
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByText('No routines yet.')).toBeVisible();
 

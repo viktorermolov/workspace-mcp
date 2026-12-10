@@ -318,7 +318,8 @@ export function RoutinesScreen({ id }: { id?: string }) {
   const offset = page.filterKey === listSearch ? page.offset : 0;
   const setOffset = (offset: number) => setPage({ filterKey: listSearch, offset });
   const args = new URLSearchParams(listSearch);
-  args.delete('group');
+  // The server orders by the group, so a group is one run across pages (#526).
+  args.set('group', group);
   if (offset) args.set('offset', String(offset));
   const query = args.toString();
   const list = useData(() => api<RoutineList>(`/routines${query ? `?${query}` : ''}`), [query]);
@@ -364,8 +365,9 @@ export function RoutinesScreen({ id }: { id?: string }) {
           {list.loading ? <Skeleton label="Loading routines" /> : list.error ? <Retry error={list.error} onRetry={list.reload} /> :
             !list.data?.routines.length ? <Empty>{noRoutines}</Empty> :
               <div class="routine-groups">
-                {groupRoutines(list.data.routines, group, choices.data?.projects, choices.data?.agents).map((g) => (
-                  <RoutineGroupSection key={g.key || '-'} g={g} by={group} id={id} listSearch={listSearch} choices={choices.data} />
+                {groupRoutines(list.data.routines, group, choices.data?.projects, choices.data?.agents).map((g, i, all) => (
+                  <RoutineGroupSection key={g.key || '-'} g={g} by={group} id={id} listSearch={listSearch} choices={choices.data}
+                    cutByPage={(i === 0 && offset > 0) || (i === all.length - 1 && list.data?.next_offset != null)} />
                 ))}
               </div>}
           {(offset > 0 || list.data?.next_offset != null) && <div class="row">
@@ -394,12 +396,14 @@ export function RoutinesScreen({ id }: { id?: string }) {
  * computer and as rows on a phone. A row names what the group does not: the agent in a project group, the
  * project in an agent group, so each routine's context is on the row either way.
  */
-function RoutineGroupSection({ g, by, id, listSearch, choices }: {
+function RoutineGroupSection({ g, by, id, listSearch, choices, cutByPage }: {
   g: RoutineGroup<Routine>;
   by: RoutineGroupBy;
   id: string | undefined;
   listSearch: string;
   choices: { projects: ProjectChoice[]; agents: AgentChoice[] } | undefined;
+  /** The group continues on the previous or the next page, so its count is only for this page. */
+  cutByPage: boolean;
 }) {
   const headingId = useId();
   const context = (r: Routine) => by === 'project'
@@ -409,7 +413,8 @@ function RoutineGroupSection({ g, by, id, listSearch, choices }: {
     <section class="routine-group" aria-labelledby={headingId}>
       <h2 id={headingId} class="routine-group-heading">
         {g.href ? <a href={g.href}>{g.label}</a> : g.label}
-        <span class="routine-group-count">{g.routines.length}</span>
+        {/* The separator is for screen readers: the name and the count are otherwise read as one word (#525). */}
+        <span class="routine-group-count"><span class="visually-hidden">, </span>{g.routines.length}{cutByPage && ' on this page'}</span>
       </h2>
       <div class="routine-table">
         <table aria-label={`Routines: ${g.label}`}>
