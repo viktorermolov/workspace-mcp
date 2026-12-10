@@ -138,18 +138,19 @@ test('Tap targets, one h1 and a continuous Activity rail (#320, #322, #376, #396
       const n = await rows.count();
       for (let i = 0; i < n - 1; i++) {
         const row = rows.nth(i);
-        const rowBox = (await row.boundingBox())!;
-        const sameDay = (await row.evaluate((el) => !!el.nextElementSibling));
-        if (!sameDay) continue;
         const line = await row.locator('.log-rail').evaluate((el) => {
           const after = getComputedStyle(el, '::after');
           const r = el.getBoundingClientRect();
           return { top: r.top + parseFloat(after.top), bottom: r.bottom - parseFloat(after.bottom), content: after.content };
         });
         expect(line.content).not.toBe('none');
-        // The line reaches the bottom edge of its row, where the next row (and its node) begins.
-        expect(line.bottom).toBeGreaterThanOrEqual(rowBox.y + rowBox.height - 0.5);
+        // The line meets the next event's node: no gap between the end of the line and the top of that node.
+        const next = (await rows.nth(i + 1).locator('.log-node').boundingBox())!;
+        expect(line.bottom).toBeGreaterThanOrEqual(next.y - 0.5);
+        expect(line.bottom).toBeLessThanOrEqual(next.y + next.height + 0.5);
       }
+      // No line below the last event.
+      expect(await rows.nth(n - 1).locator('.log-rail').evaluate((el) => getComputedStyle(el, '::after').content)).toBe('none');
       await noSideScroll(page);
       await capture(page, 'activity');
     });

@@ -80,7 +80,8 @@
   content: '';
   position: absolute;
   top: calc(0.2rem + 5px);
-  bottom: -10px;
+  /* Down to the middle of the next node: this row's bottom padding, the next row's top padding, the node's offset and half its height. */
+  bottom: calc(-20px - 0.2rem - 5px);
   left: 50%;
   width: 2px;
   background: var(--border);
