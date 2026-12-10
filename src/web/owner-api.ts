@@ -470,7 +470,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   })));
   api.post('/documents', async (c) => c.json(saveDocument(db, actor(c), await body(c))));
   api.post('/tasks', async (c) => c.json(saveTask(db, actor(c), await body(c))));
-  api.get('/routines', (c) => c.json(listOwnerRoutines(db, actor(c).memberId, c.req.query())));
+  api.get('/routines', (c) => c.json(listOwnerRoutines(db, actor(c).memberId, c.req.query(), { workOnly: true })));
   api.get('/routines/:id', (c) => c.json(routineView(db, requireRoutine(db, actor(c).memberId, c.req.param('id')))));
   api.post('/routines', async (c) => c.json(saveRoutine(db, actor(c), await body(c))));
   // Agents: named bots on a platform with the roles they may take (these routes use the owner session).

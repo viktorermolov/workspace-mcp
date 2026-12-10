@@ -171,8 +171,8 @@ describe('Personal projects and the dashboard scope rule (#442)', () => {
     assert.equal(overview.statuses.open, 2);
     assert.ok(!overview.projects.some((p) => p.id === personal.id));
     assert.equal(overview.totals.projects, (await owner.json<{ projects: unknown[] }>('/api/owner/projects')).projects.length);
-    // Routines lists personal routines (tagged), so its count includes them; the Home tile does not.
-    assert.equal(overview.routines.errors, 2);
+    // The Routines page lists work routines only (#514), so its counts and Home's routine rows leave personal ones out.
+    assert.equal(overview.routines.errors, 1);
     assert.equal(overview.routines.work_errors, 1);
   });
 
@@ -188,15 +188,19 @@ describe('Personal projects and the dashboard scope rule (#442)', () => {
     assert.equal(task.id, ids.soon);
   });
 
-  it('tags personal rows in Inbox, Routines and Search', async () => {
+  it('tags personal rows in Inbox and Search, and keeps personal routines out of Routines (#514)', async () => {
     const inbox = await owner.json<{ needs_you: { tasks_for_you: { items: { id: string; personal: boolean; project_name: string | null }[] } } }>('/api/owner/inbox');
     const row = inbox.needs_you.tasks_for_you.items.find((t) => t.id === ids.forOwner);
     assert.ok(row, 'a personal task for the owner is in the Inbox');
     assert.deepEqual([row.personal, row.project_name], [true, 'Home life']);
 
+    // Routines lists work routines only (#514); a personal routine is on Personal and still opens by its address.
     const routines = await owner.json<{ routines: { id: string; personal: boolean }[] }>('/api/owner/routines');
-    const tag = (id: string) => routines.routines.find((r) => r.id === id)?.personal;
-    assert.deepEqual([tag(ids.personalRoutine!), tag(ids.workRoutine!)], [true, false]);
+    assert.ok(!routines.routines.some((r) => r.id === ids.personalRoutine), 'a personal routine is not in the Routines list');
+    assert.equal(routines.routines.find((r) => r.id === ids.workRoutine)?.personal, false);
+    const archived = await owner.json<{ routines: { id: string }[] }>('/api/owner/routines?archived=1');
+    assert.ok(!archived.routines.some((r) => r.id === ids.personalRoutine));
+    assert.equal((await owner.json<{ id: string }>(`/api/owner/routines/${ids.personalRoutine}`)).id, ids.personalRoutine);
 
     type Hits = { groups: { type: string; results: { id: string; personal: boolean }[] }[] };
     const hits = async (q: string) => (await owner.json<Hits>(`/api/owner/workspace-search?q=${q}`)).groups.flatMap((g) => g.results);

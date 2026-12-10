@@ -145,7 +145,7 @@ Conventions for every screen:
 - Agent names render as `AgentName` component: name, platform in muted text ("Ada · Grok").
 - **"Open" means not done and not cancelled** (statuses open, in progress, blocked, in review) on every screen: tiles, filters, project rows, counts. It is the `open` side of the progress formula. Nothing says "open" for a narrower set.
 - **Back link:** a detail page's "‹ {page}" returns to the page the owner came from (Inbox, Home, a project, a filtered list), labelled with that page's title. "‹ {parent}" (for example "‹ Tasks") is the fallback when the page was opened directly.
-- **Personal scope:** tasks, routines and documents of projects with `kind = personal` (3.12) are left out of Tasks, Projects, the Home tiles and the Home project list. They appear in Personal, Inbox and Routines with a "Personal" tag, and in Search and Activity.
+- **Personal scope:** tasks, routines and documents of projects with `kind = personal` (3.12) are left out of Tasks, Projects, Routines, the Home tiles, the Home project list and the Home routine rows (routines: #514, which replaced the "Personal" tag on the Routines page). They appear in Personal, and in Inbox (tasks, with a "Personal" tag), Search and Activity.
 - **"Show archived"** is the one label for including archived items, on every page.
 
 ### 3.1 Home `/`
@@ -349,9 +349,11 @@ Sync line (per document): "Synced by Ada · Grok, 2 days ago" in muted text; whe
 
 Purpose: what runs on a schedule and whether it worked.
 
-Filters: one chip row with counts, used as filters only: "All 18", "Failing 1", "Paused 3", "Archived" (chips wrap on the phone, no sideways scroll); plus "Agent" select. Personal routines (#442) carry a "Personal" tag; there is no separate filter for them. This replaces the separate KPI tiles and the status segment, which showed the same counts twice.
+Filters: one chip row with counts, used as filters only: "All 18", "Failing 1", "Paused 3", "Archived" (chips wrap on the phone, no sideways scroll); plus "Agent" select. Routines of a personal project are not listed and not counted here (#514): they live on Personal and still open by their address. This replaces the separate KPI tiles and the status segment, which showed the same counts twice.
 
-List row: name; agent and platform; schedule in words ("Every day at 09:00, America/Los_Angeles"); status dot and word (Active, Paused, Failing); last run result and time; next run.
+Grouping (#514): a routine is a periodic action a bot performs, so the list says what each one belongs to. "Group by" (Filters on a phone) is **project** (default) or **agent**, kept in the address (`?group=agent`). Each group has a heading (the project or agent, linking to it, with its routine count); groups are sorted by name, the "No project" or "No agent" group last. A row names what its group does not: the agent in a project group, "Project: …" in an agent group.
+
+List row: name; agent and platform (project in an agent group); schedule in words ("Every day at 09:00, America/Los_Angeles"); status dot and word (Active, Paused, Failing); last run result and time; next run.
 
 Layout 1280: list (5/12) and the selected routine's detail (7/12), as today. Layout 375: list, tap opens the detail page.
 
