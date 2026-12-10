@@ -346,8 +346,14 @@ export function taskTree(db: DB, memberId: string, f: { project?: string; role?:
      WHERE ${issueConds.join(' AND ')} ORDER BY i.state, i.updated_at DESC LIMIT 1000`,
     ...issueVals,
   ).map((i) => ({ ...i, labels: JSON.parse(String(i.labels)) }));
+  // How many comments each listed task has, so the list shows which tasks carry a conversation (#505).
+  const commentCounts = new Map(all<{ task_id: string; n: number }>(
+    db, 'SELECT task_id, count(*) AS n FROM task_comment WHERE member_id = ? GROUP BY task_id', memberId,
+  ).map((r) => [r.task_id, r.n]));
   return {
-    tasks: taskSummaries(db, tasks).map((s, i) => ({ ...s, blocking_reason: tasks[i]!.blocking_reason || null, archived: !!tasks[i]!.archived_at })),
+    tasks: taskSummaries(db, tasks).map((s, i) => ({
+      ...s, blocking_reason: tasks[i]!.blocking_reason || null, archived: !!tasks[i]!.archived_at, comment_count: commentCounts.get(tasks[i]!.id) ?? 0,
+    })),
     dependencies: deps,
     issues,
     truncated: matching.length > limit,

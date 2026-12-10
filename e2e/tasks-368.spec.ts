@@ -294,8 +294,9 @@ test('Tasks without modes: grouped list, filters, old addresses and the one-page
       expect(terms).toEqual(['Status', 'Project', 'Role', 'Assigned to', 'Created by', 'Priority', 'Created', 'Updated']);
       await expect(facts.locator('div').filter({ hasText: /^Created by/ }).locator('dd')).toContainText('Ada as @writer');
       const main = page.locator('.task-main');
-      await expect(main.locator(':scope > .ui-section > .ui-section-head h2')).toHaveText(['Description', 'Checklist', 'Dependencies', 'Conversation']);
-      await expect(main.locator(':scope > .ui-section').last()).toHaveAttribute('id', 'conversation');
+      await expect(main.locator(':scope > .ui-section > .ui-section-head h2')).toHaveText(['Description', 'Conversation', 'Checklist', 'Dependencies']);
+      // The conversation follows the description (#505); its composer is the last thing in it.
+      await expect(main.locator(':scope > .ui-section').nth(1)).toHaveAttribute('id', 'conversation');
       const conversation = page.getByRole('region', { name: 'Conversation' });
       await expect(conversation.locator('form')).toBeVisible();
       expect(await conversation.evaluate((el) => el.lastElementChild?.tagName)).toBe('FORM');

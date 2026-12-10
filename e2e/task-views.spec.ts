@@ -163,7 +163,8 @@ test('owner tasks: grouped list, inline status with validation and audit, and de
       }
       await expect(facts.getByRole('link', { name: '@engineering' })).toHaveAttribute('href', '/roles/engineering');
       await expect(facts.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/projects/dashboard');
-      await expect(facts.locator('div').filter({ hasText: /^Assigned to/ }).locator('dd')).toHaveText('No agent');
+      // Nobody is assigned and an agent takes the role, so Assigned to is a picker that starts on "No agent" (#505).
+      await expect(facts.getByRole('combobox', { name: 'Assigned to' })).toHaveValue('');
       await expect(facts.locator('div').filter({ hasText: /^Created by/ }).locator('dd')).toHaveText('You');
       await expect(page.locator('.task-detail-summary')).toContainText(focus.id);
       const bodyText = page.locator('.task-detail').getByText('Confirm the layout matches the template.');
@@ -183,9 +184,9 @@ test('owner tasks: grouped list, inline status with validation and audit, and de
         })).toBeGreaterThanOrEqual(4.5);
       }
       await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
-      // One page: no tabs, every section in order, the conversation last.
+      // One page: no tabs, every section in order, the conversation right after the description (#505).
       await expect(page.getByRole('navigation', { name: 'Task view' })).toHaveCount(0);
-      await expect(page.locator('.task-main > .ui-section > .ui-section-head h2')).toHaveText(['Description', 'Checklist', 'Dependencies', 'Conversation']);
+      await expect(page.locator('.task-main > .ui-section > .ui-section-head h2')).toHaveText(['Description', 'Conversation', 'Checklist', 'Dependencies']);
       for (const target of await actions.getByRole('button').all()) {
         expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44);
       }

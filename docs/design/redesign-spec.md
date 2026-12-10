@@ -577,3 +577,5 @@ The owner's goal is to see what each agent is working on and the stage of each t
 - **Needs you and the badge** hold only what the owner can answer: tasks for you, replies on tasks, answered review threads. Changes to rules and instructions are not listed in the Inbox or on Home; they are read on the agent's page, whose Instructions block links "What changed" to the version history.
 - **Current work** (Home, second section) lists every open task (open, in progress, blocked, in review) grouped by the agent that holds it (the claimant while in progress, otherwise the addressee), with stage, priority, project, comment count and whether an agent spoke last. Groups with a blocked task come first, the group nobody holds last. No activity window applies. The Inbox shows the same list as "In progress". `GET /api/owner/current-work`.
 - "Agents now" is removed from Home; the requests-between-agents line moved under Current work.
+
+On the task page (#505), Conversation follows the description, Priority and Assigned to are edited in place (the agents that take the task's role), and Tasks list rows show the comment count.
