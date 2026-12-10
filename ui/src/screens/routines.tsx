@@ -1,10 +1,11 @@
 import { FilterBar, FilterChips } from '../components.tsx';
 import { scheduleInWords } from '../schedule-words.ts';
-import { useState } from 'preact/hooks';
+import { useId, useState } from 'preact/hooks';
 import { api, ApiError, enc, post } from '../api.ts';
 import { navigate, useLocation } from '../router.ts';
-import { Alert, BackLink, Badge, Button, Card, Empty, Field, Page, PhoneSearch, StatusPill, Time, useAction, useData } from '../ui.tsx';
+import { Alert, BackLink, Button, Card, Empty, Field, Page, PhoneSearch, StatusPill, Time, useAction, useData } from '../ui.tsx';
 import { RoutineItem } from './content.tsx';
+import { agentChoiceLabel, groupRoutines, parseGroupBy, type RoutineGroup, type RoutineGroupBy } from '../routine-groups.ts';
 import './routines.css';
 
 type RoutineStatus = 'enabled' | 'paused';
@@ -25,7 +26,7 @@ interface Routine {
   timeout_seconds: number | null;
   retries: number | null;
   archived: boolean;
-  /** A routine of a personal project carries a "Personal" tag, with no separate filter (spec 3.10, #442). */
+  /** True for a routine of a personal project; the list leaves those out (#514), so it is only set on a routine opened by its address. */
   personal?: boolean;
 }
 interface RoutineRun { id: string; ran_at: string; status: RunStatus; log: string }
@@ -44,10 +45,7 @@ interface RoutineTotals {
   errors: number;
 }
 const statusLabel = (status: RoutineStatus) => status === 'enabled' ? 'Active' : 'Paused';
-const agentLine = (r: Routine, agents: AgentChoice[] | undefined) => {
-  const agent = agents?.find((a) => a.slug === r.agent);
-  return agent ? [agent.name, agent.platform].filter(Boolean).join(' · ') : r.agent ?? 'No agent';
-};
+const agentLine = (r: Routine, agents: AgentChoice[] | undefined) => agentChoiceLabel(agents?.find((a) => a.slug === r.agent), r.agent);
 const routineHref = (id: string) => `/routines/${enc(id)}`;
 
 type ListFilter = 'all' | 'failing' | 'paused' | 'archived';
@@ -60,8 +58,9 @@ function parseFilter(query: URLSearchParams): ListFilter {
   return 'all';
 }
 
-function filterSearch(filter: ListFilter, agent: string): string {
+function filterSearch(filter: ListFilter, agent: string, group: RoutineGroupBy = 'project'): string {
   const query = new URLSearchParams();
+  if (group === 'agent') query.set('group', 'agent');
   if (filter === 'failing') query.set('errors', '1');
   if (filter === 'paused') query.set('status', 'paused');
   if (filter === 'archived') query.set('archived', '1');
@@ -313,11 +312,13 @@ export function RoutinesScreen({ id }: { id?: string }) {
   const { path, query: locationQuery } = useLocation();
   const filter = parseFilter(locationQuery);
   const agent = locationQuery.get('agent') ?? '';
-  const listSearch = filterSearch(filter, agent);
+  const group = parseGroupBy(locationQuery.get('group'));
+  const listSearch = filterSearch(filter, agent, group);
   const [page, setPage] = useState({ filterKey: listSearch, offset: 0 });
   const offset = page.filterKey === listSearch ? page.offset : 0;
   const setOffset = (offset: number) => setPage({ filterKey: listSearch, offset });
   const args = new URLSearchParams(listSearch);
+  args.delete('group');
   if (offset) args.set('offset', String(offset));
   const query = args.toString();
   const list = useData(() => api<RoutineList>(`/routines${query ? `?${query}` : ''}`), [query]);
@@ -325,8 +326,8 @@ export function RoutinesScreen({ id }: { id?: string }) {
   const totals = useData(() => api<{ routines: RoutineTotals }>('/overview'));
   const roleName = (slug: string) => choices.data?.roles.find((choice) => choice.slug === slug)?.name ?? slug;
   const refresh = () => { void list.reload(); void totals.reload(); };
-  const go = (next: ListFilter, nextAgent: string) => {
-    const search = filterSearch(next, nextAgent);
+  const go = (next: ListFilter, nextAgent: string, nextGroup: RoutineGroupBy = group) => {
+    const search = filterSearch(next, nextAgent, nextGroup);
     setPage({ filterKey: search, offset: 0 });
     navigate(path + search);
   };
@@ -349,7 +350,11 @@ export function RoutinesScreen({ id }: { id?: string }) {
             chip('archived', 'Archived'),
           ]} />
           {choices.error ? <Retry error={choices.error} onRetry={choices.reload} /> :
-            <FilterBar label="Routine filters" active={agent ? 1 : 0}>
+            <FilterBar label="Routine filters" active={(agent ? 1 : 0) + (group === 'agent' ? 1 : 0)}>
+              <select aria-label="Group by" value={group} onChange={(e) => go(filter, agent, parseGroupBy(e.currentTarget.value))}>
+                <option value="project">Group by project</option>
+                <option value="agent">Group by agent</option>
+              </select>
               <select aria-label="Agent" value={agent} onChange={(e) => go(filter, e.currentTarget.value)}>
                 <option value="">All agents</option>
                 {agent && !agentChoices.some((a) => a.slug === agent) && <option value={agent}>{agent}</option>}
@@ -358,42 +363,11 @@ export function RoutinesScreen({ id }: { id?: string }) {
             </FilterBar>}
           {list.loading ? <Skeleton label="Loading routines" /> : list.error ? <Retry error={list.error} onRetry={list.reload} /> :
             !list.data?.routines.length ? <Empty>{noRoutines}</Empty> :
-              <>
-                <div class="routine-table">
-                  <table aria-label="Routines">
-                    <thead><tr>
-                      <th scope="col">Name</th><th scope="col" class="routine-schedule-cell">Schedule</th>
-                      <th scope="col">Status</th><th scope="col" class="routine-last-cell">Last run</th>
-                    </tr></thead>
-                    <tbody>
-                      {list.data.routines.map((r) => (
-                        <tr key={r.id}>
-                          <th scope="row">
-                            <a class="routine-table-link" href={routineHref(r.id) + listSearch} aria-current={id === r.id ? 'page' : undefined}>{r.name}</a>
-                            {r.personal && <> <Badge>Personal</Badge></>}
-                            <div class="muted routine-agent-line">{agentLine(r, choices.data?.agents)}</div>
-                          </th>
-                          <td class="muted routine-schedule-cell">{scheduleInWords(r.schedule, r.timezone)}</td>
-                          <td><RoutineStatusBadge status={r.status} archived={r.archived} failed={r.last_run_status === 'failed'} /></td>
-                          <td class="muted routine-last-cell"><RoutineRuns r={r} /></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <ul class="routine-list-rows">
-                  {list.data.routines.map((r) => (
-                    <li key={r.id}><a class="routine-row" href={routineHref(r.id) + listSearch} aria-current={id === r.id ? 'page' : undefined}>
-                      <span class="routine-row-label">
-                        <strong>{r.name}{r.personal && <> <Badge>Personal</Badge></>}</strong>
-                        <span class="muted">{agentLine(r, choices.data?.agents)}</span>
-                        <span class="muted">{scheduleInWords(r.schedule, r.timezone)}</span>
-                      </span>
-                      <RoutineStatusBadge status={r.status} archived={r.archived} failed={r.last_run_status === 'failed'} />
-                      <span class="muted routine-last-run"><RoutineRuns r={r} /></span>
-                    </a></li>
-                  ))}
-                </ul></>}
+              <div class="routine-groups">
+                {groupRoutines(list.data.routines, group, choices.data?.projects, choices.data?.agents).map((g) => (
+                  <RoutineGroupSection key={g.key || '-'} g={g} by={group} id={id} listSearch={listSearch} choices={choices.data} />
+                ))}
+              </div>}
           {(offset > 0 || list.data?.next_offset != null) && <div class="row">
             {offset > 0 && <Button onClick={() => setOffset(Math.max(0, offset - 200))}>Previous page</Button>}
             {list.data?.next_offset != null && <Button onClick={() => setOffset(list.data!.next_offset!)}>Next page</Button>}
@@ -412,6 +386,66 @@ export function RoutinesScreen({ id }: { id?: string }) {
         /></Card>}
       </div>
     </Page>
+  );
+}
+
+/**
+ * One group of the list (#514): a heading that opens the project or the agent, then its routines as a table on a
+ * computer and as rows on a phone. A row names what the group does not: the agent in a project group, the
+ * project in an agent group, so each routine's context is on the row either way.
+ */
+function RoutineGroupSection({ g, by, id, listSearch, choices }: {
+  g: RoutineGroup<Routine>;
+  by: RoutineGroupBy;
+  id: string | undefined;
+  listSearch: string;
+  choices: { projects: ProjectChoice[]; agents: AgentChoice[] } | undefined;
+}) {
+  const headingId = useId();
+  const context = (r: Routine) => by === 'project'
+    ? agentLine(r, choices?.agents)
+    : r.project ? `Project: ${choices?.projects.find((p) => p.slug === r.project)?.name ?? r.project}` : 'No project';
+  return (
+    <section class="routine-group" aria-labelledby={headingId}>
+      <h2 id={headingId} class="routine-group-heading">
+        {g.href ? <a href={g.href}>{g.label}</a> : g.label}
+        <span class="routine-group-count">{g.routines.length}</span>
+      </h2>
+      <div class="routine-table">
+        <table aria-label={`Routines: ${g.label}`}>
+          <thead><tr>
+            <th scope="col">Name</th><th scope="col" class="routine-schedule-cell">Schedule</th>
+            <th scope="col">Status</th><th scope="col" class="routine-last-cell">Last run</th>
+          </tr></thead>
+          <tbody>
+            {g.routines.map((r) => (
+              <tr key={r.id}>
+                <th scope="row">
+                  <a class="routine-table-link" href={routineHref(r.id) + listSearch} aria-current={id === r.id ? 'page' : undefined}>{r.name}</a>
+                  <div class="muted routine-agent-line">{context(r)}</div>
+                </th>
+                <td class="muted routine-schedule-cell">{scheduleInWords(r.schedule, r.timezone)}</td>
+                <td><RoutineStatusBadge status={r.status} archived={r.archived} failed={r.last_run_status === 'failed'} /></td>
+                <td class="muted routine-last-cell"><RoutineRuns r={r} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ul class="routine-list-rows">
+        {g.routines.map((r) => (
+          <li key={r.id}><a class="routine-row" href={routineHref(r.id) + listSearch} aria-current={id === r.id ? 'page' : undefined}>
+            <span class="routine-row-label">
+              <strong>{r.name}</strong>
+              <span class="muted">{context(r)}</span>
+              <span class="muted">{scheduleInWords(r.schedule, r.timezone)}</span>
+            </span>
+            <RoutineStatusBadge status={r.status} archived={r.archived} failed={r.last_run_status === 'failed'} />
+            <span class="muted routine-last-run"><RoutineRuns r={r} /></span>
+          </a></li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

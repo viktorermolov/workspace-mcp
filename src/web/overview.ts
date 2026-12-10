@@ -14,6 +14,7 @@ type TaskStatus = 'open' | 'in_progress' | 'blocked' | 'in_review' | 'done' | 'c
 export function overviewCounts(db: DB, memberId: string, { workOnly = false }: { workOnly?: boolean } = {}) {
   const workTask = workOnly ? ` AND ${notInPersonalProjectSql('t')}` : '';
   const workProject = workOnly ? ` AND ${notPersonalProjectSql('p')}` : '';
+  const workRoutine = workOnly ? ` AND ${notInPersonalProjectSql('r')}` : '';
   const statuses: Record<TaskStatus, number> = { open: 0, in_progress: 0, blocked: 0, in_review: 0, done: 0, cancelled: 0 };
   for (const { status, total } of all<{ status: TaskStatus; total: number }>(
     db, `SELECT t.status, count(*) AS total FROM task t WHERE t.member_id = ? AND t.archived_at IS NULL${workTask} GROUP BY t.status`, memberId,
@@ -33,34 +34,34 @@ export function overviewCounts(db: DB, memberId: string, { workOnly = false }: {
 
   const routines = { enabled: 0, paused: 0 };
   for (const { status, total } of all<{ status: keyof typeof routines; total: number }>(
-    db, 'SELECT status, count(*) AS total FROM routine WHERE member_id = ? AND archived_at IS NULL GROUP BY status', memberId,
+    db, `SELECT r.status, count(*) AS total FROM routine r WHERE r.member_id = ? AND r.archived_at IS NULL${workRoutine} GROUP BY r.status`, memberId,
   )) routines[status] = total;
   const errors = get<{ total: number }>(
     db,
-    `SELECT count(*) AS total FROM routine WHERE member_id = ? AND archived_at IS NULL AND last_run_status = 'failed'`,
+    `SELECT count(*) AS total FROM routine r WHERE r.member_id = ? AND r.archived_at IS NULL AND r.last_run_status = 'failed'${workRoutine}`,
     memberId,
   )!.total;
   const upcoming = get<{ total: number }>(
     db,
-    `SELECT count(*) AS total FROM routine
-      WHERE member_id = ? AND archived_at IS NULL AND status = 'enabled'
-        AND next_run_at IS NOT NULL AND julianday(next_run_at) >= julianday('now')`,
+    `SELECT count(*) AS total FROM routine r
+      WHERE r.member_id = ? AND r.archived_at IS NULL AND r.status = 'enabled'
+        AND r.next_run_at IS NOT NULL AND julianday(r.next_run_at) >= julianday('now')${workRoutine}`,
     memberId,
   )!.total;
   const recentRuns = all<{ id: string; name: string; last_run_at: string; last_run_status: string | null }>(db, `
-    SELECT id, name, last_run_at, last_run_status FROM routine WHERE member_id = ? AND archived_at IS NULL AND last_run_at IS NOT NULL
-    ORDER BY julianday(last_run_at) DESC, id LIMIT ?`, memberId, PREVIEW_LIMIT);
+    SELECT r.id, r.name, r.last_run_at, r.last_run_status FROM routine r WHERE r.member_id = ? AND r.archived_at IS NULL AND r.last_run_at IS NOT NULL${workRoutine}
+    ORDER BY julianday(r.last_run_at) DESC, r.id LIMIT ?`, memberId, PREVIEW_LIMIT);
   const upcomingRuns = all<{ id: string; name: string; next_run_at: string }>(db, `
-    SELECT id, name, next_run_at FROM routine
-     WHERE member_id = ? AND archived_at IS NULL AND status = 'enabled'
-       AND next_run_at IS NOT NULL AND julianday(next_run_at) >= julianday('now')
-     ORDER BY julianday(next_run_at) ASC, id LIMIT ?`, memberId, PREVIEW_LIMIT);
+    SELECT r.id, r.name, r.next_run_at FROM routine r
+     WHERE r.member_id = ? AND r.archived_at IS NULL AND r.status = 'enabled'
+       AND r.next_run_at IS NOT NULL AND julianday(r.next_run_at) >= julianday('now')${workRoutine}
+     ORDER BY julianday(r.next_run_at) ASC, r.id LIMIT ?`, memberId, PREVIEW_LIMIT);
   // Failing routines (last run failed), most recent failure first, for Home's Routines card (redesign spec 3.1, #448);
   // `errors` is their exact count.
   const failingRuns = all<{ id: string; name: string; last_run_at: string | null }>(db, `
-    SELECT id, name, last_run_at FROM routine
-     WHERE member_id = ? AND archived_at IS NULL AND last_run_status = 'failed'
-     ORDER BY julianday(last_run_at) DESC, id LIMIT ?`, memberId, PREVIEW_LIMIT);
+    SELECT r.id, r.name, r.last_run_at FROM routine r
+     WHERE r.member_id = ? AND r.archived_at IS NULL AND r.last_run_status = 'failed'${workRoutine}
+     ORDER BY julianday(r.last_run_at) DESC, r.id LIMIT ?`, memberId, PREVIEW_LIMIT);
 
   // Requests between agents (spec 3.7, #446) that are not done or cancelled.
   const agentRequests = get<{ total: number }>(db, `
@@ -83,9 +84,9 @@ export function overviewCounts(db: DB, memberId: string, { workOnly = false }: {
 }
 
 /**
- * Owner attention remains separate from shared counts. Tasks and projects follow the Personal scope rule
- * (#442); routine counts do not, because the Routines page lists personal routines too (with a tag).
- * `routines.work_errors` is the Home "Failing routines" tile: failing routines outside personal projects.
+ * Owner attention remains separate from shared counts. Tasks, projects and routines follow the Personal scope
+ * rule (#442, #514): the Routines page lists work routines only, so its counts and Home's routine rows match it.
+ * `routines.work_errors` (the Home "Failing routines" tile) equals `routines.errors` and stays for older clients.
  */
 export function workspaceOverview(db: DB, memberId: string) {
   const { reviews, ...overview } = overviewCounts(db, memberId, { workOnly: true });

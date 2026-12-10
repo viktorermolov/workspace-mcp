@@ -70,6 +70,7 @@ export function listOwnerRoutines(
   db: DB,
   memberId: string,
   options: { status?: string; role?: string; agent?: string; offset?: string; archived?: string; errors?: string; upcoming?: string },
+  { workOnly = false }: { workOnly?: boolean } = {},
 ) {
   const { status, role, agent, archived } = options;
   const errors = options.errors === '1';
@@ -87,6 +88,8 @@ export function listOwnerRoutines(
   }
   const conditions = ['r.member_id = ?', archived === '1' ? 'r.archived_at IS NOT NULL' : 'r.archived_at IS NULL'];
   const values: (string | number)[] = [memberId];
+  // The owner's Routines page lists work routines only; those of a personal project live on Personal (#514).
+  if (workOnly) conditions.push("(kp.id IS NULL OR kp.kind <> 'personal')");
   if (status !== undefined) {
     conditions.push('r.status = ?');
     values.push(status);
@@ -147,7 +150,7 @@ function routineListItem(db: DB, r: RoutineRow & { role_slug?: string; project_k
     timeout_seconds: r.timeout_seconds,
     retries: r.retries,
     archived: r.archived_at !== null,
-    // A routine of a personal project carries a "Personal" tag on the Routines page (#442).
+    // True for a routine of a personal project. The owner Routines list leaves those out (#514); this tags one opened by its address.
     personal: r.project_kind === 'personal',
   };
 }

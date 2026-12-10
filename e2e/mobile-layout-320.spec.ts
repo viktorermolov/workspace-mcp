@@ -55,10 +55,8 @@ test('Tap targets, one h1 and a continuous Activity rail (#320, #322, #376, #396
     await test.step('#320: the archived filter is a 44 px target (Tasks, Projects, Documents)', async () => {
       for (const path of ['/tasks', '/projects', '/documents']) {
         await page.goto(env.base + path);
-        if (phone) {
-          const filters = page.getByRole('button', { name: /^Filters/ });
-          if (await filters.count()) await filters.click();
-        }
+        // On a phone the filters sit behind "Filters (n)": wait for that button, as the page renders after the load.
+        if (phone) await page.getByRole('button', { name: /^Filters/ }).click();
         const check = page.locator('label.check', { hasText: 'archived' }).first();
         await expect(check).toBeVisible();
         await tappable(check);

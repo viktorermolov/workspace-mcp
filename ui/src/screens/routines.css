@@ -66,3 +66,18 @@
   .routine-mobile-head { display: block; margin: 0 0 1rem; }
   .routine-mobile-head h1 { margin: 4px 0 0; min-width: 0; overflow-wrap: anywhere; }
 }
+
+/* Groups (#514): one heading per project or agent, its routines under it. */
+.routine-groups { display: grid; gap: var(--sp-4, 1rem); margin-top: .75rem; }
+.routine-group-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin: 0;
+  font: var(--type-section, 600 1.1rem/1.3 inherit);
+  overflow-wrap: anywhere;
+}
+.routine-group-heading a { display: inline-flex; align-items: center; min-height: var(--tap, 44px); color: var(--text); }
+.routine-group-count { font: var(--type-small, .86rem/1.3 inherit); font-weight: 400; color: var(--muted); }
+.routine-group .routine-table, .routine-group .routine-list-rows { margin-top: .25rem; margin-bottom: 0; }

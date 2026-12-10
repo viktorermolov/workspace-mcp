@@ -176,7 +176,7 @@ test('Personal: tasks by due date, the assistant, routines, documents and activi
         await capture(page, 'home', card);
       });
 
-      await test.step('Inbox, Routines and Search tag personal rows', async () => {
+      await test.step('Inbox and Search tag personal rows; Routines leaves personal routines out (#514)', async () => {
         await page.goto(`${env.base}/inbox`);
         const row = page.locator('.inbox-row').filter({ hasText: 'Choose a gift' });
         await expect(row.locator('.badge')).toHaveText('Personal');
@@ -184,9 +184,9 @@ test('Personal: tasks by due date, the assistant, routines, documents and activi
 
         await page.goto(`${env.base}/routines`);
         const list = page.getByRole('region', { name: 'Routine list' });
-        await expect(list.locator('.badge:visible', { hasText: 'Personal' })).toHaveCount(1);
-        await expect(list.locator(':is(tr, li):visible').filter({ hasText: 'Water the plants' }).locator('.badge', { hasText: 'Personal' })).toBeVisible();
-        await expect(list.locator(':is(tr, li):visible').filter({ hasText: 'Nightly build' }).locator('.badge', { hasText: 'Personal' })).toHaveCount(0);
+        await expect(list.locator(':is(tr, li):visible').filter({ hasText: 'Nightly build' })).toHaveCount(1);
+        await expect(list.getByText('Water the plants')).toHaveCount(0);
+        await expect(list.locator('.badge', { hasText: 'Personal' })).toHaveCount(0);
         await capture(page, 'routines', list);
 
         await page.goto(`${env.base}/search?q=passport`);
