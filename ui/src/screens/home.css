@@ -108,3 +108,8 @@
 /* Requests between agents under Current work (#444): a link row with a tap-sized target. */
 .home-requests { margin: var(--sp-3) 0 0; font: var(--type-small); }
 .home-requests a { display: inline-flex; align-items: center; min-height: var(--tap); }
+
+/* "Mark as read" under a Waiting for you task row: same footer as the Inbox row, a tap-sized button on the right. */
+.home-row-foot { display: flex; justify-content: flex-end; padding: 0 var(--sp-4) var(--sp-3); }
+.home-row-foot .btn { min-height: var(--tap); }
+.home-waiting-row > .alert { margin: 0 var(--sp-4) var(--sp-3); }

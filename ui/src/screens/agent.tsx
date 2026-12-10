@@ -367,11 +367,14 @@ export function AgentScreen({ id }: { id: string }) {
               <section class="workload-detail">
                 <h2>Workload</h2>
                 <WorkloadCounts value={workload.data?.agents[a.id]} error={workload.error} loading={workload.loading} />
-                <p class="small muted">
+                <details class="workload-how">
+                  <summary>How load is counted</summary>
+                  <p class="small muted workload-explain">
                   Status is Active with no in-progress work, or Partially busy when any task is in progress.
                   Load is in-progress tasks divided by capacity ({workload.data?.agents[a.id]?.capacity ?? a.capacity ?? '—'}).
                   Open tasks are addressed to this agent. In-progress tasks count here if this agent took them, or they are addressed to it and no agent has taken them.
-                </p>
+                  </p>
+                </details>
               </section>
               <div class="section-head">
                 <h2>Recent tasks addressed to it ({a.tasks_for_agent_total})</h2>

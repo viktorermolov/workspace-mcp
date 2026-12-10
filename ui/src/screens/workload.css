@@ -30,3 +30,7 @@
 .workload-detail h2, .workload-detail p {
   margin: 0;
 }
+/* The long explanation is one tap away instead of a wall of text on a phone. */
+.workload-how { max-width: 100%; }
+.workload-how summary { display: inline-flex; align-items: center; min-height: var(--tap); cursor: pointer; color: var(--accent-ink, var(--accent)); }
+.workload-how .workload-explain { margin-top: var(--sp-1); overflow-wrap: anywhere; }
