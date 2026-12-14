@@ -101,9 +101,8 @@ test('Routines: one chip row and schedules in words; Activity: Who, What and Pro
     await noSideScroll(page);
     await capture(page, 'routine-detail');
 
-    // Activity: /log keeps working as a redirect, with the day group heading, and the filters narrow the list.
-    await page.goto(env.base + '/log');
-    await expect(page).toHaveURL(env.base + '/activity');
+    // Activity: the day group heading, and the filters narrow the list.
+    await page.goto(env.base + '/activity');
     await expect(page.getByRole('heading', { name: 'Today', level: 2 })).toBeVisible();
     const openFilters = async () => {
       if (phone && !(await page.getByRole('group', { name: 'Activity filters' }).isVisible())) await page.getByRole('button', { name: /^Filters/ }).click();

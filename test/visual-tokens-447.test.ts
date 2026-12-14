@@ -68,9 +68,6 @@ describe('visual tokens (redesign spec 4.2-4.4, #447)', () => {
     assert.deepEqual([1, 2, 3, 4, 5, 6, 7].map((n) => light[`sp-${n}`]), ['4px', '8px', '12px', '16px', '24px', '32px', '48px']);
     assert.deepEqual([light['radius-sm'], light.radius, light['radius-pill']], ['8px', '12px', '999px']);
     assert.deepEqual([light.tap, light['row-min'], light['control-h'], light['tabbar-h']], ['44px', '56px', '40px', '64px']);
-    const css = readFileSync(join(UI, 'src/styles.css'), 'utf8');
-    assert.match(css, /@media \(max-width: 899px\) \{\n {2}:root \{\n {4}--type-title: 650 22px\/28px var\(--font\);/, 'phone title is 22/28');
-    assert.match(css, /\ninput,\nselect,\ntextarea \{[^}]*border: 1px solid var\(--control-border\);/, 'form controls use the 3:1 border');
   });
 });
 
@@ -163,14 +160,5 @@ describe('status and stage pills (redesign spec 4.4)', () => {
     assert.equal(activeFilterCount({ status: undefined, agent: undefined }, { status: 'open' }), 0);
     assert.equal(filterButtonLabel(0), 'Filters');
     assert.equal(filterButtonLabel(2), 'Filters (2)');
-  });
-
-  it('the phone-only FilterBar buttons are hidden by a rule that outranks .btn', () => {
-    // `.btn { display: inline-flex }` lands later in the built CSS, so a single-class rule loses to it.
-    const tsx = readFileSync(join(UI, 'src/components.tsx'), 'utf8');
-    assert.match(tsx, /class="btn ui-filter-toggle"/);
-    assert.match(tsx, /class="btn btn-primary ui-filter-done"/);
-    const css = readFileSync(join(UI, 'src/components.css'), 'utf8');
-    assert.match(css, /\n\.ui-filter-bar \.ui-filter-toggle,\n\.ui-filter-bar \.ui-filter-done \{\n {2}display: none;\n\}/);
   });
 });

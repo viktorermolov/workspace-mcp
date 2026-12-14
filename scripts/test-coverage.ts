@@ -44,7 +44,7 @@ if (command === '--check-base') {
 const flags = metrics.map(metric => `--test-coverage-${metric}=${minimum[metric]}`);
 console.log(`QA coverage minimum: ${JSON.stringify(minimum)}`);
 // The UI-only Markdown suite contains wall-clock assertions sensitive to V8 instrumentation.
-// It still runs unchanged in the required, uninstrumented test pass.
+// It runs right after the instrumented pass, uninstrumented, so one command covers the whole unit suite.
 const serverTests = globSync('test/**/*.test.ts', { exclude: ['test/markdown.test.ts'] });
 mkdirSync('coverage', { recursive: true });
 const run = spawnSync(process.execPath, [
@@ -55,4 +55,9 @@ const run = spawnSync(process.execPath, [
   ...flags, ...serverTests,
 ], { stdio: 'inherit' });
 if (run.error) throw run.error;
-process.exitCode = run.status ?? 1;
+const uninstrumented = globSync('test/markdown.test.ts');
+const markdown = uninstrumented.length
+  ? spawnSync(process.execPath, ['--test', '--test-concurrency=1', ...uninstrumented], { stdio: 'inherit' })
+  : { status: 0, error: undefined };
+if (markdown.error) throw markdown.error;
+process.exitCode = (run.status ?? 1) || (markdown.status ?? 1);

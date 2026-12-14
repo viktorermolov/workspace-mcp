@@ -215,7 +215,7 @@ test('Inbox: sections in order, a badge equal to Needs you, mark as read, and re
   }
 });
 
-test('Inbox old addresses: Approvals, tabs and status chips open the one page (#370)', async ({ page, context }, info) => {
+test('Inbox permalinks open the thread and the Other changes section (#370)', async ({ page, context }, info) => {
   await page.setViewportSize(info.project.name === 'phone' ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
   try {
@@ -224,19 +224,7 @@ test('Inbox old addresses: Approvals, tabs and status chips open the one page (#
     try {
       const ids = await seed(env, owner, client);
       await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: env.base })));
-      for (const [from, to, heading] of [
-        ['/changes', '/inbox#changes', 'Inbox'],
-        ['/changes?tab=feed#change-1', '/inbox#changes', 'Inbox'],
-        ['/inbox?tab=changes', '/inbox#changes', 'Inbox'],
-        [`/reviews?status=open#${ids.open}`, `/inbox#${ids.open}`, 'Inbox'],
-        ['/inbox?status=answered', '/inbox', 'Inbox'],
-        ['/reviews?status=resolved', '/inbox/resolved', 'Resolved threads'],
-        ['/inbox?status=resolved', '/inbox/resolved', 'Resolved threads'],
-      ] as const) {
-        await page.goto(env.base + from);
-        await expect(page).toHaveURL(env.base + to);
-        await expect(page.getByRole('heading', { name: heading, exact: true, level: 1 })).toBeVisible();
-      }
+      // The old addresses (Approvals, tabs, status chips) are covered once, in test/workspace-nav.test.ts.
       // A permalink to a thread waiting on agents opens that section.
       await page.goto(`${env.base}/inbox#${ids.open}`);
       await expect(page.locator(`#${ids.open}`)).toContainText('Shorten the intro.');

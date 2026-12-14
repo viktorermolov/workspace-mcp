@@ -195,7 +195,9 @@ test('Projects list and project page with stage and versions (#355, #441)', asyn
       await done();
       await expect(page).toHaveURL(/\/projects\?stage=on_staging$/);
       await expect(names).toHaveText(['Aurora', 'Beacon']);
+      // The phone-only buttons stay hidden on a computer (their rule must outrank .btn's display).
       if (phone) await expect(toggle).toHaveText(/Filters.*1/);
+      else await expect(toggle).toBeHidden();
       await page.reload();
       await expect(names).toHaveText(['Aurora', 'Beacon']);
 
@@ -514,7 +516,7 @@ test('Projects list and project page with stage and versions (#355, #441)', asyn
       await expect(toggle).toBeFocused();
     });
 
-    await test.step('archived projects, and old addresses lead to pages that exist', async () => {
+    await test.step('archived projects, the documents hub and project documents', async () => {
       await page.goto(`${env.base}/projects/old-site`);
       await expect(page.getByRole('heading', { name: 'Old site', exact: true, level: 1 })).toBeVisible();
       await expect(page.locator('.project-summary')).toContainText('Archived');
@@ -522,9 +524,7 @@ test('Projects list and project page with stage and versions (#355, #441)', asyn
       await page.goto(`${env.base}/documents`);
       await expect(page.getByRole('heading', { name: 'Documents', exact: true, level: 1 })).toBeVisible();
       await expect(page.getByRole('link', { name: /Export plan/ })).toBeVisible();
-      // The reader's old address opens the project page (#443).
-      await page.goto(`${env.base}/read/project/${ids.atlas}`);
-      await expect(page).toHaveURL(new RegExp(`/projects/${ids.atlas}$`));
+      await page.goto(`${env.base}/projects/${ids.atlas}`);
       await expect(page.getByText('A sample project.').first()).toBeVisible();
       await page.goto(`${env.base}/projects/${ids.beacon}/documents`);
       await expect(page.getByRole('heading', { name: /^Project documents/, level: 1 })).toBeVisible();

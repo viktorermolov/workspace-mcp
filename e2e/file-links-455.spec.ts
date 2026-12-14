@@ -44,15 +44,12 @@ test('Google Drive file links on a task, a comment and a document (#455)', async
     await expect(page.getByRole('link', { name: DECK.title })).toHaveAttribute('href', DECK.url);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
-    // The old reader address now redirects to the document page (#443); both show the links.
-    for (const url of [`/documents/${docId}`, `/read/document/${docId}`]) {
-      await page.goto(`${server.base}${url}`);
-      const deck = page.getByRole('link', { name: DECK.title });
-      await expect(deck).toHaveAttribute('href', DECK.url);
-      await expect(deck).toHaveAttribute('target', '_blank');
-      await expect(deck).toHaveAttribute('rel', 'noopener noreferrer');
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    }
+    await page.goto(`${server.base}/documents/${docId}`);
+    const deck = page.getByRole('link', { name: DECK.title });
+    await expect(deck).toHaveAttribute('href', DECK.url);
+    await expect(deck).toHaveAttribute('target', '_blank');
+    await expect(deck).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
     // Optional screenshots for review: CI sets SCREENSHOT_DIR outside the repository and uploads it.
     const shots = process.env.SCREENSHOT_DIR;

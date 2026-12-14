@@ -26,15 +26,14 @@ Run these before you open a pull request. CI runs them too, with the end-to-end 
 
 ```sh
 npm run typecheck
-npm test
-npm run test:coverage
+npm run test:coverage                 # the whole unit suite, with coverage (npm test runs it without)
 npm run build:ui
 scripts/check-tree.sh                 # no secrets, databases or .env in tracked files; UI string-execution guard
 npx playwright install chromium && npm run test:e2e   # interface flows with a virtual passkey
 docker build -t workspace-mcp:local . && scripts/container-smoke.sh workspace-mcp:local
 ```
 
-CI measures the server's `src/**/*.ts` and `scripts/tests-changed.ts` with Node's unit/integration tests, including source files no test loads. The UI-only Markdown test suite still runs uninstrumented in the required regular test pass, so instrumentation cannot affect its wall-clock checks. That suite and Playwright browser tests are not counted in server coverage. The test job prints line, branch and function coverage, and saves an LCOV artifact for comparison with pull requests.
+CI measures the server's `src/**/*.ts` and `scripts/tests-changed.ts` with Node's unit/integration tests, including source files no test loads. The UI-only Markdown test suite runs uninstrumented right after the instrumented pass, in the same command, so instrumentation cannot affect its wall-clock checks. That suite and Playwright browser tests are not counted in server coverage. The test job prints line, branch and function coverage, and saves an LCOV artifact for comparison with pull requests.
 
 The minimum lives in [`.github/coverage.json`](.github/coverage.json): QA sets the three percentages, and CI fails below any configured minimum. A pull request that raises a minimum follows the merge gate below; on the pull request, QA posts only the one-line comment "QA review passed". CI rejects a decrease against the pull request's base commit and rejects a missing or disabled minimum.
 

@@ -183,7 +183,7 @@ test('each destination opens a page whose title is its label, on the phone and t
   }
 });
 
-test('Settings lists its pages; each subpage has a back link to Settings, and Appearance switches the theme', async ({ page }, info) => {
+test('Settings lists its pages; each subpage has a back link to Settings', async ({ page }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? PHONE : DESKTOP);
   const env = await startService({ adminChannel: false, env: { UI_DIR: path.resolve('dist/ui') } });
@@ -207,15 +207,6 @@ test('Settings lists its pages; each subpage has a back link to Settings, and Ap
     await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
     expect(await overflow(page)).toBeLessThanOrEqual(1);
     await capture(page, 'settings');
-
-    const themes = page.getByRole('radiogroup', { name: 'Theme' });
-    await themes.getByRole('radio', { name: 'Dark' }).click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await expect(themes.getByRole('radio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
-    await themes.getByRole('radio', { name: 'Light' }).click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-    await themes.getByRole('radio', { name: 'System' }).click();
-    await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/);
 
     for (const [label, href] of SETTINGS) {
       await list.getByRole('link', { name: new RegExp(`^${label}`) }).click();

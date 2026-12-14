@@ -176,16 +176,8 @@ test('Documents, document, rules and role pages with sync lines, and the Reading
     await expect(groups.locator('.agent-doc-group').filter({ hasText: 'Role · Writer' })).toContainText('Not synced for 21 days');
     await expect(groups.locator('.agent-doc-group').filter({ hasText: 'Workspace' })).toContainText(/Synced by/);
 
-    // The rules page renders the rules; Reading's addresses open the new pages.
-    for (const [from, to] of [
-      ['/read', '/documents'],
-      ['/read/rules', '/rules'],
-      ['/read/role/writer', '/roles/writer'],
-      [`/read/document/${handbook}?v=1`, `/documents/${handbook}?v=1`],
-    ] as const) {
-      await page.goto(server.base + from);
-      await expect(page).toHaveURL(server.base + to);
-    }
+    // The rules page renders the rules. (Reading's old addresses are covered once, in test/workspace-nav.test.ts.)
+    await page.goto(`${server.base}/documents/${handbook}?v=1`);
     await expect(page.getByText('You are viewing version 1.')).toBeVisible();
     await page.goto(`${server.base}/rules`);
     await expect(page.getByRole('heading', { name: 'Working rules', level: 1 })).toBeVisible();

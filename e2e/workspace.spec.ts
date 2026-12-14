@@ -719,7 +719,7 @@ test('a temporary server error while loading shows a message and a way to try ag
 });
 
 test('document and rules pages render their text, open past versions and replace Reading, at 390×844', async () => {
-  // #443: Reading is gone. The document page renders its text by default; /read addresses redirect.
+  // #443: Reading is gone. The document page renders its text by default. (The /read redirects are tested once, in test/workspace-nav.test.ts.)
   const previous = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 844 });
 
@@ -760,8 +760,7 @@ test('document and rules pages render their text, open past versions and replace
   const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(await overflow()).toBeLessThanOrEqual(1);
 
-  await page.goto('/read');
-  await expect(page).toHaveURL(/\/documents$/);
+  await page.goto('/documents');
   await expect(page.getByRole('heading', { name: 'Documents', exact: true })).toBeVisible();
   const list = page.getByRole('list', { name: 'Documents' });
   await expect(list.getByRole('link', { name: /Working rules/ })).toBeVisible();
@@ -782,8 +781,7 @@ test('document and rules pages render their text, open past versions and replace
   await expect(page.locator('.md').getByText('No jargon.')).toBeVisible();
   expect(await overflow()).toBeLessThanOrEqual(1);
 
-  await page.goto('/read/rules');
-  await expect(page).toHaveURL(/\/rules$/);
+  await page.goto('/rules');
   await expect(page.locator('.md').getByText('Write in English on GitHub.')).toBeVisible();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(page.getByLabel(/^Rules/)).toHaveValue('Write in English on GitHub.');
