@@ -260,20 +260,8 @@ test('Tasks without modes: grouped list, filters, old addresses and the one-page
       else await expect(filters.getByRole('combobox', { name: 'Status', exact: true })).toBeFocused();
     });
 
-    await test.step('old addresses of the removed views open the list or the Inbox', async () => {
-      for (const [from, to] of [
-        ['/tasks?view=kanban', '/tasks?status=all'],
-        [`/tasks?view=dependencies&focus=${ids.draft}`, '/tasks?status=all'],
-        ['/tasks?view=kanban&status=blocked', '/tasks?status=blocked'],
-        ['/tasks?view=list&status=active&role=writer', '/tasks?role=writer'],
-        ['/tasks?status=open', '/tasks'],
-        ['/tasks?mine=1', '/inbox'],
-        [`/tasks/${ids.draft}?tab=checklist`, `/tasks/${ids.draft}#checklist`],
-        [`/tasks/${ids.draft}?tab=details`, `/tasks/${ids.draft}`],
-      ] as const) {
-        await page.goto(env.base + from);
-        await expect(page, from).toHaveURL(env.base + to);
-      }
+    await test.step('the old Kanban address shows every status, and the old checklist tab opens its section', async () => {
+      // The address mapping itself is covered once, in test/workspace-nav.test.ts.
       await page.goto(`${env.base}/tasks?view=kanban`);
       await expect(groups(page)).toHaveText(['Blocked', 'In review', 'In progress', 'Open', 'Done', 'Cancelled']);
       await page.goto(`${env.base}/tasks/${ids.draft}?tab=checklist`);

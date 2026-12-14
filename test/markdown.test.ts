@@ -56,6 +56,26 @@ describe('href allow-list', () => {
     assert.equal(sanitizeHref('%6aavascript:alert(1)'), null);
     assert.equal(normalizeHrefCandidate(' &#106;ava%73cript:alert(1)').toLowerCase().startsWith('javascript:'), true);
   });
+
+  it('keeps a mailto: link only when an address follows and that address is not a path or another scheme', () => {
+    // The address and its query survive unchanged, in any letter case of the scheme.
+    assert.deepEqual(sanitizeHref('mailto:owner@example.com?subject=Hello'), { href: 'mailto:owner@example.com?subject=Hello', kind: 'external' });
+    assert.equal(sanitizeHref('MAILTO:owner@example.com')?.kind, 'external');
+    // Nothing after the scheme.
+    assert.equal(sanitizeHref('mailto:'), null);
+    assert.equal(sanitizeHref('MAILTO:'), null);
+    // A path or authority after the scheme.
+    assert.equal(sanitizeHref('mailto:/etc/passwd'), null);
+    assert.equal(sanitizeHref('mailto://evil.example'), null);
+    // Another scheme after the scheme, also when it is only visible after decoding.
+    assert.equal(sanitizeHref('mailto:javascript:alert(1)'), null);
+    assert.equal(sanitizeHref('mailto:%6aavascript:alert(1)'), null);
+    assert.equal(sanitizeHref('mailto:data:text/html,x'), null);
+    assert.equal(sanitizeHref('mailto:https://evil.example'), null);
+    // The same through a rendered Markdown link: the text is shown, no link is made.
+    assert.deepEqual(hrefs('[mail](mailto:javascript:alert(1)) [mail](mailto:) [mail](mailto://x.example)'), []);
+    assert.deepEqual(hrefs('[mail](mailto:owner@example.com)'), ['mailto:owner@example.com']);
+  });
 });
 
 describe('XSS corpus', () => {

@@ -43,17 +43,9 @@ test('Inbox keeps review threads, their drafts, legacy links and change links on
     await other.getByRole('button', { name: /other change by agents/ }).click();
     await expect(changeSummary).toBeVisible();
 
-    const changeFragment = `change-${change.id}`;
-    // Approvals links from before the Inbox (#365) open the Other changes section.
-    for (const legacy of [`/changes?tab=feed#${changeFragment}`, `/changes#${changeFragment}`, `/inbox?tab=changes`]) {
-      await page.goto(env.base + legacy);
-      await expect(page).toHaveURL(`${env.base}/inbox#changes`);
-      await expect(other.getByRole('button', { name: /other change by agents/ })).toBeVisible();
-    }
-
-    // A thread permalink opens its section, expanded, even from the old Reviews address.
-    await page.goto(`${env.base}/reviews?status=open#${review.id}`);
-    await expect(page).toHaveURL(`${env.base}/inbox#${review.id}`);
+    // A thread permalink opens its section, expanded. (Old Approvals and Reviews addresses are covered once,
+    // in test/workspace-nav.test.ts, and the shell's redirect once, in navigation-365.spec.ts.)
+    await page.goto(`${env.base}/inbox#${review.id}`);
     await expect(page.getByRole('heading', { name: 'Inbox', exact: true, level: 1 })).toBeVisible();
     await expect(card.getByText('Please clarify the checklist.')).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Review status' })).toHaveCount(0);

@@ -48,8 +48,7 @@ jobs:
       - name: Process-paths allowlist self-test
         run: bash .github/process-paths-allowlist.test.sh
       - run: npm run typecheck
-      - run: npm test
-
+      # One run of the whole unit suite: instrumented server tests plus the uninstrumented UI Markdown suite.
       - run: npm run test:coverage
       - name: Save the server coverage report
         if: always()
