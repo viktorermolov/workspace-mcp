@@ -13,7 +13,7 @@ import { taskStatusWord } from '../pills.ts';
 import { useWorkload, WorkloadCounts } from './workload.tsx';
 import { reviewAuthorLabel, type ReviewAuthor } from '../agent-label.ts';
 
-type VType = 'rules' | 'role' | 'project' | 'document' | 'task';
+type VType = 'rules' | 'role' | 'project' | 'document' | 'task' | 'routine';
 const histHref = (type: VType, id?: string) => `/history/${type}${id ? `/${enc(id)}` : ''}`;
 
 // ---------------------------------------------------------------- rules
@@ -807,7 +807,7 @@ export function HistoryScreen({ type, id }: { type: VType; id?: string }) {
     });
   };
   const back = type === 'rules' ? (id ? `/rules/${enc(id)}` : '/rules') : type === 'role' ? `/roles/${enc(id!)}`
-    : type === 'project' ? `/projects/${enc(id!)}` : type === 'task' ? `/tasks/${enc(id!)}` : `/documents/${enc(id!)}`;
+    : type === 'project' ? `/projects/${enc(id!)}` : type === 'task' ? `/tasks/${enc(id!)}` : type === 'routine' ? `/routines/${enc(id!)}` : `/documents/${enc(id!)}`;
   // A task's versions are read-only: the server refuses to roll a task back (its status and fields move on).
   const restorable = type !== 'task';
   const name = type === 'rules' ? (entity.data?.title ?? 'Working rules') : (entity.data?.name ?? entity.data?.title ?? type);

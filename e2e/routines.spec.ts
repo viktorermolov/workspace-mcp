@@ -53,6 +53,21 @@ test('owner routines: list, filters, details, create/edit, pause/resume, comment
     await expect(page.getByRole('heading', { name: 'Last runs' })).toBeVisible();
     await expect(page.getByText('External ID', { exact: true })).toBeVisible();
     await expect(page.getByText(externalId, { exact: true })).toBeVisible();
+    // The prompt (#540): empty at first, then shown with its version and a link to the history, in the owner's page.
+    await expect(page.getByRole('heading', { name: 'Prompt', exact: true })).toBeVisible();
+    await expect(page.getByText('No prompt yet.')).toBeVisible();
+    const afterRun = await get();
+    const prompt = 'Check the synthetic queue.\n' + 'Report anything stuck.\n'.repeat(80);
+    await owner.json('/api/owner/routines', { json: { id, rev: afterRun.rev, prompt } });
+    await page.reload();
+    await expect(page.getByLabel('Routine prompt')).toContainText('Check the synthetic queue.');
+    await expect(page.getByText(/^Version 1 ·/)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.getByRole('link', { name: 'Version history' }).click();
+    await expect(page.getByRole('heading', { name: 'History: Synthetic queue check' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Versions', exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole('heading', { name: 'Prompt', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Comment', exact: true }).click();
     await page.getByLabel(/Comment on/).fill('Synthetic owner comment');
     await page.getByRole('button', { name: 'Send comment' }).click();
