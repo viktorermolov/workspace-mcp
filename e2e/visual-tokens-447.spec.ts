@@ -214,8 +214,6 @@ test.describe('visual tokens and shared components (#447)', () => {
 
   test('list rows on More and Settings are whole-row links at least 56 px tall', async ({ page }, info) => {
     const lists = info.project.name === 'phone' ? [['/more', 'More'], ['/settings', 'Settings']] : [['/settings', 'Settings']];
-    // TEMPORARY (cause check for #548, removed before merge): answer /me after the page has loaded.
-    await page.route('**/api/owner/me', async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue(); });
     for (const [path, name] of lists) {
       await page.goto(server.base + path);
       // The shell renders the screen only after its /me request returns, which can be after the load event:
