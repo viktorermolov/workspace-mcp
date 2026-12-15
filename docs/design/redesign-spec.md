@@ -357,7 +357,7 @@ List row: name; agent and platform (project in an agent group); schedule in word
 
 Layout 1280: list (5/12) and the selected routine's detail (7/12), as today. Layout 375: list, tap opens the detail page.
 
-Routine detail: header with name, status, actions "Pause" / "Resume", "Edit", "Archive". Facts: Schedule, Next run, Agent, Role, Project, Timeout, Retries. "Last runs" list (result, time, expandable run log). [exists: routine_run has `ran_at`, `status`, `log`; no duration is stored, so none is shown]
+Routine detail: header with name, status, actions "Pause" / "Resume", "Edit", "Archive". Facts: Schedule, Next run, Agent, Role, Project, Timeout, Retries. "Prompt" (#540): the routine's versioned prompt in a scrollable block, with its version number and a "Version history" link to `/history/routine/:id` (compare and restore, as for a document); "No prompt yet." when it has none. The prompt is read-only here; agents write it with `save_routine`. "Last runs" list (result, time, expandable run log). [exists: routine_run has `ran_at`, `status`, `log`; no duration is stored, so none is shown]
 
 Empty: "No routines yet. Agents add them as they work, or use New routine." Button "New routine".
 

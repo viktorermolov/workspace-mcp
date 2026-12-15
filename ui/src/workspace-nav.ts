@@ -32,6 +32,7 @@ export const TEAM: WorkspaceDestination = {
 };
 export const ROUTINES: WorkspaceDestination = {
   href: '/routines', label: 'Routines', icon: WORKSPACE_NAV_ICONS.routines, description: 'Scheduled work and its last runs',
+  also: ['/history/routine'],
 };
 export const DOCUMENTS: WorkspaceDestination = {
   href: '/documents',

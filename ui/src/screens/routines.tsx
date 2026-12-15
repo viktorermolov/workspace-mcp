@@ -33,6 +33,8 @@ interface RoutineRun { id: string; ran_at: string; status: RunStatus; log: strin
 interface RoutineDetail extends Routine {
   rev: number;
   external_id?: string | null;
+  prompt?: string;
+  prompt_version?: number;
   runs?: RoutineRun[];
 }
 interface RoutineList { routines: Routine[]; next_offset: number | null }
@@ -287,6 +289,11 @@ function RoutineInspector({ id, listSearch, roles, projects, agents, choicesErro
                 <Button onClick={changeStatus} busy={act.busy}>{routine.status === 'enabled' ? 'Pause' : 'Resume'}</Button>
                 <Button kind="quiet" onClick={archive} busy={act.busy}>Archive</Button></div>
             )}
+            <h3>Prompt</h3>
+            {routine.prompt ? <>
+              <p class="small muted">Version {routine.prompt_version} · <a href={`/history/routine/${enc(routine.id)}`}>Version history</a></p>
+              <pre class="routine-prompt" tabIndex={0} aria-label="Routine prompt">{routine.prompt}</pre>
+            </> : <p class="muted">No prompt yet. An agent can save one with <code>save_routine</code>.</p>}
             {(routine.runs?.length ?? 0) > 0 && <>
               <h3>Last runs</h3>
               <ul class="routine-runs">

@@ -81,3 +81,4 @@
 .routine-group-heading a { display: inline-flex; align-items: center; min-height: var(--tap, 44px); color: var(--text); }
 .routine-group-count { font: var(--type-small, .86rem/1.3 inherit); font-weight: 400; color: var(--muted); }
 .routine-group .routine-table, .routine-group .routine-list-rows { margin-top: .25rem; margin-bottom: 0; }
+.routine-prompt { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow: auto; margin: 0; padding: .6rem .75rem; background: var(--surface-2); border-radius: 10px; font: inherit; font-size: .92em; }
