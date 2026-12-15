@@ -3,6 +3,14 @@ import { resolve } from 'node:path';
 import { run } from '../src/db/db.ts';
 import { connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
+/**
+ * The Ctrl/Cmd+K shortcut is a window keydown listener that the shell adds in an effect, and Preact runs effects
+ * after the next paint (a frame, then a task), not when the page shows. A visible page can therefore get the key
+ * before the listener exists. Wait one frame and one task, so the effects of what is on screen have run.
+ */
+const afterEffects = (page: Page) =>
+  page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done))));
+
 test('workspace search: shell entry, keyboard, grouped results, filters, links and retry', async ({ page, context }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
@@ -32,7 +40,10 @@ test('workspace search: shell entry, keyboard, grouped results, filters, links a
     await page.goto(server.base + '/');
     await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
     if (info.project.name === 'phone') await page.getByRole('link', { name: 'Search', exact: true }).click();
-    else await page.keyboard.press('Control+k');
+    else {
+      await afterEffects(page);
+      await page.keyboard.press('Control+k');
+    }
     const search = page.getByRole('searchbox', { name: 'Search workspace' });
     await expect(search).toBeFocused();
     await expect(page.getByText('Type to search.')).toBeVisible();
@@ -163,6 +174,7 @@ async function verifyShell(page: Page, base: string, phone: boolean) {
     else {
       await page.goto(base);
       await expect(top.getByRole('link', { name: 'Search', exact: true })).toBeVisible();
+      await afterEffects(page);
       await page.keyboard.press('Control+k');
       await expect(page).toHaveURL(/\/search$/);
       await expect(input).toBeVisible();
