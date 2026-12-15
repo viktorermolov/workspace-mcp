@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 Unreleased changes are recorded as fragments in `changelog.d/` and assembled into a version section at release.
 
+## [0.21.0] - 2026-12-15
+
+### Added
+
+- A routine's page shows its prompt with its version number and a link to its version history, where versions can be compared and restored (#540).
+
+### Upgrade
+
+- Make a consistent local backup of the database before upgrading, for example with `cli backup` or with the container stopped.
+- No migrations: the database stays at version 41, so going back to 0.20.0 needs no restore. The MCP tool list is unchanged (32 tools), the API and the environment variables are unchanged.
+
 ## [0.20.0] - 2026-12-15
 
 ### Added
