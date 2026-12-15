@@ -60,7 +60,27 @@ export function issueView(db: DB, memberId: string, id: string) {
   };
 }
 
-export function getEntity(db: DB, memberId: string, type: EntityType, id?: string, opts: { cursor?: string } = {}) {
+/** Default and largest page of a paged document read (characters). */
+export const BODY_PAGE_DEFAULT = 20_000;
+export const BODY_PAGE_MAX = 100_000;
+
+/** One page of a long text. The cut never splits a surrogate pair. */
+export function bodyPage(body: string, offset = 0, maxChars = BODY_PAGE_DEFAULT) {
+  if (!Number.isSafeInteger(offset) || offset < 0) throw invalid('offset must be a nonnegative integer');
+  if (!Number.isSafeInteger(maxChars) || maxChars < 1 || maxChars > BODY_PAGE_MAX) throw invalid(`max_chars must be an integer from 1 to ${BODY_PAGE_MAX}`);
+  const isLow = (i: number) => { const c = body.charCodeAt(i); return c >= 0xdc00 && c <= 0xdfff; };
+  let start = Math.min(offset, body.length);
+  if (start > 0 && start < body.length && isLow(start)) start -= 1;
+  let end = Math.min(start + maxChars, body.length);
+  // A page of one character that would cut a pair takes the whole pair, so every page moves forward.
+  if (end < body.length && isLow(end)) end += end > start + 1 ? -1 : 1;
+  return { body: body.slice(start, end), body_total_chars: body.length, body_offset: start, body_next_offset: end < body.length ? end : null };
+}
+
+export function getEntity(db: DB, memberId: string, type: EntityType, id?: string, opts: { cursor?: string; offset?: number; max_chars?: number } = {}) {
+  if ((opts.offset !== undefined || opts.max_chars !== undefined) && type !== 'document') {
+    throw invalid('offset and max_chars apply only to type "document"');
+  }
   switch (type) {
     case 'rules': {
       const rules = getRules(db, memberId, id);
@@ -86,7 +106,8 @@ export function getEntity(db: DB, memberId: string, type: EntityType, id?: strin
       return { ...projectView(db, p), open_tasks: tasks, documents: docs, ...openReviewComments(db, memberId, 'project', p.id) };
     }
     case 'document': {
-      const doc = documentView(db, requireDocument(db, memberId, need(id)));
+      let doc: ReturnType<typeof documentView> & Partial<ReturnType<typeof bodyPage>> = documentView(db, requireDocument(db, memberId, need(id)));
+      if (opts.offset !== undefined || opts.max_chars !== undefined) doc = { ...doc, ...bodyPage(doc.body ?? '', opts.offset, opts.max_chars) };
       return { ...doc, ...openReviewComments(db, memberId, 'document', doc.id) };
     }
     case 'task': {

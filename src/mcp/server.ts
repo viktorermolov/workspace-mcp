@@ -218,12 +218,14 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         type: z.enum([...ENTITY_TYPES, 'agent', 'platform']),
         id: id.optional(),
         cursor: z.string().max(100).optional().describe('For tasks: comments_cursor from a previous get, to page to older comments.'),
+        offset: z.number().int().min(0).optional().describe('For documents: read the body from this character offset. The answer then carries body_total_chars, body_offset and body_next_offset (null at the end). Without offset and max_chars the whole body is returned as before.'),
+        max_chars: z.number().int().min(1).max(100_000).optional().describe('For documents: characters per page (default 20000, at most 100000).'),
         claimed_role: z.string().max(200).optional().describe('Your own confirmed coordinator role, for platform and agent registry reads only.'),
         agent: agentArg,
       }),
       annotations: READ,
     },
-    wrap(({ type, id: ref, cursor, claimed_role, agent }) => {
+    wrap(({ type, id: ref, cursor, offset, max_chars, claimed_role, agent }) => {
       const caller = actorOf();
       if (type === 'platform') {
         assertCanReadPlatform(db, caller, claimed_role, agent);
@@ -233,7 +235,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         if (!ref) throw new DomainError('invalid', 'id is required for this type');
         return registryAgent(db, caller.memberId, ref, canReadPlatform(db, caller, claimed_role, agent));
       }
-      return getEntity(db, caller.memberId, type, ref, { cursor });
+      return getEntity(db, caller.memberId, type, ref, { cursor, offset, max_chars });
     }),
   );
 
@@ -643,11 +645,11 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     'archive',
     {
       title: 'Archive or restore',
-      description: 'Archive a role, project, document or task (hidden from lists, kept with history), or restore it with restore=true. Nothing is deleted.',
-      inputSchema: z.object({ type: z.enum(ARCHIVABLE), id, restore: z.boolean().optional(), claimed_role: z.string().max(200).optional(), agent: agentArg }),
+      description: 'Archive a role, project, document, task or routine (hidden from lists, kept with history), or restore it with restore=true. Nothing is deleted. An optional note (the reason) is kept in the change log.',
+      inputSchema: z.object({ type: z.enum(ARCHIVABLE), id, restore: z.boolean().optional(), note: z.string().max(LIMITS.shortText).optional().describe('Why it is archived or restored; kept in the change log.'), claimed_role: z.string().max(200).optional(), agent: agentArg }),
       annotations: WRITE_IDEMPOTENT,
     },
-    writeWrap(claimed, ({ type, id: ref, restore, claimed_role: _c }, actor) => setArchived(db, actor, type, ref, !restore)),
+    writeWrap(claimed, ({ type, id: ref, restore, note: n, claimed_role: _c }, actor) => setArchived(db, actor, type, ref, !restore, undefined, n)),
   );
 
   register(
