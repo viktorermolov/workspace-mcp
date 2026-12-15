@@ -102,15 +102,15 @@ export function ownerDocumentList(
   const cutoff = documentSyncCutoff();
 
   if (type === 'all' || type === 'rules') {
-    const sets = all<{ id: string; slug: string; title: string; project_id: string | null; is_default: number; current_version: number | null; updated_at: string; project_archived: number | null }>(
+    const sets = all<{ id: string; slug: string; title: string; project_id: string | null; is_default: number; current_version: number | null; updated_at: string; archived_at: string | null; project_archived: number | null }>(
       db,
-      `SELECT r.id, r.slug, r.title, r.project_id, r.is_default, r.current_version, r.updated_at,
+      `SELECT r.id, r.slug, r.title, r.project_id, r.is_default, r.current_version, r.updated_at, r.archived_at,
               (SELECT p.archived_at IS NOT NULL FROM project p WHERE p.id = r.project_id) AS project_archived
          FROM rules r WHERE r.member_id = ? ${projectId ? 'AND r.project_id = ?' : ''}`,
       ...(projectId ? [memberId, projectId] : [memberId]),
     );
     for (const r of sets) {
-      if (!archived && r.project_archived) continue;
+      if (!archived && (r.project_archived || r.archived_at)) continue;
       const v = versionInfo(db, r.current_version);
       items.push({
         type: 'rules',
@@ -126,7 +126,7 @@ export function ownerDocumentList(
         synced_at: null,
         synced_by: null,
         sync_stale: false,
-        archived: !!r.project_archived,
+        archived: !!r.project_archived || !!r.archived_at,
       });
     }
   }

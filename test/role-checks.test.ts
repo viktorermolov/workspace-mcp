@@ -87,6 +87,7 @@ describe('role checks on writes', () => {
         [38, 'platform-roles-derived'],
         [39, 'agent-slug-alias'],
         [40, 'task-blocked-at'],
+        [41, 'routine-prompt-versions-rules-archive'],
       ],
     );
   });

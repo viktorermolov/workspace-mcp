@@ -71,6 +71,7 @@ export interface RulesRow {
   is_default: number;
   current_version: number | null;
   rev: number;
+  archived_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -99,6 +100,7 @@ export function rulesView(db: DB, r: RulesRow) {
     text: currentBody(db, r.current_version),
     rev: r.rev,
     version: v?.number ?? 0,
+    archived: !!r.archived_at,
     updated_at: r.updated_at,
   };
 }
@@ -107,11 +109,13 @@ export function getRules(db: DB, memberId: string, ref?: string) {
   return rulesView(db, requireRules(db, memberId, ref));
 }
 
-export function listRules(db: DB, memberId: string, opts: { projectId?: string } = {}): RulesRow[] {
+/** Active rules sets; archived ones only with includeArchived. */
+export function listRules(db: DB, memberId: string, opts: { projectId?: string; includeArchived?: boolean } = {}): RulesRow[] {
+  const arch = opts.includeArchived ? '' : 'AND archived_at IS NULL';
   if (opts.projectId) {
-    return all<RulesRow>(db, 'SELECT * FROM rules WHERE member_id = ? AND project_id = ? ORDER BY slug', memberId, opts.projectId);
+    return all<RulesRow>(db, `SELECT * FROM rules WHERE member_id = ? AND project_id = ? ${arch} ORDER BY slug`, memberId, opts.projectId);
   }
-  return all<RulesRow>(db, 'SELECT * FROM rules WHERE member_id = ? ORDER BY is_default DESC, slug', memberId);
+  return all<RulesRow>(db, `SELECT * FROM rules WHERE member_id = ? ${arch} ORDER BY is_default DESC, slug`, memberId);
 }
 
 function checkRulesSlug(slug: string): void {
@@ -135,6 +139,8 @@ export function updateRules(
     if (byId) existing = byId;
     else if (input.slug) existing = findRules(db, actor.memberId, input.slug);
     else existing = findRules(db, actor.memberId);
+
+    if (existing?.archived_at) throw invalid(`rules set "${existing.slug}" is archived; restore it with archive (restore=true) before changing it`);
 
     if (!existing) {
       if (!input.slug) throw invalid('slug is required to create a rules set');
@@ -1274,9 +1280,9 @@ export function saveDocument(db: DB, actor: Actor, input: SaveDocumentInput) {
 
 // ---------- archive / restore / purge ----------
 
-export type ArchivableType = 'role' | 'project' | 'document' | 'task' | 'routine';
-const archTable: Record<ArchivableType, string> = { role: 'role', project: 'project', document: 'document', task: 'task', routine: 'routine' };
-const nameColumn: Record<ArchivableType, string> = { role: 'name', project: 'name', document: 'title', task: 'title', routine: 'name' };
+export type ArchivableType = 'role' | 'project' | 'document' | 'task' | 'routine' | 'rules';
+const archTable: Record<ArchivableType, string> = { role: 'role', project: 'project', document: 'document', task: 'task', routine: 'routine', rules: 'rules' };
+const nameColumn: Record<ArchivableType, string> = { role: 'name', project: 'name', document: 'title', task: 'title', routine: 'name', rules: 'title' };
 
 /** How the change log names an item, for example `Task "Fix login"`. */
 export function logLabel(db: DB, type: ArchivableType, id: string): string {
@@ -1288,6 +1294,7 @@ export function logLabel(db: DB, type: ArchivableType, id: string): string {
 export function resolveEntityId(db: DB, memberId: string, type: ArchivableType, ref: string): string {
   if (type === 'role') return requireRole(db, memberId, ref).id;
   if (type === 'project') return requireProject(db, memberId, ref).id;
+  if (type === 'rules') return requireRules(db, memberId, ref).id;
   const row = get<{ id: string }>(db, `SELECT id FROM ${archTable[type]} WHERE member_id = ? AND id = ?`, memberId, ref);
   if (!row) throw notFound(type, ref);
   return row.id;
@@ -1301,6 +1308,9 @@ export function setArchived(db: DB, actor: Actor, type: ArchivableType, ref: str
       throw new DomainError('forbidden', 'only the owner can archive or restore an edit_any role');
     }
     assertCanEditEntity(db, actor, type, id);
+    if (type === 'rules' && archived && get<{ is_default: number }>(db, 'SELECT is_default FROM rules WHERE id = ?', id)?.is_default === 1) {
+      throw invalid('the default working rules cannot be archived');
+    }
     const row = get<{ archived_at: string | null }>(db, `SELECT archived_at FROM ${archTable[type]} WHERE id = ?`, id)!;
     if (!!row.archived_at === archived) return { type, id, archived, unchanged: true };
     run(db, `UPDATE ${archTable[type]} SET archived_at = ?, rev = rev + 1, updated_at = ? WHERE id = ?`, archived ? now() : null, now(), id);
@@ -1315,6 +1325,7 @@ export function setArchived(db: DB, actor: Actor, type: ArchivableType, ref: str
 /** Permanent deletion. Owner only (never exposed through MCP). Only archived items can be purged. */
 export function purge(db: DB, actor: Actor, type: ArchivableType, ref: string) {
   if (actor.kind !== 'owner') throw new DomainError('forbidden', 'only the owner can delete permanently');
+  if (type === 'rules') throw invalid('a rules set cannot be deleted; archive it instead');
   return tx(db, () => {
     const id = resolveEntityId(db, actor.memberId, type, ref);
     const row = get<{ archived_at: string | null }>(db, `SELECT archived_at FROM ${archTable[type]} WHERE id = ?`, id)!;

@@ -31,9 +31,9 @@ const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true,
 const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
 const WRITE_IDEMPOTENT = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 
-const VERSIONED = ['rules', 'role', 'project', 'document'] as const;
+const VERSIONED = ['rules', 'role', 'project', 'document', 'routine'] as const;
 const VERSIONED_WITH_TASK = [...VERSIONED, 'task'] as const;
-const ARCHIVABLE = ['role', 'project', 'document', 'task', 'routine'] as const;
+const ARCHIVABLE = ['role', 'project', 'document', 'task', 'routine', 'rules'] as const;
 
 const id = z.string().min(1).max(200);
 const rev = z.number().int().positive().describe('The rev you last read (the conflict-check counter, not version / instruction_version / description_version); required for updates.');
@@ -429,7 +429,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Create or update a routine',
       description:
-        'Create a routine (omit id) or update one (id + rev). A routine belongs to a role and stores a schedule (cron or a short description), timezone, status (enabled or paused), optional external platform id, last run time/status/result, next_run_at, optional project/for_agent/timeout_seconds/retries, and a run history. Updating last_run_at appends a run. The server stores this; it does not run the schedule.',
+        'Create a routine (omit id) or update one (id + rev). A routine belongs to a role and stores a schedule (cron or a short description), timezone, status (enabled or paused), optional external platform id, last run time/status/result, next_run_at, optional project/for_agent/timeout_seconds/retries, a versioned prompt, and a run history. Updating last_run_at appends a run. Changing prompt (with an optional note) creates a new version. The server stores this; it does not run the schedule.',
       inputSchema: z.object({
         id: id.optional(),
         rev: rev.optional(),
@@ -447,6 +447,8 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         for_agent: z.string().max(200).nullable().optional().describe('Optional agent slug or id this routine is for (returned as agent on get), or null to clear. Distinct from agent, which names the caller.'),
         timeout_seconds: z.number().int().positive().max(86_400).nullable().optional().describe('Optional run timeout in seconds (1–86400), or null to clear.'),
         retries: z.number().int().min(0).max(100).nullable().optional().describe('Optional retry count (0–100), or null to clear.'),
+        prompt: z.string().max(LIMITS.prompt).optional().describe('The routine\'s instruction text (up to 50,000 characters). Every change is a new version with its author and note; see versions and rollback with type routine. Read it with get.'),
+        note: note.optional(),
         claimed_role: z.string().max(200).optional(),
         agent: agentArg,
         idempotency_key: idem.optional(),
@@ -645,7 +647,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     'archive',
     {
       title: 'Archive or restore',
-      description: 'Archive a role, project, document, task or routine (hidden from lists, kept with history), or restore it with restore=true. Nothing is deleted. An optional note (the reason) is kept in the change log.',
+      description: 'Archive a role, project, document, task, routine or rules set (hidden from lists, kept with history), or restore it with restore=true. Nothing is deleted. An optional note (the reason) is kept in the change log.',
       inputSchema: z.object({ type: z.enum(ARCHIVABLE), id, restore: z.boolean().optional(), note: z.string().max(LIMITS.shortText).optional().describe('Why it is archived or restored; kept in the change log.'), claimed_role: z.string().max(200).optional(), agent: agentArg }),
       annotations: WRITE_IDEMPOTENT,
     },
@@ -657,7 +659,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Version history',
       description:
-        'Versions of working rules, a role instruction, a project description, a document, or a task. A task version is the title, description, status, priority, project, role, for_agent, result, blocking reason and GitHub issue link. rev is only the conflict check, not the version number. action "list" (default) lists versions, "get" returns one version\'s text, "compare" shows a line-by-line diff between two versions (from=0 means empty). type role_setup_notes lists a role’s setup-notes history (by role id or slug; list only, latest 50 at most).',
+        'Versions of working rules, a role instruction, a project description, a document, a routine prompt, or a task. A task version is the title, description, status, priority, project, role, for_agent, result, blocking reason and GitHub issue link. rev is only the conflict check, not the version number. action "list" (default) lists versions, "get" returns one version\'s text, "compare" shows a line-by-line diff between two versions (from=0 means empty). type role_setup_notes lists a role’s setup-notes history (by role id or slug; list only, latest 50 at most).',
       inputSchema: z.object({
         type: z.enum([...VERSIONED_WITH_TASK, 'role_setup_notes']),
         id: id.optional().describe('Not needed for the default working rules; pass id or slug for another rules set.'),

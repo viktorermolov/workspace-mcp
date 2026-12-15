@@ -58,6 +58,8 @@ export const LIMITS = {
   /** Working rules and role instructions: both are returned together by `start`. */
   instruction: 100_000,
   comment: 20_000,
+  /** A routine's prompt (the instruction the routine's agent runs). Versioned. */
+  prompt: 50_000,
   listMax: 100,
   listDefault: 25,
   /** Length of previews of long fields in `start`; the full text is one `get` away. */
@@ -179,8 +181,8 @@ export function parseEvent(r: Record<string, unknown>): EventRecord {
 
 // ---------- versions ----------
 
-export type VersionedType = 'rules' | 'role' | 'project' | 'document' | 'task';
-const versionTable: Record<VersionedType, string> = { rules: 'rules', role: 'role', project: 'project', document: 'document', task: 'task' };
+export type VersionedType = 'rules' | 'role' | 'project' | 'document' | 'task' | 'routine';
+const versionTable: Record<VersionedType, string> = { rules: 'rules', role: 'role', project: 'project', document: 'document', task: 'task', routine: 'routine' };
 
 export interface VersionRow {
   id: number;

@@ -1,5 +1,5 @@
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
-import { checkLen, checkRev, idempotent, indexEntity, invalid, LIMITS, newId, notFound, recordEvent, type Actor } from './core.ts';
+import { addVersion, checkLen, checkRev, currentBody, idempotent, indexEntity, invalid, LIMITS, newId, notFound, recordEvent, type Actor } from './core.ts';
 import { assertCanEdit, withOwnerRole } from './access.ts';
 import { requireProject, requireRole } from './entities.ts';
 
@@ -33,6 +33,7 @@ export interface RoutineRow {
   agent_id: string | null;
   timeout_seconds: number | null;
   retries: number | null;
+  current_version: number | null;
   rev: number;
   archived_at: string | null;
   created_at: string;
@@ -177,6 +178,10 @@ function listRoutineRuns(db: DB, routineId: string, limit = ROUTINE_RUN_VIEW_LIM
   }));
 }
 
+function promptVersionNumber(db: DB, versionId: number | null): number {
+  return versionId ? (get<{ number: number }>(db, 'SELECT number FROM version WHERE id = ?', versionId)?.number ?? 0) : 0;
+}
+
 export function routineView(db: DB, r: RoutineRow) {
   return {
     id: r.id,
@@ -197,6 +202,8 @@ export function routineView(db: DB, r: RoutineRow) {
     agent_id: r.agent_id,
     timeout_seconds: r.timeout_seconds,
     retries: r.retries,
+    prompt: currentBody(db, r.current_version),
+    prompt_version: promptVersionNumber(db, r.current_version),
     runs: listRoutineRuns(db, r.id),
     rev: r.rev,
     archived: !!r.archived_at,
@@ -233,7 +240,7 @@ export function indexRoutine(db: DB, r: RoutineRow): void {
     'routine',
     r.id,
     r.name,
-    [r.schedule, r.timezone, r.status, r.external_id ?? '', r.last_run_result, r.last_run_status ?? ''].filter(Boolean).join('\n'),
+    [r.schedule, r.timezone, r.status, r.external_id ?? '', r.last_run_result, r.last_run_status ?? '', currentBody(db, r.current_version)].filter(Boolean).join('\n'),
   );
 }
 
@@ -254,6 +261,10 @@ export interface SaveRoutineInput {
   agent?: string | null;
   timeout_seconds?: number | null;
   retries?: number | null;
+  /** The routine's instruction text, up to LIMITS.prompt characters. Every change is a new version. */
+  prompt?: string;
+  /** Stored with the new prompt version. */
+  note?: string;
   idempotency_key?: string;
 }
 
@@ -349,6 +360,8 @@ export function saveRoutine(db: DB, actor: Actor, input: SaveRoutineInput) {
   checkLen('timezone', input.timezone, 100);
   checkLen('external_id', input.external_id, 200);
   checkLen('last_run_result', input.last_run_result, LIMITS.shortText);
+  checkLen('prompt', input.prompt, LIMITS.prompt);
+  checkLen('note', input.note, LIMITS.shortText);
   if (input.timezone !== undefined) {
     if (!input.timezone.trim()) throw invalid('timezone must not be empty');
     assertTimeZone(input.timezone);
@@ -412,6 +425,7 @@ export function saveRoutine(db: DB, actor: Actor, input: SaveRoutineInput) {
           at,
           at,
         );
+        if (input.prompt) addVersion(db, actor, 'routine', id, input.prompt, input.note);
         if (lastRunAt) {
           appendRoutineRun(db, actor.memberId, id, lastRunAt, lastRunStatus as RoutineRunStatus, lastRunResult);
         }
@@ -565,16 +579,26 @@ export function saveRoutine(db: DB, actor: Actor, input: SaveRoutineInput) {
       before.retries = row.retries;
       after.retries = input.retries;
     }
+    let newPrompt = false;
+    if (input.prompt !== undefined) {
+      const currentPrompt = currentBody(db, row.current_version);
+      if (input.prompt !== currentPrompt) {
+        newPrompt = true;
+        changed.push('prompt');
+        setText('prompt', currentPrompt, input.prompt);
+      }
+    }
     if (changed.length === 0) return { ...routineView(db, row), unchanged: true };
     sets.push('rev = rev + 1', 'updated_at = ?');
     vals.push(now(), row.id);
     run(db, `UPDATE routine SET ${sets.join(', ')} WHERE id = ?`, ...vals);
+    const promptVersion = newPrompt ? addVersion(db, actor, 'routine', row.id, input.prompt!, input.note) : undefined;
     if (lastRunAtChanged && nextLastRunAt) {
       appendRoutineRun(db, actor.memberId, row.id, nextLastRunAt, nextLastRunStatus ?? 'ok', nextLastRunResult);
     }
     const updated = requireRoutine(db, actor.memberId, row.id);
     indexRoutine(db, updated);
-    recordEvent(db, actor, 'routine', updated.id, 'routine.updated', `Routine "${updated.name}" updated: ${changed.join(', ')}`, withOwnerRole(db, updated.role_id, { changed, before, after }));
+    recordEvent(db, actor, 'routine', updated.id, 'routine.updated', `Routine "${updated.name}" updated: ${changed.join(', ')}`, withOwnerRole(db, updated.role_id, { changed, before, after, ...(promptVersion ? { version: promptVersion.number } : {}), ...(input.note?.trim() ? { note: input.note.trim() } : {}) }));
     return routineView(db, updated);
   });
 }

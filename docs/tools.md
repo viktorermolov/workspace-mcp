@@ -183,9 +183,9 @@ There is no MCP tool that deletes an agent. Permanent delete stays owner-only in
 
 ### `save_routine`
 
-Input: `id` and `rev` (for updates), `name`, `role` (owning role, slug or id; required on create), `schedule` (cron or a short description; required on create), `timezone` (IANA name such as `America/Los_Angeles`; defaults to `UTC` on create), `status` (`enabled` or `paused`; defaults to `enabled` on create), `external_id` (id of this routine on an external platform, or `null` to clear), `last_run_at` (ISO 8601 time of the last run, or `null` to clear), `last_run_result` (short log), `last_run_status` (`ok` or `failed`, or `null` to clear), `next_run_at` (ISO 8601 next planned run, or `null` to clear), `project` (optional slug or id, or `null` to clear), `for_agent` (optional agent slug or id this routine is for; returned as `agent` on `get`, or `null` to clear; distinct from `agent`, which names the caller), `timeout_seconds` (1–86400, or `null` to clear), `retries` (0–100, or `null` to clear), `claimed_role`, `agent`, `idempotency_key`.
+Input: `id` and `rev` (for updates), `name`, `role` (owning role, slug or id; required on create), `schedule` (cron or a short description; required on create), `timezone` (IANA name such as `America/Los_Angeles`; defaults to `UTC` on create), `status` (`enabled` or `paused`; defaults to `enabled` on create), `external_id` (id of this routine on an external platform, or `null` to clear), `last_run_at` (ISO 8601 time of the last run, or `null` to clear), `last_run_result` (short log), `last_run_status` (`ok` or `failed`, or `null` to clear), `next_run_at` (ISO 8601 next planned run, or `null` to clear), `project` (optional slug or id, or `null` to clear), `for_agent` (optional agent slug or id this routine is for; returned as `agent` on `get`, or `null` to clear; distinct from `agent`, which names the caller), `timeout_seconds` (1–86400, or `null` to clear), `retries` (0–100, or `null` to clear), `prompt` (the routine's instruction text, up to 50,000 characters), `note` (stored with a new prompt version), `claimed_role`, `agent`, `idempotency_key`.
 
-The server stores the routine; it does not run the schedule. Setting or changing `last_run_at` appends a row to the routine's run history (time, status, short log). `get` with `type: "routine"` returns `runs` (newest first, capped). `start` returns every routine in `data.routines`, and the given role's routines in `data.role_routines`. `search` with `types: ["routine"]` is the paginated global list.
+The server stores the routine; it does not run the schedule. The `prompt` is versioned like a document body: a save that changes it writes a new version with its author, platform, role, agent and `note`; a save that leaves it as it is writes none. `get` returns `prompt` and `prompt_version` (0 for a routine with no prompt), and `versions` and `rollback` accept `type: "routine"` (list, get, line-by-line compare, restore an earlier prompt as a new version). Other fields (schedule, status, run results) are not versioned; the change log records their before and after values. `search` finds a routine by words in its prompt. The `schedule` keeps its 2,000-character cap. Setting or changing `last_run_at` appends a row to the routine's run history (time, status, short log). `get` with `type: "routine"` returns `runs` (newest first, capped). `start` returns every routine in `data.routines`, and the given role's routines in `data.role_routines`. `search` with `types: ["routine"]` is the paginated global list.
 
 ### `save_project`
 
@@ -261,19 +261,19 @@ Leaves the same kind of review comment the owner leaves in the dashboard, for th
 
 ### `archive`
 
-Input: `type` (`role`, `project`, `document`, `task` or `routine`), `id`, `restore` (true to restore), optional `note` (up to 2000 characters: the reason, kept in the change log and shown in its summary), `claimed_role`.
+Input: `type` (`role`, `project`, `document`, `task`, `routine` or `rules`), `id`, `restore` (true to restore), optional `note` (up to 2000 characters: the reason, kept in the change log and shown in its summary), `claimed_role`.
 
-Archived items are hidden from the main lists and kept with their history. `start` still lists the slugs of archived roles under `archived_role_slugs`, because their slugs stay reserved. Nothing can be deleted through MCP. Only the owner can delete an archived item permanently, in the web interface.
+Archived items are hidden from the main lists and kept with their history. An archived rules set (pass its id or slug; the default working rules cannot be archived) is left out of `project_rules` in `start` and of the document lists, stays readable with `get`, keeps its slug reserved, and refuses `update_rules` until it is restored. `start` still lists the slugs of archived roles under `archived_role_slugs`, because their slugs stay reserved. Nothing can be deleted through MCP. Only the owner can delete an archived item permanently, in the web interface.
 
 ### `versions`
 
-Input: `type` (`rules`, `role`, `project`, `document` or `task`), `id` (not needed for the default working rules; pass id or slug for another rules set), `action`:
+Input: `type` (`rules`, `role`, `project`, `document`, `routine` or `task`), `id` (not needed for the default working rules; pass id or slug for another rules set), `action`:
 
 - `list` (default): versions, newest first, with number, author, time and note. A version made by `rollback` has `rollback_of`, the number of the version it restored; for other versions it is `null`. `limit` and `before` page through them.
 - `get`: the full text of version `number`.
 - `compare`: a line-by-line diff from version `from` to version `to`. `from: 0` compares with an empty text.
 
-A task version records `title`, `description`, `status`, `priority`, `project`, `role`, `for_agent`, `result`, `blocking_reason` and the structured GitHub issue link. `rev` stays the conflict-check counter and is not the version number. Saving a task without changing that text does not write a version. `rollback` does not apply to tasks: a correction is a new version.
+A routine version is the routine's prompt. A task version records `title`, `description`, `status`, `priority`, `project`, `role`, `for_agent`, `result`, `blocking_reason` and the structured GitHub issue link. `rev` stays the conflict-check counter and is not the version number. Saving a task without changing that text does not write a version. `rollback` does not apply to tasks: a correction is a new version.
 
 Use `versions` with `type: "role_setup_notes"` and a role ID or slug to read the setup-notes
 history, newest first. It supports `action: "list"` (the default) and an optional smaller

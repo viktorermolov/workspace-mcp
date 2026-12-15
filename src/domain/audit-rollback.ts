@@ -19,7 +19,7 @@ const taskIds = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 5
 const taskValidators: Partial<Record<string, (v: unknown) => boolean>> = {
   priority, due_date: date, parent_id: nullableTaskId, depends_on: taskIds,
 };
-const archivalTypes: ArchivableType[] = ['task', 'role', 'project', 'document', 'routine'];
+const archivalTypes: ArchivableType[] = ['task', 'role', 'project', 'document', 'routine', 'rules'];
 const auditArchival = (e: Pick<EventRecord, 'entity_type' | 'action' | 'data'>) => {
   const expected = e.action === `${e.entity_type}.archived` ? true : e.action === `${e.entity_type}.restored` ? false : undefined;
   const before = (e.data.before as { archived?: unknown } | undefined)?.archived;
