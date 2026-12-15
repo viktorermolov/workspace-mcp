@@ -227,6 +227,8 @@ test('owner tasks: grouped list, inline status with validation and audit, and de
       await expect(checklist.getByText('2 more subtasks')).toBeVisible();
       await expect(checklist.getByRole('link', { name: 'Add subtask' })).toHaveAttribute('href', `/tasks/new?parent=${focus.id}&project=dashboard`);
       await page.goto(server.base + '/tasks/' + focus.id);
+      // Measure the rendered task, not the loading screen that comes before it.
+      await expect(page.getByRole('heading', { name: 'Detailed task sample', exact: true })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
       await owner.json('/api/owner/archive', { json: { type: 'task', id: focus.id } });

@@ -36,6 +36,9 @@ const isPhone = () => (page.viewportSize()?.width ?? 1000) < 900;
 
 async function go(name: string) {
   const nav = page.locator(isPhone() ? 'nav.tabbar' : 'nav.sidebar');
+  // The shell, navigation included, renders only after its /me request returns: wait for it before count(),
+  // which reads the page once and would otherwise take a page still loading for one without this link.
+  await expect(nav).toBeVisible();
   const direct = nav.getByRole('link', { name, exact: true });
   if (await direct.count()) return direct.click();
   await nav.getByRole('link', { name: 'More', exact: true }).click();

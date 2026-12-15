@@ -54,7 +54,9 @@ test('Home rows can be marked read; phone task header, tiles and Workload text f
 
     await test.step('Task header: no raw id on a phone', async () => {
       await page.goto(`${env.base}/tasks/${task.id}`);
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      // Wait for the task's own title, not the "Task" placeholder: before the task loads the id is absent,
+      // so the phone's toBeHidden() would pass without checking anything.
+      await expect(page.getByRole('heading', { level: 1, name: 'Write the press release', exact: true })).toBeVisible();
       const id = page.locator('.task-detail-summary code');
       if (phone) await expect(id).toBeHidden();
       else await expect(id).toBeVisible();

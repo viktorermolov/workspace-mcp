@@ -103,6 +103,8 @@ test('Documents, document, rules and role pages with sync lines, and the Reading
 
     await owner.json('/api/owner/archive', { json: { type: 'document', id: notes } });
     await page.goto(`${server.base}/documents`);
+    // Wait for the list to load before checking an absence, which the loading screen would pass too.
+    await expect(row(/Working rules/)).toBeVisible();
     await expect(row(/Launch notes/)).toHaveCount(0);
     await pick(page, phone, () => page.getByLabel('Show archived').check());
     await expect(page).toHaveURL(/archived=1/);
@@ -118,7 +120,11 @@ test('Documents, document, rules and role pages with sync lines, and the Reading
     await expect(page.getByRole('link', { name: 'Version history' })).toHaveAttribute('href', `/history/document/${handbook}`);
     await page.getByRole('button', { name: 'More actions' }).click();
     await expect(page.getByRole('button', { name: 'Archive document' })).toBeVisible();
+    // The menu listens for Escape in an effect that runs after the next paint, the same effect that moves focus
+    // to its first item: wait for that focus, or Escape can arrive first and leave the menu over the text.
+    await expect(page.getByRole('button', { name: 'Archive document' })).toBeFocused();
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Archive document' })).toBeHidden();
     await page.locator('.md-commentable [data-lines]').filter({ hasText: 'Use plain words.' }).click();
     await page.getByRole('toolbar', { name: 'Paragraph' }).getByRole('button', { name: 'Comment' }).click();
     await expect(page.getByLabel('Your comment')).toBeFocused();
