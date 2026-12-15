@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, pageLoaded } from './loaded.ts';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
 async function setTheme(page: Page, theme: 'light' | 'dark') {
@@ -50,6 +50,7 @@ test('Activity timeline groups by day with rail, filters and screenshots (#358, 
       expect((await linked.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     }
 
+    await pageLoaded(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 
     for (const theme of ['light', 'dark'] as const) {
@@ -58,6 +59,7 @@ test('Activity timeline groups by day with rail, filters and screenshots (#358, 
       await page.reload();
       await expect(page.locator('.log-day').first()).toBeVisible();
       await expect(page.locator('.log > li.log-event').first()).toBeVisible();
+      await pageLoaded(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
       await page.screenshot({
         path: `docs/screenshots/358/log-timeline-${info.project.name}-${theme}.png`,

@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import path, { join } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, pageLoaded } from './loaded.ts';
 import { registerOwner, startService, type TestEnv } from '../test/helpers/harness.ts';
 
 /**
@@ -46,7 +46,10 @@ async function capture(page: Page, name: string) {
   });
 }
 
-const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+const overflow = async (page: Page) => {
+  await pageLoaded(page);
+  return page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+};
 
 /** The page's own title: the one level-1 heading that is shown. */
 const title = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, pageLoaded } from './loaded.ts';
 import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
 /** Optional screenshots for review: set SCREENSHOT_DIR to a folder outside the repository. */
@@ -114,6 +114,7 @@ test('Platforms: the role list follows its agents, archived roles do not block s
         await expect(row.getByText('Archived', { exact: true })).toHaveCount(0);
       });
 
+      await pageLoaded(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
       if (phone) {
         const tab = (await page.locator('.tabbar').boundingBox())!;

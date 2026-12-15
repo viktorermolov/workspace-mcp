@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, pageLoaded } from './loaded.ts';
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { run } from '../src/db/db.ts';
@@ -50,7 +50,10 @@ test('Documents, document, rules and role pages with sync lines, and the Reading
     // The handbook's copy was last confirmed three weeks ago.
     run(server.svc.db, 'UPDATE document SET synced_at = ? WHERE id = ?', new Date(Date.now() - 21 * DAY).toISOString(), handbook);
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
-    const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    const overflow = async () => {
+      await pageLoaded(page);
+      return page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    };
 
     // Documents: every text agents work from, with what it is attached to and the sync warning.
     await page.goto(`${server.base}/documents`);

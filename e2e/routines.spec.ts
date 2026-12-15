@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, pageLoaded } from './loaded.ts';
 import { resolve } from 'node:path';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
@@ -62,6 +62,7 @@ test('owner routines: list, filters, details, create/edit, pause/resume, comment
     await page.reload();
     await expect(page.getByLabel('Routine prompt')).toContainText('Check the synthetic queue.');
     await expect(page.getByText(/^Version 1 ·/)).toBeVisible();
+    await pageLoaded(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.getByRole('link', { name: 'Version history' }).click();
     await expect(page.getByRole('heading', { name: 'History: Synthetic queue check' })).toBeVisible();
@@ -124,6 +125,7 @@ test('owner routines: list, filters, details, create/edit, pause/resume, comment
     if (process.env.WORKSPACE_ROUTINE_SCREENSHOTS === '1') {
       await page.screenshot({ path: info.outputPath('routine-detail.png'), fullPage: true });
     }
+    await pageLoaded(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     page.once('dialog', (d) => d.accept());
     await page.getByRole('button', { name: 'Archive', exact: true }).click();
@@ -140,6 +142,7 @@ test('owner routines: list, filters, details, create/edit, pause/resume, comment
     await expect(page).toHaveURL(new RegExp('/routines/' + id + '\\?archived=1$'));
     await expect(page.getByRole('region', { name: 'Synthetic queue check' }).getByText('Archived', { exact: true })).toBeVisible();
     await expect(page.getByText(externalId, { exact: true })).toBeVisible();
+    await pageLoaded(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     await page.getByRole('button', { name: 'Restore', exact: true }).click();
     await expect(page).toHaveURL(new RegExp('/routines/' + id + '$'));

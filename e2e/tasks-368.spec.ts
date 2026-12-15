@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, pageLoaded } from './loaded.ts';
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { call, connectAgent, registerOwner, startService, type Browser, type TestEnv } from '../test/helpers/harness.ts';
@@ -44,8 +44,10 @@ async function seed(env: TestEnv, owner: Browser) {
   }
 }
 
-const noSideScroll = async (page: Page) =>
+const noSideScroll = async (page: Page) => {
+  await pageLoaded(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+};
 const groups = (page: Page) => page.locator('.task-group h2');
 const row = (page: Page, title: string) => page.locator('.task-row').filter({ has: page.locator('.task-title', { hasText: title }) });
 

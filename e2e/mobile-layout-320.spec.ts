@@ -1,12 +1,14 @@
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page, pageLoaded } from './loaded.ts';
 import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
 /** Phone layout fixes: tap targets (#320, #322), one h1 per page (#376) and the Activity rail (#396). */
 
-const noSideScroll = async (page: Page) =>
+const noSideScroll = async (page: Page) => {
+  await pageLoaded(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+};
 
 /** Every visible match is a hit area of at least 44 px (and `width` wide, when given). */
 async function tappable(loc: Locator, width = 0) {
@@ -116,11 +118,17 @@ test('Tap targets, one h1 and a continuous Activity rail (#320, #322, #376, #396
       await tappable(page.locator('a.back'));
       await noSideScroll(page);
 
-      await page.goto(`${env.base}/map`);
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-      for (const chip of await page.locator('a.chip, a.platform-agent').all()) await tappable(chip);
+      // The Map was folded into Team (/map redirects there): its platforms are Team's agent lists and its tree is
+      // the Roles list, so their rows are the targets to check.
+      await page.goto(`${env.base}/team`);
+      const agentRows = page.getByRole('list', { name: 'Agents on Example platform', exact: true }).getByRole('link');
+      await expect(agentRows.filter({ hasText: LONG })).toBeVisible();
+      await tappable(agentRows);
+      const roleRows = page.getByRole('list', { name: 'Roles', exact: true }).getByRole('link');
+      await expect(roleRows.filter({ hasText: 'Builder' })).toBeVisible();
+      await tappable(roleRows);
       await noSideScroll(page);
-      await capture(page, 'map');
+      await capture(page, 'team');
     });
 
     await test.step('#376: role and document pages have one h1', async () => {

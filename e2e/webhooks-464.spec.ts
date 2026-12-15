@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, pageLoaded } from './loaded.ts';
 import { connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
 /** Optional screenshots for review: set SCREENSHOT_DIR to a folder outside the repository. */
@@ -50,6 +50,7 @@ test('the owner points a webhook at an agent and sees each webhook\'s target (#4
       await field(page, 'Agent').selectOption('ada');
       await field(page, 'URL').fill('https://hooks.example.org/ada');
       await expect(page.getByText('Tasks addressed to the agent, and every role it holds at the time.')).toBeVisible();
+      await pageLoaded(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
       await shot(page, 'webhook-form-agent');
       await page.getByRole('button', { name: 'Create webhook' }).click();
@@ -57,6 +58,7 @@ test('the owner points a webhook at an agent and sees each webhook\'s target (#4
       const list = page.locator('ul.list');
       await expect(list.getByText('agent Ada', { exact: true })).toBeVisible();
       await expect(list.getByText('@builder', { exact: true })).toBeVisible();
+      await pageLoaded(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
       await shot(page, 'webhooks-targets');
 

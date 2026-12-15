@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, pageLoaded } from './loaded.ts';
 import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
 /** Optional screenshots for review: set SCREENSHOT_DIR to a folder outside the repository. */
@@ -77,6 +77,7 @@ test('the owner archives an agent on its page and restores it from the archived 
         const restore = archived.getByRole('button', { name: 'Restore Zed' });
         await restore.scrollIntoViewIfNeeded();
         expect((await restore.boundingBox())!.height).toBeGreaterThanOrEqual(36);
+        await pageLoaded(page);
         expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
         await shot(page, 'agents-archived');
         await restore.click();

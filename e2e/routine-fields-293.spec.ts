@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, pageLoaded } from './loaded.ts';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
@@ -81,6 +81,7 @@ test('routine Failing filter, last runs and optional fields', async ({ page, con
     await expect(facts.getByText('Retries', { exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Last runs' })).toBeVisible();
     await expect(page.locator('.routine-runs')).toContainText('Probe timed out.');
+    await pageLoaded(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
     const shotDir = resolve('docs/screenshots/293');

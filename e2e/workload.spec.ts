@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test, pageLoaded } from './loaded.ts';
 import { tx, run } from '../src/db/db.ts';
 import { recordEvent } from '../src/domain/core.ts';
 import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
@@ -52,6 +52,7 @@ test('roles and agents show real workload in their existing owner screens', asyn
       await expect(detail).toContainText('Partially busy');
       await expect(detail).toContainText('33% load');
       await expect(page.locator('.agent-view .cw-agent').getByRole('link', { name: /Check the build pipeline/ })).toBeVisible();
+      await pageLoaded(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
       await page.screenshot({ path: info.outputPath('agent-workload.png') });
 
@@ -89,6 +90,7 @@ test('roles and agents show real workload in their existing owner screens', asyn
           expect(contrasts).toHaveLength(2);
           for (const contrast of contrasts) expect(contrast).toBeGreaterThanOrEqual(4.5);
         }
+        await pageLoaded(page);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         await adaRow.click();
         await expect(page.getByRole('heading', { name: 'Ada', exact: true })).toBeVisible();
@@ -157,6 +159,7 @@ test('roles and agents show real workload in their existing owner screens', asyn
           await expect(page.getByRole('link', { name: list })).toHaveCount(50);
           await page.getByRole('link', { name: 'Next page' }).click();
           await expect(page.getByRole('link', { name: list })).toHaveCount(remaining);
+          await pageLoaded(page);
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
           await page.getByRole('link', { name: 'Back to Ada', exact: true }).click();
           await expect(page.getByRole('heading', { name: 'Ada', exact: true })).toBeVisible();

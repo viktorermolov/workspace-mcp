@@ -1,12 +1,14 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, pageLoaded } from './loaded.ts';
 import { resolve } from 'node:path';
 import { run, get } from '../src/db/db.ts';
 import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
 /** The Routines page groups routines by project or agent and leaves personal routines to Personal (#514). */
 
-const noSideScroll = async (page: Page) =>
+const noSideScroll = async (page: Page) => {
+  await pageLoaded(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+};
 
 test('Routines: personal routines are left out, the rest is grouped by project or by agent with its context (#514)', async ({ page, context }, info) => {
   const phone = info.project.name === 'phone';

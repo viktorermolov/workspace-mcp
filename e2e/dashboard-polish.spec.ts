@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, pageLoaded } from './loaded.ts';
 import { resolve } from 'node:path';
 import { createReviewComment } from '../src/domain/reviews.ts';
 import { recordEvent } from '../src/domain/core.ts';
@@ -34,6 +34,7 @@ test('dashboard polish: Home routines card, responsive routine details and singl
       expect(await mark.evaluate((el) => getComputedStyle(el).fill)).toBe('rgb(37, 86, 217)');
     }
     const checkWidth = async () => {
+      await pageLoaded(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
     };
     await checkWidth();

@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page, pageLoaded } from './loaded.ts';
 import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
 /** Viewport captures at the current size in both themes; CI sets SCREENSHOT_DIR outside the repository. */
@@ -17,7 +17,10 @@ async function shot(page: Page, name: string, scrollTo?: Locator) {
   await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
 }
 
-const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+const overflow = async (page: Page) => {
+  await pageLoaded(page);
+  return page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+};
 const box = async (l: Locator) => (await l.boundingBox())!;
 
 // Example data only: made-up agents on an example platform.
