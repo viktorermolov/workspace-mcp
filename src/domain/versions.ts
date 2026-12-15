@@ -2,6 +2,7 @@ import { diffLines } from 'diff';
 import { get, now, run, tx, type DB } from '../db/db.ts';
 import { assertCanEditEntity, entityOwnerRoleId, withOwnerRole } from './access.ts';
 import { addVersion, checkRev, currentVersionNumber, getVersion, invalid, listVersions, notFound, recordEvent, type Actor, type VersionedType } from './core.ts';
+import { requireRoutine, indexRoutine } from './routines.ts';
 import { findRules, indexDocument, indexProject, indexRole, logLabel, requireDocument, requireProject, requireRole, type ProjectRow, type RoleRow } from './entities.ts';
 import { requireTask } from './tasks.ts';
 
@@ -59,6 +60,7 @@ export function versionedId(db: DB, memberId: string, type: VersionedType, ref?:
   if (type === 'project') return requireProject(db, memberId, ref).id;
   if (type === 'task') return requireTask(db, memberId, ref).id;
   if (type === 'document') return requireDocument(db, memberId, ref).id;
+  if (type === 'routine') return requireRoutine(db, memberId, ref).id;
   const unreachable: never = type;
   throw notFound(unreachable, ref ?? '');
 }
@@ -82,7 +84,7 @@ export function compareVersions(db: DB, memberId: string, type: VersionedType, r
   return { type, id, from, to, added: d.added, removed: d.removed, diff: d.lines };
 }
 
-const entityTable: Record<Exclude<VersionedType, 'rules' | 'task'>, string> = { role: 'role', project: 'project', document: 'document' };
+const entityTable: Record<Exclude<VersionedType, 'rules' | 'task'>, string> = { role: 'role', project: 'project', document: 'document', routine: 'routine' };
 
 /** Rollback = a new version with the text of an old one. Nothing is erased. */
 export function rollback(db: DB, actor: Actor, type: VersionedType, ref: string | undefined, toNumber: number, rev: number | undefined, note?: string) {
@@ -90,12 +92,15 @@ export function rollback(db: DB, actor: Actor, type: VersionedType, ref: string 
   return tx(db, () => {
     const id = versionedId(db, actor.memberId, type, ref);
     assertCanEditEntity(db, actor, type, id);
+    if (type === 'rules' && get<{ archived_at: string | null }>(db, 'SELECT archived_at FROM rules WHERE id = ?', id)?.archived_at) {
+      throw invalid('this rules set is archived; restore it with archive (restore=true) before rolling it back');
+    }
     const target = getVersion(db, type, id, toNumber);
     const current =
       type === 'rules'
         ? get<{ rev: number; current_version: number | null }>(db, 'SELECT rev, current_version FROM rules WHERE id = ?', id)!
         : get<{ rev: number; current_version: number | null }>(db, `SELECT rev, current_version FROM ${entityTable[type]} WHERE id = ?`, id)!;
-    const versionField = type === 'role' ? 'instruction_version' : type === 'project' ? 'description_version' : 'version';
+    const versionField = type === 'role' ? 'instruction_version' : type === 'project' ? 'description_version' : type === 'routine' ? 'prompt_version' : 'version';
     if (rev !== undefined) {
       checkRev(type, type === 'rules' ? 'rules' : id, current.rev, rev, {
         version: currentVersionNumber(db, current.current_version),
@@ -110,6 +115,8 @@ export function rollback(db: DB, actor: Actor, type: VersionedType, ref: string 
       indexDocument(db, requireDocument(db, actor.memberId, id));
     } else if (type === 'role') {
       indexRole(db, get<RoleRow>(db, 'SELECT * FROM role WHERE id = ?', id)!);
+    } else if (type === 'routine') {
+      indexRoutine(db, requireRoutine(db, actor.memberId, id));
     } else if (type === 'project') {
       indexProject(db, get<ProjectRow>(db, 'SELECT * FROM project WHERE id = ?', id)!);
     }
@@ -119,7 +126,7 @@ export function rollback(db: DB, actor: Actor, type: VersionedType, ref: string 
     recordEvent(db, actor, type, id, action, `${label} rolled back to version ${toNumber} (new version ${v.number})`, withOwnerRole(db, owner === 'rules' ? null : owner, {
       version: v.number,
       rollback_to: toNumber,
-      changed: [type === 'role' ? 'instruction' : type === 'document' ? 'body' : type === 'project' ? 'description' : 'text'],
+      changed: [type === 'role' ? 'instruction' : type === 'document' ? 'body' : type === 'project' ? 'description' : type === 'routine' ? 'prompt' : 'text'],
     }));
     return { type, id, new_version: v.number, restored_from: toNumber };
   });
