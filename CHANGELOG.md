@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows [Kee
 
 Unreleased changes are recorded as fragments in `changelog.d/` and assembled into a version section at release.
 
+## [0.20.0] - 2026-12-15
+
+### Added
+
+- `get` of a document accepts `offset` and `max_chars` and returns one page of the body with `body_total_chars` and `body_next_offset`, so documents of any size can be read in full by clients that cut long tool output. `archive` accepts an optional `note` that is kept in the change log. (#534)
+- A routine has a `prompt` (up to 50,000 characters) that `save_routine` writes and `get` reads. Every change to it is a new version with author and note; `versions` (list, get, compare) and `rollback` accept `type: "routine"`, and search finds a routine by its prompt. (#535)
+- A rules set can be archived and restored with `archive`; an archived set is hidden from `start` and the lists and refuses edits and rollback until restored. (#535)
+
+### Upgrade
+
+- Make a consistent local backup of the database before upgrading, for example with `cli backup` or with the container stopped.
+- One migration (41). It rebuilds the `version` table, which holds the history of every versioned item, so that it accepts routines (the same rebuild as migration 26), and adds `routine.current_version` and `rules.archived_at`. The service makes a `pre-migration` backup itself. Going back to 0.19.0 afterwards needs a restore of that backup, because an older release refuses a database migrated by a newer one.
+- The MCP tool list is unchanged (32 tools) and there are no new environment variables. New optional inputs: `get` (`offset`, `max_chars`, documents only), `archive` (`note`, and `type: "rules"`), `save_routine` (`prompt`, `note`), and `versions` and `rollback` accept `type: "routine"`. Existing calls behave as before.
+- The dashboard does not show a routine's prompt yet.
+
 ## [0.19.0] - 2026-12-10
 
 ### Fixed
