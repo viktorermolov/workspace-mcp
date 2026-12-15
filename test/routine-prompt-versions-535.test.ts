@@ -167,6 +167,32 @@ describe('routine prompts, versions and rules-set archive (#535)', () => {
     assert.deepEqual(back.instructions.project_rules?.map((r) => r.slug), ['atlas-rules']);
   });
 
+  it('an archived rules set refuses rollback until restored', async () => {
+    const set = await call<{ id: string; rev: number }>(agent, 'update_rules', { slug: 'frozen', title: 'Frozen', text: 'v1', claimed_role: 'writer' });
+    await call(agent, 'update_rules', { id: set.id, text: 'v2', rev: set.rev, claimed_role: 'writer' });
+    await call(agent, 'archive', { type: 'rules', id: set.id, claimed_role: 'writer' });
+    await assert.rejects(call(agent, 'rollback', { type: 'rules', id: set.id, to_version: 1, claimed_role: 'writer' }), ToolError);
+    await call(agent, 'archive', { type: 'rules', id: set.id, restore: true, claimed_role: 'writer' });
+    await call(agent, 'rollback', { type: 'rules', id: set.id, to_version: 1, claimed_role: 'writer' });
+  });
+
+  it('permanently deleting a routine, or its role, removes the prompt versions too', async () => {
+    const versionsOf = (id: string) => get<{ n: number }>(env.svc.db, "SELECT count(*) AS n FROM version WHERE entity_type = 'routine' AND entity_id = ?", id)!.n;
+    const a = await save({ name: 'Purge me', role: 'writer', schedule: 'daily', prompt: 'secret one' });
+    await save({ id: a.id, rev: a.rev, prompt: 'secret two' });
+    assert.equal(versionsOf(a.id), 2);
+    await call(agent, 'archive', { type: 'routine', id: a.id, claimed_role: 'writer' });
+    await owner.json('/api/owner/purge', { json: { type: 'routine', id: a.id } });
+    assert.equal(versionsOf(a.id), 0);
+
+    await owner.json('/api/owner/roles', { json: { name: 'Temp', slug: 'temp' } });
+    const b = await call<Routine>(agent, 'save_routine', { name: 'Role routine', role: 'temp', schedule: 'daily', prompt: 'x', claimed_role: 'writer' });
+    assert.equal(versionsOf(b.id), 1);
+    await owner.json('/api/owner/archive', { json: { type: 'role', id: 'temp' } });
+    await owner.json('/api/owner/purge', { json: { type: 'role', id: 'temp' } });
+    assert.equal(versionsOf(b.id), 0);
+  });
+
   it('refuses to archive the default working rules', async () => {
     const def = await call<{ id: string }>(agent, 'get', { type: 'rules' });
     await assert.rejects(call(agent, 'archive', { type: 'rules', id: def.id, claimed_role: 'writer' }), ToolError);

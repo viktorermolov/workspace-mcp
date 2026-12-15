@@ -92,6 +92,9 @@ export function rollback(db: DB, actor: Actor, type: VersionedType, ref: string 
   return tx(db, () => {
     const id = versionedId(db, actor.memberId, type, ref);
     assertCanEditEntity(db, actor, type, id);
+    if (type === 'rules' && get<{ archived_at: string | null }>(db, 'SELECT archived_at FROM rules WHERE id = ?', id)?.archived_at) {
+      throw invalid('this rules set is archived; restore it with archive (restore=true) before rolling it back');
+    }
     const target = getVersion(db, type, id, toNumber);
     const current =
       type === 'rules'

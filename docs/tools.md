@@ -263,7 +263,7 @@ Leaves the same kind of review comment the owner leaves in the dashboard, for th
 
 Input: `type` (`role`, `project`, `document`, `task`, `routine` or `rules`), `id`, `restore` (true to restore), optional `note` (up to 2000 characters: the reason, kept in the change log and shown in its summary), `claimed_role`.
 
-Archived items are hidden from the main lists and kept with their history. An archived rules set (pass its id or slug; the default working rules cannot be archived) is left out of `project_rules` in `start` and of the document lists, stays readable with `get`, keeps its slug reserved, and refuses `update_rules` until it is restored. `start` still lists the slugs of archived roles under `archived_role_slugs`, because their slugs stay reserved. Nothing can be deleted through MCP. Only the owner can delete an archived item permanently, in the web interface.
+Archived items are hidden from the main lists and kept with their history. An archived rules set (pass its id or slug; the default working rules cannot be archived) is left out of `project_rules` in `start` and of the document lists, stays readable with `get`, keeps its slug reserved, and refuses `update_rules` and `rollback` until it is restored. `start` still lists the slugs of archived roles under `archived_role_slugs`, because their slugs stay reserved. Nothing can be deleted through MCP. Only the owner can delete an archived item permanently, in the web interface.
 
 ### `versions`
 
