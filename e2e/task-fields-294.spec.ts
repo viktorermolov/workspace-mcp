@@ -53,8 +53,9 @@ test('task short number, reviewer, progress, checklist, and the old Mine address
     await expect(page.locator('.inbox-group, .inbox-waiting').getByRole('link', { name: /Agent-only task/ })).toHaveCount(0);
 
     await page.goto(`${server.base}/tasks`);
-    await expect(page.getByRole('group', { name: 'Task scope' })).toHaveCount(0);
+    // Check the absence once the list has loaded, as the loading screen has no Task scope either.
     await expect(page.getByRole('link', { name: /Export the current project to PDF/ })).toContainText('#CS-1');
+    await expect(page.getByRole('group', { name: 'Task scope' })).toHaveCount(0);
     await expect(page.getByRole('link', { name: /Agent-only task/ })).toBeVisible();
     await page.getByRole('link', { name: /Export the current project to PDF/ }).click();
     await expect(page.getByRole('heading', { name: 'Export the current project to PDF', exact: true })).toBeVisible();

@@ -142,6 +142,8 @@ test('Inbox keeps review threads, their drafts, legacy links and change links on
     const summary = 'Atlas checklist updated to version 2';
     // The Inbox no longer lists changes to rules and instructions (#503); Activity still does.
     await page.goto(env.base + '/inbox');
+    // Wait for the loaded inbox (the reopened thread still waits on agents): on the loading screen the count is 0 anyway.
+    await expect(waiting).toBeVisible();
     await expect(page.getByRole('link', { name: summary, exact: true })).toHaveCount(0);
     for (const path of ['/activity']) {
       await page.goto(env.base + path);

@@ -135,6 +135,8 @@ async function verifyShell(page: Page, base: string, phone: boolean) {
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await expect(page.locator('main h1')).toBeVisible();
+    // Measure Home with its sections loaded, not their loading placeholders.
+    await expect(page.locator('.home-skeleton')).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(phone ? 375 : 1280);
     if (phone) {
       await expect(top).toHaveCount(0);
@@ -178,6 +180,11 @@ async function verifyShell(page: Page, base: string, phone: boolean) {
       await page.keyboard.press('Control+k');
       await expect(page).toHaveURL(/\/search$/);
       await expect(input).toBeVisible();
+      // Search focuses its box when it opens, so wait for that and then move focus away: otherwise this passes
+      // even if Cmd+K does nothing.
+      await expect(input).toBeFocused();
+      await input.evaluate((el) => (el as HTMLElement).blur());
+      await expect(input).not.toBeFocused();
       await page.keyboard.press('Meta+k');
       await expect(input).toBeFocused();
       await sidebar.getByRole('link', { name: 'Account security for Morgan Chen' }).click();

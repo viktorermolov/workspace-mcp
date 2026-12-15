@@ -124,8 +124,10 @@ test('Tap targets, one h1 and a continuous Activity rail (#320, #322, #376, #396
     });
 
     await test.step('#376: role and document pages have one h1', async () => {
-      for (const path of ['/roles/builder', `/documents/${doc.id}`]) {
+      for (const [path, title] of [['/roles/builder', 'Builder'], [`/documents/${doc.id}`, 'Launch guide']]) {
         await page.goto(env.base + path);
+        // Wait for the loaded page's own title: the "Role" or "Document" placeholder is a single h1 too.
+        await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
         await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
       }
       await expect(page.getByRole('heading', { level: 2, name: 'Guide heading' })).toBeVisible();

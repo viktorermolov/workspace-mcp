@@ -103,6 +103,8 @@ test('Documents, document, rules and role pages with sync lines, and the Reading
 
     await owner.json('/api/owner/archive', { json: { type: 'document', id: notes } });
     await page.goto(`${server.base}/documents`);
+    // Wait for the list to load before checking an absence, which the loading screen would pass too.
+    await expect(row(/Working rules/)).toBeVisible();
     await expect(row(/Launch notes/)).toHaveCount(0);
     await pick(page, phone, () => page.getByLabel('Show archived').check());
     await expect(page).toHaveURL(/archived=1/);
