@@ -32,6 +32,20 @@ describe('bodyPage (#534)', () => {
     assert.equal(mid.body, '😀b');
   });
 
+  it('always moves forward, even with one character per page on emoji', () => {
+    const text = '😀x😀';
+    let offset: number | null = 0;
+    let out = '';
+    for (let i = 0; i < 10 && offset !== null; i++) {
+      const p = bodyPage(text, offset, 1);
+      assert.ok(p.body.length > 0);
+      out += p.body;
+      offset = p.body_next_offset;
+    }
+    assert.equal(offset, null);
+    assert.equal(out, text);
+  });
+
   it('rejects bad arguments', () => {
     assert.throws(() => bodyPage('x', -1), /offset/);
     assert.throws(() => bodyPage('x', 0, 0), /max_chars/);

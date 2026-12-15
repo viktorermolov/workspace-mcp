@@ -72,7 +72,8 @@ export function bodyPage(body: string, offset = 0, maxChars = BODY_PAGE_DEFAULT)
   let start = Math.min(offset, body.length);
   if (start > 0 && start < body.length && isLow(start)) start -= 1;
   let end = Math.min(start + maxChars, body.length);
-  if (end < body.length && end > start + 1 && isLow(end)) end -= 1;
+  // A page of one character that would cut a pair takes the whole pair, so every page moves forward.
+  if (end < body.length && isLow(end)) end += end > start + 1 ? -1 : 1;
   return { body: body.slice(start, end), body_total_chars: body.length, body_offset: start, body_next_offset: end < body.length ? end : null };
 }
 
