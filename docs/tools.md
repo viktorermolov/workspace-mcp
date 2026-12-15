@@ -84,9 +84,11 @@ On an empty workspace `data.empty_workspace` is `true` and `data.how_to_fill` ex
 
 ### `get`
 
-Input: `type` (an entity type), `id` (not needed for the default working rules; pass id or slug for another rules set), and for tasks an optional `cursor`.
+Input: `type` (an entity type), `id` (not needed for the default working rules; pass id or slug for another rules set), for tasks an optional `cursor`, and for documents optional `offset` and `max_chars` (see below).
 
 Roles include their links and the current instruction; projects include open tasks and documents; routines include schedule, timezone, status, external platform id and last run; tasks include up to 100 dependencies and 100 subtasks (`more_dependencies` and `more_subtasks` count the rest) and the newest 10 comments (oldest first), with `comments_total` and `comments_cursor`: pass it as `cursor` for the 10 before them; documents include the current body. `get` of a role, project, document or rules set also includes `open_review_comments` (up to 10 open or answered comments), `more_open_review_comments` and `open_review_comments_total`. `type: review_comment` returns one comment and its replies.
+
+**Paged document reads.** `get` of a document returns the whole body unless the client cuts long tool output. To read a long document in pieces, pass `offset` (characters, from 0) and/or `max_chars` (default 20,000, at most 100,000). The answer then carries one page of `body` plus `body_total_chars`, `body_offset` and `body_next_offset`; pass `body_next_offset` as the next `offset` until it is `null`. A page never splits a character. Without `offset` and `max_chars` the answer is unchanged, and they are refused for other types.
 
 `get` with `type: "agent"` accepts an agent id or slug. The active directory is visible to agents, as in `start`. It includes the record revision, platform name and active flag, usable roles, and up to 50 open tasks each assigned to or claimed by the agent. The owner or a confirmed coordinator can also see archived agents, unavailable platforms, the platform's stable connection id, all assigned roles with their `usable` status, the last checkpoint, and up to 20 recent event summaries (no event payloads). Ordinary callers do not see connection ids, checkpoints, or recent events in this view. The `start` response is unchanged.
 
@@ -259,7 +261,7 @@ Leaves the same kind of review comment the owner leaves in the dashboard, for th
 
 ### `archive`
 
-Input: `type` (`role`, `project`, `document`, `task` or `routine`), `id`, `restore` (true to restore), `claimed_role`.
+Input: `type` (`role`, `project`, `document`, `task` or `routine`), `id`, `restore` (true to restore), optional `note` (up to 2000 characters: the reason, kept in the change log and shown in its summary), `claimed_role`.
 
 Archived items are hidden from the main lists and kept with their history. `start` still lists the slugs of archived roles under `archived_role_slugs`, because their slugs stay reserved. Nothing can be deleted through MCP. Only the owner can delete an archived item permanently, in the web interface.
 
