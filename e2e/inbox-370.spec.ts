@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, pageLoaded } from './loaded.ts';
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { call, connectAgent, registerOwner, startService, type Browser, type TestEnv } from '../test/helpers/harness.ts';
@@ -46,8 +46,10 @@ const badge = (page: Page, phone: boolean) =>
   page.locator(phone ? 'nav.tabbar' : 'nav.sidebar').getByRole('link', { name: 'Inbox', exact: true }).locator('.count');
 const needsYouCount = (page: Page) => page.locator('.inbox-group-head .ui-section-count');
 const row = (page: Page, title: string) => page.locator('.inbox-row').filter({ hasText: title });
-const noSideScroll = async (page: Page) =>
+const noSideScroll = async (page: Page) => {
+  await pageLoaded(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+};
 
 async function capture(page: Page, name: string) {
   const shots = process.env.SCREENSHOT_DIR;
@@ -162,8 +164,9 @@ test('Inbox: sections in order, a badge equal to Needs you, mark as read, and re
         await expect(read).toHaveCount(0);
         await expect(badge(page, phone)).toHaveText('1');
         await page.getByRole('link', { name: 'Back to Inbox' }).click();
-        await expect(page.getByRole('heading', { name: 'Tasks for you' })).toHaveCount(0);
+        // Check the absence once the Inbox has loaded, as its loading screen has no "Tasks for you" either.
         await expect(needsYouCount(page)).toHaveText('1');
+        await expect(page.getByRole('heading', { name: 'Tasks for you' })).toHaveCount(0);
       });
 
       await test.step('Mark all changes as seen confirms with the count; the Needs you count stays', async () => {

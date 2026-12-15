@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page, pageLoaded } from './loaded.ts';
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { run, tx } from '../src/db/db.ts';
@@ -66,8 +66,10 @@ async function seed(env: TestEnv, owner: Browser, client: Client) {
   return { failing: failing.id };
 }
 
-const noSideScroll = async (page: Page) =>
+const noSideScroll = async (page: Page) => {
+  await pageLoaded(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+};
 const box = async (l: Locator) => (await l.boundingBox())!;
 
 /** Viewport captures at the current size in both themes; CI sets SCREENSHOT_DIR outside the repository. */
@@ -240,6 +242,8 @@ test('Home: Waiting for you, Current work, tiles, Projects and Routines in the o
       });
 
       await test.step(phone ? 'phone: one column in priority order, tiles 2 × 2' : 'computer: tiles across, Waiting for you beside Current work, then Projects beside Routines and Personal', async () => {
+        // The previous step waited for two sections only: measure once every section has loaded.
+        await pageLoaded(page);
         const t = await Promise.all([0, 1, 2, 3].map((i) => box(tiles.getByRole('link').nth(i))));
         const [w, c, p, r, me] = await Promise.all([waiting, work, projects, routines, personal].map(box));
         const tileBox = await box(tiles);

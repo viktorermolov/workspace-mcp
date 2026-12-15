@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './loaded.ts';
 import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
 /** Optional screenshots for review: set SCREENSHOT_DIR to a folder outside the repository. */

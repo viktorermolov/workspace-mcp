@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, pageLoaded } from './loaded.ts';
 import { resolve } from 'node:path';
 import { run } from '../src/db/db.ts';
 import { connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
@@ -68,6 +68,7 @@ test('workspace search: shell entry, keyboard, grouped results, filters, links a
     }
     await expect(docResult.locator('mark')).toHaveCount(1);
     await expect(page).toHaveURL(/\/search\?q=atlas$/);
+    await pageLoaded(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     for (const theme of ['light', 'dark']) {
       await page.evaluate((name) => document.documentElement.setAttribute('data-theme', name), theme);
@@ -102,6 +103,7 @@ test('workspace search: shell entry, keyboard, grouped results, filters, links a
     await expect(archive).toBeChecked();
     await archive.uncheck();
     await expect(retiredLink).toHaveCount(0);
+    await pageLoaded(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     await page.getByRole('navigation', { name: 'Search categories' }).getByRole('link', { name: 'Agents' }).click();
     await expect(page.getByRole('link', { name: /Atlas Runner/ })).toBeVisible();
@@ -137,6 +139,7 @@ async function verifyShell(page: Page, base: string, phone: boolean) {
     await expect(page.locator('main h1')).toBeVisible();
     // Measure Home with its sections loaded, not their loading placeholders.
     await expect(page.locator('.home-skeleton')).toHaveCount(0);
+    await pageLoaded(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(phone ? 375 : 1280);
     if (phone) {
       await expect(top).toHaveCount(0);

@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, pageLoaded } from './loaded.ts';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
 const HOME_WAITING_EMPTY = 'Nothing is waiting for you.';
@@ -19,6 +19,7 @@ async function expectInboxEmpty(page: Page, text: string) {
   await expect(empty).toBeVisible();
   await expect(empty).toHaveText(text);
   await expect(empty.getByRole('link')).toHaveCount(0);
+  await pageLoaded(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 }
 
@@ -30,6 +31,7 @@ async function expectHomeWaitingEmpty(page: Page, text: string) {
   await expect(empty).toHaveText(text);
   await expect(empty.getByRole('link')).toHaveCount(0);
   await expect(card.getByRole('link', { name: 'Open inbox', exact: true })).toHaveAttribute('href', '/inbox');
+  await pageLoaded(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 }
 

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, pageLoaded } from './loaded.ts';
 import { resolve } from 'node:path';
 import { createReviewComment } from '../src/domain/reviews.ts';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
@@ -120,6 +120,7 @@ test.describe('Home progress and link hrefs', () => {
         return (Math.max(...colors) + .05) / (Math.min(...colors) + .05);
       });
       expect(contrast).toBeGreaterThanOrEqual(3);
+      await pageLoaded(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(phone ? 375 : 1280);
     }
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
@@ -198,6 +199,7 @@ test.describe('Home progress and link hrefs', () => {
           await expect(page.locator('#roles .ui-section-head').getByRole('link', { name: 'New role', exact: true })).toHaveAttribute('href', '/roles/new');
         }
         if (phone && path === '/search') await expect(page.getByRole('searchbox')).toHaveCSS('font-size', '16px');
+        await pageLoaded(page);
         expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
         if (phone) {
           const tab = (await page.locator('.tabbar').boundingBox())!;

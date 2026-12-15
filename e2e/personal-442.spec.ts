@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page, pageLoaded } from './loaded.ts';
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { call, connectAgent, registerOwner, startService, type Browser, type TestEnv } from '../test/helpers/harness.ts';
@@ -8,8 +8,10 @@ const PLATFORM = 'Example platform';
 const ADA = { claimed_role: 'lead', agent: 'ada' };
 const HAL = { claimed_role: 'assistant', agent: 'hal' };
 
-const noSideScroll = async (page: Page) =>
+const noSideScroll = async (page: Page) => {
+  await pageLoaded(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+};
 const box = async (l: Locator) => (await l.boundingBox())!;
 /** The select of a form field, by the field's visible label. */
 const fieldSelect = (page: Page, label: string) =>

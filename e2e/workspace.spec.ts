@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { type BrowserContext, type CDPSession, expect, type Page, request, test } from '@playwright/test';
+import { type BrowserContext, type CDPSession, expect, type Page, request, test, pageLoaded, watchApi } from './loaded.ts';
 import { type RunningServer, startServer } from './server.ts';
 
 // One owner, one browser profile with a virtual passkey authenticator, walking through the key flows in order.
@@ -16,6 +16,7 @@ test.beforeAll(async ({ browser, contextOptions }, info) => {
   server = await startServer();
   context = await browser.newContext({ ...contextOptions, ...info.project.use, baseURL: server.base });
   page = await context.newPage();
+  watchApi(page);
   page.on('console', (m) => {
     if (/Content Security Policy|Refused to/i.test(m.text())) cspErrors.push(m.text());
   });
@@ -222,6 +223,7 @@ test('the role page reads first: instruction, tasks, routines with owner comment
   await expect(routine.getByText('Run this an hour later.')).toBeVisible();
   await routine.getByRole('button', { name: 'Resolve' }).click();
   await expect(routine.getByText('Run this an hour later.')).toHaveCount(0);
+  await pageLoaded(page);
   const over = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth));
   expect(over).toBe(0);
   await page.getByRole('button', { name: 'Edit' }).click();
@@ -293,6 +295,7 @@ test('a task and a project read first, with the form behind Edit', async () => {
   await expect(page.getByRole('heading', { name: 'Current focus' })).toBeVisible();
   await expect(page.locator('.project-focus')).toContainText('Launch page');
   await expect(page.getByLabel('Name')).toHaveCount(0);
+  await pageLoaded(page);
   const over = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth));
   expect(over).toBe(0);
   await page.getByRole('button', { name: 'Edit project' }).click();
@@ -584,6 +587,7 @@ test('an agent is added under its platform and has a page of its own, reachable 
   await expect(page.getByRole('heading', { name: /^Documents/ })).toBeVisible();
   await expect(page.getByText('No open tasks. This agent holds nothing right now.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'All addressed tasks (0)' })).toBeVisible();
+  await pageLoaded(page);
   const over = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth));
   expect(over).toBe(0);
   await page.locator('.chip').filter({ hasText: 'Writer' }).click();
@@ -616,6 +620,7 @@ test('the owner sets, sees and clears role bindings', async () => {
   await page.reload();
   await expect(agent).toHaveValue('');
   await expect(project).toHaveValue('');
+  await pageLoaded(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 });
 
@@ -699,7 +704,10 @@ test('the GitHub screen default role and assigners fit a 390×844 phone', async 
     await page.getByRole('checkbox', { name: /Editor/ }).last().check();
     await page.getByRole('button', { name: 'Add repository' }).click();
     await expect(page.getByText('example/site')).toBeVisible();
-    const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    const overflow = async () => {
+      await pageLoaded(page);
+      return page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    };
     expect(await overflow()).toBeLessThanOrEqual(1);
     const heights = await page.locator('.github-screen .touch-target, .github-screen label.touch-row, .github-add .touch-target, .github-add label.touch-row').evaluateAll((els) =>
       els.map((el) => (el as HTMLElement).getBoundingClientRect().height),
@@ -760,7 +768,10 @@ test('document and rules pages render their text, open past versions and replace
   await expect(md.getByRole('link', { name: 'Diagram' })).toBeVisible();
   await expect(md.locator('table')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
-  const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const overflow = async () => {
+    await pageLoaded(page);
+    return page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  };
   expect(await overflow()).toBeLessThanOrEqual(1);
 
   await page.goto('/documents');
@@ -838,6 +849,7 @@ test('review comments work at 390×844', async () => {
   await page.locator('.review-card').getByRole('button', { name: 'Resolve' }).click();
   await expect(page.locator('.review-card').getByText('resolved', { exact: true })).toBeVisible();
   await expect(page.locator('.review-card').getByText('outdated')).toBeVisible();
+  await pageLoaded(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 
   if (previous) await page.setViewportSize(previous);
@@ -916,7 +928,10 @@ test('navigation fits the screen and the page breaks no content security rule', 
       expect((await tab.boundingBox())?.height).toBeGreaterThanOrEqual(44);
       expect((await tab.boundingBox())?.width).toBeGreaterThanOrEqual(44);
     }
-    const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    const overflow = async () => {
+      await pageLoaded(page);
+      return page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    };
     expect(await overflow()).toBeLessThanOrEqual(1);
     // Settings shows long addresses (MCP endpoint, source code); they must wrap, not widen the page.
     await go('Settings');
@@ -952,6 +967,7 @@ test('the owner can compensate an audit entry from the log', async () => {
       const creation = page.locator('.log li').filter({ hasText: 'Task "Audit rollback browser fixture" created' });
       await creation.getByText('Recorded change', { exact: true }).click();
       await expect(creation).toContainText('{"exists":true,"status":"open","priority":"normal"}');
+      await pageLoaded(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
     } finally {
       await page.setViewportSize(prev);

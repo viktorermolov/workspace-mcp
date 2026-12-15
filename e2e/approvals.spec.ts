@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test, pageLoaded } from './loaded.ts';
 import { tx } from '../src/db/db.ts';
 import { recordEvent } from '../src/domain/core.ts';
 import { saveProject, saveRole, updateRules } from '../src/domain/entities.ts';
@@ -133,6 +133,7 @@ test('Inbox keeps review threads, their drafts, legacy links and change links on
     const targets = await page.locator('.inbox .review-card button, .inbox-summary').evaluateAll((nodes) =>
       nodes.map((el) => el.getBoundingClientRect().height));
     expect(targets.every((height) => height >= 44)).toBe(true);
+    await pageLoaded(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
     // Keep this in the same owner session: link testing does not register another passkey.
     saveProject(env.svc.db, actor, { name: 'Atlas' });

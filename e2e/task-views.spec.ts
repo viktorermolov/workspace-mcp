@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, pageLoaded } from './loaded.ts';
 import { resolve } from 'node:path';
 import { all, run, tx } from '../src/db/db.ts';
 import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
@@ -64,6 +64,7 @@ test('owner tasks: grouped list, inline status with validation and audit, and de
       await expect(page.locator('.task-empty').getByRole('button', { name: 'Clear filters' })).toBeVisible();
       await choose(page, desktop, 'Status', 'all');
       await expect(page.locator('.task-group.state-done')).toContainText('Sketch dashboard cards');
+      await pageLoaded(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     });
 
@@ -106,6 +107,7 @@ test('owner tasks: grouped list, inline status with validation and audit, and de
       const audit = all<{ summary: string }>(server.svc.db, "SELECT summary FROM event WHERE entity_id = ? AND action = 'task.updated'", selected.id);
       expect(audit).toHaveLength(2);
       expect(audit.filter(({ summary }) => summary.includes('status'))).toHaveLength(1);
+      await pageLoaded(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
       await page.goto(server.base + '/tasks');
@@ -229,6 +231,7 @@ test('owner tasks: grouped list, inline status with validation and audit, and de
       await page.goto(server.base + '/tasks/' + focus.id);
       // Measure the rendered task, not the loading screen that comes before it.
       await expect(page.getByRole('heading', { name: 'Detailed task sample', exact: true })).toBeVisible();
+      await pageLoaded(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
       await owner.json('/api/owner/archive', { json: { type: 'task', id: focus.id } });
@@ -330,6 +333,7 @@ test('owner tasks: grouped list, inline status with validation and audit, and de
         // Four urgent and four high; Normal and Low carry no tag on a row.
         expect(ratios).toHaveLength(8);
         for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
+        await pageLoaded(page);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       }
       await fab.click();

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, pageLoaded } from './loaded.ts';
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
@@ -227,6 +227,7 @@ test.describe('visual tokens and shared components (#447)', () => {
         expect(box.height, await row.innerText()).toBeGreaterThanOrEqual(56);
         await expect(row.locator('.ui-list-row-chevron')).toHaveAttribute('aria-hidden', 'true');
       }
+      await pageLoaded(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     }
   });

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, pageLoaded } from './loaded.ts';
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
@@ -74,6 +74,7 @@ test('task short number, reviewer, progress, checklist, and the old Mine address
     await expect(checklist.getByText('50%')).toBeVisible();
     await expect(checklist.getByRole('link', { name: 'Write stylesheet' })).toBeVisible();
     await expect(checklist.getByRole('link', { name: 'Wire export button' })).toBeVisible();
+    await pageLoaded(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     // The old Checklist tab address opens the same page at the checklist.
     await page.goto(`${server.base}/tasks/${parent.id}?tab=checklist`);

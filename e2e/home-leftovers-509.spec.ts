@@ -1,11 +1,13 @@
 import { resolve } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, pageLoaded } from './loaded.ts';
 import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
 /** Small leftovers of the Home UX pass (#504, #506, #508): Mark as read on Home, no raw id on a phone, tiles, Workload text. */
 
-const noSideScroll = async (page: Page) =>
+const noSideScroll = async (page: Page) => {
+  await pageLoaded(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+};
 
 test('Home rows can be marked read; phone task header, tiles and Workload text fit (#504, #506, #508)', async ({ page, context }, info) => {
   const phone = info.project.name === 'phone';
@@ -40,6 +42,9 @@ test('Home rows can be marked read; phone task header, tiles and Workload text f
           expect(await page.locator('.home-tile').nth(i).evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
         }
       };
+      // The tiles come from their own request: wait for every section to load, as an empty tile list overlaps nothing.
+      await pageLoaded(page);
+      await expect(page.locator('.home-tile')).toHaveCount(4);
       await checkTiles();
       if (phone) {
         await page.setViewportSize({ width: 320, height: 700 });

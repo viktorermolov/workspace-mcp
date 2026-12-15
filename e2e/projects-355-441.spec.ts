@@ -1,4 +1,4 @@
-import { expect, test, type Dialog, type Page } from '@playwright/test';
+import { expect, test, type Dialog, type Page, pageLoaded } from './loaded.ts';
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { run } from '../src/db/db.ts';
@@ -51,8 +51,10 @@ async function seed(env: TestEnv, owner: Browser) {
   }
 }
 
-const noSideScroll = async (page: Page) =>
+const noSideScroll = async (page: Page) => {
+  await pageLoaded(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+};
 const rowOf = (page: Page, name: string) => page.locator('.project-row').filter({ has: page.locator('.project-cell-name strong', { hasText: new RegExp(`^${name}$`) }) });
 
 async function capture(page: Page, name: string) {

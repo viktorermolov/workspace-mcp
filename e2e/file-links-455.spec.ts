@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, pageLoaded } from './loaded.ts';
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
@@ -42,6 +42,7 @@ test('Google Drive file links on a task, a comment and a document (#455)', async
     await expect(brief).toHaveAttribute('rel', 'noopener noreferrer');
     await expect(page.getByRole('link', { name: SHEET.title })).toHaveAttribute('href', SHEET.url);
     await expect(page.getByRole('link', { name: DECK.title })).toHaveAttribute('href', DECK.url);
+    await pageLoaded(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
     await page.goto(`${server.base}/documents/${docId}`);
@@ -49,6 +50,7 @@ test('Google Drive file links on a task, a comment and a document (#455)', async
     await expect(deck).toHaveAttribute('href', DECK.url);
     await expect(deck).toHaveAttribute('target', '_blank');
     await expect(deck).toHaveAttribute('rel', 'noopener noreferrer');
+    await pageLoaded(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
     // Optional screenshots for review: CI sets SCREENSHOT_DIR outside the repository and uploads it.

@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, pageLoaded } from './loaded.ts';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
 /** Exact Team (/team) empty state copy (#386). */
@@ -30,6 +30,7 @@ test('Team empty state explains platforms and links to Settings › Platforms', 
       await expect(empty).toBeVisible();
       await expect(empty).toHaveText(AGENTS_EMPTY);
       await expect(empty.getByRole('link', { name: 'Platforms' })).toHaveAttribute('href', '/settings/platforms');
+      await pageLoaded(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 
       if (process.env.EMPTY_STATE_CAPTURE === '1') {

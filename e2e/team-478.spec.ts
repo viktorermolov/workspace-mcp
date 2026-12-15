@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, pageLoaded } from './loaded.ts';
 import { run } from '../src/db/db.ts';
 import { connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
@@ -17,7 +17,10 @@ async function shot(page: Page, name: string) {
   }
 }
 
-const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+const overflow = async (page: Page) => {
+  await pageLoaded(page);
+  return page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+};
 
 test('Team groups agents by platform, archives and restores them, and lists roles in their reporting line (#478)', async ({ context, page }, info) => {
   const phone = info.project.name === 'phone';
