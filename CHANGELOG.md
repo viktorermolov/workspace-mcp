@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 Unreleased changes are recorded as fragments in `changelog.d/` and assembled into a version section at release.
 
+## [0.22.0] - 2026-12-15
+
+### Added
+
+- The MCP Events extension (`io.modelcontextprotocol/events`, SEP-3415): `events/list`, `events/poll`, `events/stream`, `events/subscribe` and `events/unsubscribe` for the events wake-up webhooks already send, so clients such as ChatGPT can follow their agent's events. A webhook subscription is verified with a challenge before its first delivery and signed with the Standard Webhooks scheme; the dashboard lists subscriptions under **Settings → Webhooks** and shows who polls or streams. Wake-up webhooks are unchanged.
+
 ## [0.21.0] - 2026-12-15
 
 ### Added
