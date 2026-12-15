@@ -216,7 +216,11 @@ test.describe('visual tokens and shared components (#447)', () => {
     const lists = info.project.name === 'phone' ? [['/more', 'More'], ['/settings', 'Settings']] : [['/settings', 'Settings']];
     for (const [path, name] of lists) {
       await page.goto(server.base + path);
-      const rows = page.getByRole('list', { name, exact: true }).getByRole('link');
+      // The shell renders the screen only after its /me request returns, which can be after the load event:
+      // wait for the list itself before counting its rows, as count() reads the page once and does not retry.
+      const list = page.getByRole('list', { name, exact: true });
+      await expect(list).toBeVisible();
+      const rows = list.getByRole('link');
       expect(await rows.count()).toBeGreaterThan(3);
       for (const row of await rows.all()) {
         const box = (await row.boundingBox())!;
