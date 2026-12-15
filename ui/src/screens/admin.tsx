@@ -1569,6 +1569,18 @@ interface Hook {
   created_at: string;
   updated_at: string;
   deliveries: { delivered: number; failed: number; pending: number; last_at: string | null };
+  /** Present for a subscription an agent made through the MCP Events extension (#544). */
+  subscription?: { name: string; id: string; expires_at: string; expired: boolean; verified: boolean; refreshed_at: string };
+}
+interface EventReader {
+  connection_id: string;
+  agent: string;
+  name: string;
+  mode: 'poll' | 'push';
+  last_at: string;
+  requests: number;
+  events_sent: number;
+  open_streams: number;
 }
 interface Delivery {
   id: string;
@@ -1610,6 +1622,7 @@ export function WebhooksScreen() {
           }}
         />
       )}
+      <EventsCard />
       <Loading error={list.error} loading={list.loading}>
         {list.data && !list.data.webhooks.length && !editing && <Empty>No webhooks.</Empty>}
         <ul class="list">
@@ -1619,18 +1632,27 @@ export function WebhooksScreen() {
                 <div>
                   <strong>{h.target === 'agent' ? `agent ${h.agent_name ?? h.agent}` : `@${h.role}`}</strong> {!h.enabled && <Badge tone="warn">off</Badge>}{' '}
                   {h.agent_archived && <Badge tone="warn">agent archived</Badge>}
+                  {h.subscription && <Badge tone={h.subscription.expired ? 'warn' : 'neutral'}>{h.subscription.expired ? 'MCP Events, ended' : 'MCP Events'}</Badge>}
                   <div class="small wrap">{h.url}</div>
                   <div class="small muted">
                     {h.events.join(', ')} · {h.deliveries.delivered} delivered, {h.deliveries.failed} failed{h.deliveries.pending ? `, ${h.deliveries.pending} pending` : ''}
+                    {h.subscription && !h.subscription.expired && (
+                      <>
+                        {' '}
+                        · the client renews it before <Time at={h.subscription.expires_at} />
+                      </>
+                    )}
                   </div>
                 </div>
                 <div class="row">
                   <Button kind="quiet" onClick={() => setOpen(open === h.id ? null : h.id)}>
                     {open === h.id ? 'Close' : 'Details'}
                   </Button>
-                  <Button kind="quiet" onClick={() => setEditing(h)}>
-                    Edit
-                  </Button>
+                  {!h.subscription && (
+                    <Button kind="quiet" onClick={() => setEditing(h)}>
+                      Edit
+                    </Button>
+                  )}
                 </div>
               </div>
               {open === h.id && <HookDetails hook={h} onChanged={list.reload} />}
@@ -1639,6 +1661,61 @@ export function WebhooksScreen() {
         </ul>
       </Loading>
     </Page>
+  );
+}
+
+/** What the workspace offers over the MCP Events extension (#544), and who is reading events by poll or push. */
+function EventsCard() {
+  const d = useData(() => api<{ events: string[]; delivery: string[]; readers: EventReader[] }>('/events'));
+  const readers = d.data?.readers ?? [];
+  return (
+    <Card>
+      <div class="stack">
+        <strong>MCP Events</strong>
+        <p class="muted small">
+          The workspace speaks the MCP Events extension (<code>io.modelcontextprotocol/events</code>), so a client such as ChatGPT can follow what happens to its agent without a webhook set up by hand. An agent can read{' '}
+          {d.data ? d.data.events.map((e, i) => <span key={e}>{i ? ', ' : ''}<code>{e}</code></span>) : 'the events'} by polling (<code>events/poll</code>), by holding a stream
+          open (<code>events/stream</code>), or by subscribing a webhook (<code>events/subscribe</code>, listed below with the others). It sees only its own events, and only a signal of what happened.
+        </p>
+        <Loading error={d.error} loading={d.loading}>
+          {!readers.length && <p class="small muted">No agent has polled or streamed events yet.</p>}
+          {readers.length > 0 && (
+            <div class="table-wrap">
+              <table class="diag">
+                <thead>
+                  <tr>
+                    <th>Agent</th>
+                    <th>Event</th>
+                    <th>How</th>
+                    <th>Last request</th>
+                    <th>Requests</th>
+                    <th>Events sent</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {readers.map((r) => (
+                    <tr key={`${r.connection_id}${r.agent}${r.name}${r.mode}`}>
+                      <td>{r.agent}</td>
+                      <td>
+                        <code>{r.name}</code>
+                      </td>
+                      <td>
+                        {r.mode === 'push' ? 'stream' : 'poll'} {r.open_streams > 0 && <Badge tone="ok">open</Badge>}
+                      </td>
+                      <td>
+                        <Time at={r.last_at} />
+                      </td>
+                      <td>{r.requests}</td>
+                      <td>{r.events_sent}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Loading>
+      </div>
+    </Card>
   );
 }
 
@@ -1748,9 +1825,16 @@ function HookDetails({ hook, onChanged }: { hook: Hook; onChanged: () => void })
         >
           Send a test
         </Button>
-        <Button kind="quiet" onClick={() => act.run(async () => setSecret((await api<{ signing_secret: string }>(`/webhooks/${enc(hook.id)}/secret`)).signing_secret))}>
-          Show signing secret
-        </Button>
+        {!hook.subscription && (
+          <Button kind="quiet" onClick={() => act.run(async () => setSecret((await api<{ signing_secret: string }>(`/webhooks/${enc(hook.id)}/secret`)).signing_secret))}>
+            Show signing secret
+          </Button>
+        )}
+        {hook.subscription && (
+          <Button kind="quiet" onClick={() => act.run(async () => { await post('/webhooks', { id: hook.id, enabled: !hook.enabled }); onChanged(); })}>
+            {hook.enabled ? 'Switch off' : 'Switch on'}
+          </Button>
+        )}
         <Button
           kind="danger"
           onClick={() =>

@@ -48,7 +48,7 @@ You confirm which roles a platform may act as, add its agents, and give each age
 - **Agents edit directly, and nothing is lost.** Working rules, role instructions, documents and project descriptions keep every version with its author. Any two versions can be compared line by line, and a rollback is one tap. Agents cannot change history or delete anything permanently.
 - **You see what changed.** The **Inbox** puts agents' questions and replies to your comments in one list, shows what each agent is working on, and counts everything else agents changed since your last visit. Edits to working rules and role instructions are read on each agent's page, with a link to what changed.
 - **Sign-in without passwords.** Platforms connect through the service's own OAuth 2.1 server (CIMD, dynamic registration or a client you create, PKCE, resource-bound tokens, rotating refresh tokens). You approve each connection with a passkey and can revoke it at any time. Every step of a connection attempt is recorded for diagnosis.
-- **Wake-ups.** A role can have a webhook that signals your agent platform when, for example, a task is assigned to the role. The request carries only ids; the agent reads the content through MCP.
+- **Wake-ups.** A role can have a webhook that signals your agent platform when, for example, a task is assigned to the role. The request carries only ids; the agent reads the content through MCP. Clients that speak the MCP Events extension (for example ChatGPT) can also poll, stream or subscribe a webhook themselves (`events/subscribe`).
 - **Portable.** Consistent backups, and export to a folder of `.md` files with a JSON file of structure, links and full history, which imports back.
 
 ## Web interface

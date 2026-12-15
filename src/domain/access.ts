@@ -934,3 +934,20 @@ export function assertTaskHandler(db: DB, actor: Actor, t: { id: string; agent_i
   auditRoleCheck(db, actor, 'rejected', detail, 409);
   throw err;
 }
+
+/**
+ * The agent an MCP call speaks for when it manages something that targets itself (its own webhooks, its own
+ * event subscriptions): the named agent, the caller's `agent`, or the platform's sole agent. It must be active
+ * and run on the caller's live connection. As everywhere, the server verifies the platform, not which agent on it is speaking.
+ */
+export function ownAgentOf(db: DB, actor: Actor, agentRef: string | undefined): { id: string; slug: string } | undefined {
+  if (actor.kind !== 'agent' || !actor.connectionId) return undefined;
+  const live = get(db, 'SELECT 1 FROM connection WHERE client_id = ? AND member_id = ? AND revoked_at IS NULL AND merged_into_client_id IS NULL', actor.connectionId, actor.memberId);
+  if (!live) return undefined;
+  const ref = agentRef?.trim() || actor.agent;
+  if (!ref) return soleAgent(db, actor.connectionId);
+  const a = get<{ id: string; slug: string; client_id: string | null; archived_at: string | null }>(
+    db, 'SELECT id, slug, client_id, archived_at FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)', actor.memberId, ref, ref,
+  );
+  return a && !a.archived_at && a.client_id === actor.connectionId ? { id: a.id, slug: a.slug } : undefined;
+}

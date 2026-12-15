@@ -1236,4 +1236,43 @@ ALTER TABLE routine ADD COLUMN current_version INTEGER;
 ALTER TABLE rules ADD COLUMN archived_at TEXT;
 `,
   },
+  // #544: MCP Events subscriptions (extension io.modelcontextprotocol/events, webhook delivery). A subscription is a
+  // webhook row (target: one agent, events: its one event name) plus this row, which holds what the extension adds:
+  // the derived subscription id, the principal (the connection), the arguments, the granted lifetime, whether the
+  // receiver proved control of its address, and the previous secret while a rotated one is still dual-signed.
+  {
+    id: 42,
+    name: 'mcp-events-subscriptions',
+    sql: `
+CREATE TABLE event_subscription (
+  webhook_id TEXT PRIMARY KEY REFERENCES webhook(id) ON DELETE CASCADE,
+  member_id TEXT NOT NULL REFERENCES member(id),
+  connection_id TEXT NOT NULL,
+  sub_id TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  arguments TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  verified_at TEXT,
+  prev_secret_enc TEXT,
+  prev_secret_until TEXT,
+  created_at TEXT NOT NULL,
+  refreshed_at TEXT NOT NULL
+);
+CREATE INDEX event_subscription_connection ON event_subscription (connection_id, member_id);
+
+-- Who reads events by poll or push (#544), for the dashboard: one row per platform, agent, event and mode.
+CREATE TABLE event_reader (
+  member_id TEXT NOT NULL REFERENCES member(id),
+  connection_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL REFERENCES agent(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  mode TEXT NOT NULL CHECK (mode IN ('poll','push')),
+  first_at TEXT NOT NULL,
+  last_at TEXT NOT NULL,
+  requests INTEGER NOT NULL DEFAULT 1,
+  events_sent INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (connection_id, agent_id, name, mode)
+);
+`,
+  },
 ];

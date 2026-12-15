@@ -19,6 +19,10 @@ Checked against OpenAI's [authentication guide for plugins and apps](https://dev
 
 ChatGPT reads tool annotations: reads are marked read-only, so it does not ask you to confirm them; writes may ask for confirmation according to your ChatGPT settings.
 
+## Events (MCP Events)
+
+Workspace MCP implements the MCP Events extension that ChatGPT's [MCP Events guide](https://developers.openai.com/plugins/build/mcp-events) describes (webhook mode): `events/list`, `events/subscribe` and `events/unsubscribe`, with the capability announced as `events` and signed Standard Webhooks deliveries. ChatGPT subscribes for its own agent (`for_agent`) and refreshes before `refreshBefore`. The guide was read on 15 December 2026; a live subscription from ChatGPT has not been verified yet. Differences from the SEP and the details are in [webhooks.md](../webhooks.md#mcp-events-the-standard-way). Subscriptions show under **Settings → Webhooks**.
+
 ## If you need a predefined client
 
 If ChatGPT asks for a client ID and secret instead of registering itself:

@@ -108,7 +108,7 @@ Screens include: Home (with the count of waiting requests between agents and the
 
 ## 8. Webhooks
 
-Off by default. Configured per role by the owner, or by the orchestrator over MCP: URL, Authorization header, selected events. Payload is a signal (ids and type); the agent fetches content through MCP. Signed requests, coalescing, limited retries with backoff, timeout, delivery log, disable. Private addresses blocked by default. Webhook secrets and the GitHub token are encrypted with a key from the environment.
+Off by default. Configured per role by the owner, or by the orchestrator over MCP: URL, Authorization header, selected events. Payload is a signal (ids and type); the agent fetches content through MCP. Signed requests, coalescing, limited retries with backoff, timeout, delivery log, disable. Private addresses blocked by default. Webhook secrets and the GitHub token are encrypted with a key from the environment. The server also implements the MCP Events extension (poll, push and webhook delivery) for an agent's own events; a client's subscription is a webhook of that agent with a lifetime, verified before the first delivery.
 
 ## 9. Portability and backups
 
