@@ -68,7 +68,9 @@ test('Tap targets, one h1 and a continuous Activity rail (#320, #322, #376, #396
 
     await test.step('#322: detail-page links and chips are 44 px; a long agent name wraps between words', async () => {
       await page.goto(`${env.base}/tasks/${task.id}`);
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      // The page shows a placeholder "Task" heading until the task loads, and tappable() counts the facts once:
+      // wait for the task's own title, so the facts below are on the page.
+      await expect(page.getByRole('heading', { level: 1, name: 'Write the press release', exact: true })).toBeVisible();
       await tappable(page.locator('a.back'));
       await tappable(page.locator('.task-detail-facts dd a:visible'));
       await noSideScroll(page);
@@ -109,7 +111,8 @@ test('Tap targets, one h1 and a continuous Activity rail (#320, #322, #376, #396
       await capture(page, 'agent');
 
       await page.goto(`${env.base}/projects/clipstay`);
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      // Wait for the project's own name, not the "Project" placeholder, so the side-scroll check measures the loaded page.
+      await expect(page.getByRole('heading', { level: 1, name: 'Clipstay', exact: true })).toBeVisible();
       await tappable(page.locator('a.back'));
       await noSideScroll(page);
 
