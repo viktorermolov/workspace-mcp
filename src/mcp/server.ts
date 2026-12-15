@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { get, type DB } from '../db/db.ts';
-import { assertOwnerOrOrchestrator, assertStartRole, attachWarnings, resolveAgentActor, resolveNamedAgent, roleByRef, runWithWarnings, savePlatform, soleAgent, setPlatformRoles, setRoleRoutesTasks } from '../domain/access.ts';
+import { assertOwnerOrOrchestrator, ownAgentOf, assertStartRole, attachWarnings, resolveAgentActor, resolveNamedAgent, roleByRef, runWithWarnings, savePlatform, soleAgent, setPlatformRoles, setRoleRoutesTasks } from '../domain/access.ts';
 import { DomainError, getVersion, LIMITS, MAX_RESPONSE_CHARS, type Actor } from '../domain/core.ts';
 import { MAX_FILE_LINKS, MAX_FILE_URL } from '../domain/files.ts';
 import { assertCanManageAgents, saveAgent, setAgentArchived } from '../domain/agents.ts';
@@ -17,6 +17,7 @@ import { mirroredRepoView, setMirroredIssueRole, setMirroredRepo } from '../gith
 import { workspaceSummary } from './summary.ts';
 import { MAX_MCP_WEBHOOKS, MAX_SELF_WEBHOOKS, SELF_ONLY, WEBHOOK_EVENTS, type WebhookDispatcher } from '../webhooks/dispatcher.ts';
 import { validateWebhookUrl } from '../webhooks/transport.ts';
+import { registerEvents } from './events.ts';
 
 export const SERVER_NAME = 'workspace-mcp';
 
@@ -781,6 +782,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
   );
 
   if (webhooks) registerWebhookTools(webhooks);
+  if (webhooks?.events) registerEvents(server, webhooks.events, actorOf);
 
   /**
    * Wake-up webhooks over MCP. The owner or the orchestrator (a confirmed role with edit_any) manages
@@ -816,17 +818,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
         throw new DomainError('forbidden', `${e.message}. An agent can manage only webhooks that target itself: pass agent with your agent slug (it must run on this platform).`);
       }
     };
-    const ownAgent = (actor: Actor, agentRef: string | undefined): { id: string; slug: string } | undefined => {
-      if (actor.kind !== 'agent' || !actor.connectionId) return undefined;
-      const live = get(db, 'SELECT 1 FROM connection WHERE client_id = ? AND member_id = ? AND revoked_at IS NULL AND merged_into_client_id IS NULL', actor.connectionId, actor.memberId);
-      if (!live) return undefined;
-      const ref = agentRef?.trim() || actor.agent;
-      if (!ref) return soleAgent(db, actor.connectionId);
-      const a = get<{ id: string; slug: string; client_id: string | null; archived_at: string | null }>(
-        db, 'SELECT id, slug, client_id, archived_at FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)', actor.memberId, ref, ref,
-      );
-      return a && !a.archived_at && a.client_id === actor.connectionId ? { id: a.id, slug: a.slug } : undefined;
-    };
+    const ownAgent = (actor: Actor, agentRef: string | undefined) => ownAgentOf(db, actor, agentRef);
 
     register(
       'list_webhooks',

@@ -33,6 +33,7 @@ import { createBackup, listBackups, backupPath, pruneBackups, SAFETY_BACKUPS_PER
 import { buildExport, importExport, isWorkspaceEmpty } from '../backup/export.ts';
 import type { GithubSync } from '../github/sync.ts';
 import type { WebhookDispatcher } from '../webhooks/dispatcher.ts';
+import { EVENT_NAMES } from '../webhooks/events.ts';
 import fs from 'node:fs';
 
 export interface OwnerApiDeps {
@@ -594,6 +595,7 @@ export function createOwnerApi(deps: OwnerApiDeps) {
 
   // ---------- webhooks ----------
   api.get('/webhooks', (c) => c.json({ webhooks: webhooks.list(actor(c).memberId) }));
+  api.get('/events', (c) => c.json({ events: EVENT_NAMES, delivery: ['webhook', 'poll', 'push'], readers: webhooks.events?.readers(actor(c).memberId) ?? [] }));
   api.post('/webhooks', async (c) => c.json(webhooks.save(actor(c), await body(c))));
   api.delete('/webhooks/:id', (c) => {
     webhooks.remove(actor(c), c.req.param('id'));

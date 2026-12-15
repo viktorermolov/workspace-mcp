@@ -311,6 +311,10 @@ Adds a repository to the read-only issue mirror, or changes the settings of one 
 
 Adding a repository makes its issues readable by every connection of the workspace, as when the owner adds it. Every mirrored repository is also read on each sync with the owner's token, so the orchestrator can add a repository only while the mirror has fewer than 50; beyond that the call fails with `limit`, and only the owner can add more, in the dashboard. Changing the settings of a repository already mirrored is not capped.
 
+### MCP Events
+
+Besides the tools, the server answers the methods of the MCP Events extension: `events/list`, `events/poll`, `events/stream`, `events/subscribe` and `events/unsubscribe`, announced under `capabilities.extensions["io.modelcontextprotocol/events"]` and as `capabilities.events`. They are not tools and add none to the count. An agent reads only its own events (`for_agent`). See [webhooks.md](webhooks.md#mcp-events-the-standard-way).
+
 ### Webhooks
 
 `list_webhooks`, `save_webhook`, `test_webhook` and `delete_webhook` manage the wake-up webhooks described in [webhooks.md](webhooks.md). A webhook targets a role or one agent. The owner or the orchestrator (a role with `edit_any` on the connection's confirmed list, and a named agent allowed to take it) manages every webhook. Any other named agent (named by `agent`, or the only agent of its platform) may list, create, change and test only webhooks that target itself, at most 2, may set only a public `https` URL, and may not delete them; anything else is `forbidden`. This applies in every enforcement mode. All take `claimed_role` and `agent`.

@@ -51,7 +51,7 @@ Workspace MCP is a modular monolith: one Node.js process, one SQLite file, one c
 | `src/mcp/` | The MCP server and its 28 tools (`server.ts`), and the `/mcp` endpoint that checks tokens and serves each request statelessly (`endpoint.ts`). |
 | `src/auth/` | better-auth setup (`auth.ts`), connections and revocation (`connections.ts`), OAuth diagnostics (`diagnostics.ts`), setup and recovery codes (`setup.ts`), and the local socket through which the CLI asks the running service for a code (`admin-channel.ts`). |
 | `src/web/` | The HTTP app with security headers and rate limits (`app.ts`), the owner API (`owner-api.ts`) and its read models (`owner-views.ts`; `inbox.ts` for the Inbox "Needs you" items and badge count; `project-list.ts` for the Projects list; `personal.ts` for the Personal page and the Personal scope rule). |
-| `src/webhooks/` | Per-role wake-up webhooks: queueing, coalescing, signing, retries (`dispatcher.ts`) and the SSRF-safe sender (`transport.ts`). |
+| `src/webhooks/` | Wake-up webhooks per role or agent: queueing, coalescing, signing, retries (`dispatcher.ts`) and the SSRF-safe sender (`transport.ts`); the MCP Events extension: the service (`events.ts`: poll, stream, subscriptions, handshake) and the pure helpers for signing and cursors (`events-delivery.ts`). `src/mcp/events.ts` maps its methods onto MCP. |
 | `src/github/` | The read-only issues mirror. |
 | `src/backup/` | Consistent backups and restore (`backup.ts`), the export format and import (`export.ts`). |
 | `src/util/` | Crypto wrappers over `node:crypto`, the JSON logger, the rate limiter. |
@@ -87,6 +87,7 @@ Every workspace table has a `member_id`. Today there is exactly one member, the 
 | `search_fts` | FTS5 index of titles and bodies. |
 | `github_config`, `github_repo`, `github_issue`, `github_repo_assigner` | The encrypted token, selected repositories (optional project, optional default role for newly synced issues, and roles allowed to set the local issue label), and mirrored issues with their role label. A zip export includes `github_repo` (with `default_role_id`), `github_repo_assigner`, and `github_issue` (with the role label), and never includes `github_config` (the encrypted token); reconnect GitHub after a zip import. A SQLite backup copies the whole database, including the token. |
 | `webhook`, `webhook_delivery` | Subscriptions with encrypted secrets, and the delivery log. |
+| `event_subscription`, `event_reader` | MCP Events: what makes a webhook a subscription of the extension (derived id, connection, lifetime, verification, previous secret), and who reads events by poll or stream, for the dashboard. |
 | `purge_guard` | A marker row set only inside the owner's permanent deletion, the one place where the version triggers allow deletes. |
 
 better-auth keeps its own tables (users, sessions, passkeys, OAuth clients, tokens, signing keys) in the same database, created by its migrator.

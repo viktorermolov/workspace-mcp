@@ -96,7 +96,7 @@ test('migration 40 dates existing blocked tasks from the log, else their last ch
       member, at, action, JSON.stringify(data));
     event('2026-02-01T00:00:00.000Z', 'task.updated', { changes: { status: { from: 'open', to: 'blocked' } } });
     event('2026-03-01T00:00:00.000Z', 'task.updated', { changes: { description: { from: 'a', to: 'b' } } });
-    assert.equal(runAppMigrations(db), 2); // 40, then 41 (#535)
+    assert.equal(runAppMigrations(db), 3); // 40, then 41 (#535) and 42 (#544)
     const at = (id: string) => get<{ blocked_at: string | null }>(db, 'SELECT blocked_at FROM task WHERE id = ?', id)!.blocked_at;
     assert.equal(at('task_logged'), '2026-02-01T00:00:00.000Z');
     assert.equal(at('task_unlogged'), '2026-04-01T00:00:00.000Z');

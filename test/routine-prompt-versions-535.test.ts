@@ -25,7 +25,7 @@ test('migration 41 keeps every version row and lets the version table hold routi
     }
     assert.throws(() => run(db, `INSERT INTO version (member_id, entity_type, entity_id, number, body, actor_kind, created_at)
                                  VALUES (?, 'routine', 'r1', 1, 'x', 'owner', ?)`, member, at));
-    assert.equal(runAppMigrations(db), 1);
+    assert.equal(runAppMigrations(db), 2); // 41 (#535), then 42 (#544)
     assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 41')!.name, 'routine-prompt-versions-rules-archive');
     assert.deepEqual(
       db.prepare('SELECT entity_type, entity_id, number, body, note FROM version ORDER BY id').all().map((r) => ({ ...r })),

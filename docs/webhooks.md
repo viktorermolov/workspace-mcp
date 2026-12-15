@@ -126,6 +126,52 @@ Receivers that cannot check signatures can rely on the Authorization header alon
 
 By default the service refuses webhook URLs that point to loopback, private, link-local, carrier-grade NAT, multicast or other non-public addresses. The check runs on every resolved address at connection time, so a DNS name that later resolves to an internal address is refused too. Set `WEBHOOK_ALLOW_PRIVATE_ADDRESSES=true` only if the receiver really runs on your own network; it also allows plain `http` URLs. It does not apply when an agent saves its own webhook: that URL must still use `https` and must not be an internal address or name. The connection-time check follows the server setting for every webhook, though, so with the setting on, a public-looking name that resolves to an internal address is reached even for an agent's own webhook.
 
+## MCP Events (the standard way)
+
+The workspace also speaks the MCP Events extension ([SEP-3415](https://modelcontextprotocol.io/seps/3415-events-extension), `io.modelcontextprotocol/events`), so a client such as ChatGPT or Hermes Agent can follow what happens to its agent without a webhook set up by hand. It works over both protocol revisions the server speaks (the 2025 `initialize` handshake and 2026-07-28 `server/discover`) and is announced in both forms in use: the `extensions` entry of the SEP and the top-level `events` key that ChatGPT's guide reads. Wake-up webhooks above are unchanged and keep working next to it.
+
+**Events.** The same six as above (`task.assigned`, `task.updated`, `task.commented`, `task.unblocked`, `role.updated`, `review.commented`), with the same rules for who is woken, because the rules are shared: a task addressed to an agent wakes that agent, any other event wakes the agents that may act as the role, an agent's own changes do not wake it. `events/list` returns them with their `inputSchema` and `payloadSchema`. The only argument is `for_agent` (your agent slug; optional when your platform has one agent). An agent reads only its own events: `for_agent` must be an active agent of the calling platform, as for an agent's own webhook. Role-level subscriptions stay a matter for `save_webhook`.
+
+**Payload.** A signal only, like a wake-up webhook: `data` is `{ log_id, agent, role, entity_type, entity_id }`. Fetch the content through the workspace tools (`start`, `get`, `changes` with `log_id - 1` as the cursor). No title, text or comment leaves the workspace.
+
+**Cursors.** A cursor is a position in the workspace log (`ev_<id>`), so events can be replayed. `null` means "from now". `maxAgeMs` limits how far back a replay goes. `truncated: true` means entries may have been missed: the cursor lies past the end of the log, or points before audit entries that were archived. Whether an old entry would have woken the agent is decided against the workspace as it stands now.
+
+| Method | What it does |
+| --- | --- |
+| `events/list` | The six events, each with `delivery: ["webhook", "poll", "push"]`. |
+| `events/poll` | Returns what woke the agent after `cursor`: at most `maxEvents` (default 50, at most 100) with `hasMore`, `cursor`, `truncated` and `nextPollMs` (5 seconds; keep to at least 1). |
+| `events/stream` | Holds the request open and sends `notifications/events/active`, then `…/event` for each occurrence (with its cursor) and `…/heartbeat` when quiet (`heartbeatMs` 5 to 60 seconds, default 15). It ends with a normal result after 30 minutes or when the access token expires (reconnect with the cursor), and with `…/terminated` when the platform is revoked or the agent archived. At most 4 streams per platform and 100 in all. |
+| `events/subscribe` | Webhook delivery, described next. |
+| `events/unsubscribe` | Ends a subscription at once. It does not delete it: an agent cannot delete a webhook, so the row stays in the dashboard until it ages out (7 days after it ended). |
+
+### Webhook subscriptions
+
+`events/subscribe` takes `name`, `arguments`, `delivery` (`mode: "webhook"`, `url`, `secret`), an optional `cursor` and `ttlMs`, and answers `id`, `refreshBefore`, `cursor` and `truncated` (and `deliveryStatus` on a refresh: `active`, `lastDeliveryAt`, `lastError` as one of `connection_refused`, `timeout`, `tls_error`, `http_4xx`, `http_5xx`, `challenge_failed`, and `failedSince`; nothing an endpoint answered is ever reported). A call is an idempotent upsert keyed by connection, URL, event name and arguments: calling it again is the refresh, and the client must refresh before `refreshBefore`.
+
+- **URL**: public `https` only, no credentials, no fragment, internal addresses refused when the request is sent, no redirects. This holds even where the server allows private addresses for the owner's webhooks.
+- **Secret**: chosen by the client, `whsec_` followed by the base64 of 24 to 64 random bytes. It is stored encrypted and never shown, not even to the owner. Sending a new secret on a refresh rotates it; for 10 minutes both are used to sign (`webhook-signature` then holds two space-separated signatures).
+- **Lifetime**: the grant is the suggested `ttlMs` clamped to 1 minute to 24 hours (1 hour by default; `null` is granted as 24 hours). A subscription that is not refreshed stops receiving at `refreshBefore`.
+- **Verification**: before the first delivery to a URL, the service posts `{"type":"verification","challenge":"…"}`, signed like a delivery, from inside the `events/subscribe` call. The receiver answers 2xx with `{"challenge":"…"}` (or the bare challenge). Failure is the error `CallbackEndpointError` with `data.reason`. The proof holds for 30 days per connection and URL. A connection may cause 10 handshakes an hour, and one host receives at most 30 an hour from all connections.
+- **Limits**: 12 subscriptions per agent and 100 in the workspace (`ResourceExhausted`). They do not count against the two wake-up webhooks an agent may have.
+
+A delivery is one POST per event, with `content-type: application/json` and these headers:
+
+```http
+webhook-id: evt_123_Qx8…
+webhook-timestamp: 1795000000
+webhook-signature: v1,<base64 HMAC-SHA256>
+x-mcp-subscription-id: sub_a3f1c8e2b0d49f7e
+
+{"eventId":"evt_123_Qx8…","name":"task.assigned","timestamp":"2026-12-15T10:00:00.000Z",
+ "data":{"log_id":123,"agent":"ada","role":"builder","entity_type":"task","entity_id":"task_…"},"cursor":"ev_123"}
+```
+
+The signature is the [Standard Webhooks](https://www.standardwebhooks.com/) one: `v1,` and the base64 of HMAC-SHA256 over `webhook-id`, a dot, `webhook-timestamp`, a dot and the raw body, keyed with the bytes of the base64 part of the secret. Reject timestamps more than five minutes old and deduplicate on `webhook-id`. Retries keep `webhook-id` and the body and get a new timestamp and signature: 5 attempts, after 10 seconds, 1, 4 and 8 minutes. `410` and `413` are not retried. Subscription deliveries are not coalesced.
+
+**Where this follows ChatGPT's guide instead of the SEP, or the other way round.** `webhook-id` equals `eventId` (the guide asks for it; the SEP says the id must not be derived from `eventId`, which only matters to a receiver that checks the two differ, and both are random per delivery and stable across retries). Both capability forms are announced. The error for an unreachable or wrong endpoint is the SEP's `-32027`; the guide's draft says `-32015`, and `data.reason` is the same. The `gap` and `terminated` control messages are not sent over webhooks (a subscription simply ends at `refreshBefore`), as in the guide.
+
+**The owner's view.** **Settings → Webhooks** lists every subscription with the other webhooks, marked "MCP Events", with its event, when the client must renew it, delivery counts and log. The owner can switch one off (a refresh does not switch it back on, but the agent that owns it can switch it on again with `save_webhook` `enabled: true`, because only agents the owner connected exist) or delete it, send a test, but not change its address, events or target. Above the list, a card shows who reads events by poll or stream: agent, event, last request, requests and events sent, and whether a stream is open now.
+
 ## Example receiver: a Grok Bot routine
 
 A Grok Bot routine with a webhook trigger accepts an HTTP POST with `Authorization: Bearer <key>` and an optional JSON body, and answers `200` when a run has started; each routine runs at most 200 times an hour ([Grok Bot routines](https://cursor.com/help/grok-bot/routines), checked on 25 November 2026). To wake such a routine:

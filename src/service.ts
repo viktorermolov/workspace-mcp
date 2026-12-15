@@ -17,6 +17,7 @@ import { GithubSync } from './github/sync.ts';
 import { errMessage, log } from './util/log.ts';
 import { createApp } from './web/app.ts';
 import { WebhookDispatcher } from './webhooks/dispatcher.ts';
+import { EventSubscriptions } from './webhooks/events.ts';
 import { VERSION } from './version.ts';
 
 export interface ServiceOptions {
@@ -79,6 +80,7 @@ export async function createService(config: Config, opts: ServiceOptions = {}): 
 
   const webhooks = new WebhookDispatcher(db, config, { fetchImpl: opts.fetchImpl });
   webhooks.attach();
+  webhooks.events = new EventSubscriptions(db, config, webhooks);
   attachReviewHooks();
   const github = new GithubSync(db, config, { fetchImpl: opts.fetchImpl });
 
