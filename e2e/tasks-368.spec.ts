@@ -345,6 +345,9 @@ test('Tasks without modes: grouped list, filters, old addresses and the one-page
       await expect(menu.getByRole('button', { name: 'Archive task' })).toBeVisible();
       await expect(menu.getByRole('link', { name: 'Version history' })).toHaveAttribute('href', `/history/task/${ids.draft}`);
       await expect(menu.getByRole('link', { name: 'Activity' })).toHaveAttribute('href', `/activity?entity_type=task&entity_id=${ids.draft}`);
+      // The menu moves focus to its first item and starts listening for Escape in an effect that runs after the
+      // next paint, so the items can be visible before Escape works: wait for that focus before pressing it.
+      await expect(menu.getByRole('button', { name: 'Archive task' })).toBeFocused();
       await page.keyboard.press('Escape');
       await expect(menu).toBeHidden();
       await expect(more).toBeFocused();
