@@ -29,6 +29,20 @@ export function versionLine(stage: string | null, live: string | null, next: str
   return parts.join(' · ');
 }
 
+/** A version of a project in flight that has not been touched for this many days is flagged as possibly out of date (#555). */
+export const VERSION_STALE_DAYS = 14;
+
+/**
+ * How many whole days the version of a project that is in flight has stood unchanged, when that is long enough
+ * to flag (#555); null when it is recent, when the date was never recorded, when no version is set, or when the
+ * project is only an idea or is paused.
+ */
+export function staleVersionDays(stage: string | null, live: string | null, next: string | null, at: string | null, now = Date.now()): number | null {
+  if (!at || (!live && !next) || stage === 'idea' || stage === 'paused') return null;
+  const days = Math.floor((now - Date.parse(at)) / 86_400_000);
+  return days >= VERSION_STALE_DAYS ? days : null;
+}
+
 /**
  * Who set the stage, in words: "you", "Ada (Grok)", or for an agent that is no longer in the workspace its
  * short name. An agent known only by its platform is "an agent on Grok"; with nothing known, "an agent".

@@ -356,6 +356,7 @@ function renameRecordedSlug(db: DB, a: AgentRow, from: string, to: string, at: s
   }
   run(db, 'UPDATE document SET synced_by = ? WHERE member_id = ? AND synced_by = ?', `agent:${to}`, a.member_id, `agent:${from}`);
   run(db, 'UPDATE project SET stage_updated_by = ? WHERE member_id = ? AND stage_updated_by = ?', `agent:${to}`, a.member_id, `agent:${from}`);
+  run(db, 'UPDATE project SET version_updated_by = ? WHERE member_id = ? AND version_updated_by = ?', `agent:${to}`, a.member_id, `agent:${from}`);
 }
 
 export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: { reverts_event_id: number }) {

@@ -9,7 +9,7 @@ type Client = Awaited<ReturnType<typeof connectAgent>>['client'];
 type Setter = { kind: string; agent: string | null; name: string | null; platform: string | null } | null;
 type Project = {
   id: string; slug: string; rev: number; stage: string | null; live_version: string | null; next_version: string | null;
-  stage_updated_at: string | null; stage_updated_by: Setter; unchanged?: boolean; warnings?: { code: string }[];
+  stage_updated_at: string | null; stage_updated_by: Setter; version_updated_at: string | null; version_updated_by: Setter; unchanged?: boolean; warnings?: { code: string }[];
 };
 type ListRow = Omit<Project, 'rev' | 'unchanged' | 'warnings'> & {
   name: string; owner_role: string | null; owner_role_name: string | null; open: number; done: number; archived: boolean;
@@ -255,5 +255,36 @@ describe('project stage and version (#475, part of #441)', () => {
     assert.equal(after.rev, byOwnerRole.rev);
     const allowed = await call<Project>(grok, 'save_project', { id: p.id, rev: byOwnerRole.rev, stage: 'paused', ...ada });
     assert.equal(allowed.stage, 'paused');
+  });
+
+  it('records who set the live or next version and when, apart from the stage (#555)', async () => {
+    const none = await call<Project>(grok, 'save_project', { name: 'No versions', stage: 'idea', ...ada });
+    assert.deepEqual([none.version_updated_at, none.version_updated_by], [null, null]);
+
+    const p = await call<Project>(grok, 'save_project', { name: 'Versioned', stage: 'released', live_version: '1.0.0', ...ada });
+    assert.ok(p.version_updated_at);
+    assert.deepEqual(p.version_updated_by, { kind: 'agent', agent: 'ada', name: 'Ada', platform: 'Grok' });
+
+    await new Promise((done) => setTimeout(done, 15));
+    const stageOnly = await call<Project>(home, 'save_project', { id: p.id, rev: p.rev, stage: 'paused', ...hal });
+    assert.equal(stageOnly.stage_updated_by?.agent, 'hal');
+    assert.equal(stageOnly.version_updated_at, p.version_updated_at, 'a stage-only edit leaves the version time alone');
+    assert.equal(stageOnly.version_updated_by?.agent, 'ada');
+
+    const same = await call<Project>(home, 'save_project', { id: p.id, rev: stageOnly.rev, live_version: '1.0.0', ...hal });
+    assert.equal(same.version_updated_at, p.version_updated_at, 'saving the same version changes nothing');
+
+    const bumped = await call<Project>(home, 'save_project', { id: p.id, rev: same.rev, live_version: '1.1.0', ...hal });
+    assert.ok(bumped.version_updated_at! > p.version_updated_at!);
+    assert.equal(bumped.version_updated_by?.agent, 'hal');
+    assert.equal(bumped.stage_updated_at, stageOnly.stage_updated_at, 'a version-only edit leaves the stage time alone');
+
+    const row = (await list()).projects.find((x) => x.id === p.id)!;
+    assert.equal(row.version_updated_at, bumped.version_updated_at);
+    assert.deepEqual(row.version_updated_by, { kind: 'agent', agent: 'hal', name: 'Hal', platform: 'Home server' });
+    const viaOwner = await ownerProject(p.id);
+    assert.equal(viaOwner.version_updated_at, bumped.version_updated_at);
+    const viaGet = await call<Project>(grok, 'get', { type: 'project', id: p.id, ...ada });
+    assert.equal(viaGet.version_updated_by?.agent, 'hal');
   });
 });
