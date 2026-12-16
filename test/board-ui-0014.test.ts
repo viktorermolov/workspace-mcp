@@ -25,7 +25,7 @@ const facts = (extra: Partial<BoardFacts> = {}): BoardFacts => ({
 });
 const agents = [
   { slug: 'ada', name: 'Ada', platform: 'Grok' },
-  { slug: 'rio', name: 'Rio', platform: null },
+  { slug: 'remy', name: 'Remy', platform: null },
 ];
 
 describe('Home board words (decision 0014)', () => {
@@ -66,13 +66,13 @@ describe('Home board words (decision 0014)', () => {
 
   it('names who set a task and for whom, leaving out the agent whose section it is in', () => {
     assert.equal(whoWords('ada', agents), 'Ada · Grok');
-    assert.equal(whoWords('rio', agents), 'Rio');
+    assert.equal(whoWords('remy', agents), 'Remy');
     assert.equal(whoWords('owner', agents), 'you');
     assert.equal(whoWords('agent', agents), 'an agent');
     assert.equal(whoWords('gone', agents), '@gone');
     assert.equal(whoWords(null, agents), 'nobody');
     assert.equal(fromLine({ from: 'owner', for_agent: 'ada', for_owner: false }, agents, 'ada'), 'From you');
-    assert.equal(fromLine({ from: 'rio', for_agent: 'ada', for_owner: false }, agents, 'rio'), 'From Rio · for Ada · Grok');
+    assert.equal(fromLine({ from: 'remy', for_agent: 'ada', for_owner: false }, agents, 'remy'), 'From Remy · for Ada · Grok');
     assert.equal(fromLine({ from: 'ada', for_agent: null, for_owner: true }, agents), 'From Ada · Grok · for you');
     assert.equal(fromLine({ from: 'ada', for_agent: null, for_owner: false }, agents), 'From Ada · Grok · not addressed');
   });

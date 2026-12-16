@@ -44,8 +44,8 @@ const errorOf = async (p: Promise<unknown>) => {
   throw new Error('expected an error');
 };
 const DESCRIPTIONS: Record<string, string> = {
-  cody: 'Coordinates the work of all agents and hands tasks on.',
-  rio: 'Writes code for the example products and prepares releases.',
+  cora: 'Coordinates the work of all agents and hands tasks on.',
+  remy: 'Writes code for the example products and prepares releases.',
   arina: 'Writes posts and reviews changes in a fresh session.',
   hermes: 'Installs releases on the example server and checks health.',
 };
@@ -53,12 +53,12 @@ const DESCRIPTIONS: Record<string, string> = {
 describe('acceptance scenarios of the agent model (decision 0014)', () => {
   let env: TestEnv;
   let owner: Browser;
-  /** One MCP client per platform: Alpha runs cody and rio, Beta runs arina, Gamma runs hermes. */
+  /** One MCP client per platform: Alpha runs cora and remy, Beta runs arina, Gamma runs hermes. */
   const platform: Record<string, Client> = {};
   const providers: Record<string, Provider> = {};
   const ids: Record<string, string> = {};
   const agentIds: Record<string, string> = {};
-  const clientOf: Record<string, string> = { cody: 'Alpha', rio: 'Alpha', arina: 'Beta', hermes: 'Gamma' };
+  const clientOf: Record<string, string> = { cora: 'Alpha', remy: 'Alpha', arina: 'Beta', hermes: 'Gamma' };
   const as = (slug: string) => ({ client: platform[clientOf[slug]!]!, args: { agent: slug } });
   const mcp = <T = any>(slug: string, tool: string, args: Record<string, unknown> = {}) => call<T>(as(slug).client, tool, { ...args, agent: slug });
   let receiver: http.Server;
@@ -135,12 +135,12 @@ describe('acceptance scenarios of the agent model (decision 0014)', () => {
       await owner.json('/api/owner/roles', { json: { name, instruction } });
     }
     await owner.json('/api/owner/projects', { json: { name: 'Atlas', repos: ['example/atlas'] } });
-    for (const slug of ['cody', 'rio', 'arina', 'hermes']) {
+    for (const slug of ['cora', 'remy', 'arina', 'hermes']) {
       const name = slug[0]!.toUpperCase() + slug.slice(1);
       agentIds[slug] = (await owner.json<{ id: string }>('/api/owner/agents', { json: { name, platform: ids[clientOf[slug]!]!, description: DESCRIPTIONS[slug] } })).id;
       await owner.json('/api/owner/webhooks', { json: { for_agent: slug, url: `http://127.0.0.1:${port}/${slug}`, events: ['task.assigned', 'task.updated', 'task.commented', 'task.unblocked'] } });
     }
-    await owner.json(`/api/owner/agents/${agentIds.cody}/orchestrator`, { json: { orchestrator: true } });
+    await owner.json(`/api/owner/agents/${agentIds.cora}/orchestrator`, { json: { orchestrator: true } });
   });
 
   beforeEach(async () => {
@@ -156,41 +156,41 @@ describe('acceptance scenarios of the agent model (decision 0014)', () => {
   });
 
   it('scenario 1: development through independent review to a release on the owner\'s yes', async () => {
-    // Cody (orchestrator, Alpha) gives Rio (Alpha) a code task.
-    const code = await mcp<{ id: string }>('cody', 'save_task', { title: 'Add CSV export to Atlas', role: 'code', project: 'atlas', for_agent: 'rio', description: 'Export the list as CSV. Release as 1.3.0.' });
+    // Cora (orchestrator, Alpha) gives Remy (Alpha) a code task.
+    const code = await mcp<{ id: string }>('cora', 'save_task', { title: 'Add CSV export to Atlas', role: 'code', project: 'atlas', for_agent: 'remy', description: 'Export the list as CSV. Release as 1.3.0.' });
     let by = await wake();
-    assert.deepEqual(by, { rio: ['task.assigned'] }, 'only the addressee is woken');
-    assert.deepEqual(await tasksIn('rio'), [code.id], 'the wake is about the new task');
-    assert.deepEqual(traces(code.id, 'rio'), [{ kind: 'delivered', channel: 'webhook', count: 1 }]);
+    assert.deepEqual(by, { remy: ['task.assigned'] }, 'only the addressee is woken');
+    assert.deepEqual(await tasksIn('remy'), [code.id], 'the wake is about the new task');
+    assert.deepEqual(traces(code.id, 'remy'), [{ kind: 'delivered', channel: 'webhook', count: 1 }]);
 
-    // Rio gets the task and its instructions in the same response, without start.
-    const read = await mcp<TaskRead>('rio', 'get', { type: 'task', id: code.id });
+    // Remy gets the task and its instructions in the same response, without start.
+    const read = await mcp<TaskRead>('remy', 'get', { type: 'task', id: code.id });
     assert.equal(read.instructions.work_type!.role, 'code');
     assert.match(read.instructions.work_type!.instruction, /release branch/);
     assert.match(read.instructions.rules, /Keep tasks small/);
     assert.deepEqual(read.instructions.project!.repos, ['example/atlas']);
     assert.match(read.instructions.project!.rule, /AGENTS\.md \/ CLAUDE\.md/);
-    assert.deepEqual(read.instructions.addressee, { agent: 'rio', description: DESCRIPTIONS.rio });
+    assert.deepEqual(read.instructions.addressee, { agent: 'remy', description: DESCRIPTIONS.remy });
     assert.ok(instructionsLength(read.instructions as never) <= TASK_INSTRUCTIONS_MAX);
-    const claimed = await mcp<{ status: string; rev: number; instructions: Instructions }>('rio', 'claim_task', { id: code.id });
+    const claimed = await mcp<{ status: string; rev: number; instructions: Instructions }>('remy', 'claim_task', { id: code.id });
     assert.equal(claimed.status, 'in_progress');
     assert.deepEqual(claimed.instructions, read.instructions);
     let b = await board();
-    let facts = onBoard(b, 'rio', code.id)!.facts;
+    let facts = onBoard(b, 'remy', code.id)!.facts;
     assert.equal(facts.delivered!.channel, 'webhook');
     assert.ok(facts.seen_at && facts.claimed_at);
     assert.deepEqual(facts.flags, []);
 
-    await mcp('rio', 'comment_task', { id: code.id, body: 'Pull request example/atlas#12 is open; tests are green.' });
-    const inReview = await mcp<{ rev: number; status: string }>('rio', 'save_task', { id: code.id, rev: claimed.rev, status: 'in_review', result: 'Pull request example/atlas#12 adds CSV export.' });
+    await mcp('remy', 'comment_task', { id: code.id, body: 'Pull request example/atlas#12 is open; tests are green.' });
+    const inReview = await mcp<{ rev: number; status: string }>('remy', 'save_task', { id: code.id, rev: claimed.rev, status: 'in_review', result: 'Pull request example/atlas#12 adds CSV export.' });
     assert.equal(inReview.status, 'in_review');
     by = await wake();
     assert.equal(by.arina, undefined);
     assert.equal(by.hermes, undefined);
-    assert.equal(by.rio, undefined, 'its own changes do not wake it');
+    assert.equal(by.remy, undefined, 'its own changes do not wake it');
 
-    // Rio asks Arina (Beta) for an independent review.
-    const review = await mcp<{ id: string }>('rio', 'save_task', { title: 'Review CSV export', role: 'review', project: 'atlas', for_agent: 'arina', parent_id: code.id, description: `Review the change of ${code.id}: example/atlas#12.` });
+    // Remy asks Arina (Beta) for an independent review.
+    const review = await mcp<{ id: string }>('remy', 'save_task', { title: 'Review CSV export', role: 'review', project: 'atlas', for_agent: 'arina', parent_id: code.id, description: `Review the change of ${code.id}: example/atlas#12.` });
     by = await wake();
     assert.deepEqual(by, { arina: ['task.assigned'] });
     assert.deepEqual(await tasksIn('arina'), [review.id]);
@@ -202,15 +202,15 @@ describe('acceptance scenarios of the agent model (decision 0014)', () => {
     assert.equal(onBoard(await board(), 'arina', review.id)!.status, 'in_progress');
     await mcp('arina', 'save_task', { id: review.id, rev: rClaim.rev, status: 'done', result: 'PASS: export matches the spec, tests cover empty and large lists.' });
     by = await wake();
-    assert.deepEqual(by, { rio: ['task.updated'] }, 'the creator hears that its review is closed');
-    assert.deepEqual(await tasksIn('rio'), [review.id]);
-    assert.match((await mcp<TaskRead>('rio', 'get', { type: 'task', id: review.id })).result, /^PASS/);
+    assert.deepEqual(by, { remy: ['task.updated'] }, 'the creator hears that its review is closed');
+    assert.deepEqual(await tasksIn('remy'), [review.id]);
+    assert.match((await mcp<TaskRead>('remy', 'get', { type: 'task', id: review.id })).result, /^PASS/);
 
-    // Rio finishes the code task and asks the owner for the release.
-    await mcp('rio', 'save_task', { id: code.id, rev: inReview.rev, status: 'done', result: 'example/atlas#12 merged to release/1.3.0 after review PASS.' });
+    // Remy finishes the code task and asks the owner for the release.
+    await mcp('remy', 'save_task', { id: code.id, rev: inReview.rev, status: 'done', result: 'example/atlas#12 merged to release/1.3.0 after review PASS.' });
     by = await wake();
-    assert.deepEqual(by, { cody: ['task.updated'] }, 'the orchestrator that created it hears it is closed');
-    const ask = await mcp<{ id: string; rev: number }>('rio', 'save_task', { title: 'Approve release 1.3.0 of Atlas', for_owner: true, project: 'atlas', description: `Code ${code.id} passed review ${review.id}. Release 1.3.0?` });
+    assert.deepEqual(by, { cora: ['task.updated'] }, 'the orchestrator that created it hears it is closed');
+    const ask = await mcp<{ id: string; rev: number }>('remy', 'save_task', { title: 'Approve release 1.3.0 of Atlas', for_owner: true, project: 'atlas', description: `Code ${code.id} passed review ${review.id}. Release 1.3.0?` });
     const inbox = await owner.json<{ needs_you: { tasks_for_you: { items: { id: string }[] } } }>('/api/owner/inbox');
     assert.ok(inbox.needs_you.tasks_for_you.items.some((t) => t.id === ask.id), 'the owner sees the question in Inbox');
     b = await board();
@@ -223,16 +223,16 @@ describe('acceptance scenarios of the agent model (decision 0014)', () => {
     const askNow = await owner.json<{ rev: number }>(`/api/owner/entity/task/${ask.id}`);
     await owner.json('/api/owner/tasks', { json: { id: ask.id, rev: askNow.rev, status: 'done', result: 'Approved by the owner.' } });
     by = await wake();
-    assert.ok(by.rio?.includes('task.updated'), `the asking agent hears the answer: ${JSON.stringify(by)}`);
+    assert.ok(by.remy?.includes('task.updated'), `the asking agent hears the answer: ${JSON.stringify(by)}`);
     assert.equal(by.arina, undefined);
     assert.equal(by.hermes, undefined);
-    const answer = await mcp<TaskRead>('rio', 'get', { type: 'task', id: ask.id });
+    const answer = await mcp<TaskRead>('remy', 'get', { type: 'task', id: ask.id });
     assert.equal(answer.status, 'done');
     assert.ok(answer.comments.some((c) => /Approved: release 1\.3\.0/.test(c.body)));
     assert.ok(!(await owner.json<{ needs_you: { tasks_for_you: { items: { id: string }[] } } }>('/api/owner/inbox')).needs_you.tasks_for_you.items.some((t) => t.id === ask.id));
 
-    // Rio hands the install to Hermes (Gamma).
-    const install = await mcp<{ id: string }>('rio', 'save_task', { title: 'Install Atlas 1.3.0', role: 'server', project: 'atlas', for_agent: 'hermes', description: `Approved in ${ask.id}.` });
+    // Remy hands the install to Hermes (Gamma).
+    const install = await mcp<{ id: string }>('remy', 'save_task', { title: 'Install Atlas 1.3.0', role: 'server', project: 'atlas', for_agent: 'hermes', description: `Approved in ${ask.id}.` });
     by = await wake();
     assert.deepEqual(by, { hermes: ['task.assigned'] });
     assert.deepEqual(await tasksIn('hermes'), [install.id]);
@@ -243,13 +243,13 @@ describe('acceptance scenarios of the agent model (decision 0014)', () => {
     const iClaim = await mcp<{ rev: number }>('hermes', 'claim_task', { id: install.id });
     await mcp('hermes', 'save_task', { id: install.id, rev: iClaim.rev, status: 'done', result: 'Installed 1.3.0 after a backup; health check OK.' });
     by = await wake();
-    assert.deepEqual(by, { rio: ['task.updated'] });
+    assert.deepEqual(by, { remy: ['task.updated'] });
 
     // The owner reads every result on the board and in the tasks, without a separate report.
     b = await board();
     const closed = new Map(b.closed.map((c) => [c.id, c]));
     assert.match(closed.get(code.id)!.result!, /merged to release\/1\.3\.0/);
-    assert.equal(closed.get(code.id)!.by, 'rio');
+    assert.equal(closed.get(code.id)!.by, 'remy');
     assert.match(closed.get(review.id)!.result!, /^PASS/);
     assert.equal(closed.get(review.id)!.by, 'arina');
     assert.equal(closed.get(ask.id)!.result, 'Approved by the owner.');
@@ -260,13 +260,13 @@ describe('acceptance scenarios of the agent model (decision 0014)', () => {
 
     // The log records each step and who took it.
     const steps = (id: string) => log(id).map((e) => `${e.action}:${e.agent ?? e.actor_kind}`);
-    assert.deepEqual(steps(code.id).filter((s) => !s.startsWith('task.updated') && !s.startsWith('task.closed')), ['task.created:cody', 'task.assigned:cody', 'task.claimed:rio', 'task.commented:rio']);
-    assert.ok(steps(code.id).includes('task.updated:rio'));
-    assert.deepEqual(steps(review.id).filter((s) => /created|assigned|claimed/.test(s)), ['task.created:rio', 'task.assigned:rio', 'task.claimed:arina']);
+    assert.deepEqual(steps(code.id).filter((s) => !s.startsWith('task.updated') && !s.startsWith('task.closed')), ['task.created:cora', 'task.assigned:cora', 'task.claimed:remy', 'task.commented:remy']);
+    assert.ok(steps(code.id).includes('task.updated:remy'));
+    assert.deepEqual(steps(review.id).filter((s) => /created|assigned|claimed/.test(s)), ['task.created:remy', 'task.assigned:remy', 'task.claimed:arina']);
     assert.ok(steps(review.id).includes('task.updated:arina'));
     assert.ok(steps(ask.id).includes('task.commented:owner'));
     assert.ok(steps(ask.id).includes('task.updated:owner'));
-    assert.deepEqual(steps(install.id).filter((s) => /created|assigned|claimed/.test(s)), ['task.created:rio', 'task.assigned:rio', 'task.claimed:hermes']);
+    assert.deepEqual(steps(install.id).filter((s) => /created|assigned|claimed/.test(s)), ['task.created:remy', 'task.assigned:remy', 'task.claimed:hermes']);
     const ownerLog = await owner.json<{ events: { action: string; entity_id: string }[] }>(`/api/owner/log?entity_type=task&entity_id=${install.id}`);
     assert.ok(ownerLog.events.some((e) => e.action === 'task.claimed'), 'the owner\'s log shows the steps too');
   });
@@ -275,88 +275,88 @@ describe('acceptance scenarios of the agent model (decision 0014)', () => {
     const doc = await mcp<{ id: string }>('arina', 'save_document', { title: 'Launch post draft', body: 'Atlas 1.3.0 exports your lists as CSV. '.repeat(10), idempotency_key: 'launch-post-draft' });
     const reads = () => ({ ...get<{ read_count: number; last_read_at: string | null }>(env.svc.db, 'SELECT read_count, last_read_at FROM document WHERE id = ?', doc.id)! });
     assert.deepEqual(reads(), { read_count: 0, last_read_at: null });
-    // Arina (Beta) hands the post to Rio (Alpha) to put on the product page.
-    const content = await mcp<{ id: string }>('arina', 'save_task', { title: 'Put the launch post on the Atlas page', role: 'content', project: 'atlas', for_agent: 'rio', description: `The text is in ${doc.id}.` });
+    // Arina (Beta) hands the post to Remy (Alpha) to put on the product page.
+    const content = await mcp<{ id: string }>('arina', 'save_task', { title: 'Put the launch post on the Atlas page', role: 'content', project: 'atlas', for_agent: 'remy', description: `The text is in ${doc.id}.` });
     let by = await wake();
-    assert.deepEqual(by, { rio: ['task.assigned'] }, 'the addressee on another platform is woken, the creator is not');
-    assert.deepEqual(await tasksIn('rio'), [content.id]);
-    const read = await mcp<TaskRead>('rio', 'get', { type: 'task', id: content.id });
+    assert.deepEqual(by, { remy: ['task.assigned'] }, 'the addressee on another platform is woken, the creator is not');
+    assert.deepEqual(await tasksIn('remy'), [content.id]);
+    const read = await mcp<TaskRead>('remy', 'get', { type: 'task', id: content.id });
     assert.deepEqual(read.documents, [{ id: doc.id, title: 'Launch post draft', archived: false }]);
     assert.equal(read.instructions.work_type!.role, 'content');
-    assert.deepEqual(read.instructions.addressee, { agent: 'rio', description: DESCRIPTIONS.rio });
-    const body = await mcp<{ body: string }>('rio', 'get', { type: 'document', id: doc.id });
+    assert.deepEqual(read.instructions.addressee, { agent: 'remy', description: DESCRIPTIONS.remy });
+    const body = await mcp<{ body: string }>('remy', 'get', { type: 'document', id: doc.id });
     assert.match(body.body, /exports your lists as CSV/);
     const after1 = reads();
     assert.equal(after1.read_count, 1, 'the handover shows the document was read');
     assert.ok(after1.last_read_at);
-    const claim = await mcp<{ rev: number }>('rio', 'claim_task', { id: content.id });
-    await mcp('rio', 'comment_task', { id: content.id, body: 'Shortened the first paragraph for the page.' });
-    await mcp('rio', 'save_task', { id: content.id, rev: claim.rev, status: 'done', result: 'The post is on the Atlas page (example/atlas#14).' });
+    const claim = await mcp<{ rev: number }>('remy', 'claim_task', { id: content.id });
+    await mcp('remy', 'comment_task', { id: content.id, body: 'Shortened the first paragraph for the page.' });
+    await mcp('remy', 'save_task', { id: content.id, rev: claim.rev, status: 'done', result: 'The post is on the Atlas page (example/atlas#14).' });
     by = await wake();
     assert.deepEqual(by.arina, ['task.updated'], 'the creator on Beta hears the task is closed');
     assert.equal(by.hermes, undefined);
-    assert.equal(by.cody, undefined);
+    assert.equal(by.cora, undefined);
     assert.deepEqual(await tasksIn('arina'), [content.id]);
     const seen = await mcp<TaskRead>('arina', 'get', { type: 'task', id: content.id });
     assert.equal(seen.status, 'done');
     assert.match(seen.result, /example\/atlas#14/);
     const closed = (await board()).closed.find((c) => c.id === content.id)!;
-    assert.equal(closed.by, 'rio');
+    assert.equal(closed.by, 'remy');
     assert.equal(closed.from, 'arina');
   });
 
   it('scenario 3: an unfinished task is finished by another agent', async () => {
-    const t = await mcp<{ id: string }>('cody', 'save_task', { title: 'Add JSON export to Atlas', role: 'code', project: 'atlas', for_agent: 'rio' });
-    assert.deepEqual(await wake(), { rio: ['task.assigned'] });
-    const claim = await mcp<{ rev: number }>('rio', 'claim_task', { id: t.id });
-    await mcp('rio', 'comment_task', { id: t.id, body: 'Stopped at: the parser is done on branch json-export; the writer is not started.' });
-    const partial = await mcp<{ rev: number }>('rio', 'save_task', { id: t.id, rev: claim.rev, result: 'Partial: parser on branch json-export.' });
+    const t = await mcp<{ id: string }>('cora', 'save_task', { title: 'Add JSON export to Atlas', role: 'code', project: 'atlas', for_agent: 'remy' });
+    assert.deepEqual(await wake(), { remy: ['task.assigned'] });
+    const claim = await mcp<{ rev: number }>('remy', 'claim_task', { id: t.id });
+    await mcp('remy', 'comment_task', { id: t.id, body: 'Stopped at: the parser is done on branch json-export; the writer is not started.' });
+    const partial = await mcp<{ rev: number }>('remy', 'save_task', { id: t.id, rev: claim.rev, result: 'Partial: parser on branch json-export.' });
     await wake();
-    assert.deepEqual(onBoard(await board(), 'rio', t.id)!.facts.flags, []);
+    assert.deepEqual(onBoard(await board(), 'remy', t.id)!.facts.flags, []);
 
-    // Rio goes quiet for four days.
+    // Remy goes quiet for four days.
     age(t.id, 4 * 24 * HOUR);
-    const stale = onBoard(await board(), 'rio', t.id)!;
+    const stale = onBoard(await board(), 'remy', t.id)!;
     assert.deepEqual(stale.facts.flags, ['not_touched']);
-    assert.equal(stale.claimed_agent, 'rio');
+    assert.equal(stale.claimed_agent, 'remy');
 
     // An agent that neither holds the task nor is the orchestrator cannot hand it on.
     for (const slug of ['hermes', 'arina']) {
       const e = await errorOf(mcp(slug, 'save_task', { id: t.id, rev: partial.rev, for_agent: slug }));
       assert.equal(e.error, 'conflict', `${slug} is refused`);
-      assert.match(e.message, /rio/);
+      assert.match(e.message, /remy/);
     }
     const unchanged = { ...get<{ rev: number; claimed_agent: string; status: string }>(env.svc.db, 'SELECT rev, claimed_agent, status FROM task WHERE id = ?', t.id)! };
-    assert.deepEqual(unchanged, { rev: partial.rev, claimed_agent: 'rio', status: 'in_progress' });
+    assert.deepEqual(unchanged, { rev: partial.rev, claimed_agent: 'remy', status: 'in_progress' });
     assert.deepEqual(await wake(), {});
 
-    // Cody, the orchestrator, hands it to Arina.
-    const moved = await mcp<{ status: string; for_agent: string; claimed_by: unknown; rev: number }>('cody', 'save_task', { id: t.id, rev: partial.rev, for_agent: 'arina' });
+    // Cora, the orchestrator, hands it to Arina.
+    const moved = await mcp<{ status: string; for_agent: string; claimed_by: unknown; rev: number }>('cora', 'save_task', { id: t.id, rev: partial.rev, for_agent: 'arina' });
     assert.equal(moved.status, 'open', 'the claim is reset');
     assert.equal(moved.for_agent, 'arina');
     assert.equal(moved.claimed_by, null);
-    assert.deepEqual(log(t.id).slice(-3).map((e) => `${e.action}:${e.agent}`), ['task.updated:cody', 'task.assigned:cody', 'task.claim_reset:cody']);
+    assert.deepEqual(log(t.id).slice(-3).map((e) => `${e.action}:${e.agent}`), ['task.updated:cora', 'task.assigned:cora', 'task.claim_reset:cora']);
     const by = await wake();
-    assert.deepEqual(by, { arina: ['task.assigned'], rio: ['task.updated'] }, 'the new holder hears it has the task, the old one that it changed');
+    assert.deepEqual(by, { arina: ['task.assigned'], remy: ['task.updated'] }, 'the new holder hears it has the task, the old one that it changed');
     assert.equal(received.filter((r) => r.path === '/arina').length, 1, 'arina is woken exactly once');
     assert.deepEqual(await tasksIn('arina'), [t.id]);
     let b = await board();
-    assert.equal(onBoard(b, 'rio', t.id), undefined);
+    assert.equal(onBoard(b, 'remy', t.id), undefined);
     const withArina = onBoard(b, 'arina', t.id)!;
     assert.deepEqual(withArina.facts.flags, []);
     assert.equal(withArina.facts.delivered!.channel, 'webhook');
 
-    // Arina sees where Rio stopped and finishes it.
+    // Arina sees where Remy stopped and finishes it.
     const read = await mcp<TaskRead>('arina', 'get', { type: 'task', id: t.id });
-    assert.ok(read.comments.some((c) => c.agent === 'rio' && /Stopped at: the parser is done/.test(c.body)));
+    assert.ok(read.comments.some((c) => c.agent === 'remy' && /Stopped at: the parser is done/.test(c.body)));
     assert.match(read.result, /Partial: parser on branch json-export/);
     assert.equal(read.instructions.work_type!.role, 'code');
     assert.deepEqual(read.instructions.addressee, { agent: 'arina', description: DESCRIPTIONS.arina }, 'the instructions follow the new addressee');
     const claim2 = await mcp<{ rev: number; status: string }>('arina', 'claim_task', { id: t.id });
     assert.equal(claim2.status, 'in_progress');
-    await mcp('arina', 'save_task', { id: t.id, rev: claim2.rev, status: 'done', result: 'JSON export done: Rio\'s parser plus a new writer, example/atlas#15.' });
+    await mcp('arina', 'save_task', { id: t.id, rev: claim2.rev, status: 'done', result: 'JSON export done: Remy\'s parser plus a new writer, example/atlas#15.' });
     const closedBy = await wake();
-    assert.deepEqual(closedBy.cody, ['task.updated'], 'the creator hears it is finished');
+    assert.deepEqual(closedBy.cora, ['task.updated'], 'the creator hears it is finished');
     b = await board();
     const closed = b.closed.find((c) => c.id === t.id)!;
     assert.equal(closed.by, 'arina');
@@ -369,7 +369,7 @@ describe('acceptance scenarios of the agent model (decision 0014)', () => {
     const req = (method: string, params: Record<string, unknown>) => gamma.request({ method, params } as never, loose as never) as Promise<Record<string, any>>;
     const from = await req('events/poll', { name: 'task.assigned', arguments: { for_agent: 'hermes' }, cursor: null });
     failing.set('/hermes', Infinity);
-    const t = await mcp<{ id: string }>('cody', 'save_task', { title: 'Rotate the example server logs', role: 'server', project: 'atlas', for_agent: 'hermes' });
+    const t = await mcp<{ id: string }>('cora', 'save_task', { title: 'Rotate the example server logs', role: 'server', project: 'atlas', for_agent: 'hermes' });
     const by = await wake();
     assert.deepEqual(by, { hermes: ['task.assigned'] }, 'the webhook was sent, and the receiver failed it');
     assert.deepEqual(traces(t.id, 'hermes'), [{ kind: 'failed', channel: 'webhook', count: 1 }]);
@@ -406,7 +406,7 @@ describe('acceptance scenarios of the agent model (decision 0014)', () => {
   });
 
   it('delivery B: a repeated webhook does not start the work twice', async () => {
-    const t = await mcp<{ id: string; rev: number }>('cody', 'save_task', { title: 'Write release notes for 1.3.0', role: 'content', project: 'atlas', for_agent: 'arina' });
+    const t = await mcp<{ id: string; rev: number }>('cora', 'save_task', { title: 'Write release notes for 1.3.0', role: 'content', project: 'atlas', for_agent: 'arina' });
     assert.equal(t.rev, 1);
     const outcomes: string[] = [];
     /** What Arina does on each wake: read the task, claim it, and start work only when the claim is hers. */

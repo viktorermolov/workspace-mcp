@@ -135,7 +135,7 @@ export function whoWords(slug: string | null, agents: AgentName[]): string {
 
 /**
  * Who set the task and for whom. Under an agent's own section the addressee is that agent, so only a different
- * addressee is named ("From Cody · for Rio" when Ada claimed a task set for Rio).
+ * addressee is named ("From Cora · for Remy" when Ada claimed a task set for Remy).
  */
 export function fromLine(t: Pick<BoardTask, 'from' | 'for_agent' | 'for_owner'>, agents: AgentName[], holder?: string): string {
   const from = `From ${whoWords(t.from, agents)}`;
