@@ -256,8 +256,9 @@ describe('project stage and version (#475, part of #441)', () => {
     assert.equal(underEnforce.stage, 'paused');
     assert.ok(noOrchestrator(underEnforce));
     // Naming an owning work type on an existing project is one change, checked and warned once.
-    const reowned = await call<Project>(home, 'save_project', { id: p.id, rev: underEnforce.rev, owner_role: 'lead', ...hal });
+    const reowned = await call<Project>(home, 'save_project', { id: p.id, rev: underEnforce.rev, owner_role: 'builder', ...hal });
     assert.equal(reowned.warnings?.filter((w) => w.code === 'no_orchestrator').length, 1, 'one warning, not one per check');
+    assert.equal((reowned as Project & { owner_role?: string | null }).owner_role, 'builder', 'the new owner role is saved');
 
     // Once the owner marks an orchestrator, only it (and the owner) may change a project.
     await owner.json('/api/owner/agents/ada/orchestrator', { json: { orchestrator: true } });

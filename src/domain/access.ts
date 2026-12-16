@@ -554,8 +554,9 @@ export const LEGACY_HOLDS_ROLE_SQL = `
  * keeps GitHub issue mirroring as it was until it is reviewed, so this keeps 0.23.0's check, and with it the one
  * place where the stored warn/enforce mode still decides:
  * - a role bound to another agent is refused in both modes;
- * - an assigner role of this repository passes; in enforce only when the caller holds it as 0.23.0 counted it
- *   (a named agent: its own list within the confirmed platform list; otherwise the platform's confirmed list);
+ * - an assigner role of this repository passes when the caller holds it as 0.23.0 counted it (a named agent: its
+ *   own list within the confirmed platform list; otherwise the platform's confirmed list); one it does not hold
+ *   passes with an `issue_role_not_held` warning in warn mode and is refused in enforce;
  * - anything else is a warning in warn mode (the change goes through) and refused in enforce.
  */
 export function assertCanSetIssueRole(db: DB, actor: Actor, repoId: number): void {
@@ -571,7 +572,17 @@ export function assertCanSetIssueRole(db: DB, actor: Actor, repoId: number): voi
     auditRoleCheck(db, actor, 'rejected', { reason: 'role_bound_to_agent', claimed_role: role.slug, repo_id: repoId });
     throw new DomainError('forbidden', `role "${role.slug}" is exclusive to its configured agent on a confirmed single-agent platform`);
   }
-  if (isRepoRoleAssigner(db, actor, repoId) && (!enforce || holds())) return;
+  if (isRepoRoleAssigner(db, actor, repoId)) {
+    if (holds()) return;
+    // 0.23.0 let a caller that named an assigner role it did not hold through in warn mode, with a warning and an
+    // audit row; it is refused below in enforce.
+    if (!enforce) {
+      const notHeld = `role "${actor.role}" is not one this agent holds on its confirmed platform list; in enforce mode this change would be refused`;
+      addWarning({ code: 'issue_role_not_held', message: notHeld });
+      auditRoleCheck(db, actor, 'warning', { reason: 'issue_role_not_held', claimed_role: actor.role ?? null, repo_id: repoId });
+      return;
+    }
+  }
   const message =
     "only the owner, the orchestrator, or a role the owner has allowed to assign issue roles on this repository may change the issue's role";
   if (enforce) {

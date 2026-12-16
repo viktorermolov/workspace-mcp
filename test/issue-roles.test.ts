@@ -235,6 +235,20 @@ describe('GitHub issue roles (#75)', () => {
     await assert.rejects(() => call(side, 'set_issue_role', { id: issueOne, role: 'intern', claimed_role: 'guardian', agent: 'outsider' }), forbidden, 'named agent does not hold the role');
     const byInsider = await call(side, 'set_issue_role', { id: issueOne, role: 'intern', claimed_role: 'guardian', agent: 'insider' });
     assert.equal(byInsider.role, 'intern', 'a named agent holding the confirmed assigner role may');
+    // In warn mode the same call goes through, with a warning and an audit row, as in 0.23.0.
+    await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'warn' } });
+    try {
+      const notHeld = await call<{ role: string; warnings?: { code: string }[] }>(side, 'set_issue_role', { id: issueOne, role: 'builder', claimed_role: 'guardian', agent: 'outsider' });
+      assert.equal(notHeld.role, 'builder', 'warn mode lets an assigner role the agent does not hold through');
+      assert.ok(notHeld.warnings?.some((w) => w.code === 'issue_role_not_held'), 'with an issue_role_not_held warning');
+      const audit = get<{ outcome: string; detail: string }>(env.svc.db, "SELECT outcome, detail FROM oauth_diag WHERE step = 'role_check' ORDER BY id DESC LIMIT 1")!;
+      assert.equal(audit.outcome, 'warning');
+      assert.equal(JSON.parse(audit.detail).reason, 'issue_role_not_held');
+      const held = await call<{ role: string; warnings?: { code: string }[] }>(side, 'set_issue_role', { id: issueOne, role: 'intern', claimed_role: 'guardian', agent: 'insider' });
+      assert.ok(!held.warnings?.some((w) => w.code === 'issue_role_not_held' || w.code === 'issue_role_forbidden'), 'an agent that holds the role gets no warning');
+    } finally {
+      await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'enforce' } });
+    }
     run(env.svc.db, 'INSERT INTO role_binding (role_id, agent_id) VALUES (?, ?)', guardianId, insider.id);
     try {
       await assert.rejects(() => call(side, 'set_issue_role', { id: issueOne, role: 'builder', claimed_role: 'guardian', agent: 'outsider' }), forbidden, 'role bound to another agent');
