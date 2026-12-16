@@ -901,12 +901,9 @@ export function saveProject(db: DB, actor: Actor, input: SaveProjectInput) {
       return r.id;
     };
     const requestedOwner = resolveOwner(input.owner_role);
-    if (requestedOwner) {
-      const acting = actor.role ? findRole(db, actor.memberId, actor.role, false) : undefined;
-      if (actor.kind === 'agent' && acting?.id !== requestedOwner) {
-        assertCanEdit(db, actor, requestedOwner, { what: 'project' });
-      }
-    }
+    // Any agent may create a project; giving one an owning work type is the orchestrator's, as for any
+    // change to a project (decision 0014: the role an agent names grants nothing).
+    if (requestedOwner && actor.kind === 'agent') assertCanEdit(db, actor, requestedOwner, { what: 'project' });
     if (!input.id) {
       return idempotent(db, actor.memberId, input.idempotency_key, 'save_project', () => {
         if (!input.name?.trim()) throw invalid('name is required to create a project');

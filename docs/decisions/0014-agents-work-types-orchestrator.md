@@ -24,14 +24,15 @@ Starter work types the owner can copy, and how to set the orchestrator: [work-ty
 | Change or close a task | yes | yes | its creator, its addressee or the agent that claimed it |
 | Hand a claimed task to another agent (`for_agent`) | yes | yes | its creator, addressee or claimer |
 | Write documents | yes | yes | create; change only its own |
-| Working rules, work types (roles), projects | yes | yes | no (until an orchestrator is set: allowed with a `no_orchestrator` warning) |
+| Working rules, work types (roles), changes to projects | yes | yes | no (until an orchestrator is set: allowed with a `no_orchestrator` warning) |
+| Create a project | yes | yes | yes, without an owning work type (setting one is a change to the project) |
 | Agents and their descriptions, platforms | yes | yes | no (refused also while no orchestrator is set, as in 0.23.0 without a coordinator) |
 | Webhooks | all | all, including delete | its own (not delete) |
 | Orchestrator mark, thresholds, connections, secrets, permanent delete | yes | no | no |
 
-The server checks the platform (the OAuth connection) and takes the agent's name within it on trust. This protects against mistakes, not impersonation; every change is in the log and can be rolled back.
+The server checks the platform (the OAuth connection) and takes the agent's name within it on trust. This protects against mistakes, not impersonation; every change is in the log with its values before and after. Content (rules, work types, documents, projects) rolls back from its versions; a change to an agent's description or the orchestrator mark is undone by setting it again. An orchestrator whose platform is revoked counts as none, so the other agents are not locked out of the rules, work types and projects until the owner ticks another.
 
-`claimed_role` and `role` on writes are recorded for the log and grant nothing. An unknown one gives a `role_not_found` warning. Warn/enforce, confirmed platform lists, bindings, `edit_any` and `routes_tasks` are kept in the database and in older tools, but no longer decide anything. One owner setting stays in force: the per-repository list of roles the owner allowed to set the role label on mirrored GitHub issues (`set_issue_role`). It is a narrow grant the owner configured per repository, not a role permission, and removing it would take a right away without the owner deciding. Marking a review comment `answered` is open to any agent; resolving and reopening stay with the owner and the orchestrator.
+`claimed_role` and `role` on writes are recorded for the log and grant nothing. An unknown one gives a `role_not_found` warning. Warn/enforce, confirmed platform lists, bindings, `edit_any` and `routes_tasks` are kept in the database and in older tools, but no longer decide anything, with one exception. Mirroring of GitHub issues stays as it is until its use is reviewed, so `set_issue_role` keeps its 0.23.0 check, with the orchestrator in place of `edit_any`: the per-repository list of roles the owner allowed to set the role label, and the stored mode (in warn, anyone else gets a warning and the change goes through; in enforce, anyone else is refused and an assigner role counts only when its platform's confirmed list holds it). Taking this away would remove a right without the owner deciding. Marking a review comment `answered` is open to any agent; resolving and reopening stay with the owner and the orchestrator.
 
 ### The task carries its instruction
 

@@ -407,6 +407,41 @@ describe('agents, work types and one orchestrator (decision 0014)', () => {
     assert.deepEqual(toCody, ['review.commented']);
   });
 
+  it('an author renamed after writing a document still changes it; another agent may not', async () => {
+    const ada = await owner.json<{ id: string; rev: number }>('/api/owner/agents', { json: { name: 'Ada', slug: 'ada', platform: ids.Beta! } });
+    const d = await call<{ id: string; rev: number }>(beta, 'save_document', { title: 'Ada notes', body: 'First draft.', idempotency_key: 'doc-ada-notes', agent: 'ada' });
+    await owner.json('/api/owner/agents', { json: { id: ada.id, rev: ada.rev, slug: 'ada-two' } });
+    const saved = await call<{ rev: number; body: string }>(beta, 'save_document', { id: d.id, rev: d.rev, body: 'Second draft.', agent: 'ada-two' });
+    assert.equal(saved.body, 'Second draft.');
+    const e = await errorOf(call(beta, 'save_document', { id: d.id, rev: saved.rev, body: 'Not mine.', ...arina }));
+    assert.equal(e.error, 'forbidden');
+  });
+
+  it('any agent creates a project, but only the orchestrator gives it an owning work type, whatever role the caller names', async () => {
+    const plain = await call<{ slug: string }>(alpha, 'save_project', { name: 'Side notes', idempotency_key: 'proj-side-notes', ...rio });
+    assert.equal(plain.slug, 'side-notes');
+    const e = await errorOf(call(alpha, 'save_project', { name: 'Owned', owner_role: 'code', claimed_role: 'code', idempotency_key: 'proj-owned', ...rio }));
+    assert.equal(e.error, 'forbidden');
+    const owned = await call<{ slug: string }>(alpha, 'save_project', { name: 'Owned', owner_role: 'code', idempotency_key: 'proj-owned-2', ...cody });
+    assert.equal(owned.slug, 'owned');
+  });
+
+  it('an orchestrator on a revoked platform counts as none: the others may set the workspace up again, with a warning', async () => {
+    const delta = (await connectAgent(env, owner, 'Delta')).client;
+    const { connections } = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
+    const deltaId = connections.find((c) => c.name === 'Delta')!.client_id;
+    const dora = await owner.json<{ id: string }>('/api/owner/agents', { json: { name: 'Dora', slug: 'dora', platform: deltaId } });
+    await owner.json(`/api/owner/agents/${dora.id}/orchestrator`, { json: { orchestrator: true } });
+    await call(delta, 'start', { agent: 'dora' });
+    const rulesRev = () => get<{ rev: number }>(env.svc.db, 'SELECT rev FROM rules WHERE member_id = ? AND project_id IS NULL', memberId)!.rev;
+    const refused = await errorOf(call(alpha, 'update_rules', { text: 'Work in small steps. Close each task with its result.', rev: rulesRev(), ...rio }));
+    assert.equal(refused.error, 'forbidden');
+    await owner.json(`/api/owner/connections/${encodeURIComponent(deltaId)}/revoke`, { json: {} });
+    const out = await call<{ warnings?: { code: string }[] }>(alpha, 'update_rules', { text: 'Work in small steps. Close each task with its result. Name the agent who closes it.', rev: rulesRev(), ...rio });
+    assert.ok(out.warnings?.some((w) => w.code === 'no_orchestrator'));
+    await owner.json(`/api/owner/agents/${agentIds.cody}/orchestrator`, { json: { orchestrator: true } });
+  });
+
   describe('claiming twice', () => {
     it('claiming a task you already hold is a conflict saying it is in progress with you', async () => {
       const t = await call<{ id: string }>(alpha, 'save_task', { title: 'Claim once', for_agent: 'rio', ...cody });

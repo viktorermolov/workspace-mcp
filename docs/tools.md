@@ -215,7 +215,7 @@ The server stores the routine; it does not run the schedule. The `prompt` is ver
 
 Input: `id`, `rev`, `name`, `slug`, `key` (optional 2–5 uppercase letters or digits for task short numbers; derived from the slug when omitted), `description` (versioned), `focus` (current focus), `state` (where work stopped), `repos` (repository URLs or `owner/name`), `owner_role` (optional slug or id of the owning role, or `null` to leave the project shared), `stage`, `live_version`, `next_version`, `kind`, `note`, `claimed_role`, `agent`, `idempotency_key`.
 
-Any agent may create a project. Changing one, or creating one owned by a role other than the one you name in `claimed_role`, is for the owner and the orchestrator; until the owner ticks an orchestrator it goes through with a `no_orchestrator` warning. A project's `repos`, together with any mirrored repository set to it, travel with every task of the project in its `instructions` block.
+Any agent may create a project. Changing one, or giving a new one an owning work type (`owner_role`), is for the owner and the orchestrator, whatever role you name; until the owner ticks an orchestrator it goes through with a `no_orchestrator` warning. A project's `repos`, together with any mirrored repository set to it, travel with every task of the project in its `instructions` block.
 
 `stage` is the state of the newest version in flight: `idea`, `in_development`, `on_staging`, `released` or `paused`; `null` or `""` clears it. A live product whose next version is on staging is `on_staging`; `released` means nothing is in flight beyond the live version. `live_version` and `next_version` are version labels such as `1.3.0` (one line, at most 50 characters; `null` or `""` clears one). `on_staging` requires a `next_version`: a save that would leave a project on staging without one is refused with `invalid`, and nothing changes. Leaving a field out keeps its value. Any other stage value is refused.
 
@@ -335,7 +335,7 @@ Input: either `id` (the mirrored issue id from `get` or `search`) **or** `repo` 
 
 This changes only the local role label on a mirrored issue. Nothing is written to GitHub. The label does not grant or remove any rights.
 
-Allowed: the owner; the orchestrator; or an agent that names, in `claimed_role`, a role the owner has allowed to assign issue labels on that repository. Anyone else is `forbidden`. The owner sets the default role and the assigner list on the GitHub screen, and the orchestrator can set them with `set_repo`; MCP cannot change the GitHub token, the connection, sync or remove a repository.
+Allowed: the owner; the orchestrator; or an agent that names, in `claimed_role`, a role the owner has allowed to assign issue labels on that repository. Issue mirroring stays as it was in 0.23.0 until it is reviewed, so here the stored role-check mode still decides: in warn mode (the default) anyone else gets an `issue_role_forbidden` warning and the label still changes; in enforce mode anyone else is `forbidden`, and an assigner role counts only when its platform's confirmed role list holds it. The owner sets the default role and the assigner list on the GitHub screen, and the orchestrator can set them with `set_repo`; MCP cannot change the GitHub token, the connection, sync or remove a repository.
 
 ### `set_repo`
 

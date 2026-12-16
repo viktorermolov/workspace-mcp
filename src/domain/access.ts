@@ -2,7 +2,7 @@ import { touchAgentContact } from './tracking.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { recordDiag } from '../auth/diagnostics.ts';
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
-import { DomainError, invalid, recordEvent, type Actor } from './core.ts';
+import { DomainError, currentSlug, invalid, recordEvent, type Actor } from './core.ts';
 
 export type Enforcement = 'warn' | 'enforce';
 
@@ -167,9 +167,17 @@ export function isOrchestrator(db: DB, actor: Actor, agentRef?: string): boolean
   return get<{ orchestrator: number }>(db, 'SELECT orchestrator FROM agent WHERE id = ?', a.id)?.orchestrator === 1;
 }
 
-/** Whether the owner has ticked an active agent as the orchestrator. */
+/**
+ * Whether the owner has ticked an active agent on a live platform as the orchestrator. An orchestrator whose
+ * platform was revoked cannot act, so it does not lock the other agents out of setting the workspace up.
+ */
 export function hasOrchestrator(db: DB, memberId: string): boolean {
-  return !!get(db, 'SELECT 1 FROM agent WHERE member_id = ? AND orchestrator = 1 AND archived_at IS NULL', memberId);
+  return !!get(
+    db,
+    `SELECT 1 FROM agent a JOIN connection c ON c.client_id = a.client_id
+     WHERE a.member_id = ? AND a.orchestrator = 1 AND a.archived_at IS NULL AND c.revoked_at IS NULL AND c.merged_into_client_id IS NULL`,
+    memberId,
+  );
 }
 
 /** Kept for callers of the old name: the right to edit any item is now the orchestrator's alone. */
@@ -460,7 +468,8 @@ export function assertCanChangeDocument(db: DB, actor: Actor, docId: string): vo
   if (actor.kind !== 'agent') return;
   const author = documentAuthor(db, docId);
   if (author && author.kind === 'agent') {
-    if (actor.agent && author.agent === actor.agent) return;
+    // The log keeps the short name the author had then; a renamed author keeps its documents (#457).
+    if (actor.agent && author.agent && currentSlug(db, actor.memberId, author.agent) === actor.agent) return;
     if (!author.agent && actor.connectionId && author.connection === actor.connectionId) return;
   }
   if (isOrchestrator(db, actor)) return;
@@ -522,14 +531,31 @@ export function isRepoRoleAssigner(db: DB, actor: Actor, repoId: number): boolea
   return !!get(db, 'SELECT 1 FROM github_repo_assigner WHERE repo_id = ? AND role_id = ?', repoId, r.id);
 }
 
-/** Owner always may. An agent may if it is the orchestrator or an assigner of this repository. */
+/**
+ * Owner always may, and so may the orchestrator (it takes the place of 0.23.0's edit_any roles).
+ * Decision 0014 keeps GitHub issue mirroring as it was until it is reviewed, so this is the one check
+ * where the stored warn/enforce mode still decides, as in 0.23.0: an assigner role of this repository
+ * passes (in enforce, only when its platform's confirmed list holds that role); any other agent gets
+ * a warning and the change in warn mode, and is refused in enforce.
+ */
 export function assertCanSetIssueRole(db: DB, actor: Actor, repoId: number): void {
   if (actor.kind !== 'agent') return;
-  if (isOrchestrator(db, actor) || isRepoRoleAssigner(db, actor, repoId)) return;
-  auditRoleCheck(db, actor, 'rejected', { reason: 'issue_role_forbidden', claimed_role: actor.role ?? null, repo_id: repoId });
-  throw new DomainError('forbidden', "only the owner, the orchestrator, or a role the owner has allowed to assign issue roles on this repository may change the issue's role");
+  if (isOrchestrator(db, actor)) return;
+  const enforce = getEnforcement(db, actor.memberId) === 'enforce';
+  if (isRepoRoleAssigner(db, actor, repoId)) {
+    if (!enforce) return;
+    const r = roleByRef(db, actor.memberId, actor.role!, false)!;
+    if (actor.connectionId && isRoleAllowedForConnection(db, actor.connectionId, r.id)) return;
+  }
+  const message =
+    "only the owner, the orchestrator, or a role the owner has allowed to assign issue roles on this repository may change the issue's role";
+  if (enforce) {
+    auditRoleCheck(db, actor, 'rejected', { reason: 'issue_role_forbidden', claimed_role: actor.role ?? null, repo_id: repoId });
+    throw new DomainError('forbidden', message);
+  }
+  addWarning({ code: 'issue_role_forbidden', message });
+  auditRoleCheck(db, actor, 'warning', { reason: 'issue_role_forbidden', claimed_role: actor.role ?? null, repo_id: repoId });
 }
-
 
 export function unconfirmedActiveConnections(db: DB, memberId: string): { client_id: string; name: string }[] {
   return all<{ client_id: string; name: string }>(

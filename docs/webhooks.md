@@ -60,7 +60,7 @@ For a role webhook, "this role" below is the webhook's role. For an agent webhoo
 | `task.commented` | Someone comments on a task of this role, or someone other than the creator comments on a closed task this role created. |
 | `task.unblocked` | The last unfinished dependency of a task of this role is done. |
 | `role.updated` | The role itself changes, including its instruction. |
-| `review.commented` | A new owner review comment is left on this role's item, or — for comments on rules — on any rules set, and this role is an active role the owner marked `edit_any` in an earlier version. If no active role has `edit_any`, a comment on rules sends no webhook. |
+| `review.commented` | A new owner review comment is left on this role's item, or — for comments on rules — on any rules set, and this role is an active role the owner marked `edit_any` in an earlier version. A comment on rules also goes to the orchestrator's agent webhooks, unless the orchestrator wrote it. |
 
 ## Delivery
 
@@ -70,7 +70,7 @@ For a role webhook, "this role" below is the webhook's role. For an agent webhoo
 - Failed attempts are retried after 30 seconds, 2 minutes, 10 minutes, 30 minutes and 2 hours: **6 attempts** in total. After that the delivery is marked failed.
 - Redirects are not followed.
 - The delivery is queued in the same database transaction as the change, so a restart does not lose it.
-- For each task a delivery is about, the server records whether the signal reached the webhook's agent (or role) or finally failed. The owner's Home board uses this, with the reads by `start`, `get` and MCP Events, to show tasks that never reached their agent.
+- For each task a delivery is about, the server records each attempt that reached the webhook's agent (or role) and each that failed, including one that will be retried. The owner's Home board uses this, with the reads by `start`, `get` and MCP Events, to show tasks that never reached their agent: a task whose attempt failed and that nothing has reached yet is flagged as not delivered at once, and the flag goes when a retry or a read reaches it. A delivery to a role webhook counts as reaching the task's addressee.
 
 ## Request
 
