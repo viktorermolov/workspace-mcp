@@ -271,7 +271,7 @@ describe('agents, work types and one orchestrator (decision 0014)', () => {
 
   describe('the owner\'s board', () => {
     it('groups open tasks by holder and lists unaddressed, for-owner and recently closed tasks', async () => {
-      const forRio = await call<{ id: string }>(alpha, 'save_task', { title: 'Board: for remy', for_agent: 'remy', role: 'code', project: 'atlas', ...cora });
+      const forRemy = await call<{ id: string }>(alpha, 'save_task', { title: 'Board: for remy', for_agent: 'remy', role: 'code', project: 'atlas', ...cora });
       const takenByArina = await call<{ id: string }>(alpha, 'save_task', { title: 'Board: unaddressed then taken', ...cora });
       await call(beta, 'claim_task', { id: takenByArina.id, ...arina });
       const loose = await call<{ id: string }>(alpha, 'save_task', { title: 'Board: unaddressed', ...cora });
@@ -285,9 +285,9 @@ describe('agents, work types and one orchestrator (decision 0014)', () => {
       const b = await board();
       assert.equal(b.orchestrator, 'cora');
       assert.equal(b.agents[0]!.slug, 'cora', 'the orchestrator comes first');
-      const rioTask = onBoard(b, 'remy', forRio.id) as unknown as { role: string; role_name: string; project: string; project_name: string } | undefined;
-      assert.ok(rioTask, 'an addressed task is with its addressee');
-      assert.deepEqual([rioTask.role, rioTask.role_name, rioTask.project, rioTask.project_name], ['code', 'Code', 'atlas', 'Atlas'], 'slugs to link, names to show');
+      const remyTask = onBoard(b, 'remy', forRemy.id) as unknown as { role: string; role_name: string; project: string; project_name: string } | undefined;
+      assert.ok(remyTask, 'an addressed task is with its addressee');
+      assert.deepEqual([remyTask.role, remyTask.role_name, remyTask.project, remyTask.project_name], ['code', 'Code', 'atlas', 'Atlas'], 'slugs to link, names to show');
       assert.ok(onBoard(b, 'arina', takenByArina.id), 'a claimed task is with its claimer');
       assert.ok(b.unaddressed.some((t) => t.id === loose.id));
       assert.ok(b.for_owner.some((t) => t.id === ask.id));
@@ -384,8 +384,8 @@ describe('agents, work types and one orchestrator (decision 0014)', () => {
     // Over MCP: no tool names it, and save_agent ignores the field even from the orchestrator itself.
     const tools = (await alpha.listTools()).tools.map((t) => t.name);
     assert.ok(!tools.some((n) => /orchestrator/.test(n)));
-    const rioAgent = get<{ rev: number }>(env.svc.db, 'SELECT rev FROM agent WHERE id = ?', agentIds.remy)!;
-    await call(alpha, 'save_agent', { id: agentIds.remy, rev: rioAgent.rev, orchestrator: true, description: 'Writes code for the example products.', ...cora }).catch(() => undefined);
+    const remyAgent = get<{ rev: number }>(env.svc.db, 'SELECT rev FROM agent WHERE id = ?', agentIds.remy)!;
+    await call(alpha, 'save_agent', { id: agentIds.remy, rev: remyAgent.rev, orchestrator: true, description: 'Writes code for the example products.', ...cora }).catch(() => undefined);
     assert.deepEqual(holders(), ['cora'], 'the orchestrator cannot hand on its mark over MCP');
     const arinaAgent = get<{ rev: number }>(env.svc.db, 'SELECT rev FROM agent WHERE id = ?', agentIds.arina)!;
     await call(beta, 'save_agent', { id: agentIds.arina, rev: arinaAgent.rev, orchestrator: true, ...arina }).catch(() => undefined);
