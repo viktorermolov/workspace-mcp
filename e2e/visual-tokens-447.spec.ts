@@ -221,7 +221,8 @@ test.describe('visual tokens and shared components (#447)', () => {
       const list = page.getByRole('list', { name, exact: true });
       await expect(list).toBeVisible();
       const rows = list.getByRole('link');
-      expect(await rows.count()).toBeGreaterThan(3);
+      // Since decision 0014 More holds exactly Documents, Activity and Settings; Settings lists its eight pages.
+      await expect(rows).toHaveCount(name === 'More' ? 3 : 8);
       for (const row of await rows.all()) {
         const box = (await row.boundingBox())!;
         expect(box.height, await row.innerText()).toBeGreaterThanOrEqual(56);

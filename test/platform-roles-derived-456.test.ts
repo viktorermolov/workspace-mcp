@@ -89,13 +89,17 @@ describe('a platform may claim the roles of its active agents (#456)', () => {
     await call(grok, 'save_task', { title: 'Derived', claimed_role: 'developer', agent: 'ada' });
   });
 
-  it('role checks stay warn by default, and enforce uses the derived list', async () => {
-    const warned = await call<{ warnings?: { code: string }[] }>(grok, 'save_task', { title: 'Not held', claimed_role: 'marketer' });
-    assert.ok(warned.warnings?.some((w) => w.code === 'role_not_allowed'));
+  it('a role off the derived list is neither warned about nor refused, in warn or in enforce', async () => {
+    // Decision 0014: the derived list is kept, but a role grants and refuses nothing.
+    const warned = await call<{ title: string; warnings?: { code: string }[] }>(grok, 'save_task', { title: 'Not held', claimed_role: 'marketer', agent: 'ada' });
+    assert.equal(warned.warnings, undefined);
     const on = await owner.json<{ role_enforcement: string }>('/api/owner/settings/role-enforcement', { json: { mode: 'enforce', override: true } });
     assert.equal(on.role_enforcement, 'enforce');
     try {
-      await assert.rejects(call(grok, 'save_task', { title: 'Not held', claimed_role: 'marketer' }), (e) => err(e).error === 'forbidden');
+      const notHeld = await call<{ id: string; title: string; warnings?: { code: string }[] }>(grok, 'save_task', { title: 'Not held in enforce', claimed_role: 'marketer', agent: 'ada' });
+      assert.equal(notHeld.warnings, undefined);
+      assert.equal(get<{ claimed_role: string }>(env.svc.db, "SELECT claimed_role FROM event WHERE action = 'task.created' AND entity_id = ?", notHeld.id)!.claimed_role, 'marketer');
+      assert.deepEqual(listed(grokId), ['developer'], 'the derived list is unchanged by the write');
       await call(grok, 'save_task', { title: 'Held', claimed_role: 'developer', agent: 'ada' });
     } finally {
       await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'warn' } });
@@ -140,18 +144,40 @@ describe('a platform may claim the roles of its active agents (#456)', () => {
     assert.deepEqual(derivedEvents(homeId).at(-1)!.cause, { reason: 'agent_deleted', agent: 'cy' });
   });
 
-  it('a role an agent coordinator gives over MCP follows the same rule, and an edit_any role stays owner-only', async () => {
+  it('before an orchestrator is set, an agent may not manage agents: the call is refused and nothing changes (decision 0014)', async () => {
+    assert.equal(get(env.svc.db, 'SELECT 1 FROM agent WHERE orchestrator = 1'), undefined);
+    const before = get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM agent')!.n;
+    await assert.rejects(call(home, 'save_agent', { name: 'Early', platform: homeId, idempotency_key: 'k0' }),
+      (e) => err(e).error === 'forbidden' && /only the owner or the orchestrator/.test(err(e).message));
+    assert.equal(get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM agent')!.n, before);
+    assert.deepEqual(listed(homeId), []);
+  });
+
+  it('a role the orchestrator gives over MCP follows the same rule, and another agent cannot manage agents', async () => {
     await owner.json('/api/owner/roles', { json: { name: 'Lead', slug: 'lead' } });
     await owner.json('/api/owner/roles/lead/edit-any', { json: { edit_any: true } });
     const asLead = { claimed_role: 'lead' };
-    // No coordinator is on the platform's list yet: the call is refused and nothing changes.
-    await assert.rejects(call(home, 'save_agent', { ...asLead, name: 'Dee', platform: homeId, roles: ['editor'], idempotency_key: 'k1' }), (e) => err(e).error === 'forbidden');
-    assert.deepEqual(listed(homeId), []);
-    await create({ name: 'Lea', platform: homeId, roles: ['lead'] });
+    const lea = await create({ name: 'Lea', platform: homeId, roles: ['lead'] });
+    assert.deepEqual(listed(homeId), ['lead']);
+    // Lea holds the old edit_any role; the owner also marks her as the orchestrator (decision 0014).
+    await owner.json(`/api/owner/agents/${encodeURIComponent(lea.id)}/orchestrator`, { json: { orchestrator: true } });
+    // A call that does not speak for the orchestrator is refused and changes nothing.
+    await assert.rejects(call(home, 'save_agent', { ...asLead, name: 'Dee', platform: homeId, roles: ['editor'], idempotency_key: 'k1' }),
+      (e) => err(e).error === 'forbidden' && /only the owner or the orchestrator/.test(err(e).message));
     assert.deepEqual(listed(homeId), ['lead']);
     const dee = await call<{ id: string; rev: number }>(home, 'save_agent', { ...asLead, agent: 'lea', name: 'Dee', platform: homeId, roles: ['editor'], idempotency_key: 'k2' });
     assert.deepEqual(listed(homeId), ['editor', 'lead']);
-    await assert.rejects(call(home, 'save_agent', { ...asLead, agent: 'lea', id: dee.id, rev: dee.rev, roles: ['editor', 'lead'] }), (e) => err(e).error === 'forbidden' && /edit_any/.test(err(e).message));
+    // Dee is an agent, not the orchestrator: it may not manage agents, its own included.
+    await assert.rejects(call(home, 'save_agent', { claimed_role: 'editor', agent: 'dee', id: dee.id, rev: dee.rev, name: 'Dee renamed' }),
+      (e) => err(e).error === 'forbidden' && /only the owner or the orchestrator/.test(err(e).message));
+    // edit_any grants nothing, so the orchestrator may give an agent the edit_any role; it changes no rights.
+    const widened = await call<{ rev: number; roles: { slug: string }[] }>(home, 'save_agent', { ...asLead, agent: 'lea', id: dee.id, rev: dee.rev, roles: ['editor', 'lead'] });
+    assert.deepEqual(widened.roles.map((r) => r.slug).sort(), ['editor', 'lead']);
+    assert.deepEqual(listed(homeId), ['editor', 'lead']);
+    await assert.rejects(call(home, 'save_agent', { claimed_role: 'lead', agent: 'dee', name: 'Fen', platform: homeId, idempotency_key: 'k3' }),
+      (e) => err(e).error === 'forbidden' && /only the owner or the orchestrator/.test(err(e).message));
+    const narrowed = await call<{ roles: { slug: string }[] }>(home, 'save_agent', { ...asLead, agent: 'lea', id: dee.id, rev: widened.rev, roles: ['editor'] });
+    assert.deepEqual(narrowed.roles.map((r) => r.slug), ['editor']);
     assert.deepEqual(listed(homeId), ['editor', 'lead']);
   });
 

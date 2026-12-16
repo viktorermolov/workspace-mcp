@@ -19,7 +19,7 @@ import {
   type Actor,
 } from './core.ts';
 import { purgeReviewData, recordSetupNotesChange, ensureSetupNotesHistory } from './reviews.ts';
-import { assertCanEdit, assertCanEditEntity, assertOwnerOrOrchestrator, documentOwnerRoleId, ownerSlug, withOwnerRole } from './access.ts';
+import { assertCanChangeDocument, assertCanEdit, assertCanEditEntity, assertOwnerOrOrchestrator, documentOwnerRoleId, hasOrchestrator, ownerSlug, withOwnerRole } from './access.ts';
 import { fileLinksText, normalizeFileLinks, parseFileLinks, storeFileLinks, type FileLinkInput } from './files.ts';
 
 // ---------- members ----------
@@ -475,13 +475,8 @@ function parentSummary(name: string, fromSlug: string | null, toSlug: string | n
   return `Role "${name}" no longer reports to ${fromSlug}`;
 }
 
-const ROLE_BINDINGS_MESSAGE = 'only the owner or the orchestrator (a confirmed role allowed to edit any item) can change role bindings';
-const ROLE_CREATE_MESSAGE = 'only the owner or the orchestrator (a confirmed role allowed to edit any item) can create roles once the workspace has one';
-
-/** Whether the workspace has an orchestrator role yet. Until it does, any agent may create roles (bootstrap). */
-function hasActiveEditAnyRole(db: DB, memberId: string): boolean {
-  return !!get(db, 'SELECT 1 FROM role WHERE member_id = ? AND edit_any = 1 AND archived_at IS NULL LIMIT 1', memberId);
-}
+const ROLE_BINDINGS_MESSAGE = 'only the owner or the orchestrator can change role bindings';
+const ROLE_CREATE_MESSAGE = 'only the owner or the orchestrator can create work types (roles) once the workspace has an orchestrator';
 
 /** `agentRef` is the agent the caller named, as passed, so the orchestrator check sees a wrong name even in warning mode. */
 export function saveRole(db: DB, actor: Actor, input: SaveRoleInput, agentRef?: string) {
@@ -497,7 +492,12 @@ export function saveRole(db: DB, actor: Actor, input: SaveRoleInput, agentRef?: 
   }
   return tx(db, () => {
     if (!input.id) {
-      if (actor.kind !== 'owner' && hasActiveEditAnyRole(db, actor.memberId)) assertOwnerOrOrchestrator(db, actor, ROLE_CREATE_MESSAGE, agentRef);
+      if (actor.kind !== 'owner') {
+        // Until the owner ticks an orchestrator, creating a work type goes through with a no_orchestrator warning,
+        // as changing one does (decision 0014).
+        if (hasOrchestrator(db, actor.memberId)) assertOwnerOrOrchestrator(db, actor, ROLE_CREATE_MESSAGE, agentRef);
+        else assertCanEdit(db, actor, null, { what: 'role' });
+      }
       return idempotent(db, actor.memberId, input.idempotency_key, 'save_role', () => {
         if (!input.name?.trim()) throw invalid('name is required to create a role');
         const slug = input.slug ?? slugify(input.name);
@@ -1177,8 +1177,6 @@ export function saveDocument(db: DB, actor: Actor, input: SaveDocumentInput) {
       return idempotent(db, actor.memberId, input.idempotency_key, 'save_document', () => {
         if (!input.title?.trim()) throw invalid('title is required to create a document');
         const scope = resolveScope(db, actor.memberId, input.attach_to);
-        const createOwner = scope.type === 'role' ? scope.id : scope.type === 'project' ? documentOwnerRoleId(db, { scope_type: scope.type, scope_id: scope.id }) : null;
-        if (scope.type !== 'workspace') assertCanEdit(db, actor, createOwner, { what: 'document' });
         const id = newId('doc');
         const at = now();
         const agentSave = actor.kind === 'agent';
@@ -1205,7 +1203,7 @@ export function saveDocument(db: DB, actor: Actor, input: SaveDocumentInput) {
       });
     }
     const d = requireDocument(db, actor.memberId, input.id);
-    assertCanEdit(db, actor, documentOwnerRoleId(db, d), { what: 'document' });
+    assertCanChangeDocument(db, actor, d.id);
     checkRev('document', d.id, d.rev, input.rev, {
       version: currentVersionNumber(db, d.current_version),
       versionField: 'version',

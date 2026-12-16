@@ -1,6 +1,6 @@
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
 import { addVersion, checkLen, checkRev, DomainError, idempotent, indexEntity, invalid, LIMITS, newId, notFound, recordEvent, type Actor } from './core.ts';
-import { actorRoutesTasks, agentMayTake, assertCanEdit, assertTaskHandler, roleCandidateAgents, taskHandlerConflict, withOwnerRole } from './access.ts';
+import { assertCanChangeTask, roleCandidateAgents, taskHandlerConflict, withOwnerRole } from './access.ts';
 import { findRole, requireProject, requireRole } from './entities.ts';
 import { fileLinksText, normalizeFileLinks, parseFileLinks, storeFileLinks, type FileLinkInput } from './files.ts';
 import { closedCommentData, noticeTaskClosed } from './task-notices.ts';
@@ -261,8 +261,30 @@ export function taskView(db: DB, t: TaskRow, opts: { comments?: boolean; comment
     out.comments = shown.map(({ rowid: _r, files, ...c }) => ({ ...c, files: parseFileLinks(files) }));
     out.comments_total = get<{ n: number }>(db, 'SELECT count(*) AS n FROM task_comment WHERE task_id = ?', t.id)!.n;
     out.comments_cursor = more ? `c${shown[0]!.rowid}` : null;
+    const docs = taskDocuments(db, t);
+    if (docs.length) out.documents = docs;
   }
   return out;
+}
+
+const DOC_ID = /\bdoc_[0-9a-z]{12}\b/g;
+/** At most this many documents are listed with a task. */
+export const TASK_DOCUMENTS_MAX = 20;
+
+/**
+ * Documents handed over with a task: those its description, result or comments name by id. The addressee
+ * sees them in the task itself (title and id; the body is one get away, which also counts the read).
+ */
+export function taskDocuments(db: DB, t: TaskRow): { id: string; title: string; archived: boolean }[] {
+  const texts = [t.description, t.result, ...all<{ body: string }>(db, 'SELECT body FROM task_comment WHERE task_id = ? ORDER BY rowid DESC LIMIT 200', t.id).map((c) => c.body)];
+  const ids = [...new Set(texts.flatMap((x) => (x ?? '').match(DOC_ID) ?? []))].slice(0, 100);
+  if (!ids.length) return [];
+  return all<{ id: string; title: string; archived_at: string | null }>(
+    db,
+    `SELECT id, title, archived_at FROM document WHERE member_id = ? AND id IN (${ids.map(() => '?').join(',')}) ORDER BY title LIMIT ${TASK_DOCUMENTS_MAX}`,
+    t.member_id,
+    ...ids,
+  ).map((d) => ({ id: d.id, title: d.title, archived: !!d.archived_at }));
 }
 
 /** Reverse edges use the requested task's archive context and the same member scope. */
@@ -453,8 +475,8 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
       return idempotent(db, actor.memberId, input.idempotency_key, 'save_task', () => {
         if (!input.title?.trim()) throw invalid('title is required to create a task');
         if (anyAgent) assertAnyAgentHasRole(roleId ?? null);
-        if (agentId) assertAgentFitsRole(db, agentId, roleId ?? null);
-        else if (!anyAgent) agentId = soleCandidate(db, roleId ?? null, 'created');
+        // Any agent may get a task of any work type (role); the role only picks the instruction it carries.
+        if (!agentId && !anyAgent) agentId = soleCandidate(db, roleId ?? null, 'created');
         const status = input.status ?? 'open';
         if (status === 'blocked' && !input.blocking_reason) throw invalid('blocking_reason is required when status is blocked');
         const id = newId('task');
@@ -509,29 +531,18 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
           before: { exists: false },
           after: { exists: true, status: t.status, priority: t.priority },
         }));
-        if (t.role_id) recordEvent(db, actor, 'task', id, 'task.assigned', `Task "${t.title}" assigned to ${slugOf(db, 'role', t.role_id)}`, withOwnerRole(db, t.role_id, { role_id: t.role_id, from_role: actor.role ?? null }));
+        if (t.role_id || t.agent_id) recordEvent(db, actor, 'task', id, 'task.assigned', assignedText(db, t), withOwnerRole(db, t.role_id, { role_id: t.role_id, for_agent: slugOf(db, 'agent', t.agent_id), from_role: actor.role ?? null }));
         // Re-read: the creation event records the creating agent on the row (from_agent).
         return taskView(db, requireTask(db, actor.memberId, id));
       });
     }
 
     const t = requireTask(db, actor.memberId, input.id);
-    // A coordinator role may change who a task is addressed to on any task, and only that (#148).
-    const others = [input.title, input.description, input.status, input.role, input.project, input.parent_id, input.depends_on, input.priority, input.due_date, input.result, input.blocking_reason, input.github_issue, input.files, input.reviewer, input.for_owner];
-    const routingOnly = input.for_agent !== undefined && others.every((v) => v === undefined);
-    if (!(routingOnly && actorRoutesTasks(db, actor))) assertCanEdit(db, actor, t.role_id, { what: 'task' });
+    // Its creator, the agent it is addressed to or that claimed it, the orchestrator and the owner may change a
+    // task, including handing it to another agent; anyone may comment. A stalled claimed task can be handed on.
+    assertCanChangeTask(db, actor, t);
     checkRev('task', t.id, t.rev, input.rev);
-    const statusChanging = input.status !== undefined && input.status !== t.status;
-    const resultChanging = input.result !== undefined && input.result !== t.result;
-    const blockingChanging = input.blocking_reason !== undefined && input.blocking_reason !== t.blocking_reason;
-    const addressChanging = agentId !== undefined && agentId !== t.agent_id;
     const roleChanging = roleId !== undefined && roleId !== t.role_id;
-    if (
-      (statusChanging || resultChanging || blockingChanging || addressChanging || roleChanging) &&
-      !(routingOnly && actorRoutesTasks(db, actor))
-    ) {
-      assertTaskHandler(db, actor, t);
-    }
     // After the permission checks (#180): a change of role or address must leave the task addressed
     // when its role has several agents (#181). Other edits of an existing unaddressed task are not re-checked.
     {
@@ -567,11 +578,6 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
     setField('agent_id', agentId);
     setField('reviewer_role_id', reviewerRoleId);
     setField('for_owner', forOwner);
-    {
-      const nextAgent = agentId === undefined ? t.agent_id : agentId;
-      const nextRole = roleId === undefined ? t.role_id : roleId;
-      if (nextAgent && (agentId !== undefined || roleId !== undefined)) assertAgentFitsRole(db, nextAgent, nextRole);
-    }
     if (input.parent_id !== undefined && input.parent_id !== t.parent_id) {
       if (input.parent_id) assertNoParentCycle(db, t.id, input.parent_id);
       setField('parent_id', input.parent_id);
@@ -634,8 +640,9 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
       ...(version ? { version } : {}),
       ...audit,
     }));
-    if (changes.role_id && u.role_id) {
-      recordEvent(db, actor, 'task', t.id, 'task.assigned', `Task "${u.title}" assigned to ${slugOf(db, 'role', u.role_id)}`, withOwnerRole(db, u.role_id, { role_id: u.role_id, from_role: actor.role ?? null }));
+    // A new work type or a new addressee is a new assignment: the addressee is woken as on creation.
+    if ((changes.role_id && u.role_id) || (changes.agent_id && u.agent_id)) {
+      recordEvent(db, actor, 'task', t.id, 'task.assigned', assignedText(db, u), withOwnerRole(db, u.role_id, { role_id: u.role_id, for_agent: slugOf(db, 'agent', u.agent_id), from_role: actor.role ?? null }));
     }
     if (resetClaimOnReaddress) {
       recordEvent(db, actor, 'task', t.id, 'task.claim_reset', `Claim on task "${u.title}" was cleared after it was re-addressed`, withOwnerRole(db, u.role_id, {
@@ -685,18 +692,28 @@ function requireTaskAgent(db: DB, memberId: string, ref: string): string {
   return a.id;
 }
 
-/** A task addressed to an agent must have a role that agent may take, so the agent sees it under that role. */
-function assertAgentFitsRole(db: DB, agentId: string, roleId: string | null): void {
-  const slug = slugOf(db, 'agent', agentId);
-  if (!roleId) throw invalid(`a task addressed to agent "${slug}" needs a role: pass role as well`);
-  if (!agentMayTake(db, agentId, roleId)) throw invalid(`agent "${slug}" may not take the role "${slugOf(db, 'role', roleId)}", so it would never see this task`);
+function assignedText(db: DB, t: TaskRow): string {
+  const to = [slugOf(db, 'agent', t.agent_id), slugOf(db, 'role', t.role_id)].filter(Boolean).join(' as ');
+  return `Task "${t.title}" assigned to ${to}`;
+}
+
+/** When the task was last claimed, from the log. */
+export function claimedAt(db: DB, taskId: string): string | null {
+  return get<{ at: string }>(db, "SELECT at FROM event WHERE entity_type = 'task' AND entity_id = ? AND action = 'task.claimed' ORDER BY id DESC LIMIT 1", taskId)?.at ?? null;
 }
 
 /** Atomic claim: only one caller can move an open, unclaimed task to in_progress. */
 export function claimTask(db: DB, actor: Actor, input: { id: string; role?: string }) {
   return tx(db, () => {
     const t = requireTask(db, actor.memberId, input.id);
-    assertCanEdit(db, actor, t.role_id, { what: 'task' });
+    // A repeated wake (the same webhook twice, a retry, a new session) must not start the work again.
+    if (t.claimed_by && actor.kind === 'agent' && actor.agent && t.claimed_agent === actor.agent && t.status === 'in_progress') {
+      throw new DomainError('conflict', `task ${t.id} is already claimed by you (agent "${actor.agent}") since ${claimedAt(db, t.id) ?? t.updated_at}; it is in progress, do not start it again`, {
+        status: t.status,
+        claimed_by_you: true,
+        claimed_at: claimedAt(db, t.id) ?? t.updated_at,
+      });
+    }
     const addressed = slugOf(db, 'agent', t.agent_id);
     // A call that names no agent is not the addressee either: a bot that forgot to pass agent must not take another agent's task.
     if (addressed && actor.kind === 'agent' && actor.agent !== addressed) {
@@ -801,7 +818,6 @@ export function writeCheckpoint(db: DB, actor: Actor, input: { role: string; pro
   return tx(db, () =>
     idempotent(db, actor.memberId, input.idempotency_key, 'checkpoint', () => {
       const role = requireRole(db, actor.memberId, input.role);
-      assertCanEdit(db, actor, role.id, { what: 'checkpoint' });
       const project = input.project ? requireProject(db, actor.memberId, input.project) : undefined;
       const id = newId('chk');
       const at = now();

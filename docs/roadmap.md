@@ -4,13 +4,15 @@ Planned work after 0.14.0, in order. Each step is one pull request (steps 12, 13
 
 This file says what comes next. What has shipped is in [CHANGELOG.md](../CHANGELOG.md).
 
+[Decision 0014](decisions/0014-agents-work-types-orchestrator.md) replaced the role-based rights of section 1: the orchestrator is now one agent the owner ticks on **Settings › Agents**, roles are work types that grant nothing, and there is no enforce mode to switch on. It also changed the dashboard planned in section 2 (Home is a board of tasks by agent; Team, Routines and Personal leave the navigation). The rows below are kept as the record of what was planned.
+
 ## 1. Orchestrator rights
 
 | Step | What changes | Issue |
 |---|---|---|
 | 1 | Server: the orchestrator role (`edit_any`) can do what the owner can, except granting or removing the orchestrator role, enforcement mode, and what [AGENTS.md](../AGENTS.md) keeps out of MCP. Only the owner and the orchestrator create roles. Archived agents can be restored from the dashboard. Fixes to editing agents and platform role lists. | #439, #451, #452, #453 |
 
-Strict role checks (enforce mode) are switched on by the owner after this roadmap is done; until then the default stays `warn`.
+Strict role checks (enforce mode) were to be switched on by the owner after this roadmap; decision 0014 removed them instead.
 
 ## 2. Dashboard redesign
 

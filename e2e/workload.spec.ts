@@ -4,7 +4,7 @@ import { tx, run } from '../src/db/db.ts';
 import { recordEvent } from '../src/domain/core.ts';
 import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
-test('roles and agents show real workload in their existing owner screens', async ({ context, page }, info) => {
+test('roles and agents show open-task counts without workload percent or capacity (0014)', async ({ context, page }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: path.resolve('dist/ui') } });
@@ -26,59 +26,58 @@ test('roles and agents show real workload in their existing owner screens', asyn
       const taken = await create('tasks', { title: 'Check the build pipeline', role: role.id, for_agent: '*' });
       await call(client, 'claim_task', { id: taken.id, agent: bea.slug, claimed_role: role.slug });
 
-      // The old roles address opens Team's Roles section (#478); a role row counts open tasks, the role
-      // page splits them into open and in progress.
+      // The old roles address opens Team's Roles section (#478); a role row counts open tasks. Decision 0014 hides
+      // workload: no percent, no capacity, no "slots", and no role names on agents.
       await page.goto(`${env.base}/roles`);
       await expect(page).toHaveURL(/\/team#roles$/);
       const roleList = page.getByRole('list', { name: 'Roles', exact: true });
       const row = roleList.getByRole('link', { name: /^Development/ });
       await expect(row).toContainText('3 open tasks');
-      await expect(row).toContainText('Ada · Example platform, Bea · Example platform');
+      await expect(row).not.toContainText('Ada');
       await expect(roleList.getByRole('link', { name: /^Research/ })).toContainText('0 open tasks');
       await page.screenshot({ path: info.outputPath('roles-workload.png') });
       await row.click();
-      const detail = page.locator('.workload-detail');
-      await expect(detail).toContainText('2 open');
-      await expect(detail).toContainText('1 in progress');
+      await expect(page.getByRole('heading', { name: 'Development', exact: true })).toBeVisible();
+      await expect(page.locator('.workload-detail')).toHaveCount(0);
       await expect(page.getByRole('link', { name: 'All tasks of this role' })).toBeVisible();
       await page.screenshot({ path: info.outputPath('role-workload.png') });
 
       await page.goto(`${env.base}/settings/platforms`);
-      const platformRow = page.locator('.version-row').filter({ has: page.getByRole('link', { name: 'Ada', exact: true }) });
-      await expect(platformRow).toContainText('1 open');
+      await expect(page.locator('.connection-roles.agents').getByRole('link', { name: 'Ada', exact: true })).toBeVisible();
+      await expect(page.locator('main')).not.toContainText(/% load|Capacity|slots/);
       await page.locator('.connection-roles.agents').getByRole('link', { name: 'Bea', exact: true }).click();
-      await expect(detail).toContainText('0 open');
-      await expect(detail).toContainText('1 in progress');
-      await expect(detail).toContainText('Partially busy');
-      await expect(detail).toContainText('33% load');
+      await expect(page.getByRole('heading', { name: 'Bea', exact: true })).toBeVisible();
+      await expect(page.locator('.workload-detail')).toHaveCount(0);
+      await expect(page.locator('main')).not.toContainText(/% load|Partially busy|slots/);
+      // Under the agent's Open tasks; the same task also links from Recent changes below.
       await expect(page.locator('.agent-view .cw-agent').getByRole('link', { name: /Check the build pipeline/ })).toBeVisible();
       await pageLoaded(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
       await page.screenshot({ path: info.outputPath('agent-workload.png') });
 
-      await test.step('the shell opens Team, which shows agents by platform and roles with their workload', async () => {
+      await test.step('Team, opened by its address, shows agents by platform and roles with their open-task counts', async () => {
         await page.goto(env.base);
-        // Team is a tab on the phone and a sidebar item on desktop (#365).
-        await page.locator(phone ? '.tabbar' : '.sidebar').getByRole('link', { name: 'Team', exact: true }).click();
-        await expect(page).toHaveURL(/\/team$/);
+        // Team left the navigation with decision 0014.
+        await expect(page.locator(phone ? '.tabbar' : '.sidebar').getByRole('link', { name: 'Team', exact: true })).toHaveCount(0);
+        await page.goto(`${env.base}/team`);
         await expect(page.getByRole('heading', { name: 'Team', level: 1 })).toBeVisible();
         await expect(page.locator('#agents .ui-section-count')).toHaveText('2');
         const agents = page.getByRole('list', { name: 'Agents on Example platform', exact: true });
         const adaRow = agents.getByRole('link', { name: /^Ada/ });
-        await expect(adaRow).toContainText('Development');
         await expect(adaRow).toContainText('Idle');
-        await expect(adaRow).toContainText('0 of 3 slots');
+        await expect(adaRow).not.toContainText('Development');
+        await expect(adaRow).not.toContainText('slots');
         const beaRow = agents.getByRole('link', { name: /^Bea/ });
         await expect(beaRow).toContainText('Working on: Check the build pipeline');
-        await expect(beaRow).toContainText('1 of 3 slots');
+        await expect(beaRow).not.toContainText('slots');
         await expect(page.locator('.team-platform').filter({ has: agents })).toContainText('Connected');
         expect((await adaRow.boundingBox())?.height).toBeGreaterThanOrEqual(44);
         for (const theme of ['light', 'dark', 'system']) {
           await page.emulateMedia({ colorScheme: theme === 'light' ? 'light' : 'dark' });
           await page.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
-          // The role chip on Ada's row and the platform's Connected pill.
-          const contrastTargets = adaRow.locator('.team-chip').or(page.locator('.team-platform-head .badge-ok'));
-          const contrasts = await contrastTargets.evaluateAll((nodes) => nodes.map((node) => {
+          // The platform's Connected pill; agent rows carry no role chip since 0014.
+          await expect(adaRow.locator('.team-chip')).toHaveCount(0);
+          const contrasts = await page.locator('.team-platform-head .badge-ok').evaluateAll((nodes) => nodes.map((node) => {
             const style = getComputedStyle(node);
             const luminance = (value: string) => value.match(/\d+/g)!.slice(0, 3)
               .map((n) => Number(n) / 255)
@@ -87,7 +86,7 @@ test('roles and agents show real workload in their existing owner screens', asyn
             const values = [luminance(style.color), luminance(style.backgroundColor)];
             return (Math.max(...values) + .05) / (Math.min(...values) + .05);
           }));
-          expect(contrasts).toHaveLength(2);
+          expect(contrasts).toHaveLength(1);
           for (const contrast of contrasts) expect(contrast).toBeGreaterThanOrEqual(4.5);
         }
         await pageLoaded(page);
@@ -170,24 +169,26 @@ test('roles and agents show real workload in their existing owner screens', asyn
         const old = await create('roles', { name: 'Old role', slug: 'old-role' });
         await create(`connections/${encodeURIComponent(platform)}/roles`, { roles: [role.id, old.id], confirm: true });
         const target = await create('agents', { name: 'Zed', platform, roles: [role.id, old.id] });
-        await create(`roles/${encodeURIComponent(role.id)}/edit-any`, { edit_any: true });
+        // Decision 0014: archiving an agent over MCP needs the orchestrator mark, which only the owner sets.
+        await create(`agents/${ada.slug}/orchestrator`, { orchestrator: true });
         await create('archive', { type: 'role', id: old.id });
         await call(client, 'archive_agent', { id: target.id, agent: ada.slug, claimed_role: role.slug });
 
         await page.goto(`${env.base}/settings/platforms`);
         const zed = page.locator('.version-row').filter({ has: page.getByRole('link', { name: 'Zed', exact: true }) });
         await expect(zed.getByText('Archived', { exact: true })).toBeVisible();
-        await expect(zed).toContainText('Development: not in effect');
-        await expect(zed).toContainText('Old role (archived)');
+        // Roles an agent may take are not shown since decision 0014, in effect or not.
+        await expect(zed).not.toContainText('Development: not in effect');
+        await expect(zed).not.toContainText('Old role (archived)');
         await zed.getByRole('link', { name: 'Zed', exact: true }).click();
         await expect(page.getByRole('heading', { name: 'Zed', exact: true })).toBeVisible();
         await expect(page.getByText('Archived', { exact: true })).toBeVisible();
-        await expect(page.getByRole('link', { name: 'Development: not in effect' })).toBeVisible();
-        await expect(page.getByRole('link', { name: 'Old role (archived)' })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Development: not in effect' })).toHaveCount(0);
+        await expect(page.getByRole('link', { name: 'Old role (archived)' })).toHaveCount(0);
 
+        // The role page no longer lists its agents (0014).
         await page.goto(`${env.base}/roles/development`);
-        await expect(page.getByText(/^Agents:/)).toContainText('Ada');
-        await expect(page.getByText(/^Agents:/)).not.toContainText('Zed');
+        await expect(page.getByText(/^Agents:/)).toHaveCount(0);
         await page.goto(`${env.base}/team`);
         const agents = page.getByRole('list', { name: 'Agents on Example platform', exact: true });
         await expect(agents.getByRole('link')).toHaveCount(2);
@@ -201,11 +202,10 @@ test('roles and agents show real workload in their existing owner screens', asyn
         await archived.getByRole('link', { name: /Zed/ }).click();
         await page.getByRole('button', { name: 'Restore agent' }).click();
         await expect(page.getByRole('button', { name: 'Restore agent' })).toHaveCount(0);
-        await expect(page.getByRole('link', { name: 'Development', exact: true })).toBeVisible();
-        await expect(page.getByRole('link', { name: 'Old role (archived)' })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Development', exact: true })).toHaveCount(0);
         await page.goto(`${env.base}/team`);
         await expect(agents.getByRole('link')).toHaveCount(3);
-        await expect(agents.getByRole('link', { name: /^Zed/ })).toContainText('Development');
+        await expect(agents.getByRole('link', { name: /^Zed/ })).toBeVisible();
       });
     } finally {
       await client.close();

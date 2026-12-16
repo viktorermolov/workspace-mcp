@@ -1,36 +1,28 @@
 import './projects.css';
-import { useMemo, useRef, useState } from 'preact/hooks';
+import { useMemo, useState } from 'preact/hooks';
 import { api, enc, post } from '../api.ts';
 import { BrowsePage } from './browse.tsx';
-import { FilterBar, ListRow, OverflowMenu, RequestRows, Section } from '../components.tsx';
+import { ListRow, OverflowMenu, RequestRows, Section } from '../components.tsx';
 import { CommentableText } from './text-page.tsx';
 import type { RequestList } from '../request-line.ts';
-import { Markdown } from '../markdown.ts';
-import { activeFilterCount, stagePill, taskStatusWord } from '../pills.ts';
-import {
-  progressPercent, serverStageError, stageError, stageSetterLabel, STAGE_CHOICES, staleVersionDays, versionLine, type ProjectStage, type StageSetter,
-} from '../project-stage.ts';
+import { taskStatusWord } from '../pills.ts';
+import { progressPercent, type ProjectStage, type StageSetter } from '../project-stage.ts';
 import { navigate, replaceUrl } from '../router.ts';
 import {
-  ago, Alert, ArchiveControls, Badge, Button, Empty, Field, Loading, Page, StagePill, StatusPill, TaskStatusPill, Time,
+  ago, Alert, ArchiveControls, Badge, Button, Empty, Field, Loading, Page, TaskStatusPill, Time,
   useAction, useData, useUnsavedGuard,
 } from '../ui.tsx';
 
 type Named = { slug: string; name: string };
 
-/** One row of `GET /api/owner/projects` (slice 7, #476). */
+/**
+ * One row of `GET /api/owner/projects` (slice 7, #476). The stage and version fields are still returned but no
+ * longer shown (decision 0014).
+ */
 export interface ProjectListRow {
   id: string;
   slug: string;
   name: string;
-  stage: ProjectStage | null;
-  live_version: string | null;
-  next_version: string | null;
-  stage_updated_at: string | null;
-  stage_updated_by: StageSetter | null;
-  /** When the live or next version was last set, and by whom (#555); null when never recorded. */
-  version_updated_at: string | null;
-  version_updated_by: StageSetter | null;
   owner_role: string | null;
   owner_role_name: string | null;
   open: number;
@@ -40,58 +32,12 @@ export interface ProjectListRow {
 
 // ---------------------------------------------------------------- Projects (spec 3.3)
 
-interface ListFilters {
-  stage: string;
-  archived: boolean;
-}
-
-function listFiltersFrom(search: string): ListFilters {
-  const q = new URLSearchParams(search);
-  const stage = q.get('stage') ?? '';
-  return { stage: (STAGE_CHOICES as readonly string[]).includes(stage) ? stage : '', archived: q.get('archived') === '1' };
-}
-
-function listUrl(f: ListFilters): string {
-  const q = new URLSearchParams();
-  if (f.stage) q.set('stage', f.stage);
-  if (f.archived) q.set('archived', '1');
-  return q.size ? `/projects?${q}` : '/projects';
-}
-
 const EMPTY_PROJECTS = 'No projects yet. Agents add them as they work, or use New project.';
 
-/** "Stage set 3 weeks ago by Ada (Grok)", or "Stage cleared …" when the stage was taken off. */
-function StageSet({ p, short = false }: { p: Pick<ProjectListRow, 'stage' | 'stage_updated_at' | 'stage_updated_by'>; short?: boolean }) {
-  if (!p.stage_updated_at) return null;
-  const who = stageSetterLabel(p.stage_updated_by);
-  const verb = p.stage ? 'set' : 'cleared';
-  return (
-    <>
-      {short ? verb : `Stage ${verb}`} <Time at={p.stage_updated_at} />
-      {!short && who ? ` by ${who}` : ''}
-    </>
-  );
-}
-
-/**
- * When the version was set and by whom, and a flag when a project in flight has not changed its version for
- * two weeks (#555): "set 3 days ago by Ada (Grok)", "not recorded when it was set", and "Not updated for 21 days".
- * Home and the list use the short form (no author).
- */
-export function VersionSet({ p, short = false }: {
-  p: Pick<ProjectListRow, 'stage' | 'live_version' | 'next_version' | 'version_updated_at' | 'version_updated_by'>; short?: boolean;
-}) {
-  if (!p.live_version && !p.next_version) return null;
-  const who = stageSetterLabel(p.version_updated_by);
-  const stale = staleVersionDays(p.stage, p.live_version, p.next_version, p.version_updated_at);
-  return (
-    <>
-      {p.version_updated_at
-        ? <>{short ? 'version set' : 'set'} <Time at={p.version_updated_at} />{!short && who ? ` by ${who}` : ''}</>
-        : <span class="muted">date not recorded</span>}
-      {stale !== null && <> · <span class="version-stale">Not updated for {stale} days</span></>}
-    </>
-  );
+/** A repository named `owner/name` links to it on GitHub; anything else is shown as written. */
+const GITHUB_REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/;
+export function repoHref(repo: string): string | null {
+  return GITHUB_REPO.test(repo) ? `https://github.com/${repo}` : null;
 }
 
 /**
@@ -115,49 +61,29 @@ export function Progress({ name, slug, open, done }: { name: string; slug: strin
 }
 
 /**
- * Projects (spec 3.3, #355, #441): every work project with its stage, version line, progress, owner role and
- * who set the stage, from one request. A table-like list on a computer, one card per project on a phone.
+ * Projects (spec 3.3, #355, #441; decision 0014): every active work project by name, with its tasks and owner
+ * role. It is managed from Settings; stages, versions and archived projects are not shown. A table-like list on
+ * a computer, one card per project on a phone.
  */
 export function ProjectsScreen() {
-  const [f, setFilters] = useState<ListFilters>(() => listFiltersFrom(location.search));
-  const list = useData(() => api<{ projects: ProjectListRow[] }>(`/projects${f.archived ? '?archived=1' : ''}`), [f.archived]);
-  const update = (change: Partial<ListFilters>) => {
-    const next = { ...f, ...change };
-    setFilters(next);
-    replaceUrl(listUrl(next));
-  };
-  const active = activeFilterCount({ stage: f.stage, archived: f.archived });
-  const all = list.data?.projects ?? [];
-  // The server sorts by stage (On staging, In development, Released, Idea, Paused, not set), then by name.
-  const shown = f.stage ? all.filter((p) => p.stage === f.stage) : all;
+  const list = useData(() => api<{ projects: ProjectListRow[] }>('/projects'), []);
+  // The server still sorts by stage, which is no longer shown, so the list goes by name.
+  const shown = [...(list.data?.projects ?? [])]
+    .filter((p) => !p.archived)
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   const newProject = () => navigate('/projects/new');
   return (
-    <Page title="Projects" header="projects" actions={<Button kind="primary" onClick={newProject}>New project</Button>}>
-      <FilterBar label="Project filters" active={active}>
-        <select aria-label="Stage" value={f.stage} onChange={(e) => update({ stage: e.currentTarget.value })}>
-          <option value="">All stages</option>
-          {STAGE_CHOICES.map((s) => <option key={s} value={s}>{stagePill(s).word}</option>)}
-        </select>
-        <label class="check">
-          <input type="checkbox" checked={f.archived} onChange={(e) => update({ archived: e.currentTarget.checked })} />
-          Show archived
-        </label>
-        {active > 0 && <button type="button" class="linkish" onClick={() => update({ stage: '', archived: false })}>Clear filters</button>}
-      </FilterBar>
+    <Page title="Projects" header="projects" back={{ href: '/settings', label: 'Settings' }}
+      actions={<Button kind="primary" onClick={newProject}>New project</Button>}>
       <Loading error={list.error} loading={list.loading && !list.data}>
         {list.data && (shown.length ? (
           <div class="project-table">
             <div class="project-table-head" aria-hidden="true">
-              <span>Project</span><span>Stage</span><span>Version</span><span>Tasks</span><span>Owner role</span><span>Stage set</span>
+              <span>Project</span><span>Tasks</span><span>Owner role</span>
             </div>
             <ul class="project-rows" aria-label="Projects">
               {shown.map((p) => <ProjectRow key={p.id} p={p} />)}
             </ul>
-          </div>
-        ) : all.length || active > 0 ? (
-          <div class="project-empty">
-            <Empty>No projects match these filters.</Empty>
-            <Button onClick={() => update({ stage: '', archived: false })}>Clear filters</Button>
           </div>
         ) : (
           <div class="project-empty">
@@ -176,25 +102,16 @@ export function ProjectsScreen() {
  * inside the other, in the order they are seen.
  */
 function ProjectRow({ p }: { p: ProjectListRow }) {
-  const version = versionLine(p.stage, p.live_version, p.next_version);
   return (
     <li class="project-row">
       <span class="project-cell-name">
         <a class="project-row-link" href={`/projects/${enc(p.slug)}`}><strong>{p.name}</strong></a>
-        {p.archived && <Badge>Archived</Badge>}
-      </span>
-      <span class="project-cell-stage">{p.stage ? <StagePill stage={p.stage} /> : <span class="muted">No stage</span>}</span>
-      <span class="project-cell-version">
-        {version ? <span>{version}</span> : <span class="muted project-no-version">No version</span>}
-        {version && <span class="project-version-set"> · <VersionSet p={p} short /></span>}
-        {p.stage_updated_at && <span class="project-set-short">{version ? ' · ' : ''}<StageSet p={p} short /></span>}
       </span>
       <span class="project-cell-tasks"><Progress name={p.name} slug={p.slug} open={p.open} done={p.done} /></span>
       <span class="project-cell-owner">
         <span class="visually-hidden">Owner role: </span>
         {p.owner_role_name ?? p.owner_role ?? <span class="muted">No owner role</span>}
       </span>
-      <span class="project-cell-set">{p.stage_updated_at ? <StageSet p={p} /> : <span class="muted">Stage not set yet</span>}</span>
       <span class="project-row-chevron" aria-hidden="true">›</span>
     </li>
   );
@@ -229,8 +146,6 @@ interface ProjectFull {
   documents: { id: string; title: string; kind: string; version: number; updated_at: string }[];
   open_by_status: Record<string, number>;
   open_task_preview: { id: string; title: string; status: string; priority: string; short_id: string | null; for_agent: string | null; agent_name: string | null }[];
-  routines: { id: string; name: string; schedule: string; status: string; last_run_status: string | null; last_run_at: string | null }[];
-  routines_total: number;
   /** Open requests between agents in this project (#444). */
   requests: RequestList;
   github: { repos: number; open_issues_total: number; issues: { id: string; number: number; title: string; url: string; repo: string; updated_at: string }[] };
@@ -248,9 +163,10 @@ export function ProjectDocumentsScreen({ id }: { id: string }) {
 }
 
 /**
- * A project (spec 3.4): header with the stage, then Facts, Status note, Current focus, Open tasks grouped by
- * status, open requests between agents, Routines, Documents, GitHub issues and the Description. Two columns on a computer, one on a phone.
- * "Edit project" opens the form on the same page.
+ * A project (spec 3.4; decision 0014): Facts (owner role and repository links), Open tasks grouped by status,
+ * open requests between agents, Documents, GitHub issues and the Description. The stage, versions, focus, status
+ * note and routines are no longer shown. Two columns on a computer, one on a phone. "Edit project" opens the form
+ * on the same page.
  */
 export function ProjectScreen({ id }: { id: string }) {
   const isNew = id === 'new';
@@ -280,7 +196,7 @@ export function ProjectScreen({ id }: { id: string }) {
     <Page
       title={isNew ? 'New project' : (p?.name ?? 'Project')}
       // A personal project is not on Projects (#442): opened directly, it goes back to Personal.
-      back={p?.kind === 'personal' ? '/personal' : '/projects'}
+      back={p?.kind === 'personal' ? '/personal' : { href: '/projects', label: 'Projects' }}
       actions={p && !editing ? (
         <div class="project-actions">
           <Button onClick={() => setEditing(true)}>Edit project</Button>
@@ -301,11 +217,12 @@ export function ProjectScreen({ id }: { id: string }) {
         <Loading error={project.error} loading={project.loading}>
           {p && (
             <>
-              <div class="project-summary">
-                {p.stage ? <StagePill stage={p.stage} /> : <span class="muted small">No stage set</span>}
-                {p.kind === 'personal' && <Badge>Personal</Badge>}
-                {p.archived && <Badge>Archived</Badge>}
-              </div>
+              {(p.kind === 'personal' || p.archived) && (
+                <div class="project-summary">
+                  {p.kind === 'personal' && <Badge>Personal</Badge>}
+                  {p.archived && <Badge>Archived</Badge>}
+                </div>
+              )}
               {editing ? form : <ProjectPage p={p} roleName={roleName} />}
             </>
           )}
@@ -319,16 +236,20 @@ function Fact({ label, children }: { label: string; children: preact.ComponentCh
   return <div><dt>{label}</dt><dd>{children}</dd></div>;
 }
 
-/** Routine state words of spec 4.4: Active, Paused, Failing. */
-function routinePill(r: ProjectFull['routines'][number]) {
-  if (r.last_run_status === 'failed') return <StatusPill tone="danger" icon="alert">Failing</StatusPill>;
-  if (r.status === 'paused') return <StatusPill tone="warn" icon="pause">Paused</StatusPill>;
-  return <StatusPill tone="ok" icon="check">Active</StatusPill>;
+/** Each repository as a link to it on GitHub when it is written `owner/name`. */
+function RepoLinks({ repos }: { repos: string[] }) {
+  if (!repos.length) return <span class="muted">None</span>;
+  return (
+    <ul class="project-repos">
+      {repos.map((r) => {
+        const href = repoHref(r);
+        return <li key={r}>{href ? <a href={href} target="_blank" rel="noopener noreferrer">{r}</a> : <span class="wrap">{r}</span>}</li>;
+      })}
+    </ul>
+  );
 }
 
 function ProjectPage({ p, roleName }: { p: ProjectFull; roleName: (slug: string) => string }) {
-  const version = (v: string | null) => v ?? <span class="muted">Not set</span>;
-  const who = stageSetterLabel(p.stage_updated_by);
   const groups = OPEN_GROUPS
     .map((status) => ({ status, rows: p.open_task_preview.filter((t) => t.status === status) }))
     .filter((g) => g.rows.length > 0);
@@ -338,29 +259,14 @@ function ProjectPage({ p, roleName }: { p: ProjectFull; roleName: (slug: string)
       <section class="card project-facts" aria-labelledby="project-facts-title">
         <h2 id="project-facts-title" class="visually-hidden">Facts</h2>
         <dl class="project-fact-list">
-          <Fact label="Stage">{p.stage ? <StagePill stage={p.stage} /> : <span class="muted">Not set</span>}</Fact>
-          <Fact label="Live version">{version(p.live_version)}</Fact>
-          <Fact label="Next version">{version(p.next_version)}</Fact>
-          {(p.live_version || p.next_version) && <Fact label="Version set"><VersionSet p={p} /></Fact>}
-          <Fact label="Stage set">
-            {p.stage_updated_at ? <><Time at={p.stage_updated_at} />{who ? ` by ${who}` : ''}</> : <span class="muted">Never</span>}
-          </Fact>
           <Fact label="Owner role">
             {p.owner_role ? <a href={`/roles/${enc(p.owner_role)}`}>{roleName(p.owner_role)}</a> : <span class="muted">No owner role</span>}
           </Fact>
-          <Fact label="Repositories">
-            {p.repos.length ? <span class="wrap">{p.repos.join(', ')}</span> : <span class="muted">None</span>}
-          </Fact>
+          <Fact label="Repositories"><RepoLinks repos={p.repos} /></Fact>
         </dl>
       </section>
       {/* Sections in the phone order of spec 3.4; on a computer, grid areas place them in two columns. */}
       <div class="project-lead">
-        <Section title="Status note" class="project-status">
-          {p.state ? <Markdown text={p.state} /> : <Empty>No status note yet. Agents keep it current as they work.</Empty>}
-        </Section>
-        <Section title="Current focus" class="project-focus">
-          {p.focus ? <p class="project-focus-text">{p.focus}</p> : <Empty>No current focus yet.</Empty>}
-        </Section>
         <Section title="Open tasks" count={p.open_tasks_total} class="project-tasks"
           showAll={{ href: `/tasks?project=${enc(p.slug)}`, label: `All tasks in ${p.name}` }}>
           {groups.length ? groups.map((g) => (
@@ -389,16 +295,6 @@ function ProjectPage({ p, roleName }: { p: ProjectFull; roleName: (slug: string)
         </Section>
       </div>
       <div class="project-side">
-        <Section title="Routines" count={p.routines_total} class="project-routines">
-          {p.routines.length ? (
-            <ul class="ui-list">
-              {p.routines.map((r) => (
-                <ListRow key={r.id} href={`/routines/${enc(r.id)}`} title={r.name} meta={r.schedule} trailing={routinePill(r)} />
-              ))}
-            </ul>
-          ) : <Empty>No routines for this project.</Empty>}
-          {p.routines_total > p.routines.length && <p class="muted small project-more">Showing {p.routines.length} of {p.routines_total} routines.</p>}
-        </Section>
         <Section title="Documents" count={p.documents_total} class="project-documents"
           showAll={p.documents_total > docs.length ? { href: `/projects/${enc(p.slug)}/documents`, label: 'All documents' } : undefined}>
           {docs.length ? (
@@ -444,9 +340,9 @@ function ProjectPage({ p, roleName }: { p: ProjectFull; roleName: (slug: string)
 }
 
 /**
- * Edit project (spec 3.4): Name, Stage, Live version, Next version, Current focus, Status note, Owner role,
- * Repositories, Description. "On staging" without a next version is refused next to the field and again above
- * Save (principle 4), and leaving with unsaved input asks first.
+ * Edit project (spec 3.4; decision 0014): Name, Owner role, Kind, Repositories, Description. The stage, versions,
+ * focus and status note are not edited here and a save leaves them as they are. Leaving with unsaved input asks
+ * first.
  */
 function ProjectForm({ project, roles, onSaved, onCancel }: {
   project?: ProjectFull; roles: Named[]; onSaved: (p: { id: string }) => void; onCancel: () => void;
@@ -454,11 +350,6 @@ function ProjectForm({ project, roles, onSaved, onCancel }: {
   const initial = useMemo(() => ({
     name: project?.name ?? '',
     slug: project?.slug ?? '',
-    stage: project?.stage ?? '',
-    live_version: project?.live_version ?? '',
-    next_version: project?.next_version ?? '',
-    focus: project?.focus ?? '',
-    state: project?.state ?? '',
     owner_role: project?.owner_role ?? '',
     kind: project?.kind ?? 'work',
     repos: (project?.repos ?? []).join('\n'),
@@ -466,26 +357,14 @@ function ProjectForm({ project, roles, onSaved, onCancel }: {
   }), [project]);
   const [f, setF] = useState(initial);
   const act = useAction();
-  const nextField = useRef<HTMLInputElement>(null);
   const dirty = (Object.keys(initial) as (keyof typeof initial)[]).some((k) => f[k] !== initial[k]);
   const release = useUnsavedGuard(dirty);
   const set = (k: keyof typeof f) => (e: Event) => setF({ ...f, [k]: (e.currentTarget as HTMLInputElement).value });
-  const stageProblem = stageError(f.stage, f.next_version);
-  // The server's own refusal of a missing staging version belongs to the same field; other errors show as they are.
-  const serverStage = serverStageError(act.error);
-  const nextError = stageProblem ?? serverStage;
   const save = (e: Event) => {
     e.preventDefault();
-    if (stageProblem) {
-      nextField.current?.focus();
-      return;
-    }
     void act.run(async () => {
       const repos = f.repos.split('\n').map((s) => s.trim()).filter(Boolean);
-      const common = {
-        name: f.name, focus: f.focus, state: f.state, description: f.description, repos,
-        stage: f.stage || null, live_version: f.live_version.trim() || null, next_version: f.next_version.trim() || null,
-      };
+      const common = { name: f.name, description: f.description, repos };
       const body: Record<string, unknown> = project ? { id: project.id, rev: project.rev, ...common } : { ...common, slug: f.slug || undefined };
       if (f.owner_role !== initial.owner_role) body.owner_role = f.owner_role || null;
       if (!project || f.kind !== initial.kind) body.kind = f.kind;
@@ -508,28 +387,6 @@ function ProjectForm({ project, roles, onSaved, onCancel }: {
           <input value={f.slug} onInput={set('slug')} disabled={!!project} pattern="[a-z0-9][a-z0-9-]*" maxLength={50} />
         </Field>
       </div>
-      <div class="grid3 project-form-stage">
-        <Field label="Stage" hint="The state of the newest version in flight.">
-          <select value={f.stage} onChange={set('stage')}>
-            <option value="">Not set</option>
-            {STAGE_CHOICES.map((s) => <option key={s} value={s}>{stagePill(s).word}</option>)}
-          </select>
-        </Field>
-        <Field label="Live version" hint="For example 1.2.0.">
-          <input value={f.live_version} onInput={set('live_version')} maxLength={50} />
-        </Field>
-        <Field label="Next version" hint={f.stage === 'on_staging' ? 'The version on staging.' : 'The version in flight.'}
-          error={nextError} errorId="project-next-version-error">
-          <input ref={nextField} value={f.next_version} onInput={set('next_version')} maxLength={50}
-            aria-invalid={nextError ? 'true' : undefined} aria-describedby={nextError ? 'project-next-version-error' : undefined} />
-        </Field>
-      </div>
-      <Field label="Current focus">
-        <input value={f.focus} onInput={set('focus')} maxLength={1000} />
-      </Field>
-      <Field label="Status note" hint="Where the project stands right now.">
-        <textarea value={f.state} onInput={set('state')} rows={3} />
-      </Field>
       <Field label="Owner role">
         <select value={f.owner_role} onChange={set('owner_role')}>
           <option value="">No owner role</option>
@@ -542,15 +399,14 @@ function ProjectForm({ project, roles, onSaved, onCancel }: {
           <option value="personal">Personal</option>
         </select>
       </Field>
-      <Field label="Repositories" hint="One owner/name per line. Links only; GitHub issues come from Settings › GitHub.">
+      <Field label="Repositories" hint="One owner/name per line; each links to it on GitHub. GitHub issues come from Settings › GitHub.">
         <textarea value={f.repos} onInput={set('repos')} rows={2} />
       </Field>
       <Field label={`Description${project?.description_version ? ` · version ${project.description_version}` : ''}`}>
         <textarea value={f.description} onInput={set('description')} rows={6} />
       </Field>
       {/* Every error again just above Save, where the owner taps (principle 4). */}
-      {nextError && <Alert>{nextError}</Alert>}
-      {act.error && !serverStage && <Alert>{act.error}</Alert>}
+      {act.error && <Alert>{act.error}</Alert>}
       <div class="row">
         <Button kind="primary" type="submit" busy={act.busy}>{project ? 'Save' : 'Create project'}</Button>
         {/* Cancel discards the input on purpose, so it does not ask. */}

@@ -27,6 +27,10 @@ export const WORKSPACE_NAV_ICONS = {
   webhooks: SHELL_ICON.webhooks,
   data: SHELL_ICON.data,
   passkeys: SHELL_ICON.passkeys,
+  // Settings › Agents (0014): an outlined person, with the even-odd holes of the other Settings glyphs.
+  agents: 'M12 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8Zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM5 20v-2a7 7 0 0 1 14 0v2H5Zm2-2h10a5 5 0 0 0-10 0Z',
+  // Settings › Stuck tasks (0014): the bell of a flag that needs a look.
+  stuck: SHELL_ICON.bell,
 } as const;
 
 /** Glyphs drawn as outlines: their holes need the even-odd fill rule. Every place that draws one uses it. */
@@ -41,5 +45,6 @@ export const OUTLINED_NAV_ICONS: ReadonlySet<string> = new Set([
   WORKSPACE_NAV_ICONS.webhooks,
   WORKSPACE_NAV_ICONS.data,
   WORKSPACE_NAV_ICONS.passkeys,
+  WORKSPACE_NAV_ICONS.agents,
   SHELL_ICON.bell,
 ]);

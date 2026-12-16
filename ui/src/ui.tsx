@@ -140,7 +140,7 @@ export function Time({ at }: { at: string | null | undefined }) {
 const HEADER = {
   home: { icon: WORKSPACE_NAV_ICONS.home, subtitle: 'Your workspace at a glance' },
   tasks: { icon: WORKSPACE_NAV_ICONS.tasks, subtitle: 'One list of tasks across projects' },
-  projects: { icon: WORKSPACE_NAV_ICONS.projects, subtitle: 'Every project, its stage, version and progress' },
+  projects: { icon: WORKSPACE_NAV_ICONS.projects, subtitle: 'Every project with its tasks and owner role' },
   documents: { icon: WORKSPACE_NAV_ICONS.documents, subtitle: 'Working rules, role instructions and documents' },
   routines: { icon: WORKSPACE_NAV_ICONS.routines, subtitle: 'Recurring processes and automation' },
   inbox: { icon: WORKSPACE_NAV_ICONS.inbox, subtitle: 'Everything waiting for you.' },

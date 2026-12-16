@@ -183,7 +183,7 @@ test('migration 26 keeps version rows and review references, restores triggers a
       at,
     );
 
-    assert.equal(runAppMigrations(db), 18); // #555 added migration 43, #544 added migration 42, #475 added migration 35, #443 added 36, #442 added 37, #456 added 38, #457 added 39, #473 added 40, #535 added 41
+    assert.equal(runAppMigrations(db), 19); // the agent/work-type model added migration 44, #555 added migration 43, #544 added migration 42, #475 added migration 35, #443 added 36, #442 added 37, #456 added 38, #457 added 39, #473 added 40, #535 added 41
     assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 26')!.name, 'task-versions');
     assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 27')!.name, 'task-short-number-reviewer-owner');
     assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 28')!.name, 'routine-run-fields');

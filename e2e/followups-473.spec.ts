@@ -4,7 +4,7 @@ import { call, connectAgent, registerOwner, startService } from '../test/helpers
 
 const WHO = { claimed_role: 'writer', agent: 'ada' };
 
-test('Inbox links other changes to History; Team shows one New role and the archived roles (#473)', async ({ page, context }, info) => {
+test('Inbox links other changes to History; Team shows one New role and leaves archived roles out (#473, 0014)', async ({ page, context }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
@@ -29,14 +29,14 @@ test('Inbox links other changes to History; Team shows one New role and the arch
     await owner.json(`/api/owner/connections/${encodeURIComponent(platform)}/roles`, { json: { roles: ['writer'], confirm: true } });
     await owner.json('/api/owner/agents', { json: { name: 'Ada', platform, roles: ['writer'] } });
 
-    await test.step('Show archived reveals an archived role', async () => {
+    await test.step('an archived role is not listed and there is no Show archived; it still opens by its address (0014)', async () => {
       await page.goto(`${env.base}/team`);
       const roles = page.getByRole('region', { name: 'Roles' });
+      await expect(roles.getByRole('link', { name: /Writer/ })).toBeVisible();
       await expect(roles.getByRole('link', { name: /Retired/ })).toHaveCount(0);
-      await roles.getByRole('checkbox', { name: 'Show archived' }).check();
-      await expect(roles.getByRole('link', { name: /Retired/ })).toBeVisible();
-      await roles.getByRole('checkbox', { name: 'Show archived' }).uncheck();
-      await expect(roles.getByRole('link', { name: /Retired/ })).toHaveCount(0);
+      await expect(roles.getByRole('checkbox', { name: 'Show archived' })).toHaveCount(0);
+      await page.goto(`${env.base}/roles/retired`);
+      await expect(page.getByRole('heading', { name: 'Retired', exact: true, level: 1 })).toBeVisible();
     });
 
     await test.step('other changes to a document and a project link to their History', async () => {

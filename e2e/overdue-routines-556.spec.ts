@@ -2,8 +2,8 @@ import { expect, test } from './loaded.ts';
 import { resolve } from 'node:path';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
-/** An enabled routine whose next run is long past is flagged on Routines and stays on Home (#556). */
-test('Routines and Home flag an enabled routine whose next run is in the past (#556)', async ({ page, context }) => {
+/** An enabled routine whose next run is long past is flagged on Routines (#556). Home shows no routine card since 0014. */
+test('Routines flags an enabled routine whose next run is in the past; Home shows no routine card (#556, 0014)', async ({ page, context }) => {
   const env = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
   try {
     const owner = (await registerOwner(env)).browser;
@@ -27,11 +27,10 @@ test('Routines and Home flag an enabled routine whose next run is in the past (#
     await expect(row('On demand')).not.toContainText('Overdue');
 
     await page.goto(`${env.base}/`);
-    const card = page.getByRole('region', { name: 'Routines', exact: true });
-    await expect(card).toContainText('Weekly digest');
-    await expect(card).toContainText('Overdue');
-    await expect(card).toContainText('Was due');
-    await expect(card).toContainText('Nightly build');
+    // Home is the board of tasks since decision 0014: routine cards are hidden there, the overdue one included.
+    await expect(page.getByRole('heading', { name: 'Home', exact: true, level: 1 })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Routines', exact: true })).toHaveCount(0);
+    await expect(page.locator('main')).not.toContainText('Weekly digest');
   } finally {
     await env.close();
   }

@@ -71,6 +71,8 @@ A release that changes the database schema makes a `pre-migration` backup before
 
 Changes made after the upgrade are in the `pre-restore` backup that the restore creates; they are not lost, but they are not merged back automatically. The newest 3 `pre-restore` backups are kept outside the `BACKUP_KEEP` rotation, so newer scheduled backups do not remove it.
 
+For example, going back from the agent-and-work-type model (migration 44) to 0.23.0 is exactly these steps; the commands are in [Upgrading to the agent-and-work-type model](deployment.md#upgrading-to-the-agent-and-work-type-model).
+
 ## Export
 
 An export is a zip file:
@@ -88,7 +90,7 @@ tasks/<title>-<id>.md  each task with its fields, comments and result
 
 The Markdown files have YAML front matter with ids, links and times, so the folder opens in Obsidian or any editor. `workspace.json` is the complete data and is what import reads.
 
-An export never contains secrets or live access: no OAuth clients, tokens, sessions or passkeys, no webhook URLs or secrets, and no GitHub token (`github_config`). Connections are not exported, so agents travel with their roles and without their platform: after an import, connect each platform again, confirm its roles, and attach its agents under **Agents without a platform** on the Platforms screen. Tasks keep the agent they are addressed to. The local GitHub mirror (`github_repo`, including `default_role_id`; `github_repo_assigner`; and `github_issue`, including the role label) is included so those settings and labels survive a move.
+An export never contains secrets or live access: no OAuth clients, tokens, sessions or passkeys, no webhook URLs or secrets, and no GitHub token (`github_config`). Connections are not exported, so agents travel with their description and work types and without their platform: after an import, connect each platform again and attach its agents under **Agents without a platform** on the Platforms screen. The server's own delivery records (`task_trace`) are not exported, so Home shows imported tasks without their delivery history. Tasks keep the agent they are addressed to. The local GitHub mirror (`github_repo`, including `default_role_id`; `github_repo_assigner`; and `github_issue`, including the role label) is included so those settings and labels survive a move.
 
 Make an export in the web interface (**Download export**) or offline:
 

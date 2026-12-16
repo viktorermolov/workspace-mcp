@@ -239,22 +239,37 @@ describe('project stage and version (#475, part of #441)', () => {
     assert.ok(overview.projects.length > 0);
   });
 
-  it('follows the project role rules: a warning in warn mode, refused under enforce', async () => {
+  it('follows the orchestrator rule for projects: without one any agent is accepted with a warning, under enforce too; then only the orchestrator (decision 0014)', async () => {
+    const noOrchestrator = (x: Project) => !!x.warnings?.some((w) => w.code === 'no_orchestrator');
     const p = await ownerSave({ name: 'Lead owned', owner_role: 'lead', stage: 'idea' });
     const warned = await call<Project>(home, 'save_project', { id: p.id, rev: p.rev, stage: 'in_development', ...hal });
     assert.equal(warned.stage, 'in_development');
-    assert.ok(warned.warnings?.some((w) => w.code === 'edit_others'), 'another role editing the stage is warned about');
+    assert.ok(noOrchestrator(warned), 'another role editing the stage is accepted with a no_orchestrator warning');
 
     const byOwnerRole = await call<Project>(grok, 'save_project', { id: p.id, rev: warned.rev, stage: 'released', live_version: '1.0.0', ...ada });
-    assert.ok(!byOwnerRole.warnings?.length, 'the owning role edits without a warning');
+    assert.equal(byOwnerRole.stage, 'released');
+    assert.ok(noOrchestrator(byOwnerRole), 'the owning role makes no difference: it is warned the same way');
 
+    // Enforce mode is stored but decides nothing: the change still goes through with the same warning.
     await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'enforce', override: true } });
-    await rejects(() => call(home, 'save_project', { id: p.id, rev: byOwnerRole.rev, stage: 'paused', ...hal }), /forbidden.*belongs to role/);
-    const after = await ownerProject(p.id);
-    assert.equal(after.stage, 'released');
-    assert.equal(after.rev, byOwnerRole.rev);
-    const allowed = await call<Project>(grok, 'save_project', { id: p.id, rev: byOwnerRole.rev, stage: 'paused', ...ada });
-    assert.equal(allowed.stage, 'paused');
+    const underEnforce = await call<Project>(home, 'save_project', { id: p.id, rev: byOwnerRole.rev, stage: 'paused', ...hal });
+    assert.equal(underEnforce.stage, 'paused');
+    assert.ok(noOrchestrator(underEnforce));
+
+    // Once the owner marks an orchestrator, only it (and the owner) may change a project.
+    await owner.json('/api/owner/agents/ada/orchestrator', { json: { orchestrator: true } });
+    try {
+      await rejects(() => call(home, 'save_project', { id: p.id, rev: underEnforce.rev, stage: 'released', ...hal }), /forbidden.*projects can only be changed by the orchestrator or the owner/);
+      const after = await ownerProject(p.id);
+      assert.equal(after.stage, 'paused');
+      assert.equal(after.rev, underEnforce.rev);
+      const allowed = await call<Project>(grok, 'save_project', { id: p.id, rev: underEnforce.rev, stage: 'released', ...ada });
+      assert.equal(allowed.stage, 'released');
+      assert.ok(!allowed.warnings?.length, 'the orchestrator edits without a warning');
+    } finally {
+      // The tests below edit projects from other agents again.
+      await owner.json('/api/owner/agents/ada/orchestrator', { json: { orchestrator: false } });
+    }
   });
 
   it('records who set the live or next version and when, apart from the stage (#555)', async () => {

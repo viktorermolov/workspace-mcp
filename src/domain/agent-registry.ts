@@ -1,7 +1,7 @@
 import { all, get, type DB } from '../db/db.ts';
 import { agentWorkloadById, enrichAgentWorkload } from './agent-load.ts';
-import { listConnectionRoles, soleAgent } from './access.ts';
-import { agentOverview, assertCanManageAgents, requireAgent } from './agents.ts';
+import { isOrchestrator, listConnectionRoles, soleAgent } from './access.ts';
+import { agentOverview, requireAgent } from './agents.ts';
 import { DomainError, notFound, type Actor } from './core.ts';
 
 type Platform = {
@@ -9,10 +9,11 @@ type Platform = {
   merged_into_client_id: string | null; roles_confirmed_at: string | null; sole_agent: number;
 };
 
-/** The same strict check as the write tools, without their warning/audit side effects. */
-export function assertCanReadPlatform(db: DB, caller: Actor, claimedRole?: string, agent?: string): void {
+/** The owner and the orchestrator read the platform registry. A read records nothing in the audit log. */
+export function assertCanReadPlatform(db: DB, caller: Actor, _claimedRole?: string, agent?: string): void {
+  if (caller.kind !== 'agent') return;
   const ref = agent?.trim() || caller.agent || (caller.connectionId ? soleAgent(db, caller.connectionId)?.slug : undefined);
-  assertCanManageAgents(db, { ...caller, role: claimedRole?.trim() || caller.role }, ref);
+  if (!isOrchestrator(db, caller, ref)) throw new DomainError('forbidden', 'only the owner or the orchestrator can read the platform registry');
 }
 
 export function canReadPlatform(db: DB, caller: Actor, claimedRole?: string, agent?: string): boolean {
@@ -66,6 +67,9 @@ export function registryAgent(db: DB, memberId: string, ref: string, manage: boo
     name: view.name,
     rev: view.rev,
     archived: view.archived,
+    description: a.description,
+    orchestrator: a.orchestrator === 1,
+    last_contact_at: a.last_contact_at,
     capacity: view.capacity,
     status: workload.status,
     load_pct: workload.load_pct,

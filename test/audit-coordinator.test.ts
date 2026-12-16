@@ -37,7 +37,9 @@ describe('owner compensation for coordinator receipts', () => {
     for (const [id, roles] of [[controller, ['coordinator']], [platform, ['editor', 'writer']]] as const) {
       await owner.json(`/api/owner/connections/${encodeURIComponent(id)}/roles`, { json: { roles, confirm: true } });
     }
-    await owner.json('/api/owner/agents', { json: { name: 'Manager', platform: controller, roles: ['coordinator'] } });
+    const managerAgent = await owner.json<Agent>('/api/owner/agents', { json: { name: 'Manager', platform: controller, roles: ['coordinator'] } });
+    // The coordinator is the orchestrator the owner marks (decision 0014); its edit_any role grants nothing by itself.
+    await owner.json(`/api/owner/agents/${encodeURIComponent(managerAgent.id)}/orchestrator`, { json: { orchestrator: true } });
     ada = await owner.json<Agent>('/api/owner/agents', { json: { name: 'Ada', platform, roles: ['editor', 'writer'] } });
   });
   after(async () => {

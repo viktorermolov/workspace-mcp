@@ -22,9 +22,9 @@ interface AgentView {
 }
 
 function rowOf(db: Parameters<typeof get>[0], slug: string) {
-  return get<{ id: string; slug: string; name: string; rev: number; client_id: string | null; archived_at: string | null; updated_at: string }>(
+  return get<{ id: string; slug: string; name: string; rev: number; client_id: string | null; archived_at: string | null; updated_at: string; orchestrator: number; description: string }>(
     db,
-    'SELECT id, slug, name, rev, client_id, archived_at, updated_at FROM agent WHERE slug = ?',
+    'SELECT id, slug, name, rev, client_id, archived_at, updated_at, orchestrator, description FROM agent WHERE slug = ?',
     slug,
   )!;
 }
@@ -85,6 +85,8 @@ describe('save_agent over MCP for the coordinator', () => {
     await confirmRoles(owner, grokId, ['coordinator', 'developer', 'intern', 'dispatcher']);
     await confirmRoles(owner, otherId, ['developer', 'intern']);
     ada = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Ada', platform: grokId, roles: ['coordinator'] } });
+    // Decision 0014: the orchestrator is the agent the owner marks; the edit_any role above no longer grants anything.
+    await owner.json(`/api/owner/agents/${encodeURIComponent(ada.id)}/orchestrator`, { json: { orchestrator: true } });
     await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'enforce', override: true } });
   });
 
@@ -230,13 +232,13 @@ describe('save_agent over MCP for the coordinator', () => {
     assert.ok(roleCandidateAgents(env.svc.db, internId).some((a) => a.slug === 'pia'));
   });
 
-  it('a non-coordinator is forbidden, and the row is unchanged', async () => {
+  it('a non-orchestrator is forbidden, and the row is unchanged', async () => {
     const beforeCount = get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM agent')!.n;
     const adaBefore = rowOf(env.svc.db, 'ada');
     const adaRoles = roleSlugs(env.svc.db, adaBefore.id);
     await assert.rejects(
       call(grok, 'save_agent', { name: 'Sneaky', platform: grokId, claimed_role: 'developer', idempotency_key: 'sneaky-1' }),
-      (e) => err(e).error === 'forbidden' && /edit any item/.test(err(e).message),
+      (e) => err(e).error === 'forbidden' && /only the owner or the orchestrator/.test(err(e).message),
     );
     await assert.rejects(call(grok, 'archive_agent', { id: 'ada', claimed_role: 'developer' }), (e) => err(e).error === 'forbidden');
     await assert.rejects(call(grok, 'restore_agent', { id: 'ada', claimed_role: 'developer' }), (e) => err(e).error === 'forbidden');
@@ -245,29 +247,29 @@ describe('save_agent over MCP for the coordinator', () => {
     assert.deepEqual(roleSlugs(env.svc.db, adaBefore.id), adaRoles);
   });
 
-  it('assigning or removing an edit_any role is forbidden; a role the platform did not list joins its derived list (#456)', async () => {
+  it('the orchestrator may assign or remove a role marked edit_any like any other; a role the platform did not list joins its derived list (#456)', async () => {
+    // Decision 0014: an agent's roles are work types that grant nothing, so edit_any on a role no longer protects who holds it.
     const subject = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Reed', platform: grokId, roles: ['intern'] } });
-    const before = rowOf(env.svc.db, 'reed');
-    const beforeRoles = roleSlugs(env.svc.db, subject.id);
-    await assert.rejects(
-      call(grok, 'save_agent', asCoord({ id: subject.id, rev: subject.rev, roles: ['intern', 'coordinator'] })),
-      (e) => err(e).error === 'forbidden' && /edit_any/.test(err(e).message),
-    );
-    assert.deepEqual(rowOf(env.svc.db, 'reed'), before);
-    assert.deepEqual(roleSlugs(env.svc.db, subject.id), beforeRoles);
-    const routed = await call<AgentView>(grok, 'save_agent', asCoord({ id: subject.id, rev: subject.rev, roles: ['intern', 'dispatcher'] }));
+    const given = await call<AgentView>(grok, 'save_agent', asCoord({ id: subject.id, rev: subject.rev, roles: ['intern', 'coordinator'] }));
+    assert.deepEqual(given.roles.map((r) => r.slug).sort(), ['coordinator', 'intern']);
+    assert.deepEqual(roleSlugs(env.svc.db, subject.id), ['coordinator', 'intern']);
+    assert.equal(given.rev, subject.rev + 1);
+    assert.equal(rowOf(env.svc.db, 'reed').orchestrator, 0, 'holding an edit_any role does not make an agent the orchestrator');
+    const routed = await call<AgentView>(grok, 'save_agent', asCoord({ id: subject.id, rev: given.rev, roles: ['intern', 'dispatcher'] }));
     assert.deepEqual(roleSlugs(env.svc.db, subject.id), ['dispatcher', 'intern']);
     const restored = await call<AgentView>(grok, 'save_agent', asCoord({ id: subject.id, rev: routed.rev, roles: ['intern'] }));
     assert.deepEqual(roleSlugs(env.svc.db, subject.id), ['intern']);
-    // Keeping an edit_any role the agent already holds, and adding an ordinary one, is allowed.
+    // Keeping an edit_any role the agent already holds and adding an ordinary one is allowed, and so is removing it.
     const holder = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Kira', platform: grokId, roles: ['coordinator'] } });
     const widened = await call<AgentView>(grok, 'save_agent', asCoord({ id: holder.id, rev: holder.rev, roles: ['coordinator', 'developer'] }));
     assert.deepEqual(widened.roles.map((r) => r.slug).sort(), ['coordinator', 'developer']);
-    await assert.rejects(
-      call(grok, 'save_agent', asCoord({ id: holder.id, rev: widened.rev, roles: ['developer'] })),
-      (e) => err(e).error === 'forbidden' && /edit_any/.test(err(e).message),
-    );
-    assert.deepEqual(roleSlugs(env.svc.db, holder.id).sort(), ['coordinator', 'developer']);
+    const narrowed = await call<AgentView>(grok, 'save_agent', asCoord({ id: holder.id, rev: widened.rev, roles: ['developer'] }));
+    assert.deepEqual(narrowed.roles.map((r) => r.slug), ['developer']);
+    assert.deepEqual(roleSlugs(env.svc.db, holder.id), ['developer']);
+    const ev = get<{ data: string }>(env.svc.db, "SELECT data FROM event WHERE entity_type = 'agent' AND entity_id = ? AND action = 'agent.updated' ORDER BY id DESC LIMIT 1", holder.id)!;
+    const data = parseData(ev.data);
+    assert.deepEqual((data.before as { roles: string[] }).roles.sort(), ['coordinator', 'developer']);
+    assert.deepEqual((data.after as { roles: string[] }).roles, ['developer']);
     const listed = () => all<{ slug: string }>(env.svc.db, 'SELECT r.slug FROM connection_role cr JOIN role r ON r.id = cr.role_id WHERE cr.client_id = ? ORDER BY r.slug', grokId).map((r) => r.slug);
     assert.ok(!listed().includes('secret'));
     const withSecret = await call<AgentView>(grok, 'save_agent', asCoord({ id: subject.id, rev: restored.rev, roles: ['intern', 'secret'] }));
@@ -314,19 +316,24 @@ describe('save_agent over MCP for the coordinator', () => {
     assert.equal(ownerEdit.name, 'Veda (owner)');
   });
 
-  it('archives and restores coordinator and routing holders with warnings but prevents self-archive', async () => {
+  it('archives and restores holders of the old coordinator and routing roles like any agent, but prevents self-archive', async () => {
     const other = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Bea', platform: grokId, roles: ['coordinator'] } });
     const dispatcher = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Dex', platform: grokId, roles: ['dispatcher'] } });
     const adaBefore = rowOf(env.svc.db, 'ada');
-    for (const principal of [asCoord({ id: 'ada' }), { id: adaBefore.id, claimed_role: 'coordinator' }]) {
-      await assert.rejects(call(grok, 'archive_agent', principal), (e) => err(e).error === 'forbidden' && /archive itself/.test(err(e).message));
-    }
+    // The orchestrator cannot archive itself.
+    await assert.rejects(call(grok, 'archive_agent', asCoord({ id: 'ada' })), (e) => err(e).error === 'forbidden' && /archive itself/.test(err(e).message));
+    // A call that names no agent is not the orchestrator's, whatever role it claims (decision 0014).
+    await assert.rejects(
+      call(grok, 'archive_agent', { id: adaBefore.id, claimed_role: 'coordinator' }),
+      (e) => err(e).error === 'forbidden' && /only the owner or the orchestrator/.test(err(e).message),
+    );
     assert.deepEqual(rowOf(env.svc.db, 'ada'), adaBefore);
+    // Roles grant nothing: holding edit_any or routes_tasks does not make an agent privileged, so no warning.
     for (const target of [other, dispatcher]) {
       for (const [tool, archived] of [['archive_agent', true], ['restore_agent', false]] as const) {
         const result = await call<AgentView>(grok, tool, asCoord({ id: target.id }));
         assert.equal(result.archived, archived);
-        assert.ok(result.warnings?.some((w) => w.code === 'privileged_agent'));
+        assert.equal(result.warnings, undefined, `${tool} ${target.slug}`);
       }
     }
   });
@@ -475,7 +482,8 @@ describe('save_agent coordinator checks in warn mode', () => {
     devId = list.connections.find((c) => c.name === 'Dev box')!.client_id;
     await confirmRoles(owner, grokId, ['coordinator', 'developer', 'intern', 'dispatcher']);
     await confirmRoles(owner, devId, ['developer']);
-    await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Ada', platform: grokId, roles: ['coordinator'] } });
+    const ada = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Ada', platform: grokId, roles: ['coordinator'] } });
+    await owner.json(`/api/owner/agents/${encodeURIComponent(ada.id)}/orchestrator`, { json: { orchestrator: true } });
     await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Devbot', platform: grokId, roles: ['developer'] } });
     target = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Target', platform: grokId, roles: ['intern'] } });
     // Warning mode: a spoofed coordinator claim must still be refused.
@@ -512,7 +520,7 @@ describe('save_agent coordinator checks in warn mode', () => {
   it('a spoofed agent slug is refused for all three tools in warn mode, and the row is unchanged', async () => {
     const beforeCount = get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM agent')!.n;
     const before = rowOf(env.svc.db, 'target');
-    // Connection is allowed coordinator, but the named agent may not take that role (or does not exist).
+    // The connection runs the orchestrator, but the named agent is not it (or does not exist).
     for (const spoofed of ['devbot', 'no-such-agent']) {
       const claim = { claimed_role: 'coordinator', agent: spoofed };
       await assert.rejects(
@@ -524,5 +532,146 @@ describe('save_agent coordinator checks in warn mode', () => {
     }
     assert.equal(get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM agent')!.n, beforeCount);
     assert.deepEqual(rowOf(env.svc.db, 'target'), before);
+  });
+});
+
+describe('agent description and the orchestrator mark (decision 0014)', () => {
+  let env: TestEnv;
+  let owner: Browser;
+  let hub: Awaited<ReturnType<typeof connectAgent>>['client'];
+  let hubId: string;
+  let olga: AgentView;
+  let pip: AgentView;
+
+  before(async () => {
+    env = await startService();
+    owner = (await registerOwner(env)).browser;
+    hub = (await connectAgent(env, owner, 'Hub')).client;
+    const list = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
+    hubId = list.connections.find((c) => c.name === 'Hub')!.client_id;
+    olga = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Olga', platform: hubId } });
+    pip = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Pip', platform: hubId } });
+  });
+
+  after(async () => {
+    await hub.close();
+    await env.close();
+  });
+
+  it('until the owner marks an orchestrator, an agent may not manage agents and nothing is written', async () => {
+    assert.equal(get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM agent WHERE orchestrator = 1')!.n, 0);
+    const before = get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM agent')!.n;
+    await assert.rejects(
+      call(hub, 'save_agent', { agent: 'pip', name: 'Early', platform: hubId, idempotency_key: 'early-1' }),
+      (e) => err(e).error === 'forbidden' && /only the owner or the orchestrator/.test(err(e).message),
+    );
+    assert.equal(get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM agent')!.n, before);
+    assert.equal(get(env.svc.db, "SELECT 1 FROM agent WHERE slug = 'early'"), undefined);
+  });
+
+  it('only the owner sets the orchestrator mark: no MCP tool or argument sets it, and marking another agent moves it', async () => {
+    const names = (await hub.listTools()).tools.map((t) => t.name);
+    assert.ok(!names.some((n) => /orchestrator/.test(n)), 'no MCP tool sets the orchestrator');
+    const before = rowOf(env.svc.db, 'olga');
+    await assert.rejects(
+      call(hub, 'save_agent', { agent: 'olga', id: olga.id, rev: before.rev, orchestrator: true }),
+      (e) => err(e).error === 'invalid' && /no argument "orchestrator"/.test(err(e).message),
+    );
+    assert.deepEqual(rowOf(env.svc.db, 'olga'), before);
+    await assert.rejects(owner.json(`/api/owner/agents/${olga.id}/orchestrator`, { json: { orchestrator: 'yes' } }), /orchestrator must be a boolean/);
+    assert.equal(rowOf(env.svc.db, 'olga').orchestrator, 0);
+
+    const marked = await owner.json<AgentView & { orchestrator: boolean }>(`/api/owner/agents/${olga.id}/orchestrator`, { json: { orchestrator: true } });
+    assert.equal(marked.orchestrator, true);
+    assert.equal(rowOf(env.svc.db, 'olga').orchestrator, 1);
+    // Now Olga manages agents and Pip may not.
+    const pipRow = rowOf(env.svc.db, 'pip');
+    await assert.rejects(
+      call(hub, 'save_agent', { agent: 'pip', id: pip.id, rev: pipRow.rev, name: 'Pip the second' }),
+      (e) => err(e).error === 'forbidden' && /only the owner or the orchestrator/.test(err(e).message),
+    );
+    assert.deepEqual(rowOf(env.svc.db, 'pip'), pipRow);
+    const renamed = await call<AgentView>(hub, 'save_agent', { agent: 'olga', id: pip.id, rev: pipRow.rev, name: 'Pip the second' });
+    assert.equal(renamed.name, 'Pip the second');
+
+    // At most one orchestrator: marking Pip clears Olga, and back.
+    await owner.json(`/api/owner/agents/${pip.id}/orchestrator`, { json: { orchestrator: true } });
+    assert.deepEqual(all<{ slug: string }>(env.svc.db, 'SELECT slug FROM agent WHERE orchestrator = 1').map((r) => r.slug), ['pip']);
+    await owner.json(`/api/owner/agents/${olga.id}/orchestrator`, { json: { orchestrator: true } });
+    assert.deepEqual(all<{ slug: string }>(env.svc.db, 'SELECT slug FROM agent WHERE orchestrator = 1').map((r) => r.slug), ['olga']);
+  });
+
+  it('description is stored, returned by save_agent and start, and limited to 1000 characters', async () => {
+    const text = 'Reviews pull requests for the example project and reports back.';
+    const created = await call<AgentView & { description: string }>(hub, 'save_agent', {
+      agent: 'olga', name: 'Quill', platform: hubId, description: `  ${text}  `, idempotency_key: 'quill-1',
+    });
+    assert.equal(created.description, text, 'stored trimmed');
+    assert.equal(rowOf(env.svc.db, 'quill').description, text);
+    const start = await call<{ data: { agents: { slug: string; description?: string }[] } }>(hub, 'start', { agent: 'olga' });
+    assert.equal(start.data.agents.find((a) => a.slug === 'quill')?.description, text);
+
+    const row = rowOf(env.svc.db, 'quill');
+    await assert.rejects(
+      call(hub, 'save_agent', { agent: 'olga', id: created.id, rev: row.rev, description: 'x'.repeat(1001) }),
+      (e) => err(e).error === 'invalid' && /limit is 1000/.test(err(e).message),
+    );
+    await assert.rejects(
+      call(hub, 'save_agent', { agent: 'olga', name: 'Long', platform: hubId, description: 'x'.repeat(1001), idempotency_key: 'long-1' }),
+      (e) => err(e).error === 'invalid' && /limit is 1000/.test(err(e).message),
+    );
+    assert.deepEqual(rowOf(env.svc.db, 'quill'), row);
+    assert.equal(get<{ n: number }>(env.svc.db, "SELECT count(*) AS n FROM agent WHERE slug = 'long'")!.n, 0);
+    const full = await call<AgentView & { description: string }>(hub, 'save_agent', { agent: 'olga', id: created.id, rev: row.rev, description: 'y'.repeat(1000) });
+    assert.equal(full.description.length, 1000);
+    assert.equal(full.rev, row.rev + 1);
+    const ev = get<{ data: string }>(env.svc.db, "SELECT data FROM event WHERE entity_id = ? AND action = 'agent.updated' ORDER BY id DESC LIMIT 1", created.id)!;
+    const data = parseData(ev.data);
+    assert.deepEqual(data.changed, ['description']);
+    assert.equal((data.before as { description: string }).description, text);
+    const cleared = await call<AgentView & { description: string }>(hub, 'save_agent', { agent: 'olga', id: created.id, rev: full.rev, description: '' });
+    assert.equal(cleared.description, '');
+    assert.equal(rowOf(env.svc.db, 'quill').description, '');
+  });
+
+  it('get (type agent) returns the description, for the orchestrator and for any other agent', async () => {
+    const text = 'Writes release notes for the example project.';
+    await call(hub, 'save_agent', { agent: 'olga', name: 'Rhea', platform: hubId, description: text, idempotency_key: 'rhea-1' });
+    for (const reader of ['olga', 'pip']) {
+      const read = await call<{ slug: string; description?: string }>(hub, 'get', { agent: reader, type: 'agent', id: 'rhea' });
+      assert.equal(read.slug, 'rhea');
+      assert.equal(read.description, text, reader);
+    }
+  });
+
+  it('a non-owner cannot archive or move the orchestrator; the owner archiving it clears the mark, and restore does not bring it back', async () => {
+    const before = rowOf(env.svc.db, 'olga');
+    assert.equal(before.orchestrator, 1);
+    // Another named agent is not the orchestrator; the orchestrator cannot archive or move itself.
+    await assert.rejects(call(hub, 'archive_agent', { agent: 'pip', id: 'olga' }), (e) => err(e).error === 'forbidden');
+    await assert.rejects(call(hub, 'archive_agent', { agent: 'olga', id: 'olga' }), (e) => err(e).error === 'forbidden' && /archive itself/.test(err(e).message));
+    const away = await connectAgent(env, owner, 'Away');
+    try {
+      const awayId = (await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections')).connections.find((c) => c.name === 'Away')!.client_id;
+      await assert.rejects(
+        call(hub, 'save_agent', { agent: 'olga', id: olga.id, rev: before.rev, platform: awayId }),
+        (e) => err(e).error === 'forbidden' && /only the owner can move the orchestrator/.test(err(e).message),
+      );
+      assert.deepEqual(rowOf(env.svc.db, 'olga'), before);
+
+      const archived = await owner.json<AgentView & { orchestrator: boolean }>(`/api/owner/agents/${olga.id}/archive`, { method: 'POST', json: {} });
+      assert.equal(archived.archived, true);
+      assert.equal(archived.orchestrator, false);
+      assert.equal(rowOf(env.svc.db, 'olga').orchestrator, 0);
+      assert.equal(get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM agent WHERE orchestrator = 1')!.n, 0);
+      await assert.rejects(owner.json(`/api/owner/agents/${olga.id}/orchestrator`, { json: { orchestrator: true } }), /archived/);
+      const restored = await owner.json<AgentView & { orchestrator: boolean }>(`/api/owner/agents/${olga.id}/restore`, { method: 'POST', json: {} });
+      assert.equal(restored.archived, false);
+      assert.equal(restored.orchestrator, false);
+      const again = await owner.json<AgentView & { orchestrator: boolean }>(`/api/owner/agents/${olga.id}/orchestrator`, { json: { orchestrator: true } });
+      assert.equal(again.orchestrator, true);
+    } finally {
+      await away.client.close();
+    }
   });
 });

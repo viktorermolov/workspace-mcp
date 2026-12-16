@@ -150,9 +150,10 @@ async function verifyShell(page: Page, base: string, phone: boolean) {
       await mobileSearch.click();
     } else {
       const groupLinks = sidebar.locator('.sidebar-links').getByRole('link');
-      // Eight destinations (Personal follows Documents, #442), a rule, then Activity and Settings (#365); all fit
-      // without scrolling (#369).
-      await expect(groupLinks).toHaveCount(10);
+      // Four destinations (Home, Inbox, Tasks, Documents; decision 0014), a rule, then Activity and Settings
+      // (#365); all fit without scrolling (#369).
+      await expect(groupLinks).toHaveCount(6);
+      await expect(groupLinks).toHaveText(['Home', 'Inbox', 'Tasks', 'Documents', 'Activity', 'Settings'].map((label) => new RegExp(`^${label}`)));
       for (const link of await groupLinks.all()) {
         await expect(link).toHaveAccessibleName(/\S/);
         await expect(link.locator('svg')).toHaveAttribute('aria-hidden', 'true');

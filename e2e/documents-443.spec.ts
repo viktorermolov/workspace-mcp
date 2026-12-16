@@ -55,7 +55,7 @@ test('Documents, document, rules and role pages with sync lines, and the Reading
       return page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     };
 
-    // Documents: every text agents work from, with what it is attached to and the sync warning.
+    // Documents: every text agents work from, with what it is attached to. Sync lines are hidden since decision 0014.
     await page.goto(`${server.base}/documents`);
     await expect(page.getByRole('heading', { name: 'Documents', exact: true, level: 1 })).toBeVisible();
     await expect(page.locator('main .page-head-featured .page-subtitle')).toContainText('Working rules, role instructions and documents');
@@ -67,9 +67,9 @@ test('Documents, document, rules and role pages with sync lines, and the Reading
     // With documents listed there is no empty text.
     await expect(page.locator('.empty')).toHaveCount(0);
     await expect(row(/Writer handbook/)).toContainText('Role: Writer');
-    await expect(row(/Writer handbook/)).toContainText('Not synced for 21 days');
+    await expect(row(/Writer handbook/)).not.toContainText('synced');
     await expect(row(/Launch notes/)).toContainText('Workspace');
-    await expect(row(/Launch notes/)).not.toContainText('Not synced');
+    await expect(row(/Launch notes/)).not.toContainText('Synced');
     await expect(row(/Atlas brief/)).toContainText('Project: Atlas');
     await expect(row(/Atlas brief/)).toContainText('Updated by you');
     await expect(row(/^Writer/).filter({ hasText: 'Role instruction' })).toHaveAttribute('href', '/roles/writer');
@@ -109,16 +109,19 @@ test('Documents, document, rules and role pages with sync lines, and the Reading
     // Wait for the list to load before checking an absence, which the loading screen would pass too.
     await expect(row(/Working rules/)).toBeVisible();
     await expect(row(/Launch notes/)).toHaveCount(0);
-    await pick(page, phone, () => page.getByLabel('Show archived').check());
-    await expect(page).toHaveURL(/archived=1/);
-    await expect(row(/Launch notes/)).toContainText('Archived');
+    // Archived documents are not listed (0014): no Show archived, and the old address lists active ones only.
+    await expect(page.getByLabel('Show archived')).toHaveCount(0);
+    await page.goto(`${server.base}/documents?archived=1`);
+    await expect(row(/Working rules/)).toBeVisible();
+    await expect(row(/Launch notes/)).toHaveCount(0);
     await owner.json('/api/owner/archive', { json: { type: 'document', id: notes, restore: true } });
 
-    // The document page renders the text, its version and sync lines; Edit is the same page.
+    // The document page renders the text and its version line, with no sync line (0014); Edit is the same page.
     await page.goto(`${server.base}/documents/${handbook}`);
     await expect(page.getByRole('heading', { name: 'Writer handbook', level: 1 })).toBeVisible();
     await expect(page.locator('.ui-version-line')).toContainText('Version 1 · updated by');
-    await expect(page.locator('.ui-doc-sync')).toContainText('Not synced for 21 days');
+    await expect(page.locator('.ui-doc-sync')).toHaveCount(0);
+    await expect(page.locator('main')).not.toContainText('Not synced');
     await expect(page.locator('.md').getByText('One idea per sentence.')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Version history' })).toHaveAttribute('href', `/history/document/${handbook}`);
     await page.getByRole('button', { name: 'More actions' }).click();
@@ -137,9 +140,9 @@ test('Documents, document, rules and role pages with sync lines, and the Reading
 
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
     await expect(page.getByRole('group', { name: 'Editor' }).getByRole('button', { name: 'Save', exact: true })).toBeVisible();
-    // The editor takes the text's place; the kind, version and sync lines stay.
+    // The editor takes the text's place; the kind and version lines stay.
     await expect(page.locator('.ui-version-line')).toContainText('Version 1 · updated by');
-    await expect(page.locator('.ui-doc-sync')).toContainText('Not synced for 21 days');
+    await expect(page.locator('.ui-doc-sync')).toHaveCount(0);
     await expect(page.locator('main').getByText('guide · Role: Writer')).toBeVisible();
     await page.getByLabel(/^Text/).fill('Use plain words.\n\nOne idea per sentence.\n\nRead it aloud.');
     // Leaving with unsaved input asks first; dismissing keeps the editor.
@@ -148,14 +151,14 @@ test('Documents, document, rules and role pages with sync lines, and the Reading
     await expect(page.getByLabel(/^Text/)).toBeVisible();
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.locator('.ui-version-line')).toContainText('Version 2 · updated by you');
-    // An owner's save is not an agent's sync: the warning stays.
-    await expect(page.locator('.ui-doc-sync')).toContainText('Not synced for 21 days');
+    await expect(page.locator('.ui-doc-sync')).toHaveCount(0);
     await page.goto(`${server.base}/documents/${handbook}?v=1`);
     await expect(page.getByText('You are viewing version 1.')).toBeVisible();
     await expect(page.locator('.md').first().getByText('Read it aloud.')).toHaveCount(0);
 
     await page.goto(`${server.base}/documents/${notes}`);
-    await expect(page.locator('.ui-doc-sync')).toContainText(/Synced by .+/);
+    await expect(page.locator('.md').first()).toBeVisible();
+    await expect(page.locator('.ui-doc-sync')).toHaveCount(0);
     await page.getByRole('link', { name: 'Back to Documents', exact: true }).first().click();
     await expect(page).toHaveURL(`${server.base}/documents`);
 
@@ -163,27 +166,30 @@ test('Documents, document, rules and role pages with sync lines, and the Reading
     await page.goto(`${server.base}/roles/writer`);
     await expect(page.getByRole('heading', { name: 'Writer', exact: true, level: 1 })).toBeVisible();
     await expect(page.locator('.role-facts')).toContainText('@writer');
-    await expect(page.locator('.role-taken')).toContainText('Ada');
+    // Who takes a role is not shown since decision 0014.
+    await expect(page.locator('.role-taken')).toHaveCount(0);
     const instruction = page.locator('.role-instruction');
     await expect(instruction.locator('.ui-version-line')).toContainText('Version 1 · updated by');
     await expect(instruction.locator('.md').getByText('Keep it short.')).toBeVisible();
     const block = page.locator('.role-documents details').filter({ hasText: 'Writer handbook' });
     await expect(block.locator('summary')).toContainText('guide · version 2');
-    await expect(block.locator('summary')).toContainText('Not synced for 21 days');
+    await expect(block.locator('summary')).not.toContainText('synced');
     await block.locator('summary').click();
     await expect(block.getByText('Read it aloud.')).toBeVisible();
     await expect(block.getByRole('link', { name: 'Open', exact: true })).toHaveAttribute('href', `/documents/${handbook}`);
     expect(await overflow()).toBeLessThanOrEqual(1);
 
-    // Team marks the role whose documents went unsynced.
+    // Team no longer marks a role whose documents went unsynced (0014).
     await page.goto(`${server.base}/team#roles`);
-    await expect(page.getByRole('list', { name: 'Roles', exact: true }).getByRole('link', { name: /^Writer/ })).toContainText('Documents not synced');
+    const writerRole = page.getByRole('list', { name: 'Roles', exact: true }).getByRole('link', { name: /^Writer/ });
+    await expect(writerRole).toContainText('document');
+    await expect(writerRole).not.toContainText('not synced');
 
-    // The agent page groups its documents with their sync lines.
+    // The agent page groups its documents, with no sync lines.
     await page.goto(`${server.base}/agents/ada`);
     const groups = page.locator('.agent-doc-groups');
-    await expect(groups.locator('.agent-doc-group').filter({ hasText: 'Role · Writer' })).toContainText('Not synced for 21 days');
-    await expect(groups.locator('.agent-doc-group').filter({ hasText: 'Workspace' })).toContainText(/Synced by/);
+    await expect(groups.locator('.agent-doc-group').filter({ hasText: 'Workspace' })).toBeVisible();
+    await expect(groups).not.toContainText(/Not synced|Synced by/);
 
     // The rules page renders the rules. (Reading's old addresses are covered once, in test/workspace-nav.test.ts.)
     await page.goto(`${server.base}/documents/${handbook}?v=1`);

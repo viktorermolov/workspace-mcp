@@ -1,119 +1,102 @@
-/* Home (redesign spec 3.1, #448). Tokens only. Phone first: one column in priority order; on a computer the
-   tiles span the width, then Waiting for you (5 of 12 columns) beside Current work (7), then Projects (6),
-   Routines (3) and Personal (3). The page's DOM order is the phone order, so reading order follows priority at every width. */
-.home {
+/* Home: the board (decision 0014). Tokens only. One column at every width: an agent's section, then the next, so the
+   reading order is the order of the board (orchestrator first). */
+.board {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--section-gap);
   align-items: start;
 }
-.home > .ui-section { margin: 0; }
+.board > .ui-section { margin: 0; }
 
-/* ---------- At a glance ---------- */
-.home-tiles {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-3);
-}
-.home-tiles > .home-error,
-.home-tiles > .home-skeleton { grid-column: 1 / -1; }
-.home-tile {
-  display: grid;
-  align-content: space-between;
-  gap: var(--sp-1);
-  min-height: 88px;
+.board-summary {
+  margin: 0;
   padding: var(--sp-3) var(--sp-4);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
-  box-shadow: var(--shadow);
-  color: var(--text);
-  text-decoration: none;
+  overflow-wrap: anywhere;
 }
-.home-tile:hover { background: var(--surface-2); text-decoration: none; }
-.home-tile-label { font: var(--type-small); color: var(--muted); overflow-wrap: anywhere; }
-.home-tile-value { font: var(--type-number); font-variant-numeric: tabular-nums; }
-.home-tile-danger { border-color: var(--danger); background: var(--danger-soft); }
-.home-tile-danger .home-tile-label,
-.home-tile-danger .home-tile-value { color: var(--danger); }
-.home-tile-danger:hover { background: var(--danger-soft); border-color: var(--danger); }
+/* The link stays inline, so a 44 px hit area (vertical padding) does not open a gap between the summary's lines. */
+.board-summary a { padding-block: 14px; }
+.board-summary-stuck { border-color: var(--danger); background: var(--danger-soft); }
+.board-summary-stuck strong { color: var(--danger); }
 
-/* ---------- Rows ---------- */
-.home-why { color: var(--text); }
-.home-platform { font-weight: 400; color: var(--muted); }
-.home-empty { display: grid; justify-items: start; gap: var(--sp-3); }
-.home-empty .empty { margin: 0; }
-.ui-section > .home-empty + .ui-list { margin-top: var(--sp-3); }
+/* ---------- Agent section ---------- */
+.board-agent-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-2);
+  margin: 0 0 var(--sp-3);
+  min-width: 0;
+}
+.board-agent-head h2 { margin: 0; font: var(--type-section); min-width: 0; overflow-wrap: anywhere; }
+.board-agent-head h2 a { color: var(--text); }
+.board-agent-meta { flex-basis: 100%; overflow-wrap: anywhere; }
+.board-agent-stuck { border-color: var(--danger); }
+.board-stuck-count { color: var(--danger); font-weight: 600; }
+.board-more { display: inline-flex; align-items: center; min-height: var(--tap); margin-top: var(--sp-2); }
 
-/* A project row: line 1 name and stage, line 2 version line, line 3 progress; the name's link covers the row
-   and the task counts' own link sits above it (as on Projects, spec 3.3). */
-.home-project-list {
+/* ---------- Task rows ---------- */
+.board-tasks {
   list-style: none;
   margin: 0 calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4));
   padding: 0;
   border-top: 1px solid var(--border);
 }
-.home-project {
-  position: relative;
+.ui-section > .empty + .board-more,
+.ui-section > .empty { margin: 0; }
+.board-task {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 1rem;
-  grid-template-areas: 'name stage chevron' 'version version chevron' 'tasks tasks chevron';
-  align-items: center;
-  gap: var(--sp-1) var(--sp-3);
-  min-height: var(--row-min);
+  gap: var(--sp-1);
   padding: var(--sp-3) var(--sp-4);
-  font: var(--type-small);
+  min-width: 0;
 }
-.home-project + .home-project { border-top: 1px solid var(--border); }
-.home-project:hover { background: var(--surface-2); }
-.home-project:last-child { border-radius: 0 0 var(--radius) var(--radius); }
-.home-project > span { min-width: 0; overflow-wrap: anywhere; }
-.home-project-name { grid-area: name; }
-.home-project-name strong { font: var(--type-body); font-weight: 600; }
-.home-project-stage { grid-area: stage; justify-self: end; }
-.home-project-version { grid-area: version; color: var(--muted); }
-.home-project-tasks { grid-area: tasks; }
-.home-project-chevron { grid-area: chevron; color: var(--muted); font-size: 1.3rem; line-height: 1; }
-.home-project-link { color: var(--text); text-decoration: none; }
-.home-project-link::after { content: ''; position: absolute; inset: 0; }
-.home-project-link:hover { text-decoration: none; }
-.home-project-link:focus-visible { outline: none; }
-.home-project-link:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
-.home-project .project-progress { grid-template-columns: auto minmax(3rem, 1fr) auto; }
-.home-project .project-progress-counts { grid-column: auto; display: inline-flex; align-items: center; min-height: var(--tap); }
+.board-task + .board-task { border-top: 1px solid var(--border); }
+.board-task:last-child { border-radius: 0 0 var(--radius) var(--radius); }
+.board-task-stuck { background: var(--danger-soft); box-shadow: inset 3px 0 0 var(--danger); }
+.board-task-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-2);
+  min-width: 0;
+}
+.board-task-title {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.board-task-pills { display: inline-flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; }
+.board-task-line,
+.board-result { margin: 0; overflow-wrap: anywhere; }
+.board-result { white-space: pre-line; }
+.board-facts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
+  color: var(--text);
+}
+.board-fact { overflow-wrap: anywhere; }
+.board-fact-ok { color: var(--text); }
+.board-fact-muted { color: var(--muted); }
+.board-fact-danger { color: var(--danger); font-weight: 600; }
 
 /* ---------- States ---------- */
+.home-empty { display: grid; justify-items: start; gap: var(--sp-3); }
+.home-empty .empty { margin: 0; }
 .home-error { display: grid; justify-items: start; gap: var(--sp-3); }
 .home-error .alert { margin: 0; }
 .home-skeleton { display: grid; gap: var(--sp-2); }
 .home-skeleton > span { display: block; height: var(--row-min); border-radius: var(--radius-sm); background: var(--surface-2); }
-.home-tiles > .home-skeleton { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
-.home-tiles > .home-skeleton > span { height: 88px; border-radius: var(--radius); }
-
-@media (min-width: 900px) {
-  .home-tiles,
-  .home-tiles > .home-skeleton { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-}
-
-@media (min-width: 1100px) {
-  .home { grid-template-columns: repeat(12, minmax(0, 1fr)); }
-  .home-tiles { grid-column: 1 / -1; grid-row: 1; }
-  .home-waiting { grid-column: 1 / span 5; grid-row: 2; }
-  .cw { grid-column: 6 / span 7; grid-row: 2; }
-  /* Routines and Personal stack beside Projects: three cards in one row left the two narrow ones cramped (#520). */
-  .home-projects { grid-column: 1 / span 6; grid-row: 3 / span 2; align-self: start; }
-  .home-routines { grid-column: 7 / span 6; grid-row: 3; }
-  .home-personal { grid-column: 7 / span 6; grid-row: 4; }
-}
-
-/* Requests between agents under Current work (#444): a link row with a tap-sized target. */
-.home-requests { margin: var(--sp-3) 0 0; font: var(--type-small); }
-.home-requests a { display: inline-flex; align-items: center; min-height: var(--tap); }
-
-/* "Mark as read" under a Waiting for you task row: same footer as the Inbox row, a tap-sized button on the right. */
-.home-row-foot { display: flex; justify-content: flex-end; padding: 0 var(--sp-4) var(--sp-3); }
-.home-row-foot .btn { min-height: var(--tap); }
-.home-waiting-row > .alert { margin: 0 var(--sp-4) var(--sp-3); }
 
 /* ---------- Last refresh (#557) ---------- */
 .home-updated {

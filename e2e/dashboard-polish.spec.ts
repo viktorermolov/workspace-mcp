@@ -5,7 +5,7 @@ import { recordEvent } from '../src/domain/core.ts';
 import { run as runSql, tx } from '../src/db/db.ts';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
-test('dashboard polish: Home routines card, responsive routine details and single Inbox heading', async ({ page, context }, info) => {
+test('dashboard polish: no routine card on Home, responsive routine details and single Inbox heading (0014)', async ({ page, context }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
@@ -16,9 +16,9 @@ test('dashboard polish: Home routines card, responsive routine details and singl
     await owner.json('/api/owner/routines', { json: { name: 'Weekly documentation review', role: 'operator', schedule: 'Saturday at 12:00', status: 'paused' } });
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
     await page.goto(server.base);
-    // Home's Routines card (spec 3.1, #448) lists failing routines and next runs; these two have neither.
-    const homeRoutines = page.getByRole('region', { name: 'Routines', exact: true });
-    await expect(homeRoutines).toContainText('No routine is failing and none is scheduled to run.');
+    // Home is the board since decision 0014: routine cards are not shown there.
+    await expect(page.getByRole('heading', { name: 'Home', exact: true, level: 1 })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Routines', exact: true })).toHaveCount(0);
 
     const run = '2026-11-29T09:00:00.000Z';
     const { rev } = await owner.json<{ rev: number }>(`/api/owner/routines/${routine.id}`);
@@ -38,7 +38,9 @@ test('dashboard polish: Home routines card, responsive routine details and singl
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
     };
     await checkWidth();
-    await homeRoutines.getByRole('link', { name: 'All routines', exact: true }).click();
+    // Routines left the navigation and Home (0014); the page still opens by its address.
+    await expect(page.locator('main').getByRole('link', { name: 'All routines', exact: true })).toHaveCount(0);
+    await page.goto(server.base + '/routines');
     const newRoutine = page.getByRole('link', { name: 'New routine' });
     await expect(newRoutine).toBeVisible();
     expect((await newRoutine.boundingBox())?.height).toBeGreaterThanOrEqual(44);
@@ -176,11 +178,15 @@ test('dashboard polish: Home routines card, responsive routine details and singl
         }
         const nav = phone ? '.tabbar' : '.sidebar';
         await assertContrast('body', 'body');
-        await assertContrast(`${nav} a.on`, nav);
         const light = theme === 'light';
         await expect(page.locator('body')).toHaveCSS('background-color', light ? 'rgb(245, 247, 251)' : 'rgb(10, 16, 32)');
-        await expect(page.locator(`${nav} a.on`)).toHaveCSS('background-color', light ? 'rgb(37, 86, 217)' : 'rgb(59, 108, 240)');
-        await expect(page.locator(`${nav} a.on`)).toHaveCSS('color', 'rgb(255, 255, 255)');
+        // Routines is in no sidebar item since 0014, so nothing there is active; on the phone it sits under More.
+        if (!phone && screen === 'routines') await expect(page.locator(`${nav} a.on`)).toHaveCount(0);
+        else {
+          await assertContrast(`${nav} a.on`, nav);
+          await expect(page.locator(`${nav} a.on`)).toHaveCSS('background-color', light ? 'rgb(37, 86, 217)' : 'rgb(59, 108, 240)');
+          await expect(page.locator(`${nav} a.on`)).toHaveCSS('color', 'rgb(255, 255, 255)');
+        }
         if (light && screen === 'routines') {
           await expect(page.locator('.ui-chip[aria-pressed=true]').first()).toHaveCSS('background-color', 'rgb(37, 86, 217)');
           await expect(page.locator('.page-actions .btn-primary').first()).toHaveCSS('background-color', 'rgb(37, 86, 217)');

@@ -3,7 +3,7 @@ import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { api, ApiError, post, setUnauthorizedHandler } from './api.ts';
 import { match, navigate, onLinkClick, useLocation } from './router.ts';
-import { AgentAccessScreen, applyTheme, ConnectionsScreen, DataScreen, getTheme, GitHubScreen, LogScreen, MoreScreen, PasskeysScreen, SettingsScreen, WebhooksScreen } from './screens/admin.tsx';
+import { AgentsSettingsScreen, applyTheme, ConnectionsScreen, DataScreen, getTheme, GitHubScreen, LogScreen, MoreScreen, PasskeysScreen, SettingsScreen, StuckTasksScreen, WebhooksScreen } from './screens/admin.tsx';
 import { ConsentScreen, LoginScreen, SetupScreen } from './screens/auth.tsx';
 import { DocumentScreen, HistoryScreen, RoleScreen, RulesScreen } from './screens/content.tsx';
 import { ProjectDocumentsScreen, ProjectScreen, ProjectsScreen } from './screens/projects.tsx';
@@ -54,7 +54,8 @@ const ROUTES: Route[] = [
   ['/activity', () => <LogScreen key={location.search} />],
   ['/settings', () => <SettingsScreen />],
   ['/settings/platforms', () => <ConnectionsScreen />],
-  ['/settings/access', () => <AgentAccessScreen />],
+  ['/settings/agents', () => <AgentsSettingsScreen />],
+  ['/settings/stuck', () => <StuckTasksScreen />],
   ['/settings/github', () => <GitHubScreen />],
   ['/settings/webhooks', () => <WebhooksScreen />],
   ['/settings/data', () => <DataScreen />],

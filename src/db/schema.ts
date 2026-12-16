@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { repairReauthDuplicateConnections } from './repair-reauth-duplicates.ts';
 import { repairEmptyActiveDuplicates } from './repair-empty-active-duplicates.ts';
 import { backfillTaskShortNumbers } from './task-short-numbers.ts';
+import { backfillAgentModel } from './orchestrator-backfill.ts';
 
 /**
  * Application schema migrations. Each entry runs once, in order, inside a transaction.
@@ -1285,5 +1286,41 @@ CREATE TABLE event_reader (
 ALTER TABLE project ADD COLUMN version_updated_at TEXT;
 ALTER TABLE project ADD COLUMN version_updated_by TEXT;
 `,
+  },
+  // The agent-and-work-type model: a role is a type of work, any agent may get a task of any type, and one
+  // agent the owner ticks is the orchestrator. Agents get a description of what they do; the server records
+  // its own facts about each task (signal delivered or not, seen) and when each agent last called; documents
+  // count their reads; the owner sets when an open task counts as stalled. Additive only: nothing is dropped,
+  // so a rollback to the previous version is a restore of the pre-migration backup.
+  {
+    id: 44,
+    name: 'agent-work-type-model',
+    sql: `
+ALTER TABLE agent ADD COLUMN orchestrator INTEGER NOT NULL DEFAULT 0 CHECK (orchestrator IN (0, 1));
+ALTER TABLE agent ADD COLUMN description TEXT NOT NULL DEFAULT '';
+ALTER TABLE agent ADD COLUMN last_contact_at TEXT;
+CREATE UNIQUE INDEX agent_one_orchestrator ON agent (member_id) WHERE orchestrator = 1;
+
+ALTER TABLE document ADD COLUMN read_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE document ADD COLUMN last_read_at TEXT;
+
+ALTER TABLE member ADD COLUMN stale_unclaimed_hours INTEGER NOT NULL DEFAULT 4 CHECK (stale_unclaimed_hours BETWEEN 1 AND 720);
+ALTER TABLE member ADD COLUMN stale_untouched_days INTEGER NOT NULL DEFAULT 3 CHECK (stale_untouched_days BETWEEN 1 AND 90);
+
+-- What the server saw happen to a task's signal, per agent ('' = a role webhook) and channel. Telemetry, not
+-- the audit log: one row per (task, agent, kind, channel), counted and timestamped.
+CREATE TABLE task_trace (
+  task_id TEXT NOT NULL REFERENCES task(id) ON DELETE CASCADE,
+  agent_id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('delivered','failed','seen')),
+  channel TEXT NOT NULL,
+  first_at TEXT NOT NULL,
+  last_at TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (task_id, agent_id, kind, channel)
+);
+CREATE INDEX task_trace_agent ON task_trace (agent_id, kind);
+`,
+    run: (db) => backfillAgentModel(db),
   },
 ];

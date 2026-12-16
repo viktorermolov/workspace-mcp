@@ -56,7 +56,7 @@ describe('MCP behaviour', () => {
     await b.close();
   });
 
-  it('lets a second platform continue the task of the first one from its checkpoint, also after the first is revoked', async () => {
+  it('lets a second platform continue the task of the first one from its checkpoint once it is handed on, also after the first is revoked', async () => {
     // SPEC section 12, the main scenario end to end.
     const a = (await connectAgent(env, owner, 'Handover platform A')).client;
     await call(a, 'save_role', { name: 'Writer', slug: 'writer', instruction: 'Write the docs.' });
@@ -78,7 +78,23 @@ describe('MCP behaviour', () => {
     assert.equal(open.status, 'in_progress');
     const full = await call(b, 'get', { type: 'task', id: t.id });
     assert.equal(full.result, 'Prerequisites section drafted.');
-    const done = await call(b, 'save_task', { id: t.id, rev: full.rev, status: 'done', result: 'Install guide written.', claimed_role: 'writer' });
+    // Decision 0014: a task is changed by its creator, addressee or claimer, the orchestrator or the owner. Platform B
+    // is none of them, so it is refused and nothing changes; it may still comment.
+    await assert.rejects(
+      call(b, 'save_task', { id: t.id, rev: full.rev, status: 'done', result: 'Install guide written.', claimed_role: 'writer' }),
+      (e) => err(e).error === 'forbidden' && /is not yours/.test(err(e).message),
+    );
+    const unchanged = await call(b, 'get', { type: 'task', id: t.id });
+    assert.deepEqual([unchanged.rev, unchanged.status, unchanged.result], [full.rev, 'in_progress', 'Prerequisites section drafted.']);
+    await call(b, 'comment_task', { id: t.id, body: 'Platform A is gone; I can finish this.', claimed_role: 'writer' });
+    // The owner hands the stalled task on: reopening it clears the claim of the revoked platform, and B claims it.
+    const reopened = await owner.json('/api/owner/tasks', { json: { id: t.id, rev: full.rev, status: 'open' } });
+    assert.equal(reopened.status, 'open');
+    assert.equal(reopened.claimed_by, null);
+    const taken = await call(b, 'claim_task', { id: t.id, role: 'writer' });
+    assert.equal(taken.status, 'in_progress');
+    assert.equal(taken.result, 'Prerequisites section drafted.', 'the work so far stays on the task');
+    const done = await call(b, 'save_task', { id: t.id, rev: taken.rev, status: 'done', result: 'Install guide written.', claimed_role: 'writer' });
     assert.equal(done.status, 'done');
     assert.ok(half.rev < done.rev);
     await call(b, 'checkpoint', { role: 'writer', project: 'docs', done: 'Finished the install guide.', stopped_at: 'Done.', next: 'Nothing open.' });

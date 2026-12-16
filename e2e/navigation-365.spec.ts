@@ -4,8 +4,8 @@ import { expect, test, type Page, pageLoaded } from './loaded.ts';
 import { registerOwner, startService, type TestEnv } from '../test/helpers/harness.ts';
 
 /**
- * Navigation shell and labels (#365, #369): phone tab bar and More, desktop sidebar and top bar,
- * the Settings index with its subpages, Agent access, redirects from old addresses and back links.
+ * Navigation shell and labels (#365, #369, decision 0014): phone tab bar and More, desktop sidebar and top bar,
+ * the Settings index with its subpages, the old Agent access address, redirects from old addresses and back links.
  */
 
 /** Optional screenshots for review: CI sets SCREENSHOT_DIR outside the repository and uploads it. */
@@ -14,17 +14,18 @@ const SHOTS = process.env.SCREENSHOT_DIR;
 const PHONE = { width: 375, height: 812 };
 const DESKTOP = { width: 1280, height: 800 };
 
-const TABS = [['Home', '/'], ['Inbox', '/inbox'], ['Projects', '/projects'], ['Team', '/team'], ['More', '/more']] as const;
-// Personal (#442) is the second row of More and follows Documents on the sidebar (spec 2.2, 2.3).
-const MORE = [['Tasks', '/tasks'], ['Personal', '/personal'], ['Routines', '/routines'], ['Documents', '/documents'], ['Activity', '/activity'], ['Settings', '/settings']] as const;
+// Decision 0014: Team, Routines, Projects and Personal left the navigation; Agents and Projects are under Settings.
+const TABS = [['Home', '/'], ['Inbox', '/inbox'], ['Tasks', '/tasks'], ['More', '/more']] as const;
+const MORE = [['Documents', '/documents'], ['Activity', '/activity'], ['Settings', '/settings']] as const;
 const SIDEBAR = [
-  ['Home', '/'], ['Inbox', '/inbox'], ['Projects', '/projects'], ['Tasks', '/tasks'], ['Team', '/team'], ['Routines', '/routines'],
-  ['Documents', '/documents'], ['Personal', '/personal'], ['Activity', '/activity'], ['Settings', '/settings'],
+  ['Home', '/'], ['Inbox', '/inbox'], ['Tasks', '/tasks'], ['Documents', '/documents'], ['Activity', '/activity'], ['Settings', '/settings'],
 ] as const;
 const SETTINGS = [
-  ['Platforms', '/settings/platforms'], ['Agent access', '/settings/access'], ['GitHub', '/settings/github'],
-  ['Webhooks', '/settings/webhooks'], ['Export and backups', '/settings/data'], ['Passkeys', '/settings/passkeys'],
+  ['Agents', '/settings/agents'], ['Stuck tasks', '/settings/stuck'], ['Projects', '/projects'], ['Platforms', '/settings/platforms'],
+  ['GitHub', '/settings/github'], ['Webhooks', '/settings/webhooks'], ['Export and backups', '/settings/data'], ['Passkeys', '/settings/passkeys'],
 ] as const;
+/** Pages that left the navigation in 0014 and still open by their address. */
+const OFF_NAV = [['/team', 'Team'], ['/routines', 'Routines'], ['/personal', 'Personal'], ['/projects', 'Projects']] as const;
 
 /** Viewport-only captures of the current screen in both themes, named by screen and viewport. */
 async function capture(page: Page, name: string) {
@@ -135,7 +136,7 @@ test('each destination opens a page whose title is its label, on the phone and t
         }
       }
 
-      // More lists the rest; Tasks is its first row, and each row keeps More selected.
+      // More lists the rest; Documents is its first row, and each row keeps More selected.
       const more = page.getByRole('list', { name: 'More', exact: true });
       await expect(more.getByRole('link')).toHaveCount(MORE.length);
       await expect(more.locator('a strong')).toHaveText(MORE.map(([label]) => label));
@@ -180,6 +181,21 @@ test('each destination opens a page whose title is its label, on the phone and t
       await page.goto(env.base + '/more');
       await expect(page).toHaveURL(/\/settings$/);
       await expect(title(page, 'Settings')).toBeVisible();
+    }
+
+    // The pages that left the navigation still open by address, with their title, and no menu links to them.
+    const menu = page.locator(phone ? 'nav.tabbar' : 'nav.sidebar');
+    for (const [href, label] of OFF_NAV) {
+      await expect(menu.getByRole('link', { name: label, exact: true })).toHaveCount(0);
+      await page.goto(env.base + href);
+      await expect(title(page, label)).toBeVisible();
+      expect(await overflow(page)).toBeLessThanOrEqual(1);
+    }
+    if (phone) {
+      await page.goto(env.base + '/more');
+      for (const [, label] of OFF_NAV) {
+        await expect(page.getByRole('list', { name: 'More', exact: true }).getByRole('link', { name: new RegExp(`^${label}`) })).toHaveCount(0);
+      }
     }
   } finally {
     await env.close();
@@ -235,71 +251,30 @@ test('Settings lists its pages; each subpage has a back link to Settings', async
   }
 });
 
-test('Agent access holds the orchestrator, task assignment and role checks, moved from Platforms', async ({ page }, info) => {
+test('Agent access is gone: its address opens Agents, and no page offers role checks or role permissions (0014)', async ({ page }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? PHONE : DESKTOP);
   const env = await startService({ adminChannel: false, env: { UI_DIR: path.resolve('dist/ui') } });
   try {
     const owner = await signedIn(env, page);
     await owner.json('/api/owner/roles', { json: { name: 'Lead', slug: 'lead', instruction: 'Coordinate the work.' } });
-    await owner.json('/api/owner/roles', { json: { name: 'Writer', slug: 'writer', instruction: 'Write the guides.' } });
-    type Payload = { role_enforcement: string; roles: { slug: string; edit_any: boolean; routes_tasks: boolean }[] };
-    const state = () => owner.json<Payload>('/api/owner/connections');
-
-    await page.goto(env.base + '/settings/platforms');
-    await expect(title(page, 'Platforms')).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Orchestrator' })).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Role checks' })).toHaveCount(0);
 
     await page.goto(env.base + '/settings/access');
-    await expect(title(page, 'Agent access')).toBeVisible();
-    for (const heading of ['Orchestrator', 'Can assign tasks to any agent', 'Role checks']) {
-      await expect(page.getByRole('heading', { name: heading, level: 2 })).toBeVisible();
+    await expect(page).toHaveURL(env.base + '/settings/agents');
+    await expect(title(page, 'Agents')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Back to Settings', exact: true })).toHaveAttribute('href', '/settings');
+
+    for (const href of ['/settings/agents', '/settings/platforms']) {
+      await page.goto(env.base + href);
+      for (const heading of ['Orchestrator roles', 'Can assign tasks to any agent', 'Role checks']) {
+        await expect(page.getByRole('heading', { name: heading }), `${href}: ${heading}`).toHaveCount(0);
+      }
+      await expect(page.getByRole('group', { name: 'Role checks' }), href).toHaveCount(0);
+      await expect(page.getByRole('radio', { name: /^Block/ }), href).toHaveCount(0);
+      await expect(page.getByText('Roles it may take'), href).toHaveCount(0);
+      expect(await overflow(page)).toBeLessThanOrEqual(1);
     }
-    // Under Warn only, the guidance card says what to do before switching role checks to Block.
-    const guidance = page.locator('main .card.notice');
-    await expect(guidance).toBeVisible();
-    await expect(guidance).toContainText('Role checks are set to Warn only');
-    await expect(guidance).toContainText('then switch role checks to Block');
-    await expect(guidance.getByRole('link', { name: 'Platforms', exact: true })).toHaveAttribute('href', '/settings/platforms');
-    // "Role checks" is shown once, as the card's heading; the radio group keeps it as its name for screen readers.
-    const legend = page.locator('main fieldset legend');
-    await expect(legend).toHaveText('Role checks');
-    const legendBox = (await legend.boundingBox())!;
-    expect(legendBox.width * legendBox.height).toBeLessThanOrEqual(1);
-    expect(await page.locator('main').evaluate((main) => [...main.querySelectorAll('*')].filter((el) => {
-      const box = el.getBoundingClientRect();
-      return el.childElementCount === 0 && el.textContent?.trim() === 'Role checks' && box.width > 1 && box.height > 1;
-    }).length)).toBe(1);
-
-    const orchestrator = page.getByRole('list', { name: 'Orchestrator roles' }).getByRole('checkbox', { name: /Lead/ });
-    await orchestrator.click();
-    await expect(orchestrator).toBeChecked();
-    await expect.poll(async () => (await state()).roles.find((r) => r.slug === 'lead')?.edit_any).toBe(true);
-    const assigner = page.getByRole('list', { name: 'Roles that can assign tasks to any agent' }).getByRole('checkbox', { name: /Writer/ });
-    await assigner.click();
-    await expect(assigner).toBeChecked();
-    await expect.poll(async () => (await state()).roles.find((r) => r.slug === 'writer')?.routes_tasks).toBe(true);
-    await page.reload();
-    await expect(orchestrator).toBeChecked();
-    await expect(assigner).toBeChecked();
-
-    const checks = page.getByRole('group', { name: 'Role checks' });
-    await expect(checks.getByRole('radio', { name: /^Warn only \(current\)/ })).toBeChecked();
-    await expect(page.getByRole('button', { name: 'Save role checks' })).toHaveCount(0);
-    await checks.getByRole('radio', { name: /^Block/ }).check();
-    const save = page.getByRole('button', { name: 'Save role checks' });
-    expect((await save.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    expect(await overflow(page)).toBeLessThanOrEqual(1);
-    await capture(page, 'agent-access');
-    await save.click();
-    await expect(checks.getByRole('radio', { name: /^Block \(current\)/ })).toBeChecked();
-    expect((await state()).role_enforcement).toBe('enforce');
-    await expect(guidance).toHaveCount(0);
-    await checks.getByRole('radio', { name: /^Warn only/ }).check();
-    await page.getByRole('button', { name: 'Save role checks' }).click();
-    await expect(checks.getByRole('radio', { name: /^Warn only \(current\)/ })).toBeChecked();
-    expect((await state()).role_enforcement).toBe('warn');
+    await capture(page, 'agent-access-gone');
   } finally {
     await env.close();
   }
@@ -327,6 +302,8 @@ test('old addresses open their new pages, and back links return to where the own
       ['/reviews?status=resolved', '/inbox/resolved', 'Resolved threads'],
       ['/agents', '/team', 'Team'],
       ['/agents?tab=roles', '/team#roles', 'Team'],
+      // Agent access was folded into Agents (0014).
+      ['/settings/access', '/settings/agents', 'Agents'],
       ['/roles', '/team#roles', 'Team'],
       ['/team?tab=roles', '/team#roles', 'Team'],
       // The Team map was folded into Team (#478).
@@ -349,7 +326,7 @@ test('old addresses open their new pages, and back links return to where the own
     await expect(title(page, 'Not found')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Go to Home' })).toHaveAttribute('href', '/');
 
-    // Came from a list: the back link names it and returns to it.
+    // Came from a list: the back link names it and returns to it. Projects is opened from Settings (0014).
     await page.goto(env.base + '/projects');
     await page.locator('main').getByRole('link', { name: /Example project/ }).first().click();
     await expect(title(page, 'Example project')).toBeVisible();
@@ -369,9 +346,9 @@ test('old addresses open their new pages, and back links return to where the own
     await page.getByRole('link', { name: 'Back to Team', exact: true }).click();
     await expect(page).toHaveURL(/\/team#roles$/);
 
-    // Opened directly: the back link leads to the page that owns it.
+    // Opened directly: the back link leads to the page that owns it. Work types (roles) are texts under Documents (0014).
     await page.goto(env.base + '/roles/writer');
-    await expect(page.getByRole('link', { name: 'Back to Team', exact: true })).toHaveAttribute('href', '/team#roles');
+    await expect(page.getByRole('link', { name: 'Back to Documents', exact: true })).toHaveAttribute('href', '/documents?type=instructions');
     await page.goto(env.base + '/projects/example-project');
     await expect(page.getByRole('link', { name: 'Back to Projects', exact: true })).toHaveAttribute('href', '/projects');
 
@@ -384,7 +361,8 @@ test('old addresses open their new pages, and back links return to where the own
       [`/history/document/${projectDoc.id}`, 'Release notes', `/documents/${projectDoc.id}`],
       [`/projects/${project.id}/documents`, 'Example project', `/projects/${project.id}`],
       [`/tasks/${task.id}`, 'Tasks', '/tasks'],
-      ['/settings/access', 'Settings', '/settings'],
+      ['/settings/agents', 'Settings', '/settings'],
+      ['/settings/stuck', 'Settings', '/settings'],
     ] as const) {
       await page.goto(env.base + path);
       const back = page.getByRole('link', { name: `Back to ${parent}`, exact: true });
@@ -392,13 +370,14 @@ test('old addresses open their new pages, and back links return to where the own
       await expect(back, path).toHaveText(`‹${parent}`);
       if (phone) await checkPhoneHeader(page, parent);
     }
-    // Version history is highlighted under its item's destination: Team for a role, Documents for documents and rules.
+    // Version history is highlighted under its item's destination: Documents for work types, documents and rules,
+    // Settings for a project (0014). On a phone each of them is under More.
     const nav = page.locator(phone ? 'nav.tabbar' : 'nav.sidebar');
     for (const [path, item, tab] of [
-      [`/history/role/${role.id}`, 'Team', 'Team'],
+      [`/history/role/${role.id}`, 'Documents', 'More'],
       [`/history/document/${workspaceDoc.id}`, 'Documents', 'More'],
       ['/history/rules', 'Documents', 'More'],
-      [`/history/project/${project.id}`, 'Projects', 'Projects'],
+      [`/history/project/${project.id}`, 'Settings', 'More'],
     ] as const) {
       await page.goto(env.base + path);
       await expect(nav.getByRole('link', { name: phone ? tab : item, exact: true }), path).toHaveAttribute('aria-current', 'page');

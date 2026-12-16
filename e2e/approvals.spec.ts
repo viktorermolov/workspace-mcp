@@ -26,9 +26,13 @@ test('Inbox keeps review threads, their drafts, legacy links and change links on
     const changeSummary = page.getByText('Checklist was updated.', { exact: true });
     const card = page.locator(`#${review.id}`);
 
-    // Home's "Open inbox" opens the one Inbox page (#448): the owner's open thread waits on agents, the change is under Other changes.
+    // The navigation's Inbox opens the one Inbox page (#448): the owner's open thread waits on agents, the change is under
+    // Other changes. Home is the board since decision 0014; with no agents and no tasks it shows its empty state and no
+    // Waiting for you card (that card's "Open inbox" link is covered in home-448 and board-0014).
     await page.goto(env.base);
-    await page.getByRole('region', { name: 'Waiting for you' }).getByRole('link', { name: 'Open inbox', exact: true }).click();
+    await expect(page.locator('main .home-empty')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Waiting for you' })).toHaveCount(0);
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Inbox', exact: true }).click();
     await expect(page).toHaveURL(/\/inbox$/);
     await expect(page.getByRole('navigation', { name: 'Inbox views' })).toHaveCount(0);
     await expect(waiting.locator('.ui-section-count')).toHaveText('1');

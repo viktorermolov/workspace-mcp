@@ -11,7 +11,9 @@ import { setConnectionRoles, setEnforcement, setRoleEditAny, setRoleRoutesTasks,
 import { DomainError, getVersion, LIMITS, recordEvent, type Actor, type VersionedType } from '../domain/core.ts';
 import { listRules, memberByUser, purge, saveDocument, saveProject, saveRole, setArchived, updateRules, type ArchivableType } from '../domain/entities.ts';
 import { listOwnerRoutines, requireRoutine, routineView, saveRoutine } from '../domain/routines.ts';
-import { agentOverview, agentSummaries, deleteAgent, listAgents, removedAgentSlugs, saveAgent, setAgentArchived } from '../domain/agents.ts';
+import { agentOverview, agentSummaries, deleteAgent, listAgents, removedAgentSlugs, saveAgent, setAgentArchived, setAgentOrchestrator } from '../domain/agents.ts';
+import { getThresholds, setThresholds } from '../domain/tracking.ts';
+import { boardView } from './board.ts';
 import { claimTask, commentTask, markTaskRead, saveTask } from '../domain/tasks.ts';
 import { compareVersions, rollback, versionedId, versionHistory } from '../domain/versions.ts';
 import { createReviewComment, getReviewComment, listReviewComments, listSetupNotesHistory, replyReviewComment, reviewCounts, setReviewCommentStatus, type ReviewStatus } from '../domain/reviews.ts';
@@ -487,6 +489,17 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.get('/agents/:id/tasks', (c) => c.json(agentTaskPage(db, actor(c).memberId, c.req.param('id'), c.req.query('kind') === 'taken', pageOffset(c))));
   api.get('/agents/:id/activity', (c) => c.json(agentActivityPage(db, actor(c).memberId, c.req.param('id'), pageOffset(c))));
   api.post('/agents', async (c) => c.json(saveAgent(db, actor(c), await body(c))));
+  api.get('/board', (c) => c.json(boardView(db, actor(c).memberId)));
+  api.post('/agents/:id/orchestrator', async (c) => {
+    const b = await body<{ orchestrator?: boolean }>(c);
+    if (typeof b.orchestrator !== 'boolean') throw new DomainError('invalid', 'orchestrator must be a boolean');
+    return c.json(setAgentOrchestrator(db, actor(c), c.req.param('id'), b.orchestrator));
+  });
+  api.get('/settings/stale', (c) => c.json(getThresholds(db, actor(c).memberId)));
+  api.post('/settings/stale', async (c) => {
+    const b = await body<{ unclaimed_hours?: number; untouched_days?: number }>(c);
+    return c.json(setThresholds(db, actor(c), b));
+  });
   api.post('/agents/:id/archive', (c) => c.json(setAgentArchived(db, actor(c), c.req.param('id'), true)));
   api.post('/agents/:id/restore', (c) => c.json(setAgentArchived(db, actor(c), c.req.param('id'), false)));
   api.delete('/agents/:id', (c) => c.json(deleteAgent(db, actor(c), c.req.param('id'))));

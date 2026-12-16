@@ -114,9 +114,11 @@ describe('closed tasks reach their creator (#183)', () => {
 
   it('wakes the creator role with the existing task.updated type, even when the closer has the same role', async () => {
     const t = await call(grok, 'save_task', { title: 'Ben closes this', role: 'lead', for_agent: '*', claimed_role: 'lead', agent: 'ada' });
+    // Decision 0014: an agent changes a task it created, is addressed to or claimed, so Ben claims it before closing it.
+    const claimed = await call(grok, 'claim_task', { id: t.id, claimed_role: 'lead', agent: 'ben' });
     await env.svc.webhooks.tick(later(3600));
     received = [];
-    await call(grok, 'save_task', { id: t.id, rev: t.rev, status: 'done', claimed_role: 'lead', agent: 'ben' });
+    await call(grok, 'save_task', { id: t.id, rev: claimed.rev, status: 'done', claimed_role: 'lead', agent: 'ben' });
     await env.svc.webhooks.tick(later(3600));
     const lead = received.filter((r) => r.role === 'lead');
     assert.equal(lead.length, 1, 'the creator role is woken');

@@ -1,16 +1,14 @@
 import type { ComponentChildren } from 'preact';
 import { groupAgentDocuments, type AgentDocumentItem } from '../agent-documents.ts';
-import { agentRoleLabel } from '../agent-role-label.ts';
 import { api, enc, post } from '../api.ts';
 import { Markdown } from '../markdown.ts';
 import { AgentOpenTasks } from './current-work.tsx';
-import { OverflowMenu, RequestRows, Section, SyncLine } from '../components.tsx';
+import { OverflowMenu, RequestRows, Section } from '../components.tsx';
 import type { RequestList } from '../request-line.ts';
-import { Alert, Button, Empty, Loading, Page, StatusPill, TaskStatusPill, Time, useAction, useData } from '../ui.tsx';
+import { Alert, Badge, Button, Empty, Loading, Page, StatusPill, TaskStatusPill, Time, useAction, useData } from '../ui.tsx';
 import { useLocation } from '../router.ts';
 import { BrowsePage } from './browse.tsx';
 import { entityHref } from './content.tsx';
-import { useWorkload, WorkloadCounts } from './workload.tsx';
 import './agent.css';
 
 interface AgentTask {
@@ -45,6 +43,10 @@ interface AgentOverview {
   slug: string;
   name: string;
   capacity: number;
+  /** What the agent does and its standing duties (decision 0014). */
+  description?: string;
+  orchestrator?: boolean;
+  last_contact_at?: string | null;
   platform: { id: string; name: string; active: boolean } | null;
   roles: { id: string; slug: string; name: string; archived: boolean; usable: boolean }[];
   instructions: { working_rules: WorkingRules | null; roles: InstructionRole[] };
@@ -215,7 +217,6 @@ function DocumentsSection({ documents }: { documents: AgentDocumentItem[] }) {
                           {' · '}
                           {attachedLabel(d)}
                         </span>
-                        <SyncLine doc={{ synced_at: d.synced_at ?? null, synced_by: d.synced_by ?? null, sync_stale: !!d.sync_stale }} />
                       </summary>
                       <div class="agent-accordion-body">
                         <div class="read-main">
@@ -262,17 +263,18 @@ export function archiveAgentQuestion(name: string): string {
   return `Archive ${name}? It stops taking roles and tasks until you restore it. Its tasks and history stay.`;
 }
 
-/** One agent: where it runs, the roles it may take, its instructions and documents, its tasks, its last checkpoint and what it did last. */
+/**
+ * One agent: where it runs, its description, its open tasks, its instructions and documents and what it did last.
+ * Roles, workload and checkpoints are not shown since decision 0014; the data stays.
+ */
 export function AgentScreen({ id }: { id: string }) {
   const agent = useData(() => api<AgentOverview>(`/agents/${enc(id)}`), [id]);
-  const workload = useWorkload();
   const restore = useAction();
   const archive = useAction();
   const a = agent.data;
   const missing = !agent.loading && !!agent.error && /agent not found/i.test(agent.error);
   const changed = () => {
     void agent.reload();
-    void workload.reload();
   };
   // Spec 3.8: "Restore agent" on an archived agent; "Archive agent" behind the "⋯" menu, after a confirmation.
   const actions = a && (
@@ -304,18 +306,18 @@ export function AgentScreen({ id }: { id: string }) {
   return (
     <Page
       title={missing ? 'Agent not found' : (a?.name ?? 'Agent')}
-      back="/team"
+      back={{ href: '/settings/agents', label: 'Agents' }}
       actions={actions || undefined}
     >
       {missing ? (
         <Empty>
-          This agent was not found. It may have been deleted; pick another under <a href="/team">Team</a>.
+          This agent was not found. It may have been deleted; pick another under <a href="/settings/agents">Agents</a>.
         </Empty>
       ) : (
         <Loading error={agent.error} loading={agent.loading}>
           {a && (
             <div class="agent-view">
-              {a.archived && <p class="muted small">This agent is archived, so it cannot take roles. Restore it with "Restore agent" above, or manage it under <a href="/settings/platforms">Platforms</a>.</p>}
+              {a.archived && <p class="muted small">This agent is archived, so it gets no tasks. Restore it with "Restore agent" above, or manage it under <a href="/settings/platforms">Platforms</a>.</p>}
               {restore.error && <Alert>{restore.error}</Alert>}
               <p class="small">
                 {a.platform ? (
@@ -343,60 +345,22 @@ export function AgentScreen({ id }: { id: string }) {
                   </>
                 )}{' '}
                 <span class="muted">· @{a.slug}</span>
+                {a.orchestrator && <> <Badge tone="accent">Orchestrator</Badge></>}
+                {a.last_contact_at !== undefined && <span class="muted"> · Last contact <Time at={a.last_contact_at} /></span>}
               </p>
+              <Section title="Description">
+                {a.description ? <p class="agent-description">{a.description}</p> : <Empty>No description yet. Write one on <a href="/settings/agents">Agents</a>.</Empty>}
+              </Section>
               <RequestsSection requests={a.requests} />
               <AgentOpenTasks slug={a.slug} />
-              <div class="section-head">
-                <h2>Assigned roles</h2>
-              </div>
-              {a.roles.length === 0 ? (
-                <Empty>
-                  No roles yet. Assign roles under <a href="/settings/platforms">Platforms</a>, or add a role first under <a href="/team#roles">Team</a>.
-                </Empty>
-              ) : (
-                <p class="platform-roles">
-                  {a.roles.map((r) => (
-                    <a key={r.id} class="chip" href={`/roles/${enc(r.slug)}`}>
-                      {agentRoleLabel(r)}
-                    </a>
-                  ))}
-                </p>
-              )}
               <InstructionsSection instructions={a.instructions} />
-              <DocumentsSection documents={a.documents} />
-              <section class="workload-detail">
-                <h2>Workload</h2>
-                <WorkloadCounts value={workload.data?.agents[a.id]} error={workload.error} loading={workload.loading} />
-                <details class="workload-how">
-                  <summary>How load is counted</summary>
-                  <p class="small muted workload-explain">
-                  Status is Active with no in-progress work, Partially busy when some tasks are in progress, and Busy at 100% load or more.
-                  Load is in-progress tasks divided by capacity ({workload.data?.agents[a.id]?.capacity ?? a.capacity ?? '—'}).
-                  Open tasks are addressed to this agent. In-progress tasks count here if this agent took them, or they are addressed to it and no agent has taken them.
-                  </p>
-                </details>
-              </section>
+              {/* Archived documents are not listed since decision 0014; they still open by their address. */}
+              <DocumentsSection documents={a.documents.filter((d) => !d.archived)} />
               {/* Every open task is listed once, under Open tasks above; these are the full lists (#522). */}
               <p class="agent-task-lists">
                 <a href={`/agents/${enc(id)}/tasks`}>All addressed tasks ({a.tasks_for_agent_total})</a>
                 {a.tasks_claimed_total > 0 && <> · <a href={`/agents/${enc(id)}/tasks?kind=taken`}>All other taken tasks ({a.tasks_claimed_total})</a></>}
               </p>
-              <div class="section-head">
-                <h2>Last checkpoint</h2>
-              </div>
-              {a.last_checkpoint ? (
-                <div class="checkpoint">
-                  <span class="small muted">
-                    <Time at={a.last_checkpoint.created_at} /> · as @{a.last_checkpoint.role}
-                    {a.last_checkpoint.project ? ` · ${a.last_checkpoint.project}` : ''}
-                  </span>
-                  <p class="small">Done: {a.last_checkpoint.done}</p>
-                  <p class="small">Stopped at: {a.last_checkpoint.stopped_at}</p>
-                  <p class="small">Next: {a.last_checkpoint.next}</p>
-                </div>
-              ) : (
-                <Empty>No checkpoint under this agent's name yet. It is recorded when the agent passes its name in calls.</Empty>
-              )}
               <div class="section-head">
                 <h2>Recent changes ({a.recent_total})</h2>
               </div>

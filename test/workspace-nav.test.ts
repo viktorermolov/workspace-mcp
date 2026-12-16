@@ -13,10 +13,14 @@ import {
   MOBILE_TABS,
   MORE,
   MORE_ROWS,
+  PERSONAL,
   PROJECTS,
   redirectFor,
+  ROUTINES,
   SETTINGS,
+  SETTINGS_AGENTS,
   SETTINGS_PAGES,
+  SETTINGS_PROJECTS,
   TASKS,
   TEAM,
   withinPath,
@@ -24,17 +28,13 @@ import {
 
 const pairs = (items: { href: string; label: string }[]) => items.map((item) => [item.href, item.label]);
 
-describe('workspace navigation (#365, #369, redesign spec 2.2–2.3)', () => {
-  it('lists the desktop destinations in the spec order, Personal after Documents, Activity and Settings below the rule', () => {
+describe('workspace navigation (#365, #369, redesign spec 2.2–2.3, decision 0014)', () => {
+  it('lists Home, Inbox, Tasks and Documents on the desktop, then Activity and Settings below the rule (0014)', () => {
     assert.deepEqual(pairs(DESKTOP_NAV), [
       ['/', 'Home'],
       ['/inbox', 'Inbox'],
-      ['/projects', 'Projects'],
       ['/tasks', 'Tasks'],
-      ['/team', 'Team'],
-      ['/routines', 'Routines'],
       ['/documents', 'Documents'],
-      ['/personal', 'Personal'],
     ]);
     assert.deepEqual(pairs(DESKTOP_NAV_SECONDARY), [
       ['/activity', 'Activity'],
@@ -42,50 +42,57 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3)', () => {
     ]);
     const labels = [...DESKTOP_NAV, ...DESKTOP_NAV_SECONDARY].map((item) => item.label);
     assert.ok(!labels.includes('More'));
+    // Team, Routines, Projects and Personal left the navigation in 0014; their pages still open by address.
+    for (const gone of ['Team', 'Routines', 'Projects', 'Personal']) assert.ok(!labels.includes(gone), gone);
   });
 
-  it('gives the phone tab bar Home, Inbox, Projects, Team and More, with Tasks first under More', () => {
+  it('gives the phone tab bar Home, Inbox, Tasks and More, with Documents, Activity and Settings under More (0014)', () => {
     assert.deepEqual(pairs(MOBILE_TABS), [
       ['/', 'Home'],
       ['/inbox', 'Inbox'],
-      ['/projects', 'Projects'],
-      ['/team', 'Team'],
+      ['/tasks', 'Tasks'],
       ['/more', 'More'],
     ]);
     assert.deepEqual(pairs(MORE_ROWS), [
-      ['/tasks', 'Tasks'],
-      ['/personal', 'Personal'],
-      ['/routines', 'Routines'],
       ['/documents', 'Documents'],
       ['/activity', 'Activity'],
       ['/settings', 'Settings'],
     ]);
     for (const row of MORE_ROWS) assert.ok(row.description, `${row.label} has a one-line description`);
+    const phone = [...MOBILE_TABS, ...MORE_ROWS].map((item) => item.label);
+    for (const gone of ['Team', 'Routines', 'Projects', 'Personal']) assert.ok(!phone.includes(gone), gone);
   });
 
-  it('lists the Settings subpages under /settings with their page titles', () => {
+  it('lists the Settings subpages under /settings with their page titles, Agents and Projects first (0014)', () => {
     assert.deepEqual(pairs(SETTINGS_PAGES), [
+      ['/settings/agents', 'Agents'],
+      ['/settings/stuck', 'Stuck tasks'],
+      ['/projects', 'Projects'],
       ['/settings/platforms', 'Platforms'],
-      ['/settings/access', 'Agent access'],
       ['/settings/github', 'GitHub'],
       ['/settings/webhooks', 'Webhooks'],
       ['/settings/data', 'Export and backups'],
       ['/settings/passkeys', 'Passkeys'],
     ]);
     for (const page of SETTINGS_PAGES) assert.ok(page.description, `${page.label} has a one-line description`);
+    // The Settings entry for Projects opens the Projects page itself, with a description of what is managed there.
+    assert.equal(SETTINGS_PROJECTS.href, PROJECTS.href);
+    assert.equal(SETTINGS_AGENTS.label, 'Agents');
   });
 
   it('marks one tab active for every page, with More for the pages that have no tab', () => {
     const activeTabs = (path: string) => MOBILE_TABS.filter((tab) => isNavActive(path, tab)).map((tab) => tab.label);
     assert.deepEqual(activeTabs('/'), ['Home']);
     assert.deepEqual(activeTabs('/inbox'), ['Inbox']);
-    assert.deepEqual(activeTabs('/projects/p1'), ['Projects']);
-    assert.deepEqual(activeTabs('/team'), ['Team']);
-    assert.deepEqual(activeTabs('/agents/ada'), ['Team']);
-    assert.deepEqual(activeTabs('/roles/writer'), ['Team']);
-    assert.deepEqual(activeTabs('/history/role/r1'), ['Team']);
-    assert.deepEqual(activeTabs('/history/project/p1'), ['Projects']);
-    for (const path of ['/more', '/tasks', '/tasks/t1', '/personal', '/routines/r1', '/documents', '/documents/d1', '/rules', '/rules/x1', '/history/document/d1', '/history/rules', '/history/task/t1', '/activity', '/settings', '/settings/passkeys']) {
+    assert.deepEqual(activeTabs('/tasks'), ['Tasks']);
+    assert.deepEqual(activeTabs('/tasks/t1'), ['Tasks']);
+    assert.deepEqual(activeTabs('/history/task/t1'), ['Tasks']);
+    // Pages that left the navigation still open by address, under More on a phone.
+    for (const path of [
+      '/more', '/projects', '/projects/p1', '/history/project/p1', '/team', '/agents/ada', '/roles/writer', '/history/role/r1',
+      '/personal', '/routines', '/routines/r1', '/documents', '/documents/d1', '/rules', '/rules/x1', '/history/document/d1',
+      '/history/rules', '/activity', '/settings', '/settings/agents', '/settings/stuck', '/settings/passkeys',
+    ]) {
       assert.deepEqual(activeTabs(path), ['More'], path);
     }
   });
@@ -97,15 +104,26 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3)', () => {
     assert.deepEqual(active('/documents/d1'), ['Documents']);
     assert.deepEqual(active('/rules'), ['Documents']);
     assert.deepEqual(active('/activity'), ['Activity']);
-    assert.deepEqual(active('/settings/access'), ['Settings']);
-    assert.deepEqual(active('/history/project/p1'), ['Projects']);
-    assert.deepEqual(active('/history/role/r1'), ['Team']);
+    assert.deepEqual(active('/settings/agents'), ['Settings']);
+    assert.deepEqual(active('/settings/stuck'), ['Settings']);
+    // Agents and Projects are managed from Settings; work types (role pages) are texts under Documents.
+    assert.deepEqual(active('/team'), ['Settings']);
+    assert.deepEqual(active('/agents/ada'), ['Settings']);
+    assert.deepEqual(active('/projects'), ['Settings']);
+    assert.deepEqual(active('/history/project/p1'), ['Settings']);
+    assert.deepEqual(active('/roles/writer'), ['Documents']);
+    assert.deepEqual(active('/history/role/r1'), ['Documents']);
+    // Routines and Personal are not linked: their pages open by address with no sidebar item active.
+    assert.deepEqual(active('/routines/r1'), []);
+    assert.deepEqual(active('/personal'), []);
     assert.deepEqual(active('/history/document/d1'), ['Documents']);
     assert.deepEqual(active('/history/rules'), ['Documents']);
     assert.deepEqual(active('/history/rules/x1'), ['Documents']);
     assert.deepEqual(active('/history/task/t1'), ['Tasks']);
     assert.deepEqual(active('/more'), []);
     assert.equal(isNavActive('/documents', PROJECTS), false);
+    assert.equal(isNavActive('/routines', ROUTINES), true);
+    assert.equal(isNavActive('/personal', PERSONAL), true);
     assert.equal(withinPath('/map', '/more'), false);
     assert.equal(withinPath('/settings-old', '/settings'), false);
   });
@@ -113,7 +131,10 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3)', () => {
   it('draws outline glyphs with the even-odd rule and keeps the filled ones as they were', () => {
     assert.equal(HOME.icon, WORKSPACE_NAV_ICONS.overview);
     assert.equal(TEAM.icon, WORKSPACE_NAV_ICONS.roles);
-    for (const item of [INBOX, DOCUMENTS, ACTIVITY, SETTINGS, ...SETTINGS_PAGES]) assert.ok(OUTLINED_NAV_ICONS.has(item.icon), item.label);
+    // Every Settings subpage has an outline glyph, except Projects, which keeps the Projects page's own glyph.
+    const settingsOwn = SETTINGS_PAGES.filter((page) => page !== SETTINGS_PROJECTS);
+    for (const item of [INBOX, DOCUMENTS, ACTIVITY, SETTINGS, ...settingsOwn]) assert.ok(OUTLINED_NAV_ICONS.has(item.icon), item.label);
+    assert.equal(SETTINGS_PROJECTS.icon, PROJECTS.icon);
     for (const item of [HOME, PROJECTS, TASKS, TEAM, MORE]) assert.ok(!OUTLINED_NAV_ICONS.has(item.icon), item.label);
   });
 });
@@ -186,6 +207,8 @@ describe('redirects of old paths (redesign spec 2.1)', () => {
     assert.equal(redirectFor('/webhooks', '', ''), '/settings/webhooks');
     assert.equal(redirectFor('/data', '', ''), '/settings/data');
     assert.equal(redirectFor('/passkeys', '', ''), '/settings/passkeys');
+    // Agent access held the orchestrator and the role checks; the orchestrator is ticked on Agents now (0014).
+    assert.equal(redirectFor('/settings/access', '', ''), '/settings/agents');
   });
 
   it('opens an old Documents hub filter as the Type filter, dropping values it no longer has (#443)', () => {
@@ -201,7 +224,7 @@ describe('redirects of old paths (redesign spec 2.1)', () => {
   });
 
   it('leaves current paths alone', () => {
-    for (const path of ['/', '/activity', '/documents', '/rules', '/rules/x1', '/roles/r1', '/documents/d1', '/more', '/tasks', '/inbox', '/team', '/settings']) {
+    for (const path of ['/', '/activity', '/documents', '/rules', '/rules/x1', '/roles/r1', '/documents/d1', '/more', '/tasks', '/inbox', '/team', '/settings', '/settings/agents', '/settings/stuck', '/projects', '/routines', '/personal']) {
       assert.equal(redirectFor(path, '?x=1', '#y'), null, path);
     }
   });
@@ -231,15 +254,17 @@ describe('back link labels', () => {
   it('names the destination a page belongs to when it is not a list, so no back link is bare', () => {
     assert.equal(backLabelFor('/projects/p1'), 'Projects');
     assert.equal(backLabelFor('/projects/p1/documents'), 'Projects');
-    assert.equal(backLabelFor('/roles/writer'), 'Team');
-    assert.equal(backLabelFor('/agents/ada?from=map'), 'Team');
+    assert.equal(backLabelFor('/roles/writer'), 'Documents');
+    assert.equal(backLabelFor('/agents/ada?from=map'), 'Agents');
     assert.equal(backLabelFor('/documents/d1'), 'Documents');
     assert.equal(backLabelFor('/rules/x1'), 'Documents');
     assert.equal(backLabelFor('/tasks/t1'), 'Tasks');
     assert.equal(backLabelFor('/routines/r1'), 'Routines');
-    assert.equal(backLabelFor('/history/role/r1'), 'Team');
+    assert.equal(backLabelFor('/history/role/r1'), 'Documents');
     assert.equal(backLabelFor('/history/task/t1'), 'Tasks');
     assert.equal(backLabelFor('/settings/webhooks'), 'Webhooks');
+    assert.equal(backLabelFor('/settings/agents'), 'Agents');
+    assert.equal(backLabelFor('/settings/stuck'), 'Stuck tasks');
   });
 
   it('gives every interface route a non-empty label', () => {
@@ -247,7 +272,7 @@ describe('back link labels', () => {
       '/', '/inbox', '/search', '/tasks', '/tasks/t1', '/projects', '/projects/p1', '/projects/p1/documents', '/documents',
       '/documents/d1', '/team', '/roles/r1', '/agents/a1', '/agents/a1/tasks', '/agents/a1/activity', '/rules', '/rules/x1',
       '/routines', '/routines/r1', '/history/rules',
-      '/history/project/p1', '/history/role/r1', '/history/document/d1', '/activity', '/settings', '/settings/platforms', '/settings/access',
+      '/history/project/p1', '/history/role/r1', '/history/document/d1', '/activity', '/settings', '/settings/platforms', '/settings/agents', '/settings/stuck',
       '/settings/github', '/settings/webhooks', '/settings/data', '/settings/passkeys', '/more',
     ]) {
       const label = backLabelFor(path);

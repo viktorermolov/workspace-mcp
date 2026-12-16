@@ -14,14 +14,14 @@ There is a page for [Claude](claude.md), [ChatGPT](chatgpt.md) and [Grok](grok.m
 1. Add the MCP address in the platform as a custom or remote MCP server.
 2. When it opens the consent screen of your workspace, sign in with your passkey, name the connection after the platform, and choose **Approve**.
 3. If the platform asks for a client ID and secret instead: **Platforms → Create a client**, enter a name and the redirect URI the platform shows, and paste the ID and secret into the platform. The secret is shown once.
-4. On **Platforms**, confirm the roles the platform may act as. If several named bots share it, add each as an agent under the platform (next section).
+4. On **Platforms**, add the bot as an agent under the platform (**Add an agent**), and on **Settings › Agents** give it a short description of what it does. If several named bots share the platform, add each of them (next section).
 5. Give the agent the standing instruction from [agent-instruction.md](../agent-instruction.md).
 
 ## Several agents on one platform
 
-One connection is one platform. When several named bots work through it, add each of them under the platform on **Platforms** (**Add an agent**) with a short name and the roles it may take, chosen from the roles confirmed for the platform. Each bot then passes its short name as `agent` in `start` and on every write, so the log, checkpoints and task claims show which of them acted, and a task can be addressed to one of them with `for_agent`. When several agents may take a role, a new task of that role must name one of them, or `"*"` for any of them; a role with one agent gets that agent.
+One connection is one platform. When several named bots work through it, add each of them under the platform on **Platforms** (**Add an agent**) with a name and a short name. Each bot then passes its short name as `agent` in `start` and on every write, so the log and task claims show which of them acted, and a task can be addressed to one of them with `for_agent`. Any agent may get a task of any work type; the work type only picks the instruction the task carries ([work-types.md](../work-types.md)). A task created without `for_agent` goes to the one agent that has its work type on its record, and is refused when several have it, unless it passes `"*"` for any of them.
 
-When a platform runs exactly one agent, tick **is the only agent on this platform** under it. Calls that name no agent then count as that agent, so the bot needs no `agent` argument. The agent's own roles apply, not the platform's whole list. Adding, moving or removing an agent on the platform switches this off, and you tick it again if it is still true.
+When a platform runs exactly one agent, tick **is the only agent on this platform** under it. Calls that name no agent then count as that agent, so the bot needs no `agent` argument. Adding, moving or removing an agent on the platform switches this off, and you tick it again if it is still true.
 
 The server can verify only the platform, not which bot is calling. The agent's name guards against mix-ups between your own bots, not against a hostile one.
 

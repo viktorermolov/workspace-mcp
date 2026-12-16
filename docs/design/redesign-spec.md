@@ -1,5 +1,7 @@
 # Workspace MCP owner dashboard: redesign spec
 
+> **Superseded in part (decision 0014).** [Decision 0014](../decisions/0014-agents-work-types-orchestrator.md) changed the dashboard after this spec was written: Home is now a board of open tasks grouped by agent, with stuck-task flags; the navigation is Home, Inbox, Tasks, Documents, Activity and Settings (Documents, Activity and Settings under **More** on a phone); Team, Routines and Personal open by address only; agents, the orchestrator and stuck-task thresholds are set under **Settings**; project stages, versions, workload, checkpoints and document sync status are no longer shown. The current pages are described in the [README](../../README.md#web-interface). This spec is kept as the record of the redesign.
+
 Status: designer draft for #440, UX-reviewed 2026-12-08 (must-fix changes applied, listed at the end; review in `ux-review.md`). The owner decided the open points on 2026-12-08 (section 6); the spec below follows those decisions. Next steps: implementation slice by slice (section 5), then a UX check of the built result. Order and progress: [`docs/roadmap.md`](../roadmap.md).
 
 Basis: the current code at `master` 75eee25 (`ui/src`, `src/web`, `src/domain`, `src/db/schema.ts`), issues #439–#444, #355, #365, #368–#370, #290, and the owner's mockups in the owner's design folder (8 images, not in the repository). The mockups show intent. Their revenue, KPI, ROI, trend and percentage figures are illustrative and are not used. Finance and KPI are out of scope.

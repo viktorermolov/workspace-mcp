@@ -2,14 +2,17 @@ import { resolve } from 'node:path';
 import { expect, test, type Page, pageLoaded } from './loaded.ts';
 import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
-/** Small leftovers of the Home UX pass (#504, #506, #508): Mark as read on Home, no raw id on a phone, tiles, Workload text. */
+/**
+ * Small leftovers of the Home UX pass (#504, #506, #508), as Home and the agent page stand since decision 0014: a long
+ * agent name fits on the board, no raw id on a phone, and the agent page has no Workload section.
+ */
 
 const noSideScroll = async (page: Page) => {
   await pageLoaded(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 };
 
-test('Home rows can be marked read; phone task header, tiles and Workload text fit (#504, #506, #508)', async ({ page, context }, info) => {
+test('Home rows fit with a long agent name; phone task header fits; the agent page has no Workload (#504, #506, #508, 0014)', async ({ page, context }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
@@ -26,35 +29,23 @@ test('Home rows can be marked read; phone task header, tiles and Workload text f
     const task = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Write the press release', role: 'builder', project: 'clipstay', for_agent: '*' } });
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: env.base })));
 
-    await test.step('Home: "Mark as read" on a Waiting for you row, and tiles that do not overlap', async () => {
+    await test.step('Home: the Waiting for you row names the long agent and nothing runs off the screen', async () => {
       await page.goto(env.base);
-      const waiting = page.locator('.home-waiting');
+      const waiting = page.getByRole('region', { name: 'Waiting for you', exact: true });
       await expect(waiting.getByText('Choose the launch date')).toBeVisible();
-      const read = waiting.getByRole('button', { name: 'Mark as read' }).first();
-      if (phone) expect((await read.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
-      const checkTiles = async () => {
-        const tiles = await page.locator('.home-tile').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
-        for (let i = 0; i < tiles.length; i++) {
-          for (let j = i + 1; j < tiles.length; j++) {
-            const a = tiles[i], b = tiles[j];
-            expect(a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5, `tiles ${i} and ${j} overlap`).toBe(false);
-          }
-          expect(await page.locator('.home-tile').nth(i).evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
-        }
-      };
-      // The tiles come from their own request: wait for every section to load, as an empty tile list overlaps nothing.
+      await expect(waiting.locator('.board-task')).toContainText('From Coordinator of the very long agent name · Example platform · for you');
+      const title = waiting.getByRole('link', { name: /Choose the launch date/ });
+      if (phone) expect((await title.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+      // The old tiles and the Home "Mark as read" button are gone with the reporting sections (0014).
+      await expect(page.locator('.home-tile')).toHaveCount(0);
+      await expect(waiting.getByRole('button', { name: 'Mark as read' })).toHaveCount(0);
       await pageLoaded(page);
-      await expect(page.locator('.home-tile')).toHaveCount(4);
-      await checkTiles();
       if (phone) {
         await page.setViewportSize({ width: 320, height: 700 });
-        await checkTiles();
         await noSideScroll(page);
         await page.setViewportSize({ width: 375, height: 812 });
       }
       await noSideScroll(page);
-      await read.click();
-      await expect(waiting.getByText('Choose the launch date')).toHaveCount(0);
     });
 
     await test.step('Task header: no raw id on a phone', async () => {
@@ -67,15 +58,12 @@ test('Home rows can be marked read; phone task header, tiles and Workload text f
       else await expect(id).toBeVisible();
     });
 
-    await test.step('Agent page: the Workload explanation is folded and the page does not scroll sideways', async () => {
+    await test.step('Agent page: no Workload section, and the page does not scroll sideways', async () => {
       await page.goto(`${env.base}/agents/${agent.id}`);
-      const section = page.locator('.workload-detail');
-      await expect(section).toBeVisible();
-      const details = section.locator('details');
-      await expect(details).toBeVisible();
-      await expect(details.locator('.workload-explain')).toBeHidden();
-      await details.locator('summary').click();
-      await expect(details.locator('.workload-explain')).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'Coordinator of the very long agent name', exact: true })).toBeVisible();
+      await expect(page.locator('.workload-detail')).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Workload' })).toHaveCount(0);
+      await expect(page.getByRole('region', { name: 'Description', exact: true })).toBeVisible();
       await noSideScroll(page);
     });
   } finally {

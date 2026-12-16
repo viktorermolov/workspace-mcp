@@ -46,10 +46,14 @@ async function go(name: string) {
   return page.locator('main').getByRole('link', { name: new RegExp(`^${name}`) }).click();
 }
 
-/** Team lists the roles in their reporting line; the Team map was folded into it (#478). */
+/**
+ * Team lists the roles; the Team map was folded into it (#478). Team left the navigation with decision 0014, so it
+ * opens by its address, and no menu item leads there.
+ */
 async function goRoles() {
-  await go('Team');
+  await page.goto('/team');
   await expect(page).toHaveURL(/\/team$/);
+  await expect(page.locator(isPhone() ? 'nav.tabbar' : 'nav.sidebar').getByRole('link', { name: 'Team', exact: true })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Roles', exact: true, level: 2 })).toBeVisible();
 }
 
@@ -138,7 +142,9 @@ test('owner creates roles, a project and a task', async () => {
 
   await page.goto('/projects/new');
   await page.getByLabel('Name', { exact: true }).fill('Website');
-  await page.getByLabel('Current focus').fill('Launch page');
+  // The project form has no Current focus since decision 0014; the description says what the project is.
+  await expect(page.getByLabel('Current focus')).toHaveCount(0);
+  await page.getByLabel(/^Description/).fill('Launch page');
   await page.getByRole('button', { name: 'Create project' }).click();
   await expect(page.getByRole('heading', { name: 'Website' })).toBeVisible();
 
@@ -155,15 +161,18 @@ test('owner creates roles, a project and a task', async () => {
   await expect(page.getByText('Draft the intro')).toBeVisible();
 });
 
-test('Team lists a child role under its parent, including at 390×844', async () => {
+/** The routine made for Writer below; its owner comments live on its own page since decision 0014. */
+let morningCheckId = '';
+
+test('Team lists roles by name with no reporting line, including at 390×844 (0014)', async () => {
   await page.goto('/roles/writer');
   await expect(page.getByRole('heading', { name: 'Writer' })).toBeVisible();
-  // The role page opens as a read view; the form is behind Edit.
+  // The role page opens as a read view; the form is behind Edit. A work type has no reporting line (decision 0014).
   await expect(page.getByRole('heading', { name: /^Instruction/ })).toBeVisible();
   await page.getByRole('button', { name: 'Edit' }).click();
-  await page.getByLabel('Reports to').selectOption({ label: 'Editor' });
-  await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByLabel('Reports to')).toHaveValue('editor');
+  await expect(page.getByLabel(/^Instruction/)).toBeVisible();
+  await expect(page.getByLabel('Reports to')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Done editing' }).click();
 
   const routineRes = await page.evaluate(async () => {
     const r = await fetch('/api/owner/routines', {
@@ -174,27 +183,24 @@ test('Team lists a child role under its parent, including at 390×844', async ()
     return { ok: r.ok, status: r.status, text: await r.text() };
   });
   expect(routineRes.ok, `create routine: ${routineRes.status} ${routineRes.text}`).toBeTruthy();
+  morningCheckId = (JSON.parse(routineRes.text) as { id: string }).id;
 
   await goRoles();
   const roles = page.getByRole('list', { name: 'Roles', exact: true });
-  // Team lists each role once, in its reporting line; a tap opens the role page, where its routines are.
+  // Team lists each role once, by name; a tap opens the role page.
   await roles.getByRole('link', { name: /^Writer/ }).click();
   await expect(page).toHaveURL(/\/roles\/writer$/);
-  await expect(page.locator('.routine-item').filter({ hasText: 'Morning check' })).toBeVisible();
-  // #443: the reporting line opens its own line on the role page, so it starts with a capital.
-  await expect(page.locator('.role-view')).toContainText('Reports to Editor');
+  // Routine cards and the reporting line are not shown on the role page (0014); the links between roles still are.
+  await expect(page.locator('.routine-item')).toHaveCount(0);
+  await expect(page.locator('.role-view')).not.toContainText('Reports to');
   await expect(page.locator('.works-with')).toHaveText('is delegated to by @editor');
-  await page.goto('/roles/editor');
-  await expect(page.locator('.works-with')).toContainText('@writer reports to it');
   await page.goto('/team#roles');
 
   const rows = await roleRows();
-  const editor = rows.find((r) => r.slug === 'editor')!;
-  const writer = rows.find((r) => r.slug === 'writer')!;
-  expect(writer.y, 'child sits below its parent').toBeGreaterThan(editor.y);
-  expect(writer.x, 'child is indented under its parent').toBeGreaterThan(editor.x);
+  expect(rows.map((r) => r.slug)).toEqual(['editor', 'writer']);
+  expect(rows[1]!.x, 'roles are not indented: there is no reporting line').toBe(rows[0]!.x);
   await expect(roles.getByRole('link', { name: /^Writer/ })).toContainText('1 open task');
-  await expect(roles.getByRole('link', { name: /^Writer/ })).toContainText('Reports to Editor');
+  await expect(roles.getByRole('link', { name: /^Writer/ })).not.toContainText('Reports to');
 
   const prev = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -210,12 +216,23 @@ test('Team lists a child role under its parent, including at 390×844', async ()
   if (prev) await page.setViewportSize(prev);
 });
 
-test('the role page reads first: instruction, tasks, routines with owner comments, and the form behind Edit', async () => {
+test('the role page reads first: instruction and tasks, the form behind Edit; routine comments are on the routine page', async () => {
   await page.goto('/roles/writer');
   await expect(page.getByRole('heading', { name: /^Instruction/ })).toBeVisible();
-  await expect(page.getByLabel('Reports to')).toHaveCount(0);
+  // The read view has the Instruction section (a region named by its heading) and no instruction field.
+  await expect(page.getByRole('textbox', { name: /^Instruction/ })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /Draft the intro/ })).toBeVisible();
-  const routine = page.locator('.routine-item').filter({ hasText: 'Morning check' });
+  await expect(page.getByRole('heading', { name: 'Routines', exact: true })).toHaveCount(0);
+  await pageLoaded(page);
+  const over = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth));
+  expect(over).toBe(0);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await expect(page.getByRole('textbox', { name: /^Instruction/ })).toBeVisible();
+
+  // The owner's comments on a routine stay, on the routine's own page, which opens by its address.
+  await page.goto(`/routines/${morningCheckId}`);
+  // The routine's panel is named by the routine; its comment box inside does not repeat the name (#523).
+  const routine = page.getByRole('region', { name: 'Morning check', exact: true }).locator('.routine-item');
   await expect(routine).toBeVisible();
   await routine.getByRole('button', { name: 'Comment' }).click();
   await routine.getByLabel(/Comment on/).fill('Run this an hour later.');
@@ -223,11 +240,6 @@ test('the role page reads first: instruction, tasks, routines with owner comment
   await expect(routine.getByText('Run this an hour later.')).toBeVisible();
   await routine.getByRole('button', { name: 'Resolve' }).click();
   await expect(routine.getByText('Run this an hour later.')).toHaveCount(0);
-  await pageLoaded(page);
-  const over = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth));
-  expect(over).toBe(0);
-  await page.getByRole('button', { name: 'Edit' }).click();
-  await expect(page.getByLabel('Reports to')).toBeVisible();
 });
 
 /** Picks a Tasks list filter: in the row on a computer, in the "Filters" sheet on a phone (#368). */
@@ -292,8 +304,9 @@ test('a task and a project read first, with the form behind Edit', async () => {
   await page.goto('/projects/website');
   await expect(page.getByRole('heading', { name: 'Website' })).toBeVisible();
   await expect(page.getByRole('heading', { name: /^Description/ })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Current focus' })).toBeVisible();
-  await expect(page.locator('.project-focus')).toContainText('Launch page');
+  // Current focus is not shown since decision 0014; the description carries what the project is.
+  await expect(page.getByRole('heading', { name: 'Current focus' })).toHaveCount(0);
+  await expect(page.locator('.project-description')).toContainText('Launch page');
   await expect(page.getByLabel('Name')).toHaveCount(0);
   await pageLoaded(page);
   const over = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth));
@@ -553,28 +566,31 @@ test('a signed-out authorization goes through sign-in to consent', async () => {
   await approveAndCatchRedirect('Second agent', redirect);
 });
 
-test('an agent is added under its platform and has a page of its own, reachable from Team', async () => {
+test('an agent is added under its platform and has a page of its own, reachable from Settings › Agents (0014)', async () => {
   await page.goto('/settings/platforms');
   const platform = page.locator('.list li').filter({ hasText: 'Agent on my phone' });
-  // A platform may claim the roles of its agents, so the form offers every role and the list below follows the agent (#456).
-  const platformRoles = platform.locator('.connection-roles:not(.agents)');
   await platform.getByRole('button', { name: 'Add an agent' }).click();
   await platform.getByLabel('Agent name').fill('Ada');
-  await platform.locator('.agent-form').getByLabel(/Writer/).check();
+  // An agent may take a task of any work type since decision 0014: the form asks for no roles and no capacity.
+  await expect(platform.locator('.agent-form').getByRole('checkbox')).toHaveCount(0);
+  await expect(platform.locator('.agent-form').getByLabel('Capacity')).toHaveCount(0);
   await platform.getByRole('button', { name: 'Add agent' }).click();
   await expect(platform.locator('.connection-roles.agents').getByRole('link', { name: 'Ada' })).toBeVisible();
-  await expect(platformRoles.getByText('Writer', { exact: true })).toBeVisible();
-  await expect(platformRoles.getByRole('link', { name: 'Ada' })).toBeVisible();
-  await expect(platformRoles.getByRole('checkbox')).toHaveCount(0);
+  await expect(platform.getByText('Roles it may take')).toHaveCount(0);
 
   await page.goto('/team');
-  // Team groups agents by platform; the row's accessible name includes its roles and state, so match the start.
+  // Team, opened by its address, still groups agents by platform; the row carries no role names.
   const onPlatform = page.getByRole('list', { name: 'Agents on Agent on my phone', exact: true });
-  await expect(onPlatform.getByRole('link', { name: /^Ada/ })).toContainText('Writer');
-  await onPlatform.getByRole('link', { name: /^Ada/ }).click();
+  await expect(onPlatform.getByRole('link', { name: /^Ada/ })).not.toContainText('Writer');
+
+  await go('Settings');
+  await page.locator('main').getByRole('link', { name: /^Agents/ }).click();
+  await expect(page).toHaveURL(/\/settings\/agents$/);
+  const settingsPlatform = page.getByRole('region', { name: 'Agent on my phone', exact: true });
+  await settingsPlatform.getByRole('link', { name: 'Ada', exact: true }).click();
   await expect(page).toHaveURL(/\/agents\/ada$/);
-  await expect(page.locator('a.back')).toHaveAttribute('href', '/team');
-  await expect(page.locator('a.back')).toHaveAccessibleName('Back to Team');
+  await expect(page.locator('a.back')).toHaveAttribute('href', '/settings/agents');
+  await expect(page.locator('a.back')).toHaveAccessibleName('Back to Agents');
   await expect(page.getByRole('heading', { name: 'Instructions', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Documents (1)', exact: true })).toBeVisible();
   // Earlier serial tests create a workspace document ("Style guide"), which applies to every agent.
@@ -582,43 +598,37 @@ test('an agent is added under its platform and has a page of its own, reachable 
 
   await expect(page.getByRole('heading', { name: 'Ada', exact: true })).toBeVisible();
   await expect(page.getByText('Runs on')).toContainText('Agent on my phone');
-  await expect(page.locator('.chip').filter({ hasText: 'Writer' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Instructions', exact: true })).toBeVisible();
+  // No role chips and no workload since 0014; the description takes their place.
+  await expect(page.locator('.chip').filter({ hasText: 'Writer' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Description', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: /^Documents/ })).toBeVisible();
   await expect(page.getByText('No open tasks. This agent holds nothing right now.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'All addressed tasks (0)' })).toBeVisible();
   await pageLoaded(page);
   const over = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth));
   expect(over).toBe(0);
-  await page.locator('.chip').filter({ hasText: 'Writer' }).click();
-  await expect(page).toHaveURL(/\/roles\/writer$/);
-  await expect(page.getByRole('link', { name: 'Ada' })).toBeVisible();
 });
 
-test('the owner sets, sees and clears role bindings', async () => {
+test('the owner sets, sees and clears a role\'s associated project; the exclusive agent is not offered (0014)', async () => {
   // Reuse the signed-in owner, Website, Writer and Ada created above. The
   // browser suite must not add a fresh passkey registration for these fields.
   await page.goto('/roles/writer?edit=1');
   const project = page.getByLabel('Associated project');
-  const agent = page.getByLabel('Exclusive agent');
   const save = page.getByRole('button', { name: 'Save', exact: true });
+  await expect(page.getByLabel('Exclusive agent')).toHaveCount(0);
   await project.selectOption('website');
-  await agent.selectOption('ada');
   await save.click();
   await expect(save).toBeEnabled();
   await page.getByRole('button', { name: 'Done editing' }).click();
   await expect(page.getByRole('link', { name: 'Website', exact: true })).toHaveAttribute('href', '/projects/website');
-  await expect(page.getByText(/Exclusive agent:/)).toContainText('Ada');
+  await expect(page.getByText(/Exclusive agent:/)).toHaveCount(0);
 
   await page.goto('/roles/writer?edit=1');
   await expect(project).toHaveValue('website');
-  await expect(agent).toHaveValue('ada');
   await project.selectOption('');
-  await agent.selectOption('');
   await save.click();
   await expect(save).toBeEnabled();
   await page.reload();
-  await expect(agent).toHaveValue('');
   await expect(project).toHaveValue('');
   await pageLoaded(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
@@ -855,7 +865,7 @@ test('review comments work at 390×844', async () => {
   if (previous) await page.setViewportSize(previous);
 });
 
-test('Team lists a large team in its reporting line with no sideways scroll, including at 390×844', async () => {
+test('Team lists a large team by name, flat, with no sideways scroll, including at 390×844 (0014)', async () => {
   // The shape from #102: the real team (Арина → bots → Hermes) plus leftover unparented [TEST] roles.
   // The old fixed-column forest was over 2,000px wide for this team.
   const team: [string, string, string | null][] = [
@@ -897,14 +907,11 @@ test('Team lists a large team in its reporting line with no sideways scroll, inc
     const at = (slug: string) => cards.find((c) => c.slug === slug)!;
     expect(at('hermes'), 'Hermes is listed').toBeTruthy();
     expect(cards.length).toBe(team.length + 2); // plus Writer and Editor from the earlier tests
-    expect(cards[0]!.slug, 'Арина is the top row').toBe('arina');
-    for (const [slug, , parent] of team) {
-      if (!parent) continue;
-      expect(at(slug).y, `${slug} is below ${parent}`).toBeGreaterThan(at(parent).y);
-      expect(at(slug).x, `${slug} is indented under ${parent}`).toBeGreaterThan(at(parent).x);
-    }
-    const lowestReal = Math.max(...cards.filter((c) => !c.test).map((c) => c.y));
-    for (const c of cards.filter((c) => c.test)) expect(c.y, `${c.slug} comes after the real team`).toBeGreaterThan(lowestReal);
+    // A work type has no reporting line since decision 0014: one flat list, by name, every row at the same indent.
+    const byName = await page.evaluate((names) => [...names].sort((a, b) => a.localeCompare(b)), cards.map((c) => c.name));
+    expect(cards.map((c) => c.name)).toEqual(byName);
+    for (const c of cards) expect(c.x, `${c.slug} is not indented`).toBe(cards[0]!.x);
+    for (let i = 1; i < cards.length; i++) expect(cards[i]!.y, `${cards[i]!.slug} is on its own row`).toBeGreaterThan(cards[i - 1]!.y);
     expect(cards.filter((c) => c.test).length).toBe(3);
     expect(at('hermes').name, 'role names are not cut to a fixed length').toBe('Hermes — админ Raspberry Pi');
     for (const c of cards) {
@@ -923,7 +930,7 @@ test('navigation fits the screen and the page breaks no content security rule', 
   if (isPhone()) {
     await expect(page.locator('nav.tabbar')).toBeVisible();
     await expect(page.locator('nav.sidebar')).toBeHidden();
-    await expect(page.locator('nav.tabbar a > span:first-of-type')).toHaveText(['Home', 'Inbox', 'Projects', 'Team', 'More']);
+    await expect(page.locator('nav.tabbar a > span:first-of-type')).toHaveText(['Home', 'Inbox', 'Tasks', 'More']);
     for (const tab of await page.locator('nav.tabbar a').all()) {
       expect((await tab.boundingBox())?.height).toBeGreaterThanOrEqual(44);
       expect((await tab.boundingBox())?.width).toBeGreaterThanOrEqual(44);
@@ -940,7 +947,9 @@ test('navigation fits the screen and the page breaks no content security rule', 
   } else {
     await expect(page.locator('nav.sidebar')).toBeVisible();
     await expect(page.locator('nav.tabbar')).toBeHidden();
-    await expect(page.locator('nav.sidebar').getByRole('link', { name: 'Projects' })).toBeVisible();
+    // Decision 0014: Projects and Team are reached from Settings, not the sidebar.
+    await expect(page.locator('nav.sidebar').getByRole('link', { name: 'Documents', exact: true })).toBeVisible();
+    await expect(page.locator('nav.sidebar').getByRole('link', { name: 'Projects' })).toHaveCount(0);
     await expect(page.locator('nav.sidebar').getByRole('link', { name: 'Reviews' })).toHaveCount(0);
     await expect(page.locator('nav.sidebar').getByRole('link', { name: 'Inbox', exact: true })).toBeVisible();
   }
@@ -987,7 +996,7 @@ test('the owner can compensate an audit entry from the log', async () => {
   expect(priority).toBe('normal');
 });
 
-test('archived and test roles keep their open-task counts legible in light mode', async () => {
+test('archived roles leave the Team list, and test roles keep their open-task counts legible in light mode (0014)', async () => {
   await goRoles();
   const originalTheme = await page.evaluate(() => localStorage.getItem('theme'));
   await page.evaluate(() => localStorage.setItem('theme', 'light'));
@@ -1007,9 +1016,13 @@ test('archived and test roles keep their open-task counts legible in light mode'
       await post('/roles', { slug: 'contrast-test', name: '[TEST] Contrast role' });
       await post('/tasks', { title: 'Contrast example', role: 'contrast-test' });
       await post('/archive', { type: 'role', id: former.id });
-      return ['contrast-former', 'contrast-test'];
+      return ['contrast-child', 'contrast-test'];
     });
     await page.reload();
+    // An archived role stays in the database and opens by its address, but is not listed (0014).
+    const list = page.getByRole('list', { name: 'Roles', exact: true });
+    await expect(list.locator('a[href="/roles/contrast-test"]')).toBeVisible();
+    await expect(list.locator('a[href="/roles/contrast-former"]')).toHaveCount(0);
     for (const slug of seeded) {
       const meta = page.getByRole('list', { name: 'Roles', exact: true }).locator(`li:has(a[href="/roles/${slug}"]) .team-role-meta > span`).last();
       await expect(meta).toBeVisible();

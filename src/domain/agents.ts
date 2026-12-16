@@ -1,12 +1,12 @@
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
-import { addWarning, agentMayTake, assertCanManageAgents, assertMayChangeSoleAgent, getEnforcement, roleByRef, soleAgent, syncPlatformRoles } from './access.ts';
+import { addWarning, assertCanManageAgents, assertMayChangeSoleAgent, roleByRef, soleAgent, syncPlatformRoles } from './access.ts';
 import { checkLen, checkRev, currentBody, currentSlug, DomainError, idempotent, invalid, LIMITS, newId, notFound, recordEvent, slugify, type Actor } from './core.ts';
 import { documentView, findRules, type DocumentRow, type RoleRow } from './entities.ts';
 
 /**
- * An agent is a named bot on one platform (an approved connection) with the roles it may take. After a zip
+ * An agent is a named bot on one platform (an approved connection) with a description of its work. After a zip
  * import an agent has no platform until the owner attaches it to one; until then it can do nothing.
- * (decision 0006, amended in #206). The owner, or a role with edit_any (the coordinator) over MCP,
+ * (decision 0006, amended in #206 and decision 0014). The owner, or the orchestrator over MCP,
  * can create, change, archive and restore agents. Permanent delete stays owner-only in the dashboard.
  * The server can verify only the platform, so this is a record the owner keeps, not an identity check.
  */
@@ -19,11 +19,20 @@ export interface AgentRow {
   name: string;
   /** Concurrent in-progress tasks that count as 100% load (#295). */
   capacity: number;
+  /** 1 on the one agent the owner ticked as the orchestrator (dashboard only). */
+  orchestrator: number;
+  /** What the agent does and its standing duties; shown to it with every task addressed to it. */
+  description: string;
+  /** When the agent last reached the server (any named call or MCP Events poll). */
+  last_contact_at: string | null;
   rev: number;
   created_at: string;
   updated_at: string;
   archived_at: string | null;
 }
+
+/** Longest agent description: it travels with every task addressed to the agent. */
+export const MAX_AGENT_DESCRIPTION = 1000;
 
 export const MAX_AGENT_ROLES = 50;
 /** Concurrent in-progress tasks that count as 100% load when capacity is unset (#295). */
@@ -123,8 +132,12 @@ export function agentView(db: DB, a: AgentRow) {
     name: a.name,
     capacity: a.capacity,
     platform: a.client_id ? { id: a.client_id, name: c?.name ?? a.client_id, active: !!c && !c.revoked_at } : null,
-    // usable: the role is also on the platform's confirmed list, so the agent can really act as it.
-    roles: agentRoles(db, a.id).map((r) => ({ id: r.id, slug: r.slug, name: r.name, archived: !!r.archived_at, usable: agentMayTake(db, a.id, r.id) })),
+    orchestrator: a.orchestrator === 1,
+    description: a.description ?? '',
+    last_contact_at: a.last_contact_at ?? null,
+    // Work types the agent usually does. Any agent may get a task of any work type, so they grant nothing;
+    // usable stays for older clients and only says the work type is not archived.
+    roles: agentRoles(db, a.id).map((r) => ({ id: r.id, slug: r.slug, name: r.name, archived: !!r.archived_at, usable: !r.archived_at })),
     rev: a.rev,
     archived: !!a.archived_at,
     created_at: a.created_at,
@@ -142,6 +155,8 @@ function agentSnapshot(db: DB, a: AgentRow) {
     platform_id: v.platform?.id ?? null,
     roles: v.roles.map((r) => r.slug),
     capacity: v.capacity,
+    description: v.description,
+    orchestrator: v.orchestrator,
     state: v.archived ? 'archived' : 'active',
   };
 }
@@ -175,8 +190,10 @@ export function agentSummaries(db: DB, memberId: string, max: number) {
       slug: a.slug,
       name: a.name,
       platform: a.platform,
+      ...(a.orchestrator === 1 ? { orchestrator: true } : {}),
+      ...(a.description ? { description: a.description } : {}),
       roles: agentRoles(db, a.id)
-        .filter((r) => agentMayTake(db, a.id, r.id))
+        .filter((r) => !r.archived_at)
         .map((r) => r.slug),
     })),
     more: Math.max(0, rows.length - max),
@@ -194,6 +211,8 @@ export interface SaveAgentInput {
   roles?: string[];
   /** Concurrent in-progress tasks that count as 100% load. Defaults to 3 on create. */
   capacity?: number;
+  /** What the agent does and its standing duties (max MAX_AGENT_DESCRIPTION characters). */
+  description?: string;
   /** Required on create over MCP; optional for the owner in the dashboard. */
   idempotency_key?: string;
   /**
@@ -209,30 +228,17 @@ function ownerOnly(actor: Actor): void {
 
 export { assertCanManageAgents };
 
-/** Roles bound exclusively to this agent, with whether each is an orchestrator role. */
-function exclusiveRolesOf(db: DB, agentId: string): { role_id: string; edit_any: number }[] {
-  return all<{ role_id: string; edit_any: number }>(db, 'SELECT b.role_id, r.edit_any FROM role_binding b JOIN role r ON r.id = b.role_id WHERE b.agent_id = ?', agentId);
+/** Only the owner moves or archives the orchestrator agent: who orchestrates is the owner's decision. */
+function assertNotOrchestratorForOthers(actor: Actor, a: AgentRow, what: string): void {
+  if (actor.kind !== 'owner' && a.orchestrator === 1) throw new DomainError('forbidden', `only the owner can ${what} the orchestrator agent "${a.slug}", in the dashboard`);
 }
 
-function roleHasEditAny(db: DB, roleId: string): boolean {
-  const r = get<{ edit_any: number; routes_tasks: number }>(db, 'SELECT edit_any, routes_tasks FROM role WHERE id = ?', roleId);
-  return r?.edit_any === 1;
-}
-
-/**
- * A coordinator may not add or remove a role that has edit_any; those stay
- * owner-only in the dashboard. Keeping an already-held privileged role is allowed.
- */
-function assertPrivilegedRolesUnchanged(db: DB, actor: Actor, heldIds: Set<string>, next: { id: string; slug: string }[]): void {
-  if (actor.kind === 'owner') return;
-  const nextIds = new Set(next.map((r) => r.id));
-  const added = next.filter((r) => !heldIds.has(r.id) && roleHasEditAny(db, r.id)).map((r) => r.slug);
-  const removed = [...heldIds].filter((id) => !nextIds.has(id) && roleHasEditAny(db, id));
-  const removedSlugs = removed.map((id) => get<{ slug: string }>(db, 'SELECT slug FROM role WHERE id = ?', id)?.slug ?? id);
-  const bad = [...added, ...removedSlugs];
-  if (bad.length) {
-    throw new DomainError('forbidden', `roles with edit_any can only be assigned or removed by the owner in the dashboard: ${bad.join(', ')}`, { roles: bad });
-  }
+/** Trimmed agent description, or an error when it is too long. */
+function parseDescription(value: unknown): string {
+  if (typeof value !== 'string') throw invalid('description must be text');
+  const v = value.trim();
+  if (v.length > MAX_AGENT_DESCRIPTION) throw invalid(`description is ${v.length} characters; the limit is ${MAX_AGENT_DESCRIPTION}, because it travels with every task addressed to the agent`);
+  return v;
 }
 
 function requirePlatform(db: DB, memberId: string, clientId: string, mustBeActive = true): { client_id: string; name: string } {
@@ -315,15 +321,12 @@ function freeSlug(db: DB, memberId: string, name: string): string {
 }
 
 /**
- * The short name may change while role checks are in warn mode (#457); once they are enforced it is locked.
+ * The short name may change in either role-check mode (#457; decision 0014 made the mode inert).
  * The new one follows the rules for a new agent's: format (checked by the caller), not taken, not an archived
  * agent's, and not a removed agent's unless the owner gives it back with `reuse_slug`. One of this agent's
  * own former short names may be taken again.
  */
 function assertMayRename(db: DB, actor: Actor, a: AgentRow, slug: string, reuseSlug: boolean): void {
-  if (getEnforcement(db, actor.memberId) === 'enforce') {
-    throw new DomainError('forbidden', `an agent's short name is locked while role checks are enforced: "${a.slug}" stays. Switch role checks back to warning mode to change it`);
-  }
   const other = findAgent(db, actor.memberId, slug);
   if (other && other.id !== a.id) {
     if (other.archived_at) throw new DomainError('conflict', `the archived agent "${other.name}" has the slug "${slug}"; restore it, or choose another slug`, { agent_id: other.id, archived: true });
@@ -385,11 +388,11 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
           throw new DomainError('conflict', `the slug "${slug}" belonged to a removed agent and its history is recorded under it; choose another slug, or the owner can give it back with reuse_slug`, { slug, removed: true });
         }
         const roles = resolveRoles(db, actor.memberId, input.roles ?? []);
-        assertPrivilegedRolesUnchanged(db, actor, new Set(), roles);
+        const description = input.description !== undefined ? parseDescription(input.description) : '';
         const sideEffects = endSoleAgent(db, actor, platform.client_id);
         const id = newId('agt');
         const at = now();
-        run(db, 'INSERT INTO agent (id, member_id, client_id, slug, name, capacity, rev, created_at, updated_at) VALUES (?,?,?,?,?,?,1,?,?)', id, actor.memberId, platform.client_id, slug, input.name.trim(), capacityOnCreate, at, at);
+        run(db, 'INSERT INTO agent (id, member_id, client_id, slug, name, capacity, description, rev, created_at, updated_at) VALUES (?,?,?,?,?,?,?,1,?,?)', id, actor.memberId, platform.client_id, slug, input.name.trim(), capacityOnCreate, description, at, at);
         setRoles(db, id, roles);
         syncPlatformRoles(db, actor, platform.client_id, { reason: 'agent_created', agent: slug });
         const created = requireAgent(db, actor.memberId, id);
@@ -434,11 +437,7 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
       changed.push('slug');
     }
     const moved = input.platform !== undefined && input.platform !== a.client_id;
-    // A verified orchestrator may manage an exclusively bound agent, unless one of its exclusive roles
-    // has edit_any: who holds the orchestrator role is the owner's decision.
-    const exclusiveRoles = actor.kind === 'owner' ? [] : exclusiveRolesOf(db, a.id);
-    const privilegedExclusive = exclusiveRoles.some((r) => r.edit_any === 1);
-    if (moved && privilegedExclusive) throw new DomainError('forbidden', 'only the owner can move an agent exclusively bound to a role allowed to edit any item');
+    if (moved) assertNotOrchestratorForOthers(actor, a, 'move');
     // Non-owner updates (including role changes and moving to another platform) are
     // refused when the agent's current platform is revoked. The owner dashboard may
     // still edit an agent there. Archive/restore stay allowed for ordinary agents on
@@ -451,9 +450,6 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
         : undefined;
     const held = agentRoles(db, a.id);
     const sideEffects: ReturnType<typeof endSoleAgent> = [];
-    if (moved && actor.kind !== 'owner' && held.some((role) => roleHasEditAny(db, role.id))) {
-      throw new DomainError('forbidden', 'only the owner can move an agent that holds edit_any to another platform');
-    }
     if (moved) {
       sets.push('client_id = ?');
       vals.push(platform!.client_id);
@@ -464,11 +460,6 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
       const heldArchived = new Set(held.filter((r) => r.archived_at).map((r) => r.id));
       const next = resolveRoles(db, actor.memberId, input.roles, heldArchived);
       const heldIds = new Set(held.map((r) => r.id));
-      assertPrivilegedRolesUnchanged(db, actor, heldIds, next);
-      const nextIds = new Set(next.map((r) => r.id));
-      if (privilegedExclusive && exclusiveRoles.some(({ role_id: id }) => heldIds.has(id) !== nextIds.has(id))) {
-        throw new DomainError('forbidden', 'only the owner can change an exclusive role assignment of an agent bound to a role allowed to edit any item');
-      }
       const added = next.filter((r) => !heldIds.has(r.id));
       if (!platform && added.length) throw invalid(`agent "${a.slug}" has no platform yet: attach it to a platform before giving it roles`);
       const heldSorted = held
@@ -477,6 +468,14 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
       if (JSON.stringify(heldSorted) !== JSON.stringify(next.map((r) => r.id).sort())) {
         setRoles(db, a.id, next);
         changed.push('roles');
+      }
+    }
+    if (input.description !== undefined) {
+      const description = parseDescription(input.description);
+      if (description !== (a.description ?? '')) {
+        sets.push('description = ?');
+        vals.push(description);
+        changed.push('description');
       }
     }
     if (changed.length === 0) return { ...agentView(db, a), unchanged: true };
@@ -506,27 +505,52 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
   });
 }
 
+/**
+ * Ticks or clears the orchestrator on one agent. Owner only, in the dashboard: the orchestrator may change
+ * the rules, work type instructions, agent descriptions, projects and anyone's tasks and documents, so who
+ * holds it is never handed over through MCP. Ticking an agent clears the tick from any other agent.
+ */
+export function setAgentOrchestrator(db: DB, actor: Actor, ref: string, on: boolean) {
+  ownerOnly(actor);
+  return tx(db, () => {
+    const a = requireAgent(db, actor.memberId, ref);
+    if (on && a.archived_at) throw invalid(`agent "${a.slug}" is archived; restore it before making it the orchestrator`);
+    if ((a.orchestrator === 1) === on) return { ...agentView(db, a), unchanged: true };
+    const previous = on ? get<AgentRow>(db, 'SELECT * FROM agent WHERE member_id = ? AND orchestrator = 1 AND id <> ?', actor.memberId, a.id) : undefined;
+    const at = now();
+    if (previous) {
+      run(db, 'UPDATE agent SET orchestrator = 0, rev = rev + 1, updated_at = ? WHERE id = ?', at, previous.id);
+      recordEvent(db, actor, 'agent', previous.id, 'agent.updated', `Agent "${previous.name}" is no longer the orchestrator`, {
+        changed: ['orchestrator'], slug: previous.slug, before: { orchestrator: true }, after: { orchestrator: false },
+      });
+    }
+    run(db, 'UPDATE agent SET orchestrator = ?, rev = rev + 1, updated_at = ? WHERE id = ?', on ? 1 : 0, at, a.id);
+    recordEvent(db, actor, 'agent', a.id, 'agent.updated', on ? `Agent "${a.name}" is now the orchestrator` : `Agent "${a.name}" is no longer the orchestrator`, {
+      changed: ['orchestrator'], slug: a.slug, before: { orchestrator: !on }, after: { orchestrator: on },
+      ...(previous ? { replaced: previous.slug } : {}),
+    });
+    return agentView(db, requireAgent(db, actor.memberId, a.id));
+  });
+}
+
 /** Soft-archive or restore an agent. Hidden from start and routing while archived; slug and history are kept. */
 export function setAgentArchived(db: DB, actor: Actor, ref: string, archived: boolean, audit?: { reverts_event_id: number }) {
   assertCanManageAgents(db, actor);
   return tx(db, () => {
     const a = requireAgent(db, actor.memberId, ref);
     if (archived && actor.kind !== 'owner' && (actor.agent === a.slug || (!actor.agent && a.client_id && a.client_id === actor.connectionId))) {
-      throw new DomainError('forbidden', 'a coordinator cannot archive itself; name the acting agent to archive another agent on the same platform');
+      throw new DomainError('forbidden', 'an agent cannot archive itself; name the acting agent to archive another agent on the same platform');
     }
     if (actor.kind !== 'owner') {
-      const roles = all<{ slug: string }>(db, `SELECT r.slug FROM role r JOIN agent_role ar ON ar.role_id = r.id
-        WHERE ar.agent_id = ? AND (r.edit_any = 1 OR r.routes_tasks = 1) ORDER BY r.slug`, a.id);
-      if (roles.length) addWarning({ code: 'privileged_agent', message: `This agent holds coordinator or routing roles: ${roles.map((r) => r.slug).join(', ')}` });
+      if (a.orchestrator === 1) addWarning({ code: 'privileged_agent', message: 'This agent is the orchestrator' });
     }
     if (!!a.archived_at === archived) return { ...agentView(db, a), unchanged: true };
-    if (actor.kind !== 'owner' && exclusiveRolesOf(db, a.id).some((r) => r.edit_any === 1)) {
-      throw new DomainError('forbidden', 'only the owner can archive or restore an agent exclusively bound to a role allowed to edit any item');
-    }
+    assertNotOrchestratorForOthers(actor, a, archived ? 'archive' : 'restore');
     const before = agentSnapshot(db, a);
     // An active sole agent is affected only by archiving it or by restoring another.
     const sideEffects = endSoleAgent(db, actor, a.client_id);
-    run(db, 'UPDATE agent SET archived_at = ?, rev = rev + 1, updated_at = ? WHERE id = ?', archived ? now() : null, now(), a.id);
+    // An archived agent stops being the orchestrator; the owner ticks one again on the dashboard.
+    run(db, `UPDATE agent SET archived_at = ?, ${archived ? 'orchestrator = 0, ' : ''}rev = rev + 1, updated_at = ? WHERE id = ?`, archived ? now() : null, now(), a.id);
     syncPlatformRoles(db, actor, a.client_id, { reason: archived ? 'agent_archived' : 'agent_restored', agent: a.slug });
     const updated = requireAgent(db, actor.memberId, a.id);
     const view = agentView(db, updated);

@@ -1,3 +1,4 @@
+import { recordTrace } from '../domain/tracking.ts';
 import type { Config } from '../config.ts';
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
 import { agentMayTake } from '../domain/access.ts';
@@ -59,15 +60,22 @@ function classify(db: DB, e: EventRecord): Target[] {
     case 'review.commented': {
       if (d.target_type === 'rules') {
         const roles = all<{ id: string }>(db, "SELECT id FROM role WHERE member_id = ? AND archived_at IS NULL AND edit_any = 1", e.member_id);
-        return roles.map((r) => ({ roleId: r.id, type: 'review.commented' as const }));
+        const out: Target[] = roles.map((r) => ({ roleId: r.id, type: 'review.commented' as const }));
+        // The working rules are the orchestrator's to answer (decision 0014): its agent webhooks hear the comment.
+        const orch = get<{ slug: string }>(db, 'SELECT slug FROM agent WHERE member_id = ? AND orchestrator = 1 AND archived_at IS NULL', e.member_id);
+        // Not when the orchestrator wrote the comment itself: it already knows.
+        if (orch && !(e.actor_kind === 'agent' && e.agent === orch.slug)) out.push({ roleId: null, type: 'review.commented', notice: true, creatorAgent: orch.slug });
+        return out;
       }
       return d.responsible_role_id ? [{ roleId: d.responsible_role_id, type: 'review.commented' }] : [];
     }
+    // A task without a work type (role) still wakes the agent it is addressed to: the target carries no
+    // role, so role webhooks skip it and only the addressee's agent webhooks match.
     case 'task.assigned':
     case 'task.unblocked':
-      return d.role_id ? [{ roleId: d.role_id, type: e.action }] : [];
+      return [{ roleId: d.role_id ?? null, type: e.action }];
     case 'task.commented': {
-      const out: Target[] = d.role_id ? [{ roleId: d.role_id, type: 'task.commented' }] : [];
+      const out: Target[] = [{ roleId: d.role_id ?? null, type: 'task.commented' }];
       // A comment on a closed task also wakes the creator's role (#183). The creator is recorded only when
       // someone else wrote the comment, so it is woken even when the writer has the same role.
       const creatorRole = d.creator?.role_id;
@@ -94,7 +102,7 @@ function classify(db: DB, e: EventRecord): Target[] {
     case 'task.updated':
     case 'task.claimed': {
       const t = get<{ role_id: string | null }>(db, 'SELECT role_id FROM task WHERE id = ?', e.entity_id);
-      return t?.role_id ? [{ roleId: t.role_id, type: 'task.updated' }] : [];
+      return t ? [{ roleId: t.role_id, type: 'task.updated' }] : [];
     }
     case 'role.updated':
     case 'role.instruction_updated':
@@ -173,15 +181,13 @@ export function wantedAgentTypes(db: DB, e: EventRecord, classified: Target[], h
     if (task?.agent_id) add(hooksFor({ agentId: task.agent_id }), c.type, false);
     else if (c.roleId) add(hooksFor({ roleId: c.roleId }), c.type, false);
   }
-  // Re-addressing a task without changing its role writes no task.assigned; for an agent it is one.
+  // Re-addressing a task writes its own task.assigned (decision 0014), which reaches the new addressee.
   // The agent it was taken from hears that the task changed.
   if (e.action === 'task.updated') {
     const changes = (e.data as { changes?: Record<string, { from?: unknown; to?: unknown }> }).changes ?? {};
     const moved = changes.agent_id;
     if (moved && typeof moved.to === 'string') {
       const hooks = hooksFor({ agentId: moved.to });
-      // A change to another role in the same update writes its own task.assigned, which reaches the new addressee.
-      if (!changes.role_id?.to) add(hooks, 'task.assigned', false);
       // The new addressee hears that it has the task, not also that the task changed.
       // Only when it subscribed to task.assigned: otherwise task.updated is the only wake it has.
       for (const h of hooks) if ((JSON.parse(h.events) as string[]).includes('task.assigned')) wanted.get(h.id)?.types.delete('task.updated');
@@ -390,7 +396,7 @@ export class WebhookDispatcher {
 
   /** Records the outcome of an attempt: delivered, scheduled for another try, or given up. */
   private settle(
-    d: { id: string; webhook_id: string; member_id: string; attempts: number },
+    d: { id: string; webhook_id: string; member_id: string; attempts: number; events: string },
     h: WebhookRow,
     attempt: number,
     status: number | null,
@@ -400,7 +406,10 @@ export class WebhookDispatcher {
     if (!error) {
       tx(this.db, () => {
         const result = run(this.db, "UPDATE webhook_delivery SET status = 'delivered', attempts = ?, last_status = ?, last_error = NULL, delivered_at = ? WHERE id = ?", attempt, status, now(), d.id);
-        if (result.changes) this.auditDelivery(d, 'delivered', attempt, status);
+        if (result.changes) {
+          this.auditDelivery(d, 'delivered', attempt, status);
+          this.traceDelivery(d, h, 'delivered');
+        }
       });
       log.info('webhook delivered', { delivery: d.id, webhook: h.id, attempt });
       return;
@@ -414,7 +423,10 @@ export class WebhookDispatcher {
         'UPDATE webhook_delivery SET status = ?, attempts = ?, last_status = ?, last_error = ?, next_attempt_at = ? WHERE id = ?',
         outcome, attempt, status, error, next, d.id,
       );
-      if (result.changes) this.auditDelivery(d, outcome, attempt, status);
+      if (result.changes) {
+        this.auditDelivery(d, outcome, attempt, status);
+        this.traceDelivery(d, h, 'failed');
+      }
     });
     log.warn('webhook delivery failed', { delivery: d.id, webhook: h.id, attempt, final: permanent, status });
   }
@@ -461,6 +473,19 @@ export class WebhookDispatcher {
       this.sending.delete(d.id);
     }
     this.settle(d, h, attempt, status, error, { max: EVENT_MAX_ATTEMPTS, backoff: EVENT_BACKOFF_MS, final: status !== null && NON_RETRYABLE_STATUSES.includes(status) });
+  }
+
+  /** Records, per task the delivery was about, that its signal reached (or failed to reach) the webhook's agent or role. */
+  private traceDelivery(d: { events: string }, h: WebhookRow, kind: 'delivered' | 'failed'): void {
+    const ids = [...new Set((JSON.parse(d.events) as { id: number }[]).map((e) => e.id).filter((id) => id > 0))];
+    if (!ids.length) return;
+    const tasks = all<{ entity_id: string }>(
+      this.db,
+      `SELECT DISTINCT e.entity_id FROM event e JOIN task t ON t.id = e.entity_id WHERE e.entity_type = 'task' AND e.id IN (${ids.map(() => '?').join(',')})`,
+      ...ids,
+    );
+    const channel = subscriptionOf(this.db, h.id) ? 'events_webhook' : 'webhook';
+    for (const t of tasks) recordTrace(this.db, t.entity_id, h.agent_id ?? '', kind, channel);
   }
 
   private auditDelivery(d: { id: string; webhook_id: string; member_id: string; attempts: number }, status: 'pending' | 'failed' | 'delivered', attempt: number, httpStatus: number | null) {

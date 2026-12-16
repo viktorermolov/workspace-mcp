@@ -48,11 +48,13 @@ test('UX check of the built dashboard: wrapping, separators, alignment, wording 
     const failed: string[] = [];
     page.on('response', (r) => { if (r.status() >= 400) failed.push(`${r.status()} ${new URL(r.url()).pathname}`); });
 
-    await test.step('Home: a narrow card heading wraps its link instead of breaking the word', async () => {
+    await test.step('Home: a board section heading keeps the agent name on one line', async () => {
       await page.goto(env.base);
-      const heading = page.getByRole('region', { name: 'Personal', exact: true }).getByRole('heading', { name: 'Personal', level: 2 });
+      // Since decision 0014 Home is the board: one section per agent, no Personal card.
+      await expect(page.getByRole('region', { name: 'Personal', exact: true })).toHaveCount(0);
+      const heading = page.locator('section.board-agent h2', { hasText: 'Ada' });
       await expect(heading).toBeVisible();
-      // One line of the section font, not "Perso" over "nal".
+      // One line of the section font, not "A" over "da".
       expect((await heading.boundingBox())!.height).toBeLessThan(34);
       await noSideScroll(page);
       await capture(page, 'home');
@@ -80,18 +82,20 @@ test('UX check of the built dashboard: wrapping, separators, alignment, wording 
       await capture(page, 'inbox');
     });
 
-    await test.step('Project: the empty status note names no tool', async () => {
+    await test.step('Project: no status note since 0014; the empty description names no tool', async () => {
       await page.goto(env.base + '/projects/atlas');
-      await expect(page.getByText('No status note yet. Agents keep it current as they work.')).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Atlas launch', level: 1 })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Description', exact: true }).locator('.empty')).toHaveText('No description yet.');
+      await expect(page.getByText(/status note/i)).toHaveCount(0);
       await noSideScroll(page);
       await capture(page, 'project');
     });
 
-    await test.step('Role: opened by its short name, no failed request; "Agents:" line', async () => {
+    await test.step('Role: opened by its short name, no failed request; no "Agents:" line since 0014', async () => {
       failed.length = 0;
       await page.goto(env.base + '/roles/writer');
       await expect(page.getByRole('heading', { name: 'Writer', level: 1 })).toBeVisible();
-      await expect(page.locator('.role-taken')).toContainText('Agents: Ada · Example platform');
+      await expect(page.locator('.role-taken')).toHaveCount(0);
       await page.waitForLoadState('networkidle');
       expect(failed).toEqual([]);
       await noSideScroll(page);

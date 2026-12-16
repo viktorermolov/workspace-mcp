@@ -70,5 +70,8 @@ These are not configurable.
 | Text (task description, result, project state, checkpoint parts) | 50,000 characters |
 | Documents and project descriptions | 200,000 characters |
 | Working rules and role instructions (returned together by `start`) | 100,000 characters each |
+| Agent description (sent with every task addressed to the agent) | 1,000 characters |
+| A task's `instructions` block (`get` of a task, `claim_task`) | 6,000 characters of text; the work-type instruction is cut at 2,500 and the working rules give way first |
+| Stuck-task thresholds (**Settings › Stuck tasks**) | not claimed: 1–720 hours (default 4); not touched: 1–90 days (default 3) |
 | Comments | 20,000 characters |
 | List page size | 25 by default, 100 at most |

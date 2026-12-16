@@ -484,6 +484,7 @@ const AUDIT_FIELDS: Record<string, readonly string[]> = {
   'connection.roles_derived': ['confirmed', 'role_count'],
   'role.privilege_updated': ['edit_any', 'routes_tasks'],
   'settings.role_enforcement': ['mode'],
+  'settings.stale_thresholds': ['unclaimed_hours', 'untouched_days'],
   'settings.changes_reviewed': ['cursor'],
   'github.connected': ['connected'],
   'github.sync_requested': ['ok', 'issues'],

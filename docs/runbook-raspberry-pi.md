@@ -242,7 +242,7 @@ curl -s http://127.0.0.1:8080/healthz; echo
 
 Expected: a `listening` line in the log and the new version in the health check. If the release changes the database, the log first shows `backup before migration` with the name of the backup.
 
-After upgrading to 0.2.0 (or later, the first time role checks are present): open **Settings → Platforms**, review each connection's suggested role list and confirm it; then, under **Settings → Agent access**, tick the orchestrator roles and switch role checks to **Block** when you are ready. Role checks stay in warning mode until you do. After enforcement is on, a newly approved connection cannot write until you confirm its role list. See the 0.2.0 notes in [CHANGELOG.md](../CHANGELOG.md) and [security.md](security.md).
+When upgrading from 0.23.0 or earlier, read [Upgrading to the agent-and-work-type model](deployment.md#upgrading-to-the-agent-and-work-type-model): the log says whether the orchestrator was set, and if it was not, the owner ticks one agent on **Settings › Agents**.
 
 ## Rolling back
 

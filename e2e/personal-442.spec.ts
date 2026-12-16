@@ -68,7 +68,7 @@ async function seed(owner: Browser, client: Client, today: string) {
   await owner.json('/api/owner/documents', { json: { title: 'Packing list', body: 'Socks and a charger.', attach_to: { type: 'project', id: home.id } } });
 }
 
-test('Personal: tasks by due date, the assistant, routines, documents and activity; personal work stays off Tasks, Projects and the Home counts (#442)', async ({ page, context }, info) => {
+test('Personal: tasks by due date, the assistant, routines, documents and activity; personal work stays off Tasks and Projects (#442, 0014)', async ({ page, context }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
@@ -153,7 +153,7 @@ test('Personal: tasks by due date, the assistant, routines, documents and activi
       });
       await capture(page, 'personal');
 
-      await test.step('Tasks, Projects and the Home tiles leave personal work out', async () => {
+      await test.step('Tasks and Projects leave personal work out', async () => {
         await page.goto(`${env.base}/tasks`);
         await expect(page.locator('main .task-row .task-title')).toHaveText(['Ship the atlas page']);
         // The Project filter offers work projects only.
@@ -163,19 +163,17 @@ test('Personal: tasks by due date, the assistant, routines, documents and activi
         await expect(page.getByRole('link', { name: 'Atlas launch' }).first()).toBeVisible();
         await expect(main.getByText('Home life')).toHaveCount(0);
 
-        await page.goto(env.base);
-        const tiles = page.getByRole('navigation', { name: 'At a glance' });
-        await expect(tiles.getByRole('link')).toHaveText([/^Open tasks\s*1$/, /^Blocked\s*0$/, /^In review\s*0$/, /^Failing routines\s*0$/]);
-        const homeProjects = page.getByRole('region', { name: 'Projects', exact: true });
-        await expect(homeProjects.locator('.home-project-name')).toHaveText(['Atlas launch']);
       });
 
-      await test.step('Home Personal card: the open count and the next three by due date', async () => {
-        const card = page.getByRole('region', { name: 'Personal', exact: true });
-        await expect(card.locator('.ui-section-count')).toHaveText('5');
-        await expect(card.locator('.ui-list-row strong')).toHaveText(['Pay the water bill', 'Call the plumber', 'Renew the passport']);
-        await expect(card.getByRole('link', { name: 'Open Personal', exact: true })).toHaveAttribute('href', '/personal');
-        await capture(page, 'home', card);
+      await test.step('Home is the board (0014): no tiles, no Projects or Personal card; Personal opens by its address', async () => {
+        await page.goto(env.base);
+        await expect(page.locator('main .board')).toBeVisible();
+        await expect(page.getByRole('navigation', { name: 'At a glance' })).toHaveCount(0);
+        await expect(page.getByRole('region', { name: 'Projects', exact: true })).toHaveCount(0);
+        await expect(page.getByRole('region', { name: 'Personal', exact: true })).toHaveCount(0);
+        await expect(main.getByRole('link', { name: 'Open Personal', exact: true })).toHaveCount(0);
+        await expect(page.locator(phone ? 'nav.tabbar' : 'nav.sidebar').getByRole('link', { name: 'Personal', exact: true })).toHaveCount(0);
+        await capture(page, 'home');
       });
 
       await test.step('Inbox and Search tag personal rows; Routines leaves personal routines out (#514)', async () => {
@@ -233,12 +231,10 @@ test('Personal not set up: the empty state, then Set up Personal with a role cre
     await owner.json('/api/owner/roles', { json: { name: 'Assistant', slug: 'assistant' } });
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: env.base })));
 
+    // Home has no Personal card since decision 0014; the setup address still opens the form at once.
     await page.goto(env.base);
-    const card = page.getByRole('region', { name: 'Personal', exact: true });
-    await expect(card.locator('.empty')).toHaveText("Personal isn't set up yet.");
-    await card.getByRole('link', { name: 'Set up Personal', exact: true }).click();
-    await expect(page).toHaveURL(`${env.base}/personal?setup=1`);
-    // The Home link opens the form at once.
+    await expect(page.getByRole('region', { name: 'Personal', exact: true })).toHaveCount(0);
+    await page.goto(`${env.base}/personal?setup=1`);
     await expect(fieldSelect(page, 'Which role handles personal matters?')).toBeVisible();
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(page).toHaveURL(`${env.base}/personal`);

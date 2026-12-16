@@ -73,8 +73,12 @@ test('owner routines: list, filters, details, create/edit, pause/resume, comment
     await page.getByLabel(/Comment on/).fill('Synthetic owner comment');
     await page.getByRole('button', { name: 'Send comment' }).click();
     await expect(page.getByText('Synthetic owner comment')).toBeVisible();
+    // Routine cards are hidden on the role page since decision 0014; the routine and its comment stay on its own page.
     await page.goto(server.base + '/roles/operator');
-    await expect(page.getByRole('link', { name: 'Synthetic queue check' })).toHaveAttribute('href', `/routines/${id}`);
+    await expect(page.getByRole('heading', { name: /^Instruction/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Synthetic queue check' })).toHaveCount(0);
+    await expect(page.getByText('Synthetic owner comment')).toHaveCount(0);
+    await page.goto(server.base + `/routines/${id}`);
     await expect(page.getByText('Synthetic owner comment')).toBeVisible();
 
     await owner.json('/api/owner/routines', { json: { name: 'Pause synthetic sync', role: 'writer', schedule: 'Weekends', status: 'paused' } });

@@ -244,6 +244,12 @@ code.big {
   padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   z-index: 5;
 }
+/* A control scrolled into view (keyboard focus, an address's #anchor) stops above the fixed tab bar, not under it. */
+@media (max-width: 899px) {
+  html {
+    scroll-padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+  }
+}
 .tabbar a {
   flex: 1 1 0;
   min-width: 44px;
@@ -1364,6 +1370,35 @@ fieldset.choices {
 .agent-form-title {
   font-size: 1rem;
   margin: 0.5rem 0;
+}
+
+/* Settings > Agents and Stuck tasks (decision 0014). */
+.settings-agents-group > h2 {
+  margin: 1.25rem 0 0.5rem;
+}
+.settings-agent {
+  display: grid;
+  gap: 0.5rem;
+}
+.settings-orchestrator {
+  min-height: var(--tap);
+}
+.settings-agent-description textarea {
+  width: 100%;
+}
+.settings-agents-archived {
+  margin-top: 1.25rem;
+}
+.settings-agents-archived summary {
+  min-height: var(--tap);
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.thresholds-form {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 32rem;
 }
 
 /* ---------- rendered Markdown ---------- */

@@ -24,7 +24,7 @@ const overflow = async (page: Page) => {
 const box = async (l: Locator) => (await l.boundingBox())!;
 
 // Example data only: made-up agents on an example platform.
-test('requests between agents on Team, Task, Project, Agent and Home (#444)', async ({ context, page }, info) => {
+test('requests between agents on Team, Task, Project, Agent and the Home board (#444, 0014)', async ({ context, page }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
@@ -157,14 +157,19 @@ test('requests between agents on Team, Task, Project, Agent and Home (#444)', as
       await expect(page.locator('#requests')).toContainText('No open request from another agent is waiting for this agent.');
     });
 
-    await test.step('Home says how many requests are waiting and opens them on Team', async () => {
+    await test.step('Home is the board (0014): a request sits under the agent that holds it, from the agent that asked', async () => {
       await page.goto(env.base);
-      const line = page.getByRole('region', { name: 'Current work', exact: true }).getByRole('link', { name: '3 requests between agents are waiting' });
-      await expect(line).toHaveAttribute('href', '/team#requests');
+      await expect(page.getByRole('region', { name: 'Current work', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('link', { name: /requests between agents are waiting/ })).toHaveCount(0);
+      const ada = page.locator('section.board-agent').filter({ has: page.getByRole('heading', { name: 'Ada', exact: true }) });
+      for (const title of ['Build the parser', 'Ship the fix']) {
+        const row = ada.locator('.board-task').filter({ has: page.getByRole('link', { name: new RegExp(title) }) });
+        await expect(row.locator('.board-task-line')).toContainText('From Otto');
+      }
       expect(await overflow(page)).toBeLessThanOrEqual(1);
-      await shot(page, 'home', line);
-      await line.click();
-      await expect(page).toHaveURL(/\/team#requests$/);
+      await shot(page, 'home', ada);
+      // Team, opened by its address, still lists the requests.
+      await page.goto(`${env.base}/team#requests`);
       await expect(page.getByRole('heading', { name: 'Requests between agents', level: 2 })).toBeInViewport();
     });
   } finally {

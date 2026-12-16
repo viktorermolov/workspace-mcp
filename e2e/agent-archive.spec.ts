@@ -87,7 +87,8 @@ test('the owner archives an agent on its page and restores it from the archived 
       });
 
       await test.step('a review comment by the orchestrator names its agent, not the owner', async () => {
-        await create(`roles/${encodeURIComponent(lead.id)}/edit-any`, { edit_any: true });
+        // Decision 0014: the owner marks the orchestrator; a role's edit_any no longer grants anything.
+        await create('agents/ada/orchestrator', { orchestrator: true });
         const created = await call<{ id: string }>(client, 'create_review_comment', {
           target_type: 'role', target_id: writing.id, field: 'instruction', body: 'Add one example per guide.', line_start: 2, line_end: 2,
           claimed_role: 'lead', agent: 'ada',
