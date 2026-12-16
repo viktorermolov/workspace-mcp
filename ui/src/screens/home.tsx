@@ -9,6 +9,7 @@ import { routineRows, waitingForYou, type TeamAgent } from '../home.ts';
 import { versionLine } from '../project-stage.ts';
 import { requestsWaitingText } from '../request-line.ts';
 import { navigate } from '../router.ts';
+import { every } from '../timers.ts';
 import { Alert, Button, Empty, Page, StagePill, StatusPill, Time, useAction, useData } from '../ui.tsx';
 import type { InboxData } from './inbox.tsx';
 import type { PersonalData } from '../personal.ts';
@@ -108,13 +109,13 @@ function useAutoRefresh(sources: Source[]) {
       const { updatedAt } = freshness(latest.current);
       return updatedAt === undefined || Date.now() - updatedAt > REFRESH_STALE_MS;
     };
-    const timer = setInterval(() => { if (visible()) void refreshRef.current(); }, REFRESH_EVERY_MS);
+    const stop = every(() => { if (visible()) void refreshRef.current(); }, REFRESH_EVERY_MS);
     const back = () => { if (visible() && stale()) void refreshRef.current(); };
     document.addEventListener('visibilitychange', back);
     window.addEventListener('focus', back);
     window.addEventListener('online', back);
     return () => {
-      clearInterval(timer);
+      stop();
       document.removeEventListener('visibilitychange', back);
       window.removeEventListener('focus', back);
       window.removeEventListener('online', back);
