@@ -114,3 +114,12 @@
 .home-row-foot { display: flex; justify-content: flex-end; padding: 0 var(--sp-4) var(--sp-3); }
 .home-row-foot .btn { min-height: var(--tap); }
 .home-waiting-row > .alert { margin: 0 var(--sp-4) var(--sp-3); }
+
+/* ---------- Last refresh (#557) ---------- */
+.home-updated {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.home-updated-failed { color: var(--danger); }

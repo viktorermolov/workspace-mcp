@@ -1,6 +1,6 @@
 import './home.css';
 import type { ComponentChildren } from 'preact';
-import { useId } from 'preact/hooks';
+import { useEffect, useId, useRef } from 'preact/hooks';
 import { api, enc, post } from '../api.ts';
 import { inboxChanged } from '../inbox-events.ts';
 import type { WaitingRow } from '../home.ts';
@@ -57,7 +57,8 @@ function SectionBody<T>({ data, thing, rows = 3, children }: {
   rows?: number;
   children: (value: T) => ComponentChildren;
 }) {
-  if (data.error) {
+  // A failed refresh keeps the data on screen: the page says how old it is instead (#557).
+  if (data.error && !data.data) {
     return (
       <div class="home-error">
         <div class="alert alert-error" role="alert">Couldn't load {thing}. {data.error}</div>
@@ -75,6 +76,64 @@ function SectionBody<T>({ data, thing, rows = 3, children }: {
   return <>{children(data.data)}</>;
 }
 
+/** Home reloads its sections this often while the tab is visible, and on return to the tab once its data is older than REFRESH_STALE_MS (#557). */
+export const REFRESH_EVERY_MS = 60_000;
+export const REFRESH_STALE_MS = 30_000;
+
+type Source = { reload: () => Promise<boolean>; updatedAt?: number; error: string | null; data: unknown };
+
+/** The oldest successful load across the sources, and whether a refresh failed while older data is still shown. */
+function freshness(sources: Source[]) {
+  const times = sources.map((s) => s.updatedAt);
+  return {
+    updatedAt: times.every((t) => t !== undefined) ? Math.min(...(times as number[])) : undefined,
+    failed: sources.some((s) => s.error && s.data),
+  };
+}
+
+function useAutoRefresh(sources: Source[]) {
+  const latest = useRef(sources);
+  latest.current = sources;
+  const busy = useRef(false);
+  const refresh = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    try { await Promise.all(latest.current.map((s) => s.reload())); } finally { busy.current = false; }
+  };
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  useEffect(() => {
+    const visible = () => document.visibilityState === 'visible';
+    const stale = () => {
+      const { updatedAt } = freshness(latest.current);
+      return updatedAt === undefined || Date.now() - updatedAt > REFRESH_STALE_MS;
+    };
+    const timer = setInterval(() => { if (visible()) void refreshRef.current(); }, REFRESH_EVERY_MS);
+    const back = () => { if (visible() && stale()) void refreshRef.current(); };
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('focus', back);
+    window.addEventListener('online', back);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', back);
+      window.removeEventListener('focus', back);
+      window.removeEventListener('online', back);
+    };
+  }, []);
+  return refresh;
+}
+
+function UpdatedLine({ updatedAt, failed, onRefresh }: { updatedAt: number | undefined; failed: boolean; onRefresh: () => void }) {
+  if (updatedAt === undefined) return null;
+  const at = new Date(updatedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  return (
+    <div class={`home-updated small ${failed ? 'home-updated-failed' : 'muted'}`}>
+      <span role="status">{failed ? `Not updated since ${at}: couldn't refresh.` : `Updated ${at}`}</span>
+      <Button kind="quiet" onClick={onRefresh}>{failed ? 'Try again' : 'Refresh'}</Button>
+    </div>
+  );
+}
+
 export function HomeScreen() {
   const inbox = useData(() => api<InboxData>('/inbox'));
   const overview = useData(() => api<Overview>('/overview'));
@@ -83,9 +142,12 @@ export function HomeScreen() {
   const personal = useData(() => api<PersonalData>('/personal'));
   const work = useCurrentWork();
   const today = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+  const sources: Source[] = [inbox, overview, projects, team, personal, work];
+  const refresh = useAutoRefresh(sources);
+  const { updatedAt, failed } = freshness(sources);
 
   return (
-    <Page title="Home" header="home" subtitle={today}>
+    <Page title="Home" header="home" subtitle={today} actions={<UpdatedLine updatedAt={updatedAt} failed={failed} onRefresh={() => void refresh()} />}>
       <div class="home">
         <Section title="Waiting for you" count={inbox.data?.count} class="home-waiting" showAll={{ href: '/inbox', label: 'Open inbox' }}>
           <SectionBody data={inbox} thing="the inbox">
