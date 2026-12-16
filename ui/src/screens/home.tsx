@@ -15,7 +15,7 @@ import type { InboxData } from './inbox.tsx';
 import type { PersonalData } from '../personal.ts';
 import { dueWords } from './tasks.tsx';
 import { CurrentWork, useCurrentWork } from './current-work.tsx';
-import { Progress, type ProjectListRow } from './projects.tsx';
+import { Progress, VersionSet, type ProjectListRow } from './projects.tsx';
 
 /**
  * Home (redesign spec 3.1, #448): in ten seconds, what needs the owner and where each project and agent stands.
@@ -324,7 +324,7 @@ function ProjectRow({ p }: { p: ProjectListRow }) {
         <a class="home-project-link" href={`/projects/${enc(p.slug)}`}><strong>{p.name}</strong></a>
       </span>
       <span class="home-project-stage">{p.stage ? <StagePill stage={p.stage} /> : <span class="muted">No stage</span>}</span>
-      {version && <span class="home-project-version">{version}</span>}
+      {version && <span class="home-project-version">{version} · <VersionSet p={p} short /></span>}
       <span class="home-project-tasks"><Progress name={p.name} slug={p.slug} open={p.open} done={p.done} /></span>
       <span class="home-project-chevron" aria-hidden="true">›</span>
     </li>

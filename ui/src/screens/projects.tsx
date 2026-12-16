@@ -8,7 +8,7 @@ import type { RequestList } from '../request-line.ts';
 import { Markdown } from '../markdown.ts';
 import { activeFilterCount, stagePill, taskStatusWord } from '../pills.ts';
 import {
-  progressPercent, serverStageError, stageError, stageSetterLabel, STAGE_CHOICES, versionLine, type ProjectStage, type StageSetter,
+  progressPercent, serverStageError, stageError, stageSetterLabel, STAGE_CHOICES, staleVersionDays, versionLine, type ProjectStage, type StageSetter,
 } from '../project-stage.ts';
 import { navigate, replaceUrl } from '../router.ts';
 import {
@@ -28,6 +28,9 @@ export interface ProjectListRow {
   next_version: string | null;
   stage_updated_at: string | null;
   stage_updated_by: StageSetter | null;
+  /** When the live or next version was last set, and by whom (#555); null when never recorded. */
+  version_updated_at: string | null;
+  version_updated_by: StageSetter | null;
   owner_role: string | null;
   owner_role_name: string | null;
   open: number;
@@ -66,6 +69,27 @@ function StageSet({ p, short = false }: { p: Pick<ProjectListRow, 'stage' | 'sta
     <>
       {short ? verb : `Stage ${verb}`} <Time at={p.stage_updated_at} />
       {!short && who ? ` by ${who}` : ''}
+    </>
+  );
+}
+
+/**
+ * When the version was set and by whom, and a flag when a project in flight has not changed its version for
+ * two weeks (#555): "set 3 days ago by Ada (Grok)", "not recorded when it was set", and "Not updated for 21 days".
+ * Home and the list use the short form (no author).
+ */
+export function VersionSet({ p, short = false }: {
+  p: Pick<ProjectListRow, 'stage' | 'live_version' | 'next_version' | 'version_updated_at' | 'version_updated_by'>; short?: boolean;
+}) {
+  if (!p.live_version && !p.next_version) return null;
+  const who = stageSetterLabel(p.version_updated_by);
+  const stale = staleVersionDays(p.stage, p.live_version, p.next_version, p.version_updated_at);
+  return (
+    <>
+      {p.version_updated_at
+        ? <>{short ? 'version set' : 'set'} <Time at={p.version_updated_at} />{!short && who ? ` by ${who}` : ''}</>
+        : <span class="muted">date not recorded</span>}
+      {stale !== null && <> · <span class="version-stale">Not updated for {stale} days</span></>}
     </>
   );
 }
@@ -162,6 +186,7 @@ function ProjectRow({ p }: { p: ProjectListRow }) {
       <span class="project-cell-stage">{p.stage ? <StagePill stage={p.stage} /> : <span class="muted">No stage</span>}</span>
       <span class="project-cell-version">
         {version ? <span>{version}</span> : <span class="muted project-no-version">No version</span>}
+        {version && <span class="project-version-set"> · <VersionSet p={p} short /></span>}
         {p.stage_updated_at && <span class="project-set-short">{version ? ' · ' : ''}<StageSet p={p} short /></span>}
       </span>
       <span class="project-cell-tasks"><Progress name={p.name} slug={p.slug} open={p.open} done={p.done} /></span>
@@ -197,6 +222,8 @@ interface ProjectFull {
   next_version: string | null;
   stage_updated_at: string | null;
   stage_updated_by: StageSetter | null;
+  version_updated_at: string | null;
+  version_updated_by: StageSetter | null;
   open_tasks_total: number;
   documents_total: number;
   documents: { id: string; title: string; kind: string; version: number; updated_at: string }[];
@@ -314,6 +341,7 @@ function ProjectPage({ p, roleName }: { p: ProjectFull; roleName: (slug: string)
           <Fact label="Stage">{p.stage ? <StagePill stage={p.stage} /> : <span class="muted">Not set</span>}</Fact>
           <Fact label="Live version">{version(p.live_version)}</Fact>
           <Fact label="Next version">{version(p.next_version)}</Fact>
+          {(p.live_version || p.next_version) && <Fact label="Version set"><VersionSet p={p} /></Fact>}
           <Fact label="Stage set">
             {p.stage_updated_at ? <><Time at={p.stage_updated_at} />{who ? ` by ${who}` : ''}</> : <span class="muted">Never</span>}
           </Fact>

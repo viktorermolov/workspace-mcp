@@ -659,6 +659,9 @@ export interface ProjectRow {
   /** When the stage last changed, and who changed it (see `actorRef`). */
   stage_updated_at: string | null;
   stage_updated_by: string | null;
+  /** When live_version or next_version last changed, and who changed it (#555); null for a version set before this was recorded. */
+  version_updated_at: string | null;
+  version_updated_by: string | null;
   /** Work (default) or the owner's personal matters (#442): the dashboard keeps personal projects apart. */
   kind: ProjectKind;
   archived_at: string | null;
@@ -824,6 +827,8 @@ export function projectView(db: DB, p: ProjectRow, withDescription = true) {
     next_version: p.next_version,
     stage_updated_at: p.stage_updated_at,
     stage_updated_by: actorFromRef(db, p.member_id, p.stage_updated_by),
+    version_updated_at: p.version_updated_at,
+    version_updated_by: actorFromRef(db, p.member_id, p.version_updated_by),
     kind: p.kind,
     rev: p.rev,
     archived: !!p.archived_at,
@@ -916,8 +921,9 @@ export function saveProject(db: DB, actor: Actor, input: SaveProjectInput) {
         run(
           db,
           `INSERT INTO project (id, member_id, slug, name, key, task_seq, focus, state, repos, rev, owner_role_id,
-             stage, live_version, next_version, stage_updated_at, stage_updated_by, kind, created_at, updated_at)
-           VALUES (?,?,?,?,?,0,?,?,?,1,?,?,?,?,?,?,?,?,?)`,
+             stage, live_version, next_version, stage_updated_at, stage_updated_by, version_updated_at, version_updated_by,
+             kind, created_at, updated_at)
+           VALUES (?,?,?,?,?,0,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?)`,
           id,
           actor.memberId,
           slug,
@@ -932,6 +938,8 @@ export function saveProject(db: DB, actor: Actor, input: SaveProjectInput) {
           nextIn ?? null,
           stage ? at : null,
           stage ? actorRef(actor) : null,
+          liveIn || nextIn ? at : null,
+          liveIn || nextIn ? actorRef(actor) : null,
           kindIn ?? 'work',
           at,
           at,
@@ -999,6 +1007,11 @@ export function saveProject(db: DB, actor: Actor, input: SaveProjectInput) {
       sets.push('stage = ?', 'stage_updated_at = ?', 'stage_updated_by = ?');
       vals.push(stageNext, now(), actorRef(actor));
       changed.push('stage');
+    }
+    if (liveNext !== p.live_version || nextNext !== p.next_version) {
+      // Who and when a version was set (#555); a stage-only edit leaves them alone.
+      sets.push('version_updated_at = ?', 'version_updated_by = ?');
+      vals.push(now(), actorRef(actor));
     }
     if (liveNext !== p.live_version) {
       sets.push('live_version = ?');

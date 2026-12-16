@@ -1275,4 +1275,15 @@ CREATE TABLE event_reader (
 );
 `,
   },
+  // #555: when the live or next version of a project was last set, and by whom (same forms as stage_updated_by),
+  // so the dashboard can show the date and author of a version and flag one that has not been touched for a
+  // while. Existing projects stay NULL: nothing in the stored data says when their version was set.
+  {
+    id: 43,
+    name: 'project-version-updated',
+    sql: `
+ALTER TABLE project ADD COLUMN version_updated_at TEXT;
+ALTER TABLE project ADD COLUMN version_updated_by TEXT;
+`,
+  },
 ];

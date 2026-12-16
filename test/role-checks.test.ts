@@ -89,6 +89,7 @@ describe('role checks on writes', () => {
         [40, 'task-blocked-at'],
         [41, 'routine-prompt-versions-rules-archive'],
         [42, 'mcp-events-subscriptions'],
+        [43, 'project-version-updated'],
       ],
     );
   });

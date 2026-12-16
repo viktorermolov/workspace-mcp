@@ -151,3 +151,6 @@
   .project-side { grid-area: side; }
   .project-description { grid-area: description; }
 }
+
+/* A version of a project in flight that has stood unchanged for two weeks (#555). */
+.version-stale { color: var(--warn); font-weight: 600; }

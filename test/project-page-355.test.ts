@@ -3,7 +3,7 @@ import { after, before, describe, it } from 'node:test';
 import { get, run } from '../src/db/db.ts';
 import { registerOwner, startService, type Browser, type TestEnv } from './helpers/harness.ts';
 import {
-  progressPercent, serverStageError, stageError, stageSetterLabel, STAGING_VERSION_REQUIRED, versionLine,
+  progressPercent, serverStageError, stageError, stageSetterLabel, STAGING_VERSION_REQUIRED, staleVersionDays, versionLine,
 } from '../ui/src/project-stage.ts';
 
 type Page = {
@@ -166,5 +166,23 @@ describe('owner project page data (#355)', () => {
     const p = await page(projectId);
     assert.equal(p.documents_total, 1);
     assert.equal(typeof p.open_tasks_total, 'number');
+  });
+});
+
+describe('stale version flag (#555)', () => {
+  const now = Date.parse('2026-12-16T12:00:00.000Z');
+  const ago = (days: number) => new Date(now - days * 86_400_000).toISOString();
+  it('flags a version in flight that has stood for two weeks or more', () => {
+    assert.equal(staleVersionDays('in_development', '1.0', null, ago(13), now), null);
+    assert.equal(staleVersionDays('in_development', '1.0', null, ago(14), now), 14);
+    assert.equal(staleVersionDays('on_staging', null, '1.1', ago(40), now), 40);
+    assert.equal(staleVersionDays('released', '1.0', null, ago(40), now), 40);
+    assert.equal(staleVersionDays(null, '1.0', null, ago(40), now), 40);
+  });
+  it('does not flag an idea, a paused project, a missing date or no version', () => {
+    assert.equal(staleVersionDays('idea', '1.0', null, ago(40), now), null);
+    assert.equal(staleVersionDays('paused', '1.0', null, ago(40), now), null);
+    assert.equal(staleVersionDays('released', '1.0', null, null, now), null);
+    assert.equal(staleVersionDays('released', null, null, ago(40), now), null);
   });
 });
