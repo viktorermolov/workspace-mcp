@@ -31,9 +31,9 @@ function at43(): DB {
 function member(db: DB, id: string) {
   run(db, 'INSERT INTO member (id, name, is_owner, created_at) VALUES (?, ?, ?, ?)', id, `Owner ${id}`, id === 'mem_1' ? 1 : 0, AT);
 }
-function connection(db: DB, memberId: string, clientId: string, opts: { revoked?: boolean; mergedInto?: string } = {}) {
-  run(db, 'INSERT INTO connection (client_id, member_id, name, created_at, approved_at, revoked_at, merged_into_client_id) VALUES (?,?,?,?,?,?,?)',
-    clientId, memberId, `Platform ${clientId}`, AT, AT, opts.revoked ? t(1) : null, opts.mergedInto ?? null);
+function connection(db: DB, memberId: string, clientId: string, opts: { revoked?: boolean; mergedInto?: string; unconfirmed?: boolean } = {}) {
+  run(db, 'INSERT INTO connection (client_id, member_id, name, created_at, approved_at, revoked_at, merged_into_client_id, roles_confirmed_at) VALUES (?,?,?,?,?,?,?,?)',
+    clientId, memberId, `Platform ${clientId}`, AT, AT, opts.revoked ? t(1) : null, opts.mergedInto ?? null, opts.unconfirmed ? null : AT);
 }
 function agent(db: DB, memberId: string, id: string, clientId: string | null, slug: string, opts: { archived?: boolean } = {}) {
   run(db, 'INSERT INTO agent (id, member_id, client_id, slug, name, created_at, updated_at, archived_at) VALUES (?,?,?,?,?,?,?,?)',
@@ -43,7 +43,13 @@ function role(db: DB, memberId: string, id: string, slug: string, opts: { editAn
   run(db, 'INSERT INTO role (id, member_id, slug, name, edit_any, archived_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)',
     id, memberId, slug, slug, opts.editAny ? 1 : 0, opts.archived ? t(3) : null, AT, AT);
 }
-const give = (db: DB, agentId: string, roleId: string) => run(db, 'INSERT INTO agent_role (agent_id, role_id) VALUES (?, ?)', agentId, roleId);
+/** Gives an agent a role and, unless told otherwise, puts the role on its platform's confirmed list too, as 0.23.0 required. */
+function give(db: DB, agentId: string, roleId: string, opts: { agentListOnly?: boolean } = {}) {
+  run(db, 'INSERT INTO agent_role (agent_id, role_id) VALUES (?, ?)', agentId, roleId);
+  if (!opts.agentListOnly) {
+    run(db, 'INSERT OR IGNORE INTO connection_role (client_id, role_id) SELECT client_id, ? FROM agent WHERE id = ? AND client_id IS NOT NULL', roleId, agentId);
+  }
+}
 function task(db: DB, memberId: string, id: string, opts: { role?: string; agent?: string; status?: string } = {}) {
   run(db, `INSERT INTO task (id, member_id, title, status, role_id, agent_id, created_by_kind, created_at, updated_at) VALUES (?,?,?,?,?,?,'owner',?,?)`,
     id, memberId, `Task ${id}`, opts.status ?? 'open', opts.role ?? null, opts.agent ?? null, AT, AT);
@@ -220,10 +226,56 @@ describe('migration 44 on a 0.23.0 database (migration 43)', () => {
       const logs = migrate44Direct(db);
       assert.deepEqual(orchestrators(db), []);
       assert.ok(!logs.some((l) => l.msg.startsWith('orchestrator set')), 'no orchestrator is reported');
-      assert.deepEqual(logs, [{ msg: 'orchestrator not set: no active agent on a live platform holds an edit-any role; the owner ticks one on the dashboard', fields: { member: 'mem_1' } }]);
+      assert.deepEqual(logs, [{ msg: 'orchestrator not set: no active agent on a live platform holds a confirmed edit-any role; the owner ticks one on the dashboard', fields: { member: 'mem_1' } }]);
       for (const [name, cols] of Object.entries(before.cols)) assert.deepEqual(rowsOf(db, name, cols), before.rows[name], `table ${name}`);
     } finally {
       db.close();
+    }
+  });
+
+  it('counts an edit_any role only as 0.23.0 did: on the platform\'s confirmed list, with exclusive bindings respected', () => {
+    const noLog = { msg: 'orchestrator not set: no active agent on a live platform holds a confirmed edit-any role; the owner ticks one on the dashboard', fields: { member: 'mem_1' } };
+    const cases: { name: string; setup: (db: DB) => void; expect: string[] }[] = [
+      {
+        name: 'on the agent\'s own list only (a coordinator added it, the owner never confirmed it)',
+        setup: (db) => { run(db, "DELETE FROM connection_role WHERE role_id = 'rol_chief'"); },
+        expect: [],
+      },
+      {
+        name: 'platform roles never confirmed',
+        setup: (db) => { run(db, "UPDATE connection SET roles_confirmed_at = NULL WHERE client_id = 'cli_hub'"); },
+        expect: [],
+      },
+      {
+        name: 'role bound to another agent',
+        setup: (db) => { run(db, "INSERT INTO role_binding (role_id, agent_id) VALUES ('rol_chief', 'agt_ada')"); },
+        expect: [],
+      },
+      {
+        name: 'role bound to it on a platform that is not single-agent',
+        setup: (db) => { run(db, "INSERT INTO role_binding (role_id, agent_id) VALUES ('rol_chief', 'agt_boss')"); },
+        expect: [],
+      },
+      {
+        name: 'role bound to it on a confirmed single-agent platform',
+        setup: (db) => {
+          run(db, "INSERT INTO role_binding (role_id, agent_id) VALUES ('rol_chief', 'agt_boss')");
+          run(db, "UPDATE connection SET sole_agent = 1 WHERE client_id = 'cli_hub'");
+        },
+        expect: ['boss'],
+      },
+    ];
+    for (const c of cases) {
+      const db = at43();
+      try {
+        workspace(db);
+        c.setup(db);
+        const logs = migrate44Direct(db);
+        assert.deepEqual(orchestrators(db), c.expect, c.name);
+        if (c.expect.length === 0) assert.deepEqual(logs, [noLog], c.name);
+      } finally {
+        db.close();
+      }
     }
   });
 

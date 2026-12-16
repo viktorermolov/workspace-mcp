@@ -255,15 +255,18 @@ describe('project stage and version (#475, part of #441)', () => {
     const underEnforce = await call<Project>(home, 'save_project', { id: p.id, rev: byOwnerRole.rev, stage: 'paused', ...hal });
     assert.equal(underEnforce.stage, 'paused');
     assert.ok(noOrchestrator(underEnforce));
+    // Naming an owning work type on an existing project is one change, checked and warned once.
+    const reowned = await call<Project>(home, 'save_project', { id: p.id, rev: underEnforce.rev, owner_role: 'lead', ...hal });
+    assert.equal(reowned.warnings?.filter((w) => w.code === 'no_orchestrator').length, 1, 'one warning, not one per check');
 
     // Once the owner marks an orchestrator, only it (and the owner) may change a project.
     await owner.json('/api/owner/agents/ada/orchestrator', { json: { orchestrator: true } });
     try {
-      await rejects(() => call(home, 'save_project', { id: p.id, rev: underEnforce.rev, stage: 'released', ...hal }), /forbidden.*projects can only be changed by the orchestrator or the owner/);
+      await rejects(() => call(home, 'save_project', { id: p.id, rev: reowned.rev, stage: 'released', ...hal }), /forbidden.*projects can only be changed by the orchestrator or the owner/);
       const after = await ownerProject(p.id);
       assert.equal(after.stage, 'paused');
-      assert.equal(after.rev, underEnforce.rev);
-      const allowed = await call<Project>(grok, 'save_project', { id: p.id, rev: underEnforce.rev, stage: 'released', ...ada });
+      assert.equal(after.rev, reowned.rev);
+      const allowed = await call<Project>(grok, 'save_project', { id: p.id, rev: reowned.rev, stage: 'released', ...ada });
       assert.equal(allowed.stage, 'released');
       assert.ok(!allowed.warnings?.length, 'the orchestrator edits without a warning');
     } finally {

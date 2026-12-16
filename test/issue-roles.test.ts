@@ -218,6 +218,39 @@ describe('GitHub issue roles (#75)', () => {
     const ok = await call(agent, 'set_issue_role', { id: issueOne, role: 'builder', claimed_role: 'guardian' });
     assert.equal(ok.role, 'builder');
 
+    // In enforce the assigner role counts only as 0.23.0 counted it.
+    const forbidden = (e: unknown) => err(e).error === 'forbidden';
+    // Not on the platform's confirmed list.
+    await owner.json(`/api/owner/connections/${encodeURIComponent(clientId)}/roles`, { json: { roles: ['intern', 'builder'], confirm: true } });
+    await assert.rejects(() => call(agent, 'set_issue_role', { id: issueOne, role: 'intern', claimed_role: 'guardian' }), forbidden, 'assigner not on the confirmed platform list');
+    await owner.json(`/api/owner/connections/${encodeURIComponent(clientId)}/roles`, { json: { roles: ['guardian', 'intern', 'builder'], confirm: true } });
+    // A named agent whose own list lacks the role, and a role bound to another agent (refused in warn mode too).
+    // These use a second platform, so the agents they add do not change this platform's identity for later tests.
+    const side = (await connectAgent(env, owner, 'Side bot')).client;
+    const sideList = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
+    const sideId = sideList.connections.find((c) => c.name === 'Side bot')!.client_id;
+    await owner.json(`/api/owner/connections/${encodeURIComponent(sideId)}/roles`, { json: { roles: ['guardian', 'builder'], confirm: true } });
+    await owner.json('/api/owner/agents', { json: { name: 'Outsider', slug: 'outsider', platform: sideId, roles: ['builder'] } });
+    const insider = await owner.json<{ id: string }>('/api/owner/agents', { json: { name: 'Insider', slug: 'insider', platform: sideId, roles: ['guardian'] } });
+    await assert.rejects(() => call(side, 'set_issue_role', { id: issueOne, role: 'intern', claimed_role: 'guardian', agent: 'outsider' }), forbidden, 'named agent does not hold the role');
+    const byInsider = await call(side, 'set_issue_role', { id: issueOne, role: 'intern', claimed_role: 'guardian', agent: 'insider' });
+    assert.equal(byInsider.role, 'intern', 'a named agent holding the confirmed assigner role may');
+    run(env.svc.db, 'INSERT INTO role_binding (role_id, agent_id) VALUES (?, ?)', guardianId, insider.id);
+    try {
+      await assert.rejects(() => call(side, 'set_issue_role', { id: issueOne, role: 'builder', claimed_role: 'guardian', agent: 'outsider' }), forbidden, 'role bound to another agent');
+      await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'warn' } });
+      await assert.rejects(
+        () => call(side, 'set_issue_role', { id: issueOne, role: 'builder', claimed_role: 'guardian', agent: 'outsider' }),
+        (e: unknown) => forbidden(e) && /exclusive to its configured agent/.test(err(e).message),
+        'a bound role is refused in warn mode as in 0.23.0',
+      );
+    } finally {
+      run(env.svc.db, 'DELETE FROM role_binding WHERE role_id = ?', guardianId);
+      await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'enforce' } });
+    }
+    await owner.json(`/api/owner/issues/${encodeURIComponent(issueOne)}/role`, { json: { role: 'builder' } });
+    assert.equal((await call(agent, 'get', { type: 'issue', id: issueOne })).role, 'builder');
+
     await assert.rejects(
       () => call(agent, 'set_issue_role', { id: issueTwo, role: 'builder', claimed_role: 'guardian' }),
       (e: unknown) => err(e).error === 'forbidden' && /this repository/.test(err(e).message),

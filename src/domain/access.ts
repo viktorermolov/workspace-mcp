@@ -399,7 +399,7 @@ export function assertCanEdit(
   // Until the owner ticks an orchestrator, nobody is locked out of setting the workspace up: the change goes
   // through with a warning that says what to do.
   if (!hasOrchestrator(db, actor.memberId)) {
-    addWarning({ code: 'no_orchestrator', message: `${message}; no orchestrator is set yet, so this change was accepted. The owner ticks one agent as the orchestrator on the dashboard.` });
+    addWarning({ code: 'no_orchestrator', message: `${message}; no orchestrator is in place (none is ticked, or the ticked agent's platform was revoked), so this change was accepted. The owner ticks an active agent on a live platform as the orchestrator on the dashboard.` });
     auditRoleCheck(db, actor, 'warning', { reason: `edit_${what}`, agent: actor.agent ?? null, no_orchestrator: true });
     return;
   }
@@ -532,21 +532,46 @@ export function isRepoRoleAssigner(db: DB, actor: Actor, repoId: number): boolea
 }
 
 /**
- * Owner always may, and so may the orchestrator (it takes the place of 0.23.0's edit_any roles).
- * Decision 0014 keeps GitHub issue mirroring as it was until it is reviewed, so this is the one check
- * where the stored warn/enforce mode still decides, as in 0.23.0: an assigner role of this repository
- * passes (in enforce, only when its platform's confirmed list holds that role); any other agent gets
- * a warning and the change in warn mode, and is refused in enforce.
+ * 0.23.0's test of whether an agent held a role: on its own role list, on its platform's confirmed list, and not
+ * bound to another agent. Roles grant nothing since decision 0014; only GitHub issue labels, kept as they were
+ * until reviewed, still ask it.
+ */
+export const LEGACY_HOLDS_ROLE_SQL = `
+  SELECT 1 FROM agent_role ar
+  JOIN agent a ON a.id = ar.agent_id
+  JOIN role r ON r.id = ar.role_id
+  JOIN connection c ON c.client_id = a.client_id
+  JOIN connection_role cr ON cr.client_id = a.client_id AND cr.role_id = ar.role_id
+  LEFT JOIN role_binding b ON b.role_id = r.id
+  WHERE ar.agent_id = ? AND ar.role_id = ? AND r.archived_at IS NULL AND a.archived_at IS NULL AND c.roles_confirmed_at IS NOT NULL
+    AND (b.agent_id IS NULL OR (
+      b.agent_id = a.id AND c.sole_agent = 1 AND c.revoked_at IS NULL AND c.merged_into_client_id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM agent other WHERE other.client_id = c.client_id AND other.id <> a.id AND other.archived_at IS NULL)
+    ))`;
+
+/**
+ * Owner always may, and so may the orchestrator (it takes the place of 0.23.0's edit_any roles). Decision 0014
+ * keeps GitHub issue mirroring as it was until it is reviewed, so this keeps 0.23.0's check, and with it the one
+ * place where the stored warn/enforce mode still decides:
+ * - a role bound to another agent is refused in both modes;
+ * - an assigner role of this repository passes; in enforce only when the caller holds it as 0.23.0 counted it
+ *   (a named agent: its own list within the confirmed platform list; otherwise the platform's confirmed list);
+ * - anything else is a warning in warn mode (the change goes through) and refused in enforce.
  */
 export function assertCanSetIssueRole(db: DB, actor: Actor, repoId: number): void {
   if (actor.kind !== 'agent') return;
   if (isOrchestrator(db, actor)) return;
   const enforce = getEnforcement(db, actor.memberId) === 'enforce';
-  if (isRepoRoleAssigner(db, actor, repoId)) {
-    if (!enforce) return;
-    const r = roleByRef(db, actor.memberId, actor.role!, false)!;
-    if (actor.connectionId && isRoleAllowedForConnection(db, actor.connectionId, r.id)) return;
+  const role = actor.role ? roleByRef(db, actor.memberId, actor.role, false) : undefined;
+  const named = actor.agent ? get<{ id: string }>(db, 'SELECT id FROM agent WHERE member_id = ? AND slug = ?', actor.memberId, actor.agent) : undefined;
+  const holds = () => !!role && (named
+    ? !!get(db, LEGACY_HOLDS_ROLE_SQL, named.id, role.id)
+    : !!actor.connectionId && isRoleAllowedForConnection(db, actor.connectionId, role.id));
+  if (role?.bound_agent_id && !(named?.id === role.bound_agent_id && holds())) {
+    auditRoleCheck(db, actor, 'rejected', { reason: 'role_bound_to_agent', claimed_role: role.slug, repo_id: repoId });
+    throw new DomainError('forbidden', `role "${role.slug}" is exclusive to its configured agent on a confirmed single-agent platform`);
   }
+  if (isRepoRoleAssigner(db, actor, repoId) && (!enforce || holds())) return;
   const message =
     "only the owner, the orchestrator, or a role the owner has allowed to assign issue roles on this repository may change the issue's role";
   if (enforce) {
