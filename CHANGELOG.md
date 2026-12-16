@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows [Kee
 
 Unreleased changes are recorded as fragments in `changelog.d/` and assembled into a version section at release.
 
+## [0.23.0] - 2026-12-16
+
+### Added
+
+- A project's live and next version now record who set them and when (`version_updated_at` and `version_updated_by` in `get`, the Projects list and the owner API; migration 43, separate from the stage's own time and author). Home, the Projects list and the project page show "set 3 days ago", say "date not recorded" for a version set before this release, and flag "Not updated for N days" when a project that is in development, on staging or released has not changed its version for 14 days (#555).
+
+### Fixed
+
+- A routine that is enabled but whose next run is more than 10 minutes in the past is now flagged **Overdue** on the Routines page and stays on Home's Routines card, instead of showing "Next: 5 days ago" under Enabled and dropping off Home (#556).
+- Home no longer shows data frozen at page load: it reloads its sections every minute while the tab is visible and straight away when you return to the tab (if the data is more than 30 seconds old). The header shows when Home was last updated, and if a refresh fails the old data stays with a "Not updated since ..." notice and a Try again button (#557).
+
+### Upgrade
+
+- Make a consistent local backup of the database before upgrading, for example with `cli backup` or with the container stopped.
+- One migration (43). It adds two nullable columns to `project` (`version_updated_at`, `version_updated_by`) and changes no existing data. The service makes a `pre-migration` backup before applying it. Projects whose version was set earlier keep an empty date and show "date not recorded" until the version next changes. Going back to 0.22.0 afterwards needs a restore of that backup, because an older release refuses a database migrated by a newer one.
+- The MCP tool list is unchanged (32 tools) and there are no new environment variables or inputs. `get` of a project and the project backup export gain `version_updated_at` and `version_updated_by`.
+
 ## [0.22.0] - 2026-12-15
 
 ### Added
