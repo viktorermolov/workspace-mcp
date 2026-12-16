@@ -52,6 +52,8 @@ test('owner overview counts current work and attention from the existing domain 
     // Failing routines outside personal projects, for the Home tile (#442).
     work_errors: 0,
     upcoming: 0,
+    overdue: 0,
+    overdue_runs: [],
     recent_runs: [
       { id: routine.id, name: 'Daily build', last_run_at: lastRun, last_run_status: 'ok' },
       { id: paused.id, name: 'Paused', last_run_at: pausedRun, last_run_status: 'ok' },
@@ -89,4 +91,28 @@ test('owner overview lists failing routines, newest failure first, and MCP summa
   const { member_id: memberId } = await browser.json('/api/owner/me');
   const summary = workspaceSummary(env.svc.db, memberId, false) as { routines: Record<string, unknown> };
   assert.deepEqual(JSON.parse(JSON.stringify(summary.routines.failing_runs)), view.routines.failing_runs);
+});
+
+test('owner overview lists enabled routines whose next run is past, oldest first (#556)', async (t) => {
+  const env = await startService({ adminChannel: false });
+  t.after(() => env.close());
+  const { browser } = await registerOwner(env);
+  const create = (kind: string, json: unknown) => browser.json('/api/owner/' + kind, { json });
+  const role = await create('roles', { name: 'Operations', slug: 'operations', instruction: 'Run checks.' });
+  const routine = (name: string, extra: Record<string, unknown>) =>
+    create('routines', { name, role: role.id, schedule: 'Daily', timezone: 'UTC', status: 'enabled', ...extra });
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+  const stale = await routine('Weekly digest', { next_run_at: ago(5 * 86_400_000) });
+  const recent = await routine('Hourly sync', { next_run_at: ago(3 * 3_600_000) });
+  await routine('Just now', { next_run_at: ago(60_000) }); // inside the grace period
+  await routine('Future', { next_run_at: new Date(Date.now() + 86_400_000).toISOString() });
+  await routine('Event only', {}); // no next run: never overdue
+  await routine('Paused', { status: 'paused', next_run_at: ago(86_400_000) });
+  const retired = await routine('Retired', { next_run_at: ago(86_400_000) });
+  await create('archive', { type: 'routine', id: retired.id });
+
+  const view = await browser.json('/api/owner/overview');
+  assert.equal(view.routines.overdue, 2);
+  assert.deepEqual(view.routines.overdue_runs.map((r: { id: string }) => r.id), [stale.id, recent.id]);
+  assert.equal(view.routines.upcoming, 1);
 });

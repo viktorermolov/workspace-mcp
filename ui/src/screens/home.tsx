@@ -35,6 +35,9 @@ interface Overview {
     /** Failing routines outside personal projects: the "Failing routines" tile (#442). */
     work_errors?: number;
     upcoming_runs: { id: string; name: string; next_run_at: string }[];
+    /** Enabled routines whose next run is past (#556). */
+    overdue?: number;
+    overdue_runs?: { id: string; name: string; next_run_at: string }[];
     failing_runs: { id: string; name: string; last_run_at: string | null }[];
   };
 }
@@ -141,14 +144,19 @@ export function HomeScreen() {
           <SectionBody data={overview} thing="routines">
             {(d) => {
               if (d.routines.enabled + d.routines.paused === 0) return <Empty>No routines yet.</Empty>;
-              const { failing, upcoming } = routineRows(d.routines.failing_runs, d.routines.upcoming_runs);
-              if (!failing.length && !upcoming.length) return <Empty>No routine is failing and none is scheduled to run.</Empty>;
+              const { failing, overdue, upcoming } = routineRows(d.routines.failing_runs, d.routines.upcoming_runs, d.routines.overdue_runs ?? []);
+              if (!failing.length && !overdue.length && !upcoming.length) return <Empty>No routine is failing and none is scheduled to run.</Empty>;
               return (
                 <ul class="ui-list">
                   {failing.map((r) => (
                     <ListRow key={`failing-${r.id}`} href={`/routines/${enc(r.id)}`} title={r.name} class="home-routine-failing"
                       meta={<>Last run failed <Time at={r.last_run_at} /></>}
                       trailing={<StatusPill tone="danger" icon="alert">Failing</StatusPill>} />
+                  ))}
+                  {overdue.map((r) => (
+                    <ListRow key={`overdue-${r.id}`} href={`/routines/${enc(r.id)}`} title={r.name} class="home-routine-overdue"
+                      meta={<>Was due <Time at={r.next_run_at} /></>}
+                      trailing={<StatusPill tone="warn" icon="alert">Overdue</StatusPill>} />
                   ))}
                   {upcoming.map((r) => (
                     <ListRow key={`next-${r.id}`} href={`/routines/${enc(r.id)}`} title={r.name} meta={<>Next run <Time at={r.next_run_at} /></>} />

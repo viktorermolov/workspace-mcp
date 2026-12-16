@@ -269,9 +269,9 @@ function RoutineInspector({ id, listSearch, roles, projects, agents, choicesErro
         ) : routine && (
           <>
             <dl class="routine-fields">
-              <dt>Status</dt><dd><RoutineStatusBadge status={routine.status} archived={routine.archived} failed={routine.last_run_status === 'failed'} /></dd>
+              <dt>Status</dt><dd><RoutineStatusBadge status={routine.status} archived={routine.archived} failed={routine.last_run_status === 'failed'} overdue={isOverdue(routine)} /></dd>
               <dt>Schedule</dt><dd>{scheduleInWords(routine.schedule, routine.timezone)}</dd>
-              <dt>Next run</dt><dd><Time at={routine.next_run_at} /></dd>
+              <dt>{isOverdue(routine) ? 'Was due' : 'Next run'}</dt><dd><Time at={routine.next_run_at} /></dd>
               <dt>Agent</dt><dd>{routine.agent ? agentLine(routine, agents) : 'No agent'}</dd>
               <dt>Role</dt><dd><a href={`/roles/${enc(routine.role)}`}>{roles?.find((r) => r.slug === routine.role)?.name ?? routine.role}</a></dd>
               <dt>Project</dt><dd>{routine.project ? <a href={`/projects/${enc(routine.project)}`}>{projects?.find((p) => p.slug === routine.project)?.name ?? routine.project}</a> : 'No project'}</dd>
@@ -437,7 +437,7 @@ function RoutineGroupSection({ g, by, id, listSearch, choices, cutByPage }: {
                   <div class="muted routine-agent-line">{context(r)}</div>
                 </th>
                 <td class="muted routine-schedule-cell">{scheduleInWords(r.schedule, r.timezone)}</td>
-                <td><RoutineStatusBadge status={r.status} archived={r.archived} failed={r.last_run_status === 'failed'} /></td>
+                <td><RoutineStatusBadge status={r.status} archived={r.archived} failed={r.last_run_status === 'failed'} overdue={isOverdue(r)} /></td>
                 <td class="muted routine-last-cell"><RoutineRuns r={r} /></td>
               </tr>
             ))}
@@ -452,7 +452,7 @@ function RoutineGroupSection({ g, by, id, listSearch, choices, cutByPage }: {
               <span class="muted">{context(r)}</span>
               <span class="muted">{scheduleInWords(r.schedule, r.timezone)}</span>
             </span>
-            <RoutineStatusBadge status={r.status} archived={r.archived} failed={r.last_run_status === 'failed'} />
+            <RoutineStatusBadge status={r.status} archived={r.archived} failed={r.last_run_status === 'failed'} overdue={isOverdue(r)} />
             <span class="muted routine-last-run"><RoutineRuns r={r} /></span>
           </a></li>
         ))}
@@ -466,7 +466,7 @@ function RoutineRuns({ r }: { r: Routine }) {
   return <>
     <div>{r.last_run_at ? <>{r.last_run_status === 'failed' ? 'Failed' : 'Last run'} <Time at={r.last_run_at} /></> : 'Never run'}</div>
     {r.last_run_result && <div class="routine-last-result">{r.last_run_result}</div>}
-    {r.next_run_at && <div class="routine-next-inline">Next: <Time at={r.next_run_at} /></div>}
+    {r.next_run_at && <div class="routine-next-inline">{isOverdue(r) ? 'Was due' : 'Next:'} <Time at={r.next_run_at} /></div>}
   </>;
 }
 
@@ -474,11 +474,19 @@ function RunStatusBadge({ status }: { status: RunStatus }) {
   return <StatusPill tone={status === 'failed' ? 'danger' : 'ok'}>{status === 'failed' ? 'Failed' : 'Ok'}</StatusPill>;
 }
 
-function RoutineStatusBadge({ status, archived, failed }: { status: RoutineStatus; archived?: boolean; failed?: boolean }) {
+/** Minutes past its next run before an enabled routine counts as overdue; the server's Home count uses the same grace (#556). */
+const OVERDUE_GRACE_MS = 10 * 60_000;
+
+/** An enabled routine whose next run is in the past: it stopped reporting, or its schedule is stuck (#556). */
+export function isOverdue(r: Pick<Routine, 'status' | 'archived' | 'next_run_at'>, now = Date.now()): boolean {
+  return r.status === 'enabled' && !r.archived && !!r.next_run_at && Date.parse(r.next_run_at) < now - OVERDUE_GRACE_MS;
+}
+
+function RoutineStatusBadge({ status, archived, failed, overdue }: { status: RoutineStatus; archived?: boolean; failed?: boolean; overdue?: boolean }) {
   return (
     <span class="routine-status">
-      <StatusPill tone={archived ? 'neutral' : failed ? 'danger' : status === 'paused' ? 'warn' : 'ok'} icon={archived ? 'archived' : status === 'paused' ? 'pause' : 'play'}>
-        {archived ? 'Archived' : failed ? 'Failing' : statusLabel(status)}
+      <StatusPill tone={archived ? 'neutral' : failed ? 'danger' : overdue || status === 'paused' ? 'warn' : 'ok'} icon={archived ? 'archived' : overdue ? 'alert' : status === 'paused' ? 'pause' : 'play'}>
+        {archived ? 'Archived' : failed ? 'Failing' : overdue ? 'Overdue' : statusLabel(status)}
       </StatusPill>
     </span>
   );
