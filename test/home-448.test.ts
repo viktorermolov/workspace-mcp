@@ -128,6 +128,16 @@ describe('Home: Routines (#448, spec 3.1)', () => {
     const rows = routineRows(failing, upcoming);
     assert.deepEqual(rows.failing.map((r) => r.id), ['r1']);
     assert.deepEqual(rows.upcoming.map((r) => r.id), ['r2', 'r3', 'r4']);
-    assert.deepEqual(routineRows([], []), { failing: [], upcoming: [] });
+    assert.deepEqual(routineRows([], []), { failing: [], overdue: [], upcoming: [] });
+  });
+
+  it('lists overdue routines (#556) after failing ones, each routine once', () => {
+    const failing = [{ id: 'r1', name: 'Export' }];
+    const overdue = [{ id: 'r1', name: 'Export' }, { id: 'r2', name: 'Sync' }];
+    const upcoming = [{ id: 'r2', name: 'Sync' }, { id: 'r3', name: 'Backup' }];
+    const rows = routineRows(failing, upcoming, overdue);
+    assert.deepEqual(rows.failing.map((r) => r.id), ['r1']);
+    assert.deepEqual(rows.overdue.map((r) => r.id), ['r2']);
+    assert.deepEqual(rows.upcoming.map((r) => r.id), ['r3']);
   });
 });

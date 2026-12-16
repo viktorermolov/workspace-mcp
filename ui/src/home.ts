@@ -135,10 +135,12 @@ export interface RoutineRun { id: string; name: string }
 export const NEXT_RUNS_SHOWN = 3;
 
 /**
- * The Routines card: failing routines first (as the server lists them, newest failure first), then the next
+ * The Routines card: failing routines first (as the server lists them, newest failure first), then overdue routines (next run in the past, #556), then the next
  * runs. A failing routine is listed once, as failing, so the next runs are the next ones of other routines.
  */
-export function routineRows<F extends RoutineRun, U extends RoutineRun>(failing: F[], upcoming: U[], shown = NEXT_RUNS_SHOWN) {
+export function routineRows<F extends RoutineRun, O extends RoutineRun, U extends RoutineRun>(failing: F[], upcoming: U[], overdue: O[] = [], shown = NEXT_RUNS_SHOWN) {
   const listed = new Set(failing.map((r) => r.id));
-  return { failing, upcoming: upcoming.filter((r) => !listed.has(r.id)).slice(0, shown) };
+  const late = overdue.filter((r) => !listed.has(r.id));
+  for (const r of late) listed.add(r.id);
+  return { failing, overdue: late, upcoming: upcoming.filter((r) => !listed.has(r.id)).slice(0, shown) };
 }

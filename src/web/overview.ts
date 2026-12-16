@@ -4,6 +4,8 @@ import { openAgentRequestSql } from '../domain/tasks.ts';
 import { notPersonalProjectSql, notInPersonalProjectSql } from './personal.ts';
 
 const PREVIEW_LIMIT = 8;
+/** An enabled routine is overdue when its next run is this many minutes past (#556). */
+export const OVERDUE_GRACE_MINUTES = 10;
 type TaskStatus = 'open' | 'in_progress' | 'blocked' | 'in_review' | 'done' | 'cancelled';
 
 /**
@@ -48,6 +50,13 @@ export function overviewCounts(db: DB, memberId: string, { workOnly = false }: {
         AND r.next_run_at IS NOT NULL AND julianday(r.next_run_at) >= julianday('now')${workRoutine}`,
     memberId,
   )!.total;
+  // Enabled routines whose next run is more than OVERDUE_GRACE_MINUTES in the past: they stopped reporting (#556).
+  const overdueSql = `r.member_id = ? AND r.archived_at IS NULL AND r.status = 'enabled'
+        AND r.next_run_at IS NOT NULL AND julianday(r.next_run_at) < julianday('now', '-${OVERDUE_GRACE_MINUTES} minutes')${workRoutine}`;
+  const overdue = get<{ total: number }>(db, `SELECT count(*) AS total FROM routine r WHERE ${overdueSql}`, memberId)!.total;
+  const overdueRuns = all<{ id: string; name: string; next_run_at: string }>(db,
+    `SELECT r.id, r.name, r.next_run_at FROM routine r WHERE ${overdueSql} ORDER BY julianday(r.next_run_at) ASC, r.id LIMIT ?`,
+    memberId, PREVIEW_LIMIT);
   const recentRuns = all<{ id: string; name: string; last_run_at: string; last_run_status: string | null }>(db, `
     SELECT r.id, r.name, r.last_run_at, r.last_run_status FROM routine r WHERE r.member_id = ? AND r.archived_at IS NULL AND r.last_run_at IS NOT NULL${workRoutine}
     ORDER BY julianday(r.last_run_at) DESC, r.id LIMIT ?`, memberId, PREVIEW_LIMIT);
@@ -77,7 +86,7 @@ export function overviewCounts(db: DB, memberId: string, { workOnly = false }: {
     },
     statuses,
     projects,
-    routines: { ...routines, errors, upcoming, recent_runs: recentRuns, upcoming_runs: upcomingRuns, failing_runs: failingRuns },
+    routines: { ...routines, errors, upcoming, overdue, overdue_runs: overdueRuns, recent_runs: recentRuns, upcoming_runs: upcomingRuns, failing_runs: failingRuns },
     agent_requests: { open: agentRequests },
     reviews: { open: reviews.open, answered: reviews.answered },
   };
