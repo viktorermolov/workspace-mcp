@@ -2,3 +2,9 @@
 export function afterDelay(callback: () => void, ms: number): void {
   window.setTimeout(callback, ms);
 }
+
+/** Runs `callback` every `ms`; the returned function stops it. */
+export function every(callback: () => void, ms: number): () => void {
+  const id = window.setInterval(callback, ms);
+  return () => window.clearInterval(id);
+}

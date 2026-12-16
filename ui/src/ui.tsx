@@ -11,18 +11,23 @@ export function useData<T>(load: () => Promise<T>, deps: unknown[] = []) {
   const [data, setData] = useState<T | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  /** When the data last loaded successfully (ms); a failed reload leaves it, so the page can say how old its data is (#557). */
+  const [updatedAt, setUpdatedAt] = useState<number | undefined>(undefined);
   const seq = useRef(0);
-  const reload = useCallback(async () => {
+  /** Resolves true when this load succeeded, false when it failed or a newer load replaced it. */
+  const reload = useCallback(async (): Promise<boolean> => {
     const n = ++seq.current;
     setLoading(true);
     try {
       const d = await load();
-      if (n === seq.current) {
-        setData(d);
-        setError(null);
-      }
+      if (n !== seq.current) return false;
+      setData(d);
+      setError(null);
+      setUpdatedAt(Date.now());
+      return true;
     } catch (e) {
       if (n === seq.current) setError(message(e));
+      return false;
     } finally {
       if (n === seq.current) setLoading(false);
     }
@@ -31,7 +36,7 @@ export function useData<T>(load: () => Promise<T>, deps: unknown[] = []) {
   useEffect(() => {
     void reload();
   }, [reload]);
-  return { data, error, loading, reload, setData };
+  return { data, error, loading, reload, setData, updatedAt };
 }
 
 export function message(e: unknown): string {

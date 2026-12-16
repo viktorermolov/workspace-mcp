@@ -76,7 +76,7 @@ export function CurrentWork({ data, heading = 'Current work', level = 2, shown =
   const d = data.data;
   return (
     <Section title={heading} level={level} count={d?.total} class="cw" showAll={{ href: '/tasks', label: 'All tasks' }}>
-      {data.error ? (
+      {data.error && !d ? (
         <div class="home-error">
           <div class="alert alert-error" role="alert">Couldn't load current work. {data.error}</div>
           <Button busy={data.loading} onClick={() => void data.reload()}>Try again</Button>
