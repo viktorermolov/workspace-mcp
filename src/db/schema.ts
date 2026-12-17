@@ -4,6 +4,7 @@ import { repairEmptyActiveDuplicates } from './repair-empty-active-duplicates.ts
 import { backfillTaskShortNumbers } from './task-short-numbers.ts';
 import { backfillAgentModel } from './orchestrator-backfill.ts';
 import { backfillTaskAssignmentFacts } from './task-assignment-facts.ts';
+import { backfillDeliveryTraces } from './delivery-trace-backfill.ts';
 
 /**
  * Application schema migrations. Each entry runs once, in order, inside a transaction.
@@ -1335,7 +1336,8 @@ ALTER TABLE task ADD COLUMN documents TEXT NOT NULL DEFAULT '[]';
   },
   // Facts the board shows instead of guessing them (decision 0014): when the current assignment began, so
   // delivery, reads and "not taken in time" count from it, and when and by whom a task was closed. Existing
-  // tasks take them from the log; telemetry from before the current assignment is dropped. Additive only.
+  // tasks take them from the log; telemetry from before the current assignment is dropped, and webhook deliveries
+  // made before the upgrade become traces judged against that assignment, as live. Additive only.
   {
     id: 46,
     name: 'task-assignment-and-closing',
@@ -1347,6 +1349,7 @@ CREATE INDEX task_closed ON task (member_id, closed_at) WHERE closed_at IS NOT N
 `,
     run: (db) => {
       backfillTaskAssignmentFacts(db);
+      backfillDeliveryTraces(db);
       return [];
     },
   },

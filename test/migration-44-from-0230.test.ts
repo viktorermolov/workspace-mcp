@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
+import { archiveOldAuditEvents } from '../src/backup/audit-retention.ts';
 import { all, get, openDatabase, run, runAppMigrations, type DB } from '../src/db/db.ts';
 import { migrations, type MigrationLog } from '../src/db/schema.ts';
+import { recordSignal } from '../src/domain/tracking.ts';
 
 /**
  * Migration 44 (agent-work-type-model) on a database as 0.23.0 leaves it (migration 43): the backfill of the
@@ -89,6 +94,15 @@ const orchestrators = (db: DB) => all<{ slug: string }>(db, 'SELECT slug FROM ag
 function migrate44Direct(db: DB): MigrationLog[] {
   db.exec(m44.sql!);
   return m44.run!(db);
+}
+
+/** Runs migrations 44 to 46 directly: delivery traces are filled by migration 46, once each assignment's start is known. */
+function migrateTo46Direct(db: DB): void {
+  migrate44Direct(db);
+  for (const m of migrations.filter((x) => x.id === 45 || x.id === 46)) {
+    db.exec(m.sql!);
+    m.run?.(db);
+  }
 }
 
 /** One workspace with a sole live edit_any holder, decoys that must be skipped, webhooks, deliveries and reads. */
@@ -288,7 +302,7 @@ describe('migrations 44 to 46 on a 0.23.0 database (migration 43)', () => {
       workspace(db);
       run(db, "UPDATE webhook_delivery SET attempts = 3 WHERE status = 'delivered'");
       run(db, "UPDATE webhook_delivery SET attempts = 6 WHERE status = 'failed'");
-      migrate44Direct(db);
+      migrateTo46Direct(db);
       const counts = all<{ task_id: string; agent_id: string; kind: string; channel: string; count: number }>(db,
         'SELECT task_id, agent_id, kind, channel, count FROM task_trace ORDER BY task_id, agent_id, kind, channel').map((r) => ({ ...r }));
       assert.deepEqual(counts, [
@@ -318,9 +332,51 @@ describe('migrations 44 to 46 on a 0.23.0 database (migration 43)', () => {
       delivery(db, 'mem_1', 'dlv_d1', 'whk_ada', 'delivered', [created], t(70), t(72));
       delivery(db, 'mem_1', 'dlv_d2', 'whk_role', 'delivered', [readdressed], t(71), t(71.5));
       delivery(db, 'mem_1', 'dlv_d3', 'whk_bob', 'delivered', [readdressed], t(71), t(71.6));
-      migrate44Direct(db);
+      migrateTo46Direct(db);
       const traces = all(db, "SELECT agent_id, kind, channel, first_at FROM task_trace WHERE task_id = 'task_d' ORDER BY agent_id, kind").map((r) => ({ ...r }));
       assert.deepEqual(traces, [{ agent_id: 'agt_bob', kind: 'delivered', channel: 'webhook', first_at: t(71.6) }]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('does not count a late webhook outcome for an earlier assignment when the owner archived the changes of addressee', () => {
+    const db = at43();
+    try {
+      member(db, 'mem_1');
+      connection(db, 'mem_1', 'cli_field');
+      role(db, 'mem_1', 'rol_builder', 'builder');
+      for (const slug of ['ada', 'bob', 'cleo']) agent(db, 'mem_1', `agt_${slug}`, 'cli_field', slug);
+      webhook(db, 'mem_1', 'whk_ada', { agent: 'agt_ada' });
+      task(db, 'mem_1', 'task_e', { role: 'rol_builder', agent: 'agt_ada' });
+      run(db, "UPDATE task SET updated_at = ? WHERE id = 'task_e'", t(20));
+      // 0.23.0: created for Ada; Cleo commented; the owner moved the task to Bob and back to Ada. A new addressee alone
+      // was logged only as the owner's task.updated, which audit-prune archives; task.created and agents' entries stay.
+      event(db, 'mem_1', t(0), 'task', 'task_e', 'task.created');
+      const stale = event(db, 'mem_1', t(5), 'task', 'task_e', 'task.commented', 'cleo');
+      for (const [at, from, to] of [[t(10), 'agt_ada', 'agt_bob'], [t(20), 'agt_bob', 'agt_ada']] as const) {
+        run(db, `INSERT INTO event (member_id, at, actor_kind, entity_type, entity_id, action, summary, data) VALUES ('mem_1', ?, 'owner', 'task', 'task_e', 'task.updated', 'task.updated', ?)`,
+          at, JSON.stringify({ changes: { agent_id: { from, to } } }));
+      }
+      // Ada's webhook failed for Cleo's comment and its retry succeeded only after the task came back to her.
+      delivery(db, 'mem_1', 'dlv_late', 'whk_ada', 'delivered', [stale], t(5), t(25));
+      run(db, "UPDATE webhook_delivery SET attempts = 2 WHERE id = 'dlv_late'");
+      // A comment of the present assignment, delivered: it still counts.
+      const fresh = event(db, 'mem_1', t(30), 'task', 'task_e', 'task.commented', 'ada');
+      delivery(db, 'mem_1', 'dlv_fresh', 'whk_ada', 'delivered', [fresh], t(30), t(31));
+      const archive = path.join(os.tmpdir(), `m44-archive-${process.pid}-${Date.now()}.jsonl`);
+      try {
+        archiveOldAuditEvents(db, { kind: 'owner', memberId: 'mem_1' } as never, 1, archive);
+      } finally {
+        fs.rmSync(archive, { force: true });
+      }
+      assert.equal(all(db, "SELECT 1 FROM event WHERE entity_id = 'task_e' AND action = 'task.updated'").length, 0, 'both changes of addressee are archived');
+      assert.ok(get(db, 'SELECT 1 AS x FROM event WHERE id = ?', stale), 'Cleo\'s comment is kept');
+      migrateTo46Direct(db);
+      const traces = all(db, "SELECT agent_id, kind, channel, first_at, last_at, count FROM task_trace WHERE task_id = 'task_e' ORDER BY kind").map((r) => ({ ...r }));
+      assert.deepEqual(traces, [{ agent_id: 'agt_ada', kind: 'delivered', channel: 'webhook', first_at: t(31), last_at: t(31), count: 1 }],
+        'only the delivery of the present assignment\'s comment counts; the late outcome for Cleo\'s comment is neither a delivery nor a failure');
+      assert.equal(recordSignal(db, 'task_e', stale, 'agt_ada', 'delivered', 'webhook', t(40)), false, 'as live, Cleo\'s comment is not a delivery to Ada');
     } finally {
       db.close();
     }
