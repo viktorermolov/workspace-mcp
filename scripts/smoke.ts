@@ -66,9 +66,22 @@ async function first() {
   const { client } = await connectAgent(env, browser, 'Smoke agent', provider);
   const start = await call(client, 'start');
   assert.equal(start.data.empty_workspace, true);
-  await call(client, 'update_rules', { text: 'Smoke rules.' });
-  await call(client, 'save_role', { name: 'Smoke', slug: 'smoke', instruction: 'Check the deployment.' });
-  const task = await call(client, 'save_task', { title: 'Smoke task', role: 'smoke' });
+  // Since 0.24 (#565) only the owner or the ticked orchestrator changes rules and work types, so the owner gives the
+  // smoke platform one agent and ticks it, as a new workspace is set up; the agent's calls then act as it. A previous
+  // release (the upgrade test runs this phase against it) has no orchestrator and no Home board, and keeps its flow.
+  let named: { agent?: string } = {};
+  if ((await browser.fetch('/api/owner/board')).status === 200) {
+    const { connections } = await browser.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
+    const platform = connections.find((c) => c.name === 'Smoke agent')?.client_id;
+    assert.ok(platform, 'the smoke platform is listed');
+    const agent = await browser.json<{ id: string }>('/api/owner/agents', { json: { name: 'Smoke', platform } });
+    await browser.json(`/api/owner/agents/${agent.id}/orchestrator`, { json: { orchestrator: true } });
+    named = { agent: 'smoke' };
+    step('owner ticked the smoke agent as the orchestrator');
+  }
+  await call(client, 'update_rules', { text: 'Smoke rules.', ...named });
+  await call(client, 'save_role', { name: 'Smoke', slug: 'smoke', instruction: 'Check the deployment.', ...named });
+  const task = await call(client, 'save_task', { title: 'Smoke task', role: 'smoke', ...named });
   step('agent connected through OAuth and wrote rules, a role and a task');
 
   fs.writeFileSync(stateFile, JSON.stringify({ credential: auth.export(), provider: provider.export(), task: task.id }));

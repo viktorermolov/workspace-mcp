@@ -73,7 +73,7 @@ describe('owner project page data (#355)', () => {
 
   it('lists open tasks grouped Blocked, In review, In progress, Open, at most 10, with the count per status', async () => {
     const task = (title: string, status: string, project = 'atlas') =>
-      owner.json('/api/owner/tasks', { json: { title, status, project, ...(status === 'blocked' ? { blocking_reason: 'Waiting for the export' } : {}) } });
+      owner.json('/api/owner/tasks', { json: { title, status, project, ...(status === 'blocked' ? { blocking_reason: 'Waiting for the export' } : {}), ...(status === 'done' ? { result: 'Done.' } : {}) } });
     for (let i = 0; i < 9; i++) await task(`Open ${i}`, 'open');
     await task('In progress 1', 'in_progress');
     await task('Review 1', 'in_review');

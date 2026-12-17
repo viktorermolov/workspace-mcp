@@ -1,3 +1,4 @@
+import { recordSignal, touchAgentContact } from '../domain/tracking.ts';
 import { randomBytes } from 'node:crypto';
 import type { Config } from '../config.ts';
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
@@ -306,6 +307,18 @@ export class EventSubscriptions {
        ON CONFLICT (connection_id, agent_id, name, mode) DO UPDATE SET last_at = excluded.last_at, requests = requests + 1, events_sent = events_sent + excluded.events_sent`,
       actor.memberId, actor.connectionId!, agentId, name, mode, t, t, sent,
     );
+    touchAgentContact(this.db, agentId, t);
+  }
+
+  /**
+   * The signal of each of these events about a task reached the reading agent now. Each entry is judged on its own:
+   * one from before the task's current assignment, or about a task addressed to another agent, is not a delivery.
+   */
+  private traceRead(agentId: string, events: EventRecord[], channel: 'events_poll' | 'events_push'): void {
+    const at = now();
+    for (const e of events) {
+      if (e.entity_type === 'task' && e.entity_id) recordSignal(this.db, e.entity_id, e.id, agentId, 'delivered', channel, at);
+    }
   }
 
   /** Readers of poll and push, for the dashboard, with how many streams are open now. */
@@ -327,6 +340,7 @@ export class EventSubscriptions {
     // `null` starts from now: nothing is replayed, and the cursor is where the log stands.
     const { found, last, more } = p.cursor == null ? { found: [], last: start.after, more: false } : this.scan(actor.memberId, self.id, p.name as WebhookEvent, start.after, cap);
     this.touchReader(actor, self.id, p.name, 'poll', found.length);
+    this.traceRead(self.id, found, 'events_poll');
     return {
       resultType: 'complete',
       events: found.map((e) => this.occurrence(e, p.name, self.slug)),
@@ -369,6 +383,7 @@ export class EventSubscriptions {
           break;
         }
         const { found, last } = this.scan(actor.memberId, self.id, name, after, MAX_POLL_EVENTS);
+        this.traceRead(self.id, found, 'events_push');
         for (const e of found) {
           await io.notify({ method: 'notifications/events/event', params: { ...this.occurrence(e, p.name, self.slug), cursor: formatCursor(e.id), _meta: meta } });
           sent++;

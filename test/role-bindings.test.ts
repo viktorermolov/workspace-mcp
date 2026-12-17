@@ -44,7 +44,9 @@ describe('owner-defined role bindings', () => {
       await owner.json(`/api/owner/connections/${encodeURIComponent(id)}/roles`, { json: { roles, confirm: true } });
     }
     await owner.json('/api/owner/agents', { json: { name: 'Ada', platform: desk, roles: ['editor'] } });
-    await owner.json('/api/owner/agents', { json: { name: 'Ben', platform: team, roles: ['manager', 'editor'] } });
+    const ben = await owner.json<{ id: string }>('/api/owner/agents', { json: { name: 'Ben', platform: team, roles: ['manager', 'editor'] } });
+    // Ben holds the old edit_any role Manager; the orchestrator is now the mark the owner sets on him (decision 0014).
+    await owner.json(`/api/owner/agents/${encodeURIComponent(ben.id)}/orchestrator`, { json: { orchestrator: true } });
   });
 
   after(async () => {
@@ -73,24 +75,31 @@ describe('owner-defined role bindings', () => {
     assert.equal(same.rev, role.rev);
   });
 
-  it('enforces the exclusive grant on MCP start, writes and task routing, including warning mode', async () => {
-    await assert.rejects(call(primary, 'start', { role: 'editor', agent: 'ada' }), denied);
-    assert.deepEqual(roleCandidateAgents(env.svc.db, role.id), []);
+  it('keeps the binding on record but no longer limits MCP start, writes or task routing, in warning or enforce mode', async () => {
+    // Decision 0014: a binding grants and refuses nothing; the agents holding the role are its candidates.
+    const named = await call(primary, 'start', { role: 'editor', agent: 'ada' });
+    assert.equal(named.instructions.agent.slug, 'ada');
+    assert.equal(named.data.role.bound_agent.slug, 'ada');
+    assert.deepEqual(roleCandidateAgents(env.svc.db, role.id).map((a) => a.slug), ['ada', 'ben']);
     await sole(true);
-    assert.deepEqual(roleCandidateAgents(env.svc.db, role.id).map((a) => a.slug), ['ada']);
+    assert.deepEqual(roleCandidateAgents(env.svc.db, role.id).map((a) => a.slug), ['ada', 'ben']);
     for (const mode of ['warn', 'enforce']) {
       await owner.json('/api/owner/settings/role-enforcement', { json: { mode } });
       const start = await call(primary, 'start', { role: 'editor' });
       assert.equal(start.instructions.agent.slug, 'ada');
       assert.equal(start.data.role.bound_agent.slug, 'ada');
       await call(primary, 'save_task', { title: `Exclusive task (${mode})`, claimed_role: 'editor' });
-      await assert.rejects(call(secondary, 'start', { role: 'editor', agent: 'ben' }), denied);
-      await assert.rejects(call(secondary, 'save_task', { title: 'Not permitted', claimed_role: 'editor' }), denied);
-      const assigned = await owner.fetch('/api/owner/tasks', { json: { title: 'Wrong recipient', role: 'editor', for_agent: 'ben' } });
-      assert.equal(assigned.status, 400);
+      const other = await call(secondary, 'start', { role: 'editor', agent: 'ben' });
+      assert.equal(other.instructions.agent.slug, 'ben');
+      assert.equal(other.instructions.role, 'editor');
+      const written = await call<{ title: string }>(secondary, 'save_task', { title: `Permitted (${mode})`, claimed_role: 'editor', agent: 'ben' });
+      assert.equal(written.title, `Permitted (${mode})`);
+      await owner.json('/api/owner/tasks', { json: { title: `Any recipient (${mode})`, role: 'editor', for_agent: 'ben' } });
+      const recipient = get<{ slug: string }>(env.svc.db, 'SELECT a.slug FROM task t JOIN agent a ON a.id = t.agent_id WHERE t.title = ?', `Any recipient (${mode})`);
+      assert.equal(recipient?.slug, 'ben');
     }
-    // #439: Editor has no edit_any and Dedicated has no edit_any role, so the verified orchestrator may
-    // change Dedicated's implicit identity by moving Ada or by turning sole-agent mode off; it ends sole mode.
+    // #439: the verified orchestrator may change Dedicated's implicit identity by moving Ada or by turning
+    // sole-agent mode off; it ends sole mode.
     const soleOn = () => get<{ sole_agent: number }>(env.svc.db, 'SELECT sole_agent FROM connection WHERE client_id = ?', desk)!.sole_agent === 1;
     const ada = await owner.json<{ id: string; rev: number }>('/api/owner/agents/ada');
     const moved = await call<{ rev: number }>(secondary, 'save_agent', { id: ada.id, rev: ada.rev, platform: team, claimed_role: 'manager', agent: 'ben' });
@@ -102,13 +111,13 @@ describe('owner-defined role bindings', () => {
     await sole(true);
     await assert.rejects(call(secondary, 'set_platform_roles', { platform: desk, remove: ['editor'], claimed_role: 'manager', agent: 'ben' }), denied);
     const additional = await owner.json<{ slug: string }>('/api/owner/agents', { json: { name: 'Rae', platform: desk, roles: ['editor'] } });
-    assert.deepEqual(roleCandidateAgents(env.svc.db, role.id), []);
+    assert.deepEqual(roleCandidateAgents(env.svc.db, role.id).map((a) => a.slug), ['ada', 'ben', 'rae']);
     assert.equal((await owner.fetch(`/api/owner/agents/${additional.slug}`, { method: 'DELETE' })).status, 200);
     await sole(true);
-    assert.deepEqual(roleCandidateAgents(env.svc.db, role.id).map((a) => a.slug), ['ada']);
+    assert.deepEqual(roleCandidateAgents(env.svc.db, role.id).map((a) => a.slug), ['ada', 'ben']);
   });
 
-  it('lets the orchestrator move, regrant and archive a bound agent unless an exclusive role has edit_any (#439)', async () => {
+  it('lets the orchestrator move, regrant and archive a bound agent, also when an exclusive role has edit_any (#439, decision 0014)', async () => {
     const manager = { claimed_role: 'manager', agent: 'ben' };
     const forbidden = (message: string) => (e: unknown) => e instanceof Error &&
       JSON.parse(e.message).error === 'forbidden' && JSON.parse(e.message).message === message;
@@ -127,20 +136,27 @@ describe('owner-defined role bindings', () => {
     assert.equal(moved.platform.id, team);
     await call(secondary, 'save_agent', { ...manager, id: ada.id, rev: moved.rev, platform: desk });
 
-    // Once a role with edit_any is bound to Ada, the same operations are the owner's again.
+    // A role with edit_any bound to Ada no longer makes these operations the owner's: edit_any and bindings grant nothing.
     await owner.json(rolePath, { json: { name: 'Chief', edit_any: true, bound_agent: 'ada' } });
     ada = await readAda();
-    await assert.rejects(call(secondary, 'save_agent', { ...manager, id: ada.id, rev: ada.rev, platform: team }),
-      forbidden('only the owner can move an agent exclusively bound to a role allowed to edit any item'));
-    await assert.rejects(call(secondary, 'save_agent', { ...manager, id: ada.id, rev: ada.rev, roles: [] }),
-      forbidden('only the owner can change an exclusive role assignment of an agent bound to a role allowed to edit any item'));
-    const message = 'only the owner can archive or restore an agent exclusively bound to a role allowed to edit any item';
-    await assert.rejects(call(secondary, 'archive_agent', { ...manager, id: ada.id }), forbidden(message));
+    const away = await call<{ rev: number; platform: { id: string } }>(secondary, 'save_agent', { ...manager, id: ada.id, rev: ada.rev, platform: team });
+    assert.equal(away.platform.id, team);
+    const home = await call<{ rev: number; platform: { id: string } }>(secondary, 'save_agent', { ...manager, id: ada.id, rev: away.rev, platform: desk });
+    assert.equal(home.platform.id, desk);
+    const stripped = await call<{ rev: number; roles: { slug: string }[] }>(secondary, 'save_agent', { ...manager, id: ada.id, rev: home.rev, roles: [] });
+    assert.deepEqual(stripped.roles, []);
+    await call(secondary, 'save_agent', { ...manager, id: ada.id, rev: stripped.rev, roles: ['editor'] });
+    assert.equal((await call<{ archived: boolean }>(secondary, 'archive_agent', { ...manager, id: ada.id })).archived, true);
+    assert.equal((await call<{ archived: boolean }>(secondary, 'restore_agent', { ...manager, id: ada.id })).archived, false);
     const memberId = get<{ id: string }>(env.svc.db, 'SELECT id FROM member WHERE is_owner = 1')!.id;
     const ownerActor = { kind: 'owner' as const, memberId };
     setAgentArchived(env.svc.db, ownerActor, 'ada', true);
-    await assert.rejects(call(secondary, 'restore_agent', { ...manager, id: ada.id }), forbidden(message));
-    setAgentArchived(env.svc.db, ownerActor, 'ada', false);
+    assert.equal((await call<{ archived: boolean }>(secondary, 'restore_agent', { ...manager, id: ada.id })).archived, false);
+    assert.equal((await readAda()).archived, false);
+    // What stays with the owner is the orchestrator agent itself.
+    const ben = await owner.json<{ id: string; rev: number }>('/api/owner/agents/ben');
+    await assert.rejects(call(secondary, 'save_agent', { ...manager, id: ben.id, rev: ben.rev, platform: desk }),
+      forbidden('only the owner can move the orchestrator agent "ben", in the dashboard'));
     const chief = await owner.json<Role>('/api/owner/entity/role/chief');
     await owner.json(rolePath, { json: { id: chief.id, rev: chief.rev, bound_agent: null } });
     await owner.json('/api/owner/archive', { json: { type: 'role', id: chief.id } });
@@ -194,10 +210,15 @@ describe('owner-defined role bindings', () => {
     }
   });
 
-  it('keeps the reservation when the owner archives an agent and lifts it only when cleared', async () => {
+  it('keeps the binding when the owner archives an agent, refusing no start, and lifts it only when cleared', async () => {
     const memberId = get<{ id: string }>(env.svc.db, 'SELECT id FROM member WHERE is_owner = 1')!.id;
     setAgentArchived(env.svc.db, { kind: 'owner', memberId }, 'ada', true);
-    await assert.rejects(call(primary, 'start', { role: 'editor' }), denied);
+    // The binding refuses nothing (decision 0014): the platform may still start on the role, now with no agent.
+    const started = await call(primary, 'start', { role: 'editor' });
+    assert.equal(started.instructions.role, 'editor');
+    assert.equal(started.instructions.agent, undefined);
+    assert.equal(started.data.role.bound_agent.slug, 'ada');
+    assert.equal(started.data.role.bound_agent.archived, true);
     const archived = await owner.json<Role>('/api/owner/entity/role/editor');
     assert.equal(archived.bound_agent?.archived, true);
     const deletion = await owner.fetch('/api/owner/agents/ada', { method: 'DELETE' });

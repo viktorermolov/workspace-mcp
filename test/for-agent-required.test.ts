@@ -95,6 +95,8 @@ describe('for_agent is required for a role with several agents (#181)', () => {
     await agent('Rex', oldId, ['qa']);
     await owner.json(`/api/owner/connections/${encodeURIComponent(oldId)}/revoke`, { json: {} });
     await owner.json('/api/owner/roles/coordinator/routes-tasks', { json: { routes_tasks: true } });
+    // Decision 0014: routes_tasks grants nothing now; the owner marks the coordinator agent as the orchestrator.
+    await owner.json('/api/owner/agents/cora/orchestrator', { json: { orchestrator: true } });
   });
 
   after(async () => {
@@ -117,9 +119,11 @@ describe('for_agent is required for a role with several agents (#181)', () => {
     assert.equal(t.for_agent, 'hal');
   });
 
-  it('3. an unknown agent or one that cannot take the role is refused, as before', async () => {
+  it('3. an unknown agent is refused, as before; any known agent may get a task of any work type (decision 0014)', async () => {
     await refusedCreate(() => asCora({ title: 'Bad 3', role: 'developer', for_agent: 'nobody' }), 'Bad 3', /agent not found: nobody/);
-    await refusedCreate(() => asCora({ title: 'Bad 3', role: 'developer', for_agent: 'dee' }), 'Bad 3', /agent "dee" may not take the role "developer"/);
+    const forDee = await asCora({ title: 'Dee 3', role: 'developer', for_agent: 'dee' });
+    assert.deepEqual([forDee.role, forDee.for_agent], ['developer', 'dee'], 'an agent that does not hold the role may still get the task');
+    assert.equal(count('Dee 3'), 1);
   });
 
   it('4. a role with one agent is addressed to that agent when for_agent is left out', async () => {
@@ -164,14 +168,17 @@ describe('for_agent is required for a role with several agents (#181)', () => {
 
   it('9. other edits of an unaddressed task of a role with 2+ agents are not re-checked, from MCP or the task form', async () => {
     const t = await asCora({ title: 'Old any 9', role: 'developer', for_agent: '*' });
-    const byAda = await call<Task>(grok, 'save_task', { id: t.id, rev: t.rev, status: 'in_progress', result: 'started', claimed_role: 'developer', agent: 'ada' });
+    // Decision 0014: an agent changes a task it created, is addressed to or claimed; Ada claims it first.
+    const claimed = await call<Task>(grok, 'claim_task', { id: t.id, claimed_role: 'developer', agent: 'ada' });
+    assert.equal(claimed.for_agent, null);
+    const byAda = await call<Task>(grok, 'save_task', { id: t.id, rev: claimed.rev, status: 'in_progress', result: 'started', claimed_role: 'developer', agent: 'ada' });
     assert.deepEqual([byAda.status, byAda.result, byAda.for_agent], ['in_progress', 'started', null]);
     // The task form sends role and for_agent: null with every save; unchanged, they are not a change of address.
     const form = await owner.json<Task>('/api/owner/tasks', { json: { id: t.id, rev: byAda.rev, title: 'Old any 9', status: 'blocked', blocking_reason: 'wait', role: 'developer', for_agent: null } });
     assert.deepEqual([form.status, form.for_agent], ['blocked', null]);
   });
 
-  it('10. a coordinator routing a task of a role with 2+ agents must pass an agent or "*", and still changes nothing else (#180)', async () => {
+  it('10. the orchestrator routing a task of a role with 2+ agents must pass an agent or "*"; it may also change the task itself, another agent may not (#180, decision 0014)', async () => {
     const t = await asCora({ title: 'Route 10', role: 'developer', for_agent: 'ada' });
     for (const none of [null, '']) {
       await refusedUpdate(() => asCora({ id: t.id, rev: t.rev, for_agent: none }), t.id, devRefusal('changed'));
@@ -181,8 +188,20 @@ describe('for_agent is required for a role with several agents (#181)', () => {
     const anyone = await asCora({ id: t.id, rev: toHal.rev, for_agent: '*' });
     assert.equal(anyone.for_agent, null);
     const back = await asCora({ id: t.id, rev: anyone.rev, for_agent: 'hal' });
-    // The permission check of #180 runs first: routing is all a coordinator may do.
-    await refusedUpdate(() => asCora({ id: t.id, rev: back.rev, status: 'done' }), t.id, /addressed to agent "hal"/, 'conflict');
+    // The permission check of #180 still runs first: an agent that is not the orchestrator, not the creator and
+    // not the addressee gets the permission conflict, not the #181 error, and changes nothing.
+    for (const none of [null, '']) {
+      await refusedUpdate(
+        () => call(grok, 'save_task', { id: t.id, rev: back.rev, for_agent: none, claimed_role: 'designer', agent: 'dee' }),
+        t.id,
+        /addressed to agent "hal"/,
+        'conflict',
+      );
+    }
+    await refusedUpdate(() => call(grok, 'save_task', { id: t.id, rev: back.rev, status: 'done', result: 'Done.', claimed_role: 'designer', agent: 'dee' }), t.id, /addressed to agent "hal"/, 'conflict');
+    // The orchestrator may change the task as well as route it.
+    const done = await asCora({ id: t.id, rev: back.rev, status: 'done', result: 'Done.' });
+    assert.deepEqual([done.status, done.for_agent], ['done', 'hal']);
   });
 
   it('11. a role that gains a second agent keeps its old unaddressed tasks; new ones must name an agent', async () => {
@@ -201,8 +220,10 @@ describe('for_agent is required for a role with several agents (#181)', () => {
       'Ops 11 new',
       'role "ops" has more than one agent (olga, otto); pass for_agent with one of these slugs, or for_agent "*" for any of them. Nothing was created.',
     );
-    const edited = await call<Task>(home, 'save_task', { id: before0.id, rev: before0.rev, status: 'in_progress', claimed_role: 'ops', agent: 'olga' });
-    assert.deepEqual([edited.status, edited.for_agent], ['in_progress', null]);
+    // Decision 0014: an agent changes a task it created, is addressed to or claimed; Olga claims it first.
+    const claimed = await call<Task>(home, 'claim_task', { id: before0.id, claimed_role: 'ops', agent: 'olga' });
+    const edited = await call<Task>(home, 'save_task', { id: before0.id, rev: claimed.rev, result: 'on it', claimed_role: 'ops', agent: 'olga' });
+    assert.deepEqual([edited.status, edited.result, edited.for_agent], ['in_progress', 'on it', null]);
   });
 
   it('12. an agent on a revoked platform is not counted', async () => {

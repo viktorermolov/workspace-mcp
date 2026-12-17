@@ -42,7 +42,7 @@ describe('current work per agent (#503)', () => {
     const bea = await call<{ id: string }>(grok, 'save_task', { title: 'Proofread', role: 'lead', for_agent: 'bea', ...ada });
     await owner.json(`/api/owner/tasks/${bea.id}/comment`, { json: { body: 'Start with chapter 1.' } });
     await owner.json('/api/owner/tasks', { json: { title: 'Pick a venue', role: 'lead', for_agent: '*', status: 'open' } });
-    await owner.json('/api/owner/tasks', { json: { title: 'Already shipped', role: 'lead', for_agent: '*', status: 'done' } });
+    await owner.json('/api/owner/tasks', { json: { title: 'Already shipped', role: 'lead', for_agent: '*', status: 'done', result: 'Done.' } });
     await owner.json('/api/owner/tasks', { json: { title: 'Dropped', role: 'lead', for_agent: '*', status: 'cancelled' } });
 
     const w = await work();

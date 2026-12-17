@@ -20,9 +20,12 @@ test('workspace search: shell entry, keyboard, grouped results, filters, links a
     const create = (kind: string, json: Record<string, unknown>) => owner.json<{ id: string }>('/api/owner/' + kind, { json });
     const role = await create('roles', { name: 'Atlas Editor' });
     const project = await create('projects', { name: 'Atlas Migration' });
-    const routine = await create('routines', { name: 'Atlas Check', role: role.id, schedule: 'Daily' });
-    const retired = await create('routines', { name: 'Atlas Retired Routine', role: role.id, schedule: 'Weekends' });
-    await create('archive', { type: 'routine', id: retired.id });
+    // Routines are hidden from the dashboard since 0014: Search leaves them out, active or archived.
+    await create('routines', { name: 'Atlas Check', role: role.id, schedule: 'Daily' });
+    const oldRoutine = await create('routines', { name: 'Atlas Retired Routine', role: role.id, schedule: 'Weekends' });
+    await create('archive', { type: 'routine', id: oldRoutine.id });
+    const retired = await create('roles', { name: 'Atlas Retired Role' });
+    await create('archive', { type: 'role', id: retired.id });
     const task = await create('tasks', { title: 'Publish Atlas' });
     const doc = await create('documents', { title: 'Launch guide', body: 'The [Atlas] rollout is due [Friday]. <b>Literal</b>.' });
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
@@ -54,11 +57,12 @@ test('workspace search: shell entry, keyboard, grouped results, filters, links a
     for (const [title, href] of [
       ['Publish Atlas', '/tasks/' + task.id], ['Launch guide', '/documents/' + doc.id],
       ['Atlas Editor', '/roles/' + role.id], ['Atlas Runner', '/agents/' + agent.id],
-      ['Atlas Migration', '/projects/' + project.id], ['Atlas Check', '/routines/' + routine.id],
+      ['Atlas Migration', '/projects/' + project.id],
     ]) {
       await expect(page.getByRole('link', { name: new RegExp(title) })).toHaveAttribute('href', href);
     }
     const docResult = page.getByRole('link', { name: /Launch guide/ });
+    await expect(page.getByText('Atlas Check')).toHaveCount(0);
     await expect(docResult).toContainText('The [Atlas] rollout is due [Friday]. <b>Literal</b>.');
     await expect(docResult.locator('b')).toHaveCount(0);
     await expect(page.getByRole('link', { name: /Atlas Editor/ })).toContainText('atlas-editor');
@@ -88,17 +92,19 @@ test('workspace search: shell entry, keyboard, grouped results, filters, links a
       }
     }
     const archive = page.getByRole('checkbox', { name: 'Show archived' });
-    await expect(page.getByRole('link', { name: /Atlas Retired Routine/ })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /Atlas Retired Role/ })).toHaveCount(0);
     await archive.check();
+    await expect(page.getByText('Atlas Retired Routine')).toHaveCount(0);
     const categories = page.getByRole('navigation', { name: 'Search categories' });
-    await categories.getByRole('link', { name: 'Routines' }).click();
+    await expect(categories.getByRole('link', { name: 'Routines' })).toHaveCount(0);
+    await categories.getByRole('link', { name: 'Roles' }).click();
     await expect(archive).toBeChecked();
-    await expect(page).toHaveURL(/type=routine&archived=1$/);
-    const retiredLink = page.getByRole('link', { name: /Atlas Retired Routine/ });
-    await expect(retiredLink).toHaveAttribute('href', '/routines/' + retired.id);
+    await expect(page).toHaveURL(/type=role&archived=1$/);
+    const retiredLink = page.getByRole('link', { name: /Atlas Retired Role/ });
+    await expect(retiredLink).toHaveAttribute('href', '/roles/' + retired.id);
     await expect(retiredLink.getByText('Archived', { exact: true })).toBeVisible();
     await retiredLink.click();
-    await expect(page.getByRole('heading', { name: 'Atlas Retired Routine', exact: true })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp('/roles/' + retired.id));
     await page.goBack();
     await expect(archive).toBeChecked();
     await archive.uncheck();
@@ -150,9 +156,10 @@ async function verifyShell(page: Page, base: string, phone: boolean) {
       await mobileSearch.click();
     } else {
       const groupLinks = sidebar.locator('.sidebar-links').getByRole('link');
-      // Eight destinations (Personal follows Documents, #442), a rule, then Activity and Settings (#365); all fit
-      // without scrolling (#369).
-      await expect(groupLinks).toHaveCount(10);
+      // Four destinations (Home, Inbox, Tasks, Documents; decision 0014), a rule, then Activity and Settings
+      // (#365); all fit without scrolling (#369).
+      await expect(groupLinks).toHaveCount(6);
+      await expect(groupLinks).toHaveText(['Home', 'Inbox', 'Tasks', 'Documents', 'Activity', 'Settings'].map((label) => new RegExp(`^${label}`)));
       for (const link of await groupLinks.all()) {
         await expect(link).toHaveAccessibleName(/\S/);
         await expect(link.locator('svg')).toHaveAttribute('aria-hidden', 'true');

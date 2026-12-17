@@ -22,7 +22,7 @@ const overflow = async (page: Page) => {
   return page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 };
 
-test('Team groups agents by platform, archives and restores them, and lists roles in their reporting line (#478)', async ({ context, page }, info) => {
+test('Team groups agents by platform, archives and restores them, and lists roles by name (#478, 0014)', async ({ context, page }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
@@ -64,11 +64,13 @@ test('Team groups agents by platform, archives and restores them, and lists role
       }
       await expect(example.getByRole('link')).toHaveCount(2);
       await expect(example.getByRole('link', { name: /^Ada/ })).toHaveAttribute('href', '/agents/ada');
-      await expect(example.getByRole('link', { name: /^Ada/ })).toContainText('Lead · Orchestrator');
       await expect(example.getByRole('link', { name: /^Ada/ })).toContainText('Idle');
-      await expect(example.getByRole('link', { name: /^Bea/ })).toContainText('Writer');
+      // An agent holds no roles since decision 0014: a row names no role and no orchestrator role.
+      await expect(example.getByRole('link', { name: /^Ada/ })).not.toContainText('Lead');
+      await expect(example.getByRole('link', { name: /^Ada/ })).not.toContainText('Orchestrator');
+      await expect(example.getByRole('link', { name: /^Bea/ })).not.toContainText('Writer');
       await expect(second.getByRole('link')).toHaveCount(1);
-      await expect(second.getByRole('link', { name: /^Cy/ })).toContainText('Editor');
+      await expect(second.getByRole('link', { name: /^Cy/ })).not.toContainText('Editor');
       await expect(page.getByRole('heading', { name: 'Not attached to a platform', level: 3 })).toBeVisible();
       await expect(page.getByRole('list', { name: 'Agents not attached to a platform' }).getByRole('link', { name: /^Dee/ })).toBeVisible();
       await expect(page.getByRole('link', { name: 'Attach in Platforms' })).toHaveAttribute('href', '/settings/platforms');
@@ -78,7 +80,7 @@ test('Team groups agents by platform, archives and restores them, and lists role
       await shot(page, 'team-agents');
     });
 
-    await test.step('roles are indented under the role they report to, with the Orchestrator chip', async () => {
+    await test.step('roles are listed by name, flat, with no orchestrator chip and no reporting line (0014)', async () => {
       await expect(page.locator('#roles .ui-section-count')).toHaveText('3');
       await expect(page.getByRole('region', { name: 'Roles' }).getByRole('link', { name: 'New role', exact: true })).toHaveAttribute('href', '/roles/new');
       const rows = await roles.locator('li').evaluateAll((els) => els.map((el) => ({
@@ -86,19 +88,15 @@ test('Team groups agents by platform, archives and restores them, and lists role
         indent: el.getAttribute('data-indent'),
         x: el.querySelector('.team-role-title')!.getBoundingClientRect().left,
       })));
-      expect(rows.map((r) => r.href)).toEqual(['/roles/lead', '/roles/writer', '/roles/editor']);
-      expect(rows.map((r) => r.indent)).toEqual([null, '1', '2']);
-      expect(rows[1]!.x).toBeGreaterThan(rows[0]!.x);
-      expect(rows[2]!.x).toBeGreaterThan(rows[1]!.x);
-      const leadRow = roles.getByRole('link', { name: /^Lead/ });
-      await expect(leadRow.locator('.team-chip-orchestrator')).toHaveText('Orchestrator');
-      await expect(leadRow).toContainText('Ada · Example platform');
-      await expect(roles.getByRole('link', { name: /^Writer/ }).locator('.team-chip-orchestrator')).toHaveCount(0);
+      expect(rows.map((r) => r.href)).toEqual(['/roles/editor', '/roles/lead', '/roles/writer']);
+      expect(rows.map((r) => r.indent)).toEqual([null, null, null]);
+      expect(rows[1]!.x).toBe(rows[0]!.x);
+      expect(rows[2]!.x).toBe(rows[0]!.x);
+      await expect(roles.locator('.team-chip-orchestrator')).toHaveCount(0);
+      await expect(roles).not.toContainText('Reports to');
       const writerRow = roles.getByRole('link', { name: /^Writer/ });
-      await expect(writerRow).toContainText('Reports to Lead');
-      await expect(writerRow).toContainText('Bea · Example platform');
+      await expect(writerRow).not.toContainText('Bea');
       await expect(writerRow).toContainText('1 open task · 1 document');
-      await expect(roles.getByRole('link', { name: /^Editor/ })).toContainText('Reports to Writer');
       await roles.scrollIntoViewIfNeeded();
       await shot(page, 'team-roles');
     });
@@ -148,7 +146,6 @@ test('Team groups agents by platform, archives and restores them, and lists role
       await expect(page).toHaveURL(/\/team$/);
       await expect(page.locator('#agents .ui-section-count')).toHaveText('3');
       await expect(example.getByRole('link', { name: /^Bea/ })).toHaveCount(0);
-      await expect(roles.getByRole('link', { name: /^Writer/ })).toContainText('No agents take it');
       const toggle = page.getByRole('button', { name: /Archived agents \(1\)/ });
       await toggle.click();
       await expect(toggle).toHaveAttribute('aria-expanded', 'true');
@@ -163,7 +160,7 @@ test('Team groups agents by platform, archives and restores them, and lists role
       await expect(example.getByRole('link', { name: /^Bea/ })).toBeVisible();
       await expect(page.locator('#agents .ui-section-count')).toHaveText('4');
       await expect(page.getByRole('button', { name: /Archived agents/ })).toHaveCount(0);
-      await expect(roles.getByRole('link', { name: /^Writer/ })).toContainText('Bea · Example platform');
+      await expect(roles.getByRole('link', { name: /^Writer/ })).toContainText('1 open task · 1 document');
     });
 
     await test.step('old Team addresses open Team', async () => {

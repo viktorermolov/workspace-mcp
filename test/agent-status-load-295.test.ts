@@ -18,6 +18,9 @@ test('agent capacity, busy status and load % on owner API and MCP (#295)', async
 
   const ada = await create('agents', { name: 'Ada', platform, roles: [role.id], capacity: 2 });
   assert.equal(ada.capacity, 2);
+  // Decision 0014: managing agents over MCP is the orchestrator's, the agent the owner marks.
+  const marked = await create(`agents/${encodeURIComponent(ada.id)}/orchestrator`, { orchestrator: true });
+  assert.equal(marked.orchestrator, true);
   const bea = await create('agents', { name: 'Bea', platform, roles: [role.id] });
   assert.equal(bea.capacity, 3);
 
@@ -74,7 +77,7 @@ test('agent capacity, busy status and load % on owner API and MCP (#295)', async
 
   const saved = await call(client, 'save_agent', {
     id: ada.id,
-    rev: ada.rev,
+    rev: marked.rev,
     capacity: 5,
     agent: ada.slug,
     claimed_role: role.slug,

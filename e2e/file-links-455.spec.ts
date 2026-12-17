@@ -18,7 +18,8 @@ test('Google Drive file links on a task, a comment and a document (#455)', async
     let taskId: string;
     let docId: string;
     try {
-      await call(client, 'save_role', { name: 'Writer', slug: 'writer', instruction: 'Write launch copy.' });
+      // Only the owner or the orchestrator creates a work type (#565).
+      await owner.json('/api/owner/roles', { json: { name: 'Writer', slug: 'writer', instruction: 'Write launch copy.' } });
       const task = await call<{ id: string }>(client, 'save_task', {
         title: 'Review the launch brief',
         description: 'Check the brief and the prices before the launch.',

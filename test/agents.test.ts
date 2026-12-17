@@ -182,9 +182,9 @@ describe('start by agent name alone', () => {
     env = await startService();
     owner = (await registerOwner(env)).browser;
     grok = (await connectAgent(env, owner, 'Grok')).client;
-    await call(grok, 'save_role', { name: 'Coordinator', slug: 'coordinator', instruction: 'Hand work out.' });
-    await call(grok, 'save_role', { name: 'Developer', slug: 'developer', instruction: 'Write code.' });
-    await call(grok, 'save_role', { name: 'Marketer', slug: 'marketer', instruction: 'Write posts.' });
+    await owner.json('/api/owner/roles', { json: { name: 'Coordinator', slug: 'coordinator', instruction: 'Hand work out.' } });
+    await owner.json('/api/owner/roles', { json: { name: 'Developer', slug: 'developer', instruction: 'Write code.' } });
+    await owner.json('/api/owner/roles', { json: { name: 'Marketer', slug: 'marketer', instruction: 'Write posts.' } });
     const list = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
     const grokId = list.connections[0]!.client_id;
     await confirmRoles(owner, grokId, ['coordinator', 'developer', 'marketer']);
@@ -299,8 +299,8 @@ describe('start by agent name alone', () => {
   it('the first start by name alone continues from the role marker, not from the role-less one (#172)', async () => {
     const platform = (await owner.json<{ connections: { client_id: string }[] }>('/api/owner/connections')).connections[0]!.client_id;
     const seen = (s: Start) => (s.data.changes_since_previous_start?.events ?? []).map((e) => e.summary);
-    await call(grok, 'save_role', { name: 'Ops', slug: 'ops', instruction: 'Run things.' });
-    await call(grok, 'save_role', { name: 'QA', slug: 'qa', instruction: 'Test things.' });
+    await owner.json('/api/owner/roles', { json: { name: 'Ops', slug: 'ops', instruction: 'Run things.' } });
+    await owner.json('/api/owner/roles', { json: { name: 'QA', slug: 'qa', instruction: 'Test things.' } });
     await confirmRoles(owner, platform, ['coordinator', 'developer', 'marketer', 'ops', 'qa']);
 
     // One role, and the platform never started without a role... except long ago: an old role-less marker exists.
@@ -327,7 +327,7 @@ describe('start by agent name alone', () => {
 
   it('with no role marker at all, the first start by name alone uses the role-less marker', async () => {
     const platform = (await owner.json<{ connections: { client_id: string }[] }>('/api/owner/connections')).connections[0]!.client_id;
-    await call(grok, 'save_role', { name: 'Fresh', slug: 'fresh' });
+    await owner.json('/api/owner/roles', { json: { name: 'Fresh', slug: 'fresh' } });
     await confirmRoles(owner, platform, ['coordinator', 'developer', 'marketer', 'ops', 'qa', 'fresh']);
     await call(grok, 'start', {});
     await call(grok, 'save_task', { title: 'Only the overview saw the past', role: 'fresh', claimed_role: 'fresh' });
@@ -347,8 +347,8 @@ describe('a platform with one agent', () => {
     env = await startService();
     owner = (await registerOwner(env)).browser;
     pi = (await connectAgent(env, owner, 'Home server')).client;
-    await call(pi, 'save_role', { name: 'Admin', slug: 'admin', instruction: 'Keep the server running.' });
-    await call(pi, 'save_role', { name: 'Developer', slug: 'developer', instruction: 'Write code.' });
+    await owner.json('/api/owner/roles', { json: { name: 'Admin', slug: 'admin', instruction: 'Keep the server running.' } });
+    await owner.json('/api/owner/roles', { json: { name: 'Developer', slug: 'developer', instruction: 'Write code.' } });
     piId = (await owner.json<{ connections: { client_id: string }[] }>('/api/owner/connections')).connections[0]!.client_id;
     await confirmRoles(owner, piId, ['admin', 'developer']);
   });
@@ -370,7 +370,7 @@ describe('a platform with one agent', () => {
     assert.equal(c.sole_agent, 1);
   });
 
-  it('a call that names no agent counts as that agent: start returns its work, writes are recorded under it and use its roles', async () => {
+  it('a call that names no agent counts as that agent: start returns its work and writes are recorded under it, whatever work type it claims', async () => {
     await call(pi, 'save_task', { title: 'Rotate logs', role: 'admin', claimed_role: 'admin' });
     assert.equal(lastAgent(), 'hermes');
     const s = await call<Start>(pi, 'start');
@@ -378,9 +378,12 @@ describe('a platform with one agent', () => {
     assert.equal(s.instructions.role, 'admin');
     assert.deepEqual(s.data.open_tasks!.map((t) => t.title), ['Rotate logs']);
     assert.ok(!(s.warnings ?? []).some((w) => w.code === 'agent_missing'));
-    // The agent's roles apply, not the platform's whole list: developer is confirmed for the platform and not given to Hermes.
-    const other = await call<{ warnings?: { code: string }[] }>(pi, 'save_task', { title: 'Not mine', role: 'developer', claimed_role: 'developer' });
-    assert.ok((other.warnings ?? []).some((w) => w.code === 'agent_role_not_allowed'));
+    // Decision 0014: a claimed role is a work type and grants nothing, so a type not given to Hermes is no problem:
+    // the write goes through without a warning and is recorded under Hermes with the type it named.
+    const other = await call<{ id: string; warnings?: { code: string }[] }>(pi, 'save_task', { title: 'Not mine', role: 'developer', claimed_role: 'developer' });
+    assert.equal(other.warnings, undefined);
+    const ev = get<{ agent: string | null; claimed_role: string | null }>(env.svc.db, "SELECT agent, claimed_role FROM event WHERE action = 'task.created' AND entity_id = ?", other.id)!;
+    assert.deepEqual({ ...ev }, { agent: 'hermes', claimed_role: 'developer' });
   });
 
   it('a second agent on the platform switches it off, so nothing is written under the wrong agent', async () => {
@@ -595,42 +598,54 @@ describe('agents name themselves', () => {
     assert.equal(get<{ agent: string | null }>(env.svc.db, "SELECT agent FROM event WHERE entity_id = ? AND action = 'task.created'", t.id)!.agent, null);
   });
 
-  it('in warning mode a wrong agent or role is reported and the wrong name is not recorded', async () => {
+  it('in warning mode a wrong agent name is reported and not recorded; a work type the agent does not usually do is accepted', async () => {
     const unknown = await call<Warned>(grok, 'save_task', { title: 'W1', claimed_role: 'developer', agent: 'nobody' });
     const elsewhere = await call<Warned>(grok, 'save_task', { title: 'W2', claimed_role: 'developer', agent: 'hal' });
-    const wrongRole = await call<Warned>(grok, 'save_task', { title: 'W3', claimed_role: 'marketer', agent: 'ada' });
+    const otherType = await call<Warned>(grok, 'save_task', { title: 'W3', claimed_role: 'marketer', agent: 'ada' });
     assert.ok(codes(unknown).includes('agent_not_found'));
     assert.ok(codes(elsewhere).includes('agent_wrong_platform'));
-    assert.ok(codes(wrongRole).includes('agent_role_not_allowed'));
-    const recorded = (id: string) => get<{ agent: string | null }>(env.svc.db, "SELECT agent FROM event WHERE entity_id = ? AND action = 'task.created'", id)!.agent;
-    assert.deepEqual([recorded(unknown.id), recorded(elsewhere.id), recorded(wrongRole.id)], [null, null, 'ada']);
+    // Decision 0014: the claimed role is a work type recorded for the log; it grants nothing and is not checked against the agent's list.
+    assert.deepEqual(codes(otherType), []);
+    const recorded = (id: string) => get<{ agent: string | null; claimed_role: string | null }>(env.svc.db, "SELECT agent, claimed_role FROM event WHERE entity_id = ? AND action = 'task.created'", id)!;
+    assert.deepEqual([recorded(unknown.id).agent, recorded(elsewhere.id).agent, recorded(otherType.id).agent], [null, null, 'ada']);
+    assert.equal(recorded(otherType.id).claimed_role, 'marketer');
   });
 
-  it('with enforcement on, a named agent answers with its own roles and a wrong name or role is refused', async () => {
+  it('with enforcement on, nothing more is refused: work types are not checked and a wrong agent name is still only reported', async () => {
     await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'enforce', override: true } });
-    // Grok is confirmed for developer and marketer, Home server for developer; each agent holds part of its platform's list.
-    const ok = await call<Warned>(grok, 'save_task', { title: 'E1', claimed_role: 'marketer', agent: 'bob' });
-    assert.deepEqual(codes(ok), []);
-    const okElsewhere = await call<Warned>(other, 'save_task', { title: 'E2', claimed_role: 'developer', agent: 'hal' });
-    assert.ok(okElsewhere.id);
-    for (const [client, args, reason] of [
-      [grok, { title: 'X', claimed_role: 'marketer', agent: 'ada' }, /may not take the role "marketer"/],
-      [grok, { title: 'X', claimed_role: 'developer', agent: 'hal' }, /does not run on this platform/],
-      [grok, { title: 'X', claimed_role: 'developer', agent: 'nobody' }, /agent not found/],
-      [other, { title: 'X', claimed_role: 'marketer' }, /confirmed allow-list/],
-    ] as const) {
-      await assert.rejects(call(client, 'save_task', args), (e) => err(e).error === 'forbidden' && reason.test(err(e).message));
+    try {
+      // Grok is confirmed for developer and marketer, Home server for developer; none of it limits a write any more.
+      const ok = await call<Warned>(grok, 'save_task', { title: 'E1', claimed_role: 'marketer', agent: 'bob' });
+      assert.deepEqual(codes(ok), []);
+      const okElsewhere = await call<Warned>(other, 'save_task', { title: 'E2', claimed_role: 'developer', agent: 'hal' });
+      assert.deepEqual(codes(okElsewhere), []);
+      const recorded = (id: string) => get<{ agent: string | null; claimed_role: string | null }>(env.svc.db, "SELECT agent, claimed_role FROM event WHERE entity_id = ? AND action = 'task.created'", id)!;
+      for (const [client, args, code, agent] of [
+        [grok, { title: 'E-ada-marketer', claimed_role: 'marketer', agent: 'ada' }, null, 'ada'],
+        [grok, { title: 'E-hal-on-grok', claimed_role: 'developer', agent: 'hal' }, 'agent_wrong_platform', null],
+        [grok, { title: 'E-nobody', claimed_role: 'developer', agent: 'nobody' }, 'agent_not_found', null],
+        [other, { title: 'E-unlisted', claimed_role: 'marketer' }, null, null],
+      ] as const) {
+        const r = await call<Warned>(client, 'save_task', args);
+        assert.ok(r.id, args.title);
+        if (code) assert.ok(codes(r).includes(code), args.title);
+        else assert.ok(!codes(r).some((c) => c !== 'agent_missing'), `${args.title}: ${codes(r).join(',')}`);
+        assert.deepEqual({ ...recorded(r.id) }, { agent, claimed_role: args.claimed_role }, args.title);
+      }
+      const adaStart = await call<{ instructions: { role: string; agent?: { slug: string } } }>(grok, 'start', { role: 'marketer', agent: 'ada' });
+      assert.equal(adaStart.instructions.role, 'marketer');
+      assert.equal(adaStart.instructions.agent?.slug, 'ada');
+      const start = await call<{ instructions: { role: string } }>(grok, 'start', { role: 'marketer', agent: 'bob' });
+      assert.equal(start.instructions.role, 'marketer');
+      // A call that names no agent works too, as before.
+      const unnamed = await call<Warned>(grok, 'save_task', { title: 'E3', claimed_role: 'developer' });
+      assert.ok(unnamed.id);
+    } finally {
+      await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'warn' } });
     }
-    await assert.rejects(call(grok, 'start', { role: 'marketer', agent: 'ada' }), (e) => err(e).error === 'forbidden');
-    const start = await call<{ instructions: { role: string } }>(grok, 'start', { role: 'marketer', agent: 'bob' });
-    assert.equal(start.instructions.role, 'marketer');
-    assert.equal(get<{ n: number }>(env.svc.db, "SELECT count(*) AS n FROM task WHERE title = 'X'")!.n, 0);
-    // A call that names no agent is checked against the platform's list, as before.
-    const unnamed = await call<Warned>(grok, 'save_task', { title: 'E3', claimed_role: 'developer' });
-    assert.ok(unnamed.id);
   });
 
-  it('the platform list follows its agents: a role given to an agent is on the list, and start and writes use the same check (#456)', async () => {
+  it('the platform list still follows its agents (#456), but neither list limits start or writes (decision 0014)', async () => {
     // Home server was confirmed for developer only; giving Hal marketer puts marketer on its list.
     const hal = (await owner.json<{ agents: AgentView[] }>('/api/owner/agents')).agents.find((a) => a.slug === 'hal')!;
     const res = await owner.fetch('/api/owner/agents', { json: { id: hal.id, rev: hal.rev, roles: ['developer', 'marketer'] } });
@@ -639,19 +654,24 @@ describe('agents name themselves', () => {
     assert.deepEqual(slugsOn(otherId), ['developer', 'marketer']);
     const fresh = await owner.fetch('/api/owner/agents', { json: { name: 'Eve', platform: otherId, roles: ['marketer'] } });
     assert.equal(fresh.status, 200);
-    // Taking marketer off Grok takes it off Bob too: start and a write refuse it the same way.
+    // Taking marketer off Grok's list still takes it off Bob's list of usual work types...
     await confirmRoles(owner, grokId, ['developer']);
     const bob = (await owner.json<{ agents: AgentView[] }>('/api/owner/agents')).agents.find((a) => a.slug === 'bob')!;
     assert.deepEqual(bob.roles.map((r) => r.slug), ['developer']);
-    for (const tool of ['start', 'save_task'] as const) {
-      const args = tool === 'start' ? { role: 'marketer', agent: 'bob' } : { title: 'X', claimed_role: 'marketer', agent: 'bob' };
-      await assert.rejects(call(grok, tool, args), (e) => err(e).error === 'forbidden' && /agent "bob" may not take the role "marketer"/.test(err(e).message), tool);
-    }
-    // An unconfirmed platform list allows nothing, whatever the agent's own list says.
+    // ...but Bob may still work as marketer: start and a write accept it, with no warning.
+    const started = await call<{ instructions: { role: string }; warnings?: { code: string }[] }>(grok, 'start', { role: 'marketer', agent: 'bob' });
+    assert.equal(started.instructions.role, 'marketer');
+    assert.equal(started.warnings, undefined);
+    const written = await call<Warned>(grok, 'save_task', { title: 'Bob as marketer', claimed_role: 'marketer', agent: 'bob' });
+    assert.deepEqual(codes(written), []);
+    // An unconfirmed platform list allows and refuses nothing either.
     await owner.json(`/api/owner/connections/${encodeURIComponent(grokId)}/roles`, { json: { roles: ['developer'], confirm: false } });
-    await assert.rejects(call(grok, 'save_task', { title: 'X', claimed_role: 'developer', agent: 'bob' }), (e) => err(e).error === 'forbidden');
+    const unconfirmed = await call<Warned>(grok, 'save_task', { title: 'On an unconfirmed list', claimed_role: 'developer', agent: 'bob' });
+    assert.deepEqual(codes(unconfirmed), []);
+    assert.equal(get<{ agent: string | null }>(env.svc.db, "SELECT agent FROM event WHERE entity_id = ? AND action = 'task.created'", unconfirmed.id)!.agent, 'bob');
+    // start lists each agent's usual work types, whatever its platform's list says.
     const start = await call<{ data: { agents: { slug: string; roles: string[] }[] } }>(other, 'start');
-    assert.deepEqual(start.data.agents.find((a) => a.slug === 'bob')!.roles, []);
+    assert.deepEqual(start.data.agents.find((a) => a.slug === 'bob')!.roles, ['developer']);
   });
 });
 
@@ -708,23 +728,39 @@ describe('tasks addressed to an agent', () => {
     assert.deepEqual(claimed.claimed_by?.agent, 'hal');
   });
 
-  it('a role the owner marked may re-address a task of another role, and change nothing else on it', async () => {
+  it('only its creator, addressee or claimer, the orchestrator and the owner re-address a task; the routes_tasks mark grants nothing (decision 0014)', async () => {
     await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'enforce', override: true } });
+    const mia = (await owner.json<{ agents: (AgentView & { orchestrator: boolean })[] }>('/api/owner/agents')).agents.find((a) => a.slug === 'mia')!;
     try {
       const t = await call<Task>(grok, 'save_task', { title: 'Routed', role: 'developer', for_agent: '*', claimed_role: 'developer', agent: 'ada' });
-      // Marketer does not own the task, so it cannot address it.
-      await assert.rejects(call(grok, 'save_task', { id: t.id, rev: t.rev, for_agent: 'ada', claimed_role: 'marketer', agent: 'mia' }), (e) => err(e).error === 'forbidden');
-      // A non-coordinator cannot grant the mark over MCP; the owner still can.
+      const notYours = (e: unknown) => err(e).error === 'forbidden' && /is not yours/.test(err(e).message);
+      // Mia did not create it, is not its addressee and did not claim it.
+      await assert.rejects(call(grok, 'save_task', { id: t.id, rev: t.rev, for_agent: 'ada', claimed_role: 'marketer', agent: 'mia' }), notYours);
+      // A non-orchestrator cannot set the old mark over MCP; the owner still can, and it is kept but grants nothing.
       await assert.rejects(call(grok, 'set_role_routing', { id: 'marketer', routes_tasks: true, claimed_role: 'marketer', agent: 'mia' }), (e) => err(e).error === 'forbidden');
       const set = await owner.json<{ roles: { slug: string; routes_tasks: boolean }[] }>('/api/owner/roles/marketer/routes-tasks', { json: { routes_tasks: true } });
       assert.equal(set.roles.find((r) => r.slug === 'marketer')!.routes_tasks, true);
-      const routed = await call<Task>(grok, 'save_task', { id: t.id, rev: t.rev, for_agent: 'ada', claimed_role: 'marketer', agent: 'mia' });
+      await assert.rejects(call(grok, 'save_task', { id: t.id, rev: t.rev, for_agent: 'ada', claimed_role: 'marketer', agent: 'mia' }), notYours);
+      assert.equal(get<{ rev: number }>(env.svc.db, 'SELECT rev FROM task WHERE id = ?', t.id)!.rev, t.rev);
+      const ev = get<{ summary: string }>(env.svc.db, "SELECT summary FROM event WHERE action = 'role.privilege_updated' ORDER BY id DESC LIMIT 1");
+      assert.equal(ev!.summary, 'Role "Marketer" may address any task to an agent');
+      await owner.json('/api/owner/roles/marketer/routes-tasks', { json: { routes_tasks: false } });
+
+      // Its creator may hand it to any agent, also one whose usual work type is another.
+      const toMia = await call<Task>(grok, 'save_task', { id: t.id, rev: t.rev, for_agent: 'mia', claimed_role: 'developer', agent: 'ada' });
+      assert.equal(toMia.for_agent, 'mia');
+      // Its addressee may hand it on, and then it is no longer Mia's to change.
+      const toHal = await call<Task>(grok, 'save_task', { id: t.id, rev: toMia.rev, for_agent: 'hal', claimed_role: 'marketer', agent: 'mia' });
+      assert.equal(toHal.for_agent, 'hal');
+      await assert.rejects(call(grok, 'save_task', { id: t.id, rev: toHal.rev, title: 'Renamed', claimed_role: 'marketer', agent: 'mia' }), (e) => err(e).error === 'conflict' && /addressed to agent "hal"/.test(err(e).message));
+      assert.equal(get<{ rev: number }>(env.svc.db, 'SELECT rev FROM task WHERE id = ?', t.id)!.rev, toHal.rev);
+
+      // The orchestrator may change the task as a whole.
+      await owner.json(`/api/owner/agents/${encodeURIComponent(mia.id)}/orchestrator`, { json: { orchestrator: true } });
+      const routed = await call<Task>(grok, 'save_task', { id: t.id, rev: toHal.rev, for_agent: 'ada', title: 'Routed again', claimed_role: 'marketer', agent: 'mia' });
       assert.equal(routed.for_agent, 'ada');
-      // The agent must still be able to take the task's role, and nothing else may change in the same call.
-      await assert.rejects(call(grok, 'save_task', { id: t.id, rev: routed.rev, for_agent: 'mia', claimed_role: 'marketer', agent: 'mia' }), (e) => err(e).error === 'invalid' && /may not take the role "developer"/.test(err(e).message));
-      await assert.rejects(call(grok, 'save_task', { id: t.id, rev: routed.rev, for_agent: null, title: 'Renamed', claimed_role: 'marketer', agent: 'mia' }), (e) => err(e).error === 'forbidden');
-      await assert.rejects(call(grok, 'save_task', { id: t.id, rev: routed.rev, status: 'done', claimed_role: 'marketer', agent: 'mia' }), (e) => err(e).error === 'forbidden');
-      // A coordinator cannot leave a task of a role with several agents unaddressed by clearing it (#181): it passes an agent or "*".
+      assert.equal(get<{ title: string }>(env.svc.db, 'SELECT title FROM task WHERE id = ?', t.id)!.title, 'Routed again');
+      // Even the orchestrator cannot leave a task of a role with several agents unaddressed by clearing it (#181): it passes an agent or "*".
       for (const none of [null, '']) {
         await assert.rejects(
           call(grok, 'save_task', { id: t.id, rev: routed.rev, for_agent: none, claimed_role: 'marketer', agent: 'mia' }),
@@ -734,28 +770,40 @@ describe('tasks addressed to an agent', () => {
       }
       const cleared = await call<Task>(grok, 'save_task', { id: t.id, rev: routed.rev, for_agent: '*', claimed_role: 'marketer', agent: 'mia' });
       assert.equal(cleared.for_agent, null);
-      const ev = get<{ summary: string }>(env.svc.db, "SELECT summary FROM event WHERE action = 'role.privilege_updated' ORDER BY id DESC LIMIT 1");
-      assert.equal(ev!.summary, 'Role "Marketer" may address any task to an agent');
-      await owner.json('/api/owner/roles/marketer/routes-tasks', { json: { routes_tasks: false } });
-      await assert.rejects(call(grok, 'save_task', { id: t.id, rev: cleared.rev, for_agent: 'ada', claimed_role: 'marketer', agent: 'mia' }), (e) => err(e).error === 'forbidden');
+      // Once the owner takes the mark away, Mia may not change it again.
+      await owner.json(`/api/owner/agents/${encodeURIComponent(mia.id)}/orchestrator`, { json: { orchestrator: false } });
+      await assert.rejects(call(grok, 'save_task', { id: t.id, rev: cleared.rev, for_agent: 'ada', claimed_role: 'marketer', agent: 'mia' }), notYours);
     } finally {
       await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'warn' } });
     }
   });
 
-  it('refuses an unknown agent, an agent that cannot take the role, and an address without a role; "*" clears it', async () => {
-    for (const [args, reason] of [
-      [{ title: 'X', role: 'developer', for_agent: 'nobody' }, /agent not found/],
-      [{ title: 'X', role: 'developer', for_agent: 'mia' }, /may not take the role "developer"/],
-      [{ title: 'X', for_agent: 'ada' }, /needs a role/],
-    ] as const) {
-      await assert.rejects(call(grok, 'save_task', { ...args, claimed_role: 'marketer', agent: 'mia' }), (e) => err(e).error === 'invalid' && reason.test(err(e).message));
-    }
-    const t = await call<Task>(grok, 'save_task', { title: 'Movable', role: 'developer', for_agent: 'ada', claimed_role: 'developer', agent: 'ada' });
-    await assert.rejects(call(grok, 'save_task', { id: t.id, rev: t.rev, role: 'marketer', claimed_role: 'developer', agent: 'ada' }), (e) => /may not take the role "marketer"/.test(err(e).message));
-    const cleared = await call<Task>(grok, 'save_task', { id: t.id, rev: t.rev, for_agent: '*', claimed_role: 'developer', agent: 'ada' });
-    assert.equal(cleared.for_agent, null);
+  it('refuses an unknown agent; any agent may get a task of any work type, or one with no work type; "*" clears the address', async () => {
+    await assert.rejects(
+      call(grok, 'save_task', { title: 'X', role: 'developer', for_agent: 'nobody', claimed_role: 'marketer', agent: 'mia' }),
+      (e) => err(e).error === 'invalid' && /agent not found/.test(err(e).message),
+    );
     assert.equal(get<{ n: number }>(env.svc.db, "SELECT count(*) AS n FROM task WHERE title = 'X'")!.n, 0);
+    // Decision 0014: a task is an addressee plus a work type, and any agent may get a task of any type.
+    const otherType = await call<Task>(grok, 'save_task', { title: 'Developer work for Mia', role: 'developer', for_agent: 'mia', claimed_role: 'marketer', agent: 'mia' });
+    assert.equal(otherType.for_agent, 'mia');
+    // Its addressee may close it.
+    const closed = await call<Task & { status: string }>(grok, 'save_task', { id: otherType.id, rev: otherType.rev, status: 'cancelled', claimed_role: 'marketer', agent: 'mia' });
+    assert.equal(closed.status, 'cancelled');
+    const noType = await call<Task>(grok, 'save_task', { title: 'No work type', for_agent: 'ada', claimed_role: 'marketer', agent: 'mia' });
+    assert.equal(noType.for_agent, 'ada');
+    assert.equal(get<{ role_id: string | null }>(env.svc.db, 'SELECT role_id FROM task WHERE id = ?', noType.id)!.role_id, null);
+    // "*" still needs a work type: it means any agent of the task's type.
+    await assert.rejects(
+      call(grok, 'save_task', { title: 'Y', for_agent: '*', claimed_role: 'marketer', agent: 'mia' }),
+      (e) => err(e).error === 'invalid' && /has no role/.test(err(e).message),
+    );
+    const t = await call<Task>(grok, 'save_task', { title: 'Movable', role: 'developer', for_agent: 'ada', claimed_role: 'developer', agent: 'ada' });
+    const moved = await call<Task & { role: string | null }>(grok, 'save_task', { id: t.id, rev: t.rev, role: 'marketer', claimed_role: 'developer', agent: 'ada' });
+    assert.equal(moved.for_agent, 'ada');
+    assert.equal(get<{ slug: string }>(env.svc.db, 'SELECT r.slug FROM task t JOIN role r ON r.id = t.role_id WHERE t.id = ?', t.id)!.slug, 'marketer');
+    const cleared = await call<Task>(grok, 'save_task', { id: t.id, rev: moved.rev, for_agent: '*', claimed_role: 'developer', agent: 'ada' });
+    assert.equal(cleared.for_agent, null);
   });
 
   it('start shows an agent its own last checkpoint and points to a newer one by another agent of the role', async () => {

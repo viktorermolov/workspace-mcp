@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { diffLines } from 'diff';
-import { addWarning, assertOwnerOrOrchestrator, auditRoleCheck, documentOwnerRoleId, getEnforcement, withOwnerRole, type RoleWarning } from './access.ts';
+import { assertOwnerOrOrchestrator, isOrchestrator, auditRoleCheck, documentOwnerRoleId, withOwnerRole } from './access.ts';
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
 import {
   checkLen,
@@ -270,24 +270,6 @@ function requireTarget(db: DB, memberId: string, type: ReviewTargetType, id: str
   return row;
 }
 
-export function actorHasEditAny(db: DB, actor: Actor): boolean {
-  if (actor.kind === 'owner') return true;
-  if (actor.kind !== 'agent' || !actor.role) return false;
-  const r = get<{ edit_any: number; archived_at: string | null }>(
-    db,
-    'SELECT edit_any, archived_at FROM role WHERE member_id = ? AND (id = ? OR slug = ?) AND archived_at IS NULL',
-    actor.memberId,
-    actor.role,
-    actor.role,
-  );
-  return !!r && r.edit_any === 1;
-}
-
-function actingRoleId(db: DB, actor: Actor): string | null {
-  if (!actor.role) return null;
-  return get<{ id: string }>(db, 'SELECT id FROM role WHERE member_id = ? AND (id = ? OR slug = ?)', actor.memberId, actor.role, actor.role)?.id ?? null;
-}
-
 function activeEditAnyRoles(db: DB, memberId: string): { id: string; slug: string }[] {
   return all<{ id: string; slug: string }>(db, 'SELECT id, slug FROM role WHERE member_id = ? AND archived_at IS NULL AND edit_any = 1 ORDER BY name', memberId);
 }
@@ -327,14 +309,6 @@ export function startViewerRoleIds(db: DB, c: Pick<ReviewCommentRow, 'member_id'
   return [...ids];
 }
 
-function canMarkAnswered(db: DB, actor: Actor, c: ReviewCommentRow): boolean {
-  if (actor.kind === 'owner') return true;
-  if (actorHasEditAny(db, actor)) return true;
-  if (c.target_type === 'rules') return false;
-  const acting = actingRoleId(db, actor);
-  return !!acting && acting === responsibleRoleId(db, c);
-}
-
 function canReply(_db: DB, actor: Actor, _c: ReviewCommentRow): boolean {
   // The owner, or any agent that already passed claimed_role / connection checks, may reply.
   return actor.kind === 'owner' || actor.kind === 'agent';
@@ -353,22 +327,11 @@ function reviewStatusAudit(db: DB, actor: Actor, c: ReviewCommentRow, outcome: '
   });
 }
 
-function statusForbidden(message: string, actor: Actor, db: DB, c: ReviewCommentRow): boolean {
-  const mode = actor.kind === 'agent' ? getEnforcement(db, actor.memberId) : 'enforce';
-  if (mode === 'enforce' || actor.kind === 'owner') {
-    reviewStatusAudit(db, actor, c, 'rejected');
-    throw new DomainError('forbidden', message);
-  }
-  reviewStatusAudit(db, actor, c, 'warning');
-  addWarning({ code: 'review_status_forbidden', message } satisfies RoleWarning);
-  return true;
-}
-
 /** Resolving or reopening is for the owner and a verified orchestrator, in every enforcement mode. */
 function assertMayResolve(db: DB, actor: Actor, c: ReviewCommentRow, agentRef?: string): void {
   if (actor.kind === 'owner') return;
   try {
-    assertOwnerOrOrchestrator(db, actor, 'only the owner or the orchestrator (a confirmed role allowed to edit any item) can resolve or reopen a review comment', agentRef);
+    assertOwnerOrOrchestrator(db, actor, 'only the owner or the orchestrator can resolve or reopen a review comment', agentRef);
   } catch (e) {
     reviewStatusAudit(db, actor, c, 'rejected');
     throw e;
@@ -459,7 +422,7 @@ export function createReviewComment(
     idempotency_key?: string;
   },
 ) {
-  assertOwnerOrOrchestrator(db, actor, 'only the owner or the orchestrator (a confirmed role allowed to edit any item) can create review comments');
+  assertOwnerOrOrchestrator(db, actor, 'only the owner or the orchestrator can create review comments');
   checkLen('body', input.body, LIMITS.comment);
   if (!input.body?.trim()) throw invalid('comment body must not be empty');
   const targetType = asTarget(input.target_type);
@@ -617,10 +580,7 @@ export function replyReviewComment(
           status = wanted;
           statusChanged = true;
         } else if (wanted === 'answered') {
-          if (!canMarkAnswered(db, actor, c)) {
-            statusForbidden('only the owner, the responsible role, or a role allowed to edit any item can mark a review comment answered', actor, db, c);
-            // In warning mode the change still applies (statusForbidden only throws in enforce).
-          }
+          // Any agent may mark a comment answered (decision 0014: work types grant nothing).
           status = 'answered';
           statusChanged = true;
         }
@@ -698,11 +658,8 @@ export function setReviewCommentStatus(
     if (c.status === input.status) return { ...reviewCommentView(db, c, { replies: true }), unchanged: true };
     if (input.status === 'resolved' || input.status === 'open') {
       assertMayResolve(db, actor, c);
-    } else if (input.status === 'answered') {
-      if (!canMarkAnswered(db, actor, c)) {
-        statusForbidden('only the owner, the responsible role, or a role allowed to edit any item can mark a review comment answered', actor, db, c);
-      }
     }
+
     const at = now();
     run(db, 'UPDATE review_comment SET status = ?, rev = rev + 1, updated_at = ? WHERE id = ?', input.status, at, c.id);
     const updated = requireComment(db, actor.memberId, c.id);
@@ -812,15 +769,18 @@ export function openReviewComments(db: DB, memberId: string, targetType: ReviewT
   return { open_review_comments: listed.comments, more_open_review_comments: more, open_review_comments_total: listed.total };
 }
 
-/** Oldest open comments this role is responsible for (or may see on project rules). */
-export function startReviewComments(db: DB, memberId: string, roleId: string | undefined, previewLen: number, mode: 'full' | 'ids') {
-  if (!roleId) return {};
+/**
+ * Oldest open comments this role is responsible for (or may see on project rules). The orchestrator also sees
+ * every comment on the working rules, which are its to answer (decision 0014).
+ */
+export function startReviewComments(db: DB, memberId: string, roleId: string | undefined, previewLen: number, mode: 'full' | 'ids', orchestrator = false) {
+  if (!roleId && !orchestrator) return {};
   const open = all<ReviewCommentRow>(
     db,
     "SELECT * FROM review_comment WHERE member_id = ? AND status = 'open' ORDER BY created_at ASC, id",
     memberId,
   );
-  const mine = open.filter((c) => startViewerRoleIds(db, c).includes(roleId));
+  const mine = open.filter((c) => (orchestrator && c.target_type === 'rules') || (!!roleId && startViewerRoleIds(db, c).includes(roleId)));
   const total = mine.length;
   const page = mine.slice(0, 10);
   if (mode === 'ids') {

@@ -45,7 +45,10 @@ async function seed(env: TestEnv, owner: Browser, client: Client) {
   await call(client, 'reply_review_comment', { id: thread.id, body: 'Added a reviewer line.', status: 'answered', ...WHO });
   await call(client, 'save_task', { title: 'Publish the page', role: 'writer', project: 'atlas', status: 'blocked', blocking_reason: 'Needs the domain key', ...ANY, ...WHO });
   await owner.json('/api/owner/tasks', { json: { title: 'Review the copy', role: 'writer', project: 'atlas', status: 'in_review', ...ANY } });
-  await owner.json('/api/owner/tasks', { json: { title: 'Ship the teaser', role: 'writer', project: 'atlas', status: 'done', ...ANY } });
+  const teaser = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Ship the teaser', role: 'writer', project: 'atlas', status: 'done', result: 'The teaser is live.', ...ANY } });
+  // #565: done now needs a result, but a task closed before the upgrade can still have none; the board
+  // must say so. Clear the result directly to stand in for such a task.
+  run(env.svc.db, `UPDATE task SET result = '' WHERE id = ?`, teaser.id);
   const press = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Write the press release', role: 'writer', project: 'atlas', for_agent: '*' } });
   await call(client, 'claim_task', { id: press.id, ...WHO });
 
@@ -85,7 +88,7 @@ async function capture(page: Page, name: string, scrollTo?: Locator) {
   await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
 }
 
-test('Home: Waiting for you, Current work, tiles, Projects and Routines in the order and layout of spec 3.1 (#448)', async ({ page, context }, info) => {
+test('Home is the board: agents, then Not addressed, Waiting for you and Closed, with no tiles, projects or routines (#448, 0014)', async ({ page, context }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
@@ -93,196 +96,87 @@ test('Home: Waiting for you, Current work, tiles, Projects and Routines in the o
     const owner = (await registerOwner(env)).browser;
     const client = await connect(env, owner);
     try {
-      const ids = await seed(env, owner, client);
+      await seed(env, owner, client);
       await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: env.base })));
-      const requests: string[] = [];
-      page.on('request', (r) => {
-        const path = new URL(r.url()).pathname;
-        if (path.startsWith('/api/owner/')) requests.push(path);
-      });
       await page.goto(env.base);
-      const home = page.locator('main .home');
-      const waiting = page.getByRole('region', { name: 'Waiting for you' });
-      const tiles = page.getByRole('navigation', { name: 'At a glance' });
-      const projects = page.getByRole('region', { name: 'Projects', exact: true });
-      const work = page.getByRole('region', { name: 'Current work', exact: true });
-      const routines = page.getByRole('region', { name: 'Routines', exact: true });
-      const personal = page.getByRole('region', { name: 'Personal', exact: true });
+      const board = page.locator('main .board');
+      const unaddressed = page.getByRole('region', { name: 'Not addressed', exact: true });
+      const waiting = page.getByRole('region', { name: 'Waiting for you', exact: true });
+      const closed = page.getByRole('region', { name: 'Closed in the last 7 days', exact: true });
 
-      await test.step('the header shows today\'s date', async () => {
+      await test.step('the header says what the page is for', async () => {
         await expect(page.getByRole('heading', { name: 'Home', exact: true, level: 1 })).toBeVisible();
-        const today = await page.evaluate(() => new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }));
-        await expect(page.locator('main .page-subtitle')).toHaveText(today);
+        await expect(page.locator('main .page-subtitle')).toHaveText('What work is with whom, and at what step');
       });
 
-      await test.step('sections in priority order, Personal last', async () => {
-        await expect(home.getByRole('heading', { level: 2 })).toHaveText(['Waiting for you', 'Current work', 'Projects', 'Routines', 'Personal']);
-        // Personal is not set up in this workspace (#442): the card says so and links to its setup.
-        await expect(personal.locator('.empty')).toHaveText("Personal isn't set up yet.");
-        await expect(personal.getByRole('link', { name: 'Set up Personal', exact: true })).toHaveAttribute('href', '/personal?setup=1');
-        // No request between agents is open here, so Current work has no requests line (#444).
-        await expect(page.getByText(/requests? between agents/)).toHaveCount(0);
-        await expect(page.getByRole('navigation', { name: 'Workspace totals' })).toHaveCount(0);
-        await expect(page.getByRole('heading', { name: 'Tools' })).toHaveCount(0);
-      });
-
-      await test.step('Waiting for you: the first three Needs you items in the Inbox order, each saying why', async () => {
-        const inbox = await owner.json<{ count: number; needs_you: Record<string, { items: { title?: string; target_title?: string }[] }> }>('/api/owner/inbox');
-        expect(inbox.count).toBe(4);
-        await expect(waiting.locator('.ui-section-count')).toHaveText('4');
-        const rows = waiting.locator('.ui-list-row');
-        await expect(rows).toHaveCount(3);
-        // The Inbox's order: Tasks for you (longest waiting first), then Replies on tasks; the answered thread is fourth.
-        const order = [...inbox.needs_you.tasks_for_you!.items, ...inbox.needs_you.task_replies!.items].map((t) => t.title!);
-        expect(order).toEqual(['Choose the launch date', 'Pick the venue', 'Draft the announcement']);
-        await expect(rows.locator('strong')).toHaveText(order);
-        // Agents are named as the Inbox names them, and the same agent: the creator of a task for you (#448).
-        await expect(rows.nth(0)).toContainText(`Ada · ${PLATFORM} asked · Atlas launch`);
-        await expect(rows.nth(2)).toContainText(`Reply from Ada · ${PLATFORM}`);
-        await expect(rows.nth(0).locator('time')).toHaveAttribute('datetime', /^\d{4}-/);
-        const tasks = await owner.json<{ tasks: { id: string; title: string }[] }>('/api/owner/tasks?status=open');
-        const asked = tasks.tasks.find((t) => t.title === 'Choose the launch date')!;
-        await expect(rows.nth(0).getByRole('link')).toHaveAttribute('href', `/tasks/${asked.id}#conversation`);
-        await expect(waiting.getByText('Your comment on Writer')).toHaveCount(0);
-        await expect(waiting.getByRole('link', { name: 'Open inbox', exact: true })).toHaveAttribute('href', '/inbox');
-        // The count says four and three rows are listed, so the fourth is named and linked (#518).
-        await expect(waiting.getByRole('link', { name: 'and 1 more in the Inbox' })).toHaveAttribute('href', '/inbox');
-      });
-
-      await test.step('tiles count work only in the sets of the lists they open', async () => {
-        await expect(tiles.getByRole('link')).toHaveText([/^Open tasks\s*6$/, /^Blocked\s*1$/, /^In review\s*1$/, /^Failing routines\s*1$/]);
-        // Blocked and failing are loud only when not zero (principle 7).
-        await expect(tiles.getByRole('link', { name: 'Blocked 1' })).toHaveClass(/home-tile-danger/);
-        await expect(tiles.getByRole('link', { name: 'Open tasks 6' })).not.toHaveClass(/home-tile-danger/);
-        await tiles.getByRole('link', { name: 'Open tasks 6' }).click();
-        await expect(page).toHaveURL(`${env.base}/tasks`);
-        await expect(page.locator('main .task-row')).toHaveCount(6);
-        await page.goBack();
-        await tiles.getByRole('link', { name: 'Failing routines 1' }).click();
-        await expect(page).toHaveURL(`${env.base}/routines?errors=1`);
-        await expect(page.getByRole('region', { name: 'Routine list' }).getByRole('link', { name: /Nightly export/ })).toBeVisible();
-        await expect(page.getByRole('region', { name: 'Routine list' }).getByRole('link', { name: /Weekly digest/ })).toHaveCount(0);
-        await page.goBack();
-      });
-
-      await test.step('Projects: every project with stage, version line and progress, sorted as on Projects', async () => {
-        const rows = projects.locator('.home-project');
-        await expect(rows).toHaveCount(2);
-        await expect(rows.locator('.home-project-name')).toHaveText(['Atlas launch', 'Beacon']);
-        await expect(rows.nth(0)).toContainText('On staging');
-        await expect(rows.nth(0)).toContainText('Live 1.2.0 · Staging 1.3.0');
-        await expect(rows.nth(0)).toContainText('6 open · 1 done');
-        // Progress is done / (open + done) (spec principle 6): 1 of 7.
-        await expect(rows.nth(0)).toContainText('14%');
-        await expect(rows.nth(1)).toContainText('Idea');
-        await expect(rows.nth(1)).toContainText('No tasks yet');
-        await expect(projects.getByRole('link', { name: 'Atlas launch', exact: true })).toHaveAttribute('href', '/projects/atlas');
-        // The project's Open count opens the Tasks list of that project, which lists the same number of tasks.
-        await projects.getByRole('link', { name: '6 open · 1 done, tasks in Atlas launch' }).click();
-        await expect(page).toHaveURL(`${env.base}/tasks?project=atlas`);
-        await expect(page.locator('main .task-row')).toHaveCount(6);
-        await page.goBack();
-        await expect(projects.getByRole('link', { name: 'All projects', exact: true })).toHaveAttribute('href', '/projects');
-      });
-
-      await test.step('Current work: every open task per agent with its stage; unassigned last; no activity window', async () => {
-        const groups = work.locator('.cw-group');
-        await expect(groups.locator('h3')).toHaveText([`Ada · ${PLATFORM}`, 'For you', 'Unassigned']);
-        await expect(work.locator('.ui-section-count')).toHaveText('6');
-        const ada = groups.nth(0);
-        await expect(ada.locator('.cw-counts')).toHaveText('1 in progress');
-        await expect(ada.locator('.cw-task')).toHaveCount(1);
-        await expect(ada.locator('.cw-task')).toContainText('Write the press release');
-        await expect(ada.locator('.cw-task')).toContainText(/in progress/i);
-        await expect(ada.getByRole('link', { name: 'Ada', exact: true })).toHaveAttribute('href', '/agents/ada');
-        // Tasks that wait on the owner and that no agent holds are "For you", not "Unassigned" (#519).
-        const forYou = groups.nth(1);
-        await expect(forYou.locator('.cw-counts')).toHaveText('2 open');
-        await expect(forYou.locator('.cw-task strong')).toHaveText(['Pick the venue', 'Choose the launch date']);
-        await expect(forYou.getByRole('link', { name: 'For you' })).toHaveCount(0);
-        const rest = groups.nth(2);
-        await expect(rest.locator('.cw-counts')).toHaveText('1 blocked · 1 in review · 1 open');
-        // Blocked first, with its reason; then in review.
-        const rows = rest.locator('.cw-task');
-        await expect(rows).toHaveCount(3);
-        await expect(rows.nth(0)).toContainText('Publish the page');
-        await expect(rows.nth(0)).toContainText('Blocked: Needs the domain key');
-        await expect(rows.nth(1)).toContainText('Review the copy');
-        await expect(rest.getByRole('link', { name: /^and \d+ more/ })).toHaveCount(0);
-        await expect(work.getByText('Bea')).toHaveCount(0);
-        await expect(work.getByRole('link', { name: 'All tasks', exact: true })).toHaveAttribute('href', '/tasks');
-        // A row opens the task, where the owner comments, changes status and reassigns.
-        const tasks = await owner.json<{ tasks: { id: string; title: string }[] }>('/api/owner/tasks?status=blocked');
-        await expect(rows.nth(0).getByRole('link')).toHaveAttribute('href', `/tasks/${tasks.tasks[0]!.id}`);
-      });
-
-      await test.step('role and rule changes are not on Home', async () => {
+      await test.step('one section per agent, then the shared sections; the reporting sections are gone (0014)', async () => {
+        await expect(board.locator(':scope > section > header h2')).toHaveText(['Ada', 'Bea', 'Cleo', 'Not addressed', 'Waiting for you', 'Closed in the last 7 days']);
+        for (const gone of ['Current work', 'Projects', 'Routines', 'Personal']) {
+          await expect(page.getByRole('region', { name: gone, exact: true }), gone).toHaveCount(0);
+        }
+        await expect(page.getByRole('navigation', { name: 'At a glance' })).toHaveCount(0);
+        await expect(page.getByText(/Failing routines|Nightly export|On staging|Live 1\.2\.0/)).toHaveCount(0);
+        await expect(page.getByText(/% done|in progress of|capacity/i)).toHaveCount(0);
         await expect(page.getByText(/Rules changed|Instructions changed/)).toHaveCount(0);
       });
 
-      await test.step('Routines: failing routines first, then the next three runs of other routines', async () => {
-        const rows = routines.locator('.ui-list-row');
-        await expect(rows.locator('strong')).toHaveText(['Nightly export', 'Weekly digest', 'Monthly report', 'Quarterly review']);
-        await expect(rows.nth(0)).toContainText('Failing');
-        await expect(rows.nth(0)).toContainText('Last run failed');
-        await expect(rows.nth(1)).toContainText('Next run');
-        await expect(rows.nth(0).getByRole('link')).toHaveAttribute('href', `/routines/${ids.failing}`);
-        await expect(routines.getByRole('link', { name: 'All routines', exact: true })).toHaveAttribute('href', '/routines');
+      await test.step('an agent lists the task it holds with what the server recorded; an idle agent says it has none', async () => {
+        const ada = page.getByRole('region', { name: 'Ada', exact: true });
+        await expect(ada.locator('.board-agent-meta')).toContainText(PLATFORM);
+        await expect(ada.locator('.board-agent-meta')).toContainText('1 open');
+        const row = ada.locator('.board-task');
+        await expect(row).toHaveCount(1);
+        await expect(row).toContainText('Write the press release');
+        await expect(row.getByRole('list', { name: 'What happened' })).toContainText(/Claimed/);
+        const tasks = await owner.json<{ tasks: { id: string; title: string }[] }>('/api/owner/tasks?status=in_progress');
+        const press = tasks.tasks.find((t) => t.title === 'Write the press release')!;
+        await expect(row.getByRole('link', { name: /Write the press release/ })).toHaveAttribute('href', `/tasks/${press.id}`);
+        await expect(ada.getByRole('link', { name: 'Ada', exact: true })).toHaveAttribute('href', '/agents/ada');
+        for (const idle of ['Bea', 'Cleo']) {
+          const section = page.getByRole('region', { name: idle, exact: true });
+          await expect(section.locator('.empty'), idle).toHaveText('No open tasks.');
+          await expect(section.locator('.board-agent-meta'), idle).toContainText('0 open');
+        }
       });
 
-      await test.step('one request per section source, no per-item requests', async () => {
-        requests.length = 0;
-        await page.reload();
-        await expect(routines.locator('.ui-list-row')).toHaveCount(4);
-        await expect(work.locator('.cw-task')).toHaveCount(6);
-        // The shell's own badge request (`/inbox`) and session check come on top of Home's five.
-        const home = requests.filter((p) => ['/api/owner/current-work', '/api/owner/overview', '/api/owner/personal', '/api/owner/projects', '/api/owner/team'].includes(p));
-        expect(home.sort()).toEqual(['/api/owner/current-work', '/api/owner/overview', '/api/owner/personal', '/api/owner/projects', '/api/owner/team']);
-        expect(requests.filter((p) => /^\/api\/owner\/(projects|agents|tasks|routines)\//.test(p))).toEqual([]);
+      await test.step('tasks no agent holds, in priority then age order, each saying who set it', async () => {
+        await expect(unaddressed.locator('.ui-section-count')).toHaveText('3');
+        await expect(unaddressed.locator('.board-task-title')).toHaveText([/Draft the announcement/, /Publish the page/, /Review the copy/]);
+        await expect(unaddressed.locator('.board-task').nth(0)).toContainText(`From Ada · ${PLATFORM} · not addressed`);
+        await expect(unaddressed.locator('.board-task').nth(2)).toContainText('From you · not addressed');
       });
 
-      await test.step(phone ? 'phone: one column in priority order, tiles 2 × 2' : 'computer: tiles across, Waiting for you beside Current work, then Projects beside Routines and Personal', async () => {
-        // The previous step waited for two sections only: measure once every section has loaded.
+      await test.step('Waiting for you: the tasks set for the owner, with a link to the Inbox', async () => {
+        await expect(waiting.locator('.ui-section-count')).toHaveText('2');
+        await expect(waiting.locator('.board-task-title')).toHaveText([/Choose the launch date/, /Pick the venue/]);
+        await expect(waiting.locator('.board-task').nth(0)).toContainText(`From Ada · ${PLATFORM} · for you`);
+        await expect(waiting.getByRole('link', { name: 'Open inbox', exact: true })).toHaveAttribute('href', '/inbox');
+      });
+
+      await test.step('Closed in the last 7 days, with the result or a note that none was written', async () => {
+        await expect(closed.locator('.board-task-title')).toHaveText([/Ship the teaser/]);
+        await expect(closed.locator('.board-result')).toHaveText('No result written.');
+      });
+
+      await test.step(phone ? 'phone: one column, rows at least 44 px, tab bar at the bottom' : 'computer: one column, sections in board order', async () => {
         await pageLoaded(page);
-        const t = await Promise.all([0, 1, 2, 3].map((i) => box(tiles.getByRole('link').nth(i))));
-        const [w, c, p, r, me] = await Promise.all([waiting, work, projects, routines, personal].map(box));
-        const tileBox = await box(tiles);
+        const sections = await board.locator(':scope > section').all();
+        const boxes = await Promise.all(sections.map(box));
+        for (let i = 1; i < boxes.length; i++) expect(boxes[i]!.y).toBeGreaterThanOrEqual(boxes[i - 1]!.y + boxes[i - 1]!.height - 1);
+        for (const b of boxes) expect(Math.abs(b.x - boxes[0]!.x)).toBeLessThan(1);
         if (phone) {
-          expect(Math.abs(t[0]!.y - t[1]!.y)).toBeLessThan(1);
-          expect(t[2]!.y).toBeGreaterThan(t[0]!.y + t[0]!.height - 1);
-          expect(Math.abs(t[2]!.y - t[3]!.y)).toBeLessThan(1);
-          expect(w.y + w.height).toBeLessThanOrEqual(c.y);
-          expect(c.y + c.height).toBeLessThanOrEqual(tileBox.y);
-          expect(tileBox.y + tileBox.height).toBeLessThanOrEqual(p.y);
-          expect(p.y + p.height).toBeLessThanOrEqual(r.y);
-          expect(r.y + r.height).toBeLessThanOrEqual(me.y);
-          for (const b of [w, c, p, r, me]) expect(b.width).toBeGreaterThan(330);
-          for (const row of await page.locator('main .ui-list-row > a, main .home-tile').all()) {
-            expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+          for (const b of boxes) expect(b.width).toBeGreaterThan(330);
+          for (const link of await page.locator('main .board-task-title').all()) {
+            expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
           }
           const bar = await box(page.locator('.tabbar'));
           expect(Math.abs(bar.y + bar.height - 812)).toBeLessThanOrEqual(1);
-        } else {
-          for (const b of t.slice(1)) expect(Math.abs(b.y - t[0]!.y)).toBeLessThan(1);
-          expect(tileBox.y + tileBox.height).toBeLessThanOrEqual(Math.min(c.y, w.y));
-          // Row 2: what waits for you beside the current work; row 3: Projects beside Routines over Personal (#520).
-          expect(Math.abs(c.y - w.y)).toBeLessThan(1);
-          expect(w.x + w.width).toBeLessThan(c.x);
-          expect(c.width).toBeGreaterThan(w.width);
-          expect(Math.abs(p.y - r.y)).toBeLessThan(1);
-          expect(Math.abs(r.x - me.x)).toBeLessThan(1);
-          expect(me.y).toBeGreaterThanOrEqual(r.y + r.height - 1);
-          expect(p.x + p.width).toBeLessThan(r.x);
-          // Routines and Personal are wide enough for a routine name on one or two lines.
-          expect(r.width).toBeGreaterThan(400);
-          expect(Math.abs(r.width - me.width)).toBeLessThan(2);
-          expect(p.y).toBeGreaterThanOrEqual(Math.max(c.y + c.height, w.y + w.height) - 1);
         }
         await noSideScroll(page);
       });
 
       await capture(page, 'home');
-      await capture(page, 'home-agents-routines', routines);
+      await capture(page, 'home-closed', closed);
     } finally {
       await client.close();
     }
@@ -291,7 +185,7 @@ test('Home: Waiting for you, Current work, tiles, Projects and Routines in the o
   }
 });
 
-test('Home empty states: each section says what will appear there (#448)', async ({ page, context }, info) => {
+test('Home empty state: says what will appear there and where to start (#448, 0014)', async ({ page, context }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
@@ -299,26 +193,21 @@ test('Home empty states: each section says what will appear there (#448)', async
     const owner = (await registerOwner(env)).browser;
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: env.base })));
     await page.goto(env.base);
-    const empty = (section: string) => page.getByRole('region', { name: section, exact: true }).locator('.empty');
-    await expect(empty('Waiting for you')).toHaveText('Nothing is waiting for you.');
-    await expect(page.getByRole('navigation', { name: 'At a glance' }).getByRole('link'))
-      .toHaveText([/^Open tasks\s*0$/, /^Blocked\s*0$/, /^In review\s*0$/, /^Failing routines\s*0$/]);
+    await expect(page.locator('main .home-empty .empty')).toHaveText(
+      'No agents and no tasks yet. Connect a platform and add its agents; the tasks they hand each other appear here.',
+    );
     await expect(page.locator('.home-tile-danger')).toHaveCount(0);
-    await expect(empty('Projects')).toHaveText('No projects yet. Agents add them as they work, or use New project.');
-    await expect(empty('Current work')).toHaveText('No task is open right now.');
-    await expect(empty('Routines')).toHaveText('No routines yet.');
-    await expect(empty('Personal')).toHaveText("Personal isn't set up yet.");
     await noSideScroll(page);
     await capture(page, 'home-empty');
-    await page.getByRole('region', { name: 'Projects', exact: true }).getByRole('button', { name: 'New project', exact: true }).click();
-    await expect(page).toHaveURL(`${env.base}/projects/new`);
-    await expect(page.getByRole('heading', { name: 'New project', exact: true, level: 1 })).toBeVisible();
+    await page.getByRole('link', { name: 'Open Agents settings', exact: true }).click();
+    await expect(page).toHaveURL(`${env.base}/settings/agents`);
+    await expect(page.getByRole('heading', { name: 'Agents', exact: true, level: 1 })).toBeVisible();
   } finally {
     await env.close();
   }
 });
 
-test('Home: an agent on more tasks than its group lists says exactly how many more (#503)', async ({ page, context }, info) => {
+test('Home: an agent on several tasks lists each of them, and an owner comment does not move a task off its agent (#503)', async ({ page, context }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
@@ -331,19 +220,20 @@ test('Home: an agent on more tasks than its group lists says exactly how many mo
         await call(client, 'claim_task', { id: t.id, ...WHO });
         await pause();
       }
-      // An agent with open work stays on Home however long ago it was active, and the owner's comment shows on the row.
+      // An agent with open work is on Home however long ago it was active, and the owner's comment does not move the task.
       const bea = await call<{ id: string }>(client, 'save_task', { title: 'Proofread chapter 1', role: 'writer', for_agent: 'bea', ...WHO });
       await owner.json(`/api/owner/tasks/${bea.id}/comment`, { json: { body: 'Please start with chapter 1.' } });
       await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: env.base })));
       await page.goto(env.base);
-      const work = page.getByRole('region', { name: 'Current work', exact: true });
-      const ada = work.locator('.cw-group').filter({ hasText: 'Ada' });
-      await expect(ada.locator('.cw-counts')).toHaveText('6 in progress');
-      await expect(ada.locator('.cw-task')).toHaveCount(4);
-      await expect(ada.getByRole('link', { name: 'and 2 more' })).toHaveAttribute('href', '/tasks?agent=ada');
-      const row = work.locator('.cw-group').filter({ hasText: 'Bea' }).locator('.cw-task');
+      const ada = page.getByRole('region', { name: 'Ada', exact: true });
+      await expect(ada.locator('.board-agent-meta')).toContainText('6 open');
+      await expect(ada.locator('.board-task')).toHaveCount(6);
+      await expect(ada.locator('.board-task-title')).toHaveText([1, 2, 3, 4, 5, 6].map((n) => new RegExp(`Chapter ${n}$`)));
+      await expect(ada.getByRole('link', { name: /more open tasks/ })).toHaveCount(0);
+      const row = page.getByRole('region', { name: 'Bea', exact: true }).locator('.board-task');
       await expect(row).toContainText('Proofread chapter 1');
-      await expect(row).toContainText('1 comment');
+      await expect(row).toContainText(`From Ada · ${PLATFORM}`);
+      await expect(row).toContainText('Not claimed');
       await noSideScroll(page);
     } finally {
       await client.close();

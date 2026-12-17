@@ -6,9 +6,10 @@ import { MAX_ORCHESTRATOR_MIRRORED_REPOS, setMirroredRepo } from '../src/github/
 import { call, connectAgent, registerOwner, startService, type Browser, type TestEnv } from './helpers/harness.ts';
 
 /**
- * #439: the orchestrator (a role with edit_any, confirmed for its platform) can do what the owner does in
- * the workspace, except choosing who is orchestrator. Every opened power is checked in warning mode (the
- * default), where an ordinary agent or a spoofed orchestrator claim must still be refused.
+ * #439, decision 0014: the orchestrator (the one agent the owner marks; here Boss, which also holds the old
+ * edit_any role Chief) can do what the owner does in the workspace, except choosing who is orchestrator. Every
+ * opened power is checked in warning mode (the default), where an ordinary agent or a spoofed orchestrator
+ * claim must still be refused.
  */
 
 const API = 'https://github.test/api';
@@ -43,8 +44,8 @@ describe('orchestrator powers (#439)', () => {
   const seen: { url: string; method: string }[] = [];
   const boss = { claimed_role: 'chief', agent: 'boss' };
   const worker = { claimed_role: 'worker', agent: 'wally' };
-  // Spoofed orchestrator claims: a platform whose confirmed list lacks chief, a platform with no confirmed
-  // list, and an agent on the orchestrator's own platform that may not take chief.
+  // Spoofed orchestrator claims that name Chief but do not speak for the marked agent: an agent of another
+  // platform, a call that names no agent, and another agent on the orchestrator's own platform.
   const spoofs = () => [
     { client: field, args: { claimed_role: 'chief', agent: 'wally' } },
     { client: draft, args: { claimed_role: 'chief' } },
@@ -79,12 +80,23 @@ describe('orchestrator powers (#439)', () => {
     await env?.close();
   });
 
-  it('lets any agent create roles until an orchestrator role exists, then only the owner and the orchestrator', async () => {
-    // Bootstrap: Chief has no edit_any yet, so there is no orchestrator and any agent may create roles.
-    const early = await call<{ slug: string }>(field, 'save_role', { name: 'Scout', ...worker });
+  it('lets only the owner create roles until the owner marks an orchestrator, then only the owner and the orchestrator', async () => {
+    // Bootstrap: no agent is marked yet, so there is no orchestrator and only the owner creates roles (#565); an agent is
+    // refused with no_orchestrator, and nothing is written.
+    const roles0 = get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM role')!.n;
+    await assert.rejects(call(field, 'save_role', { name: 'Scout', ...worker }), (e) => {
+      const body = error(e) as { error: string; message: string; no_orchestrator?: boolean };
+      return body.error === 'forbidden' && body.no_orchestrator === true && /no orchestrator is in place/.test(body.message);
+    });
+    assert.equal(get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM role')!.n, roles0, 'a refused create writes nothing');
+    const early = await owner.json<{ slug: string }>('/api/owner/roles', { json: { name: 'Scout' } });
     assert.equal(early.slug, 'scout');
     const chief = await owner.json<{ id: string }>('/api/owner/entity/role/chief');
     await owner.json(`/api/owner/roles/${encodeURIComponent(chief.id)}/edit-any`, { json: { edit_any: true } });
+    // The orchestrator is now a mark the owner sets on one agent (decision 0014): Boss, who holds Chief.
+    const bossAgent = await owner.json<{ id: string }>('/api/owner/agents/boss');
+    const marked = await owner.json<{ orchestrator?: boolean }>(`/api/owner/agents/${encodeURIComponent(bossAgent.id)}/orchestrator`, { json: { orchestrator: true } });
+    assert.equal(marked.orchestrator, true);
 
     const before = get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM role')!.n;
     await assert.rejects(call(field, 'save_role', { name: 'Late', ...worker }), forbidden(/only the owner or the orchestrator/));
@@ -206,8 +218,8 @@ describe('orchestrator powers (#439)', () => {
     const before = get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM role')!.n;
     const scout = await owner.json<{ id: string; rev: number }>('/api/owner/entity/role/scout');
     for (const args of misnamed) {
-      await assert.rejects(call(hub, 'save_role', { name: 'Misnamed', ...args }), forbidden(/agent/), args.agent);
-      await assert.rejects(call(hub, 'save_role', { id: scout.id, rev: scout.rev, bound_agent: 'hana', ...args }), forbidden(/agent/), args.agent);
+      await assert.rejects(call(hub, 'save_role', { name: 'Misnamed', ...args }), forbidden(/orchestrator/), args.agent);
+      await assert.rejects(call(hub, 'save_role', { id: scout.id, rev: scout.rev, bound_agent: 'hana', ...args }), forbidden(/orchestrator/), args.agent);
     }
     assert.equal(get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM role')!.n, before, 'a refused create writes nothing');
     assert.equal((await owner.json<{ bound_agent: unknown }>('/api/owner/entity/role/scout')).bound_agent, null);
@@ -215,12 +227,12 @@ describe('orchestrator powers (#439)', () => {
     const worker_ = await owner.json<{ id: string }>('/api/owner/entity/role/worker');
     const c = await call<{ id: string; status: string }>(hub, 'create_review_comment', { target_type: 'role', target_id: worker_.id, field: 'instruction', body: 'Check the wording.', ...boss });
     for (const args of misnamed) {
-      await assert.rejects(call(hub, 'reply_review_comment', { id: c.id, body: 'Closing.', status: 'resolved', ...args }), forbidden(/agent/), args.agent);
+      await assert.rejects(call(hub, 'reply_review_comment', { id: c.id, body: 'Closing.', status: 'resolved', ...args }), forbidden(/orchestrator/), args.agent);
     }
     const resolved = await call<{ status: string }>(hub, 'reply_review_comment', { id: c.id, body: 'Closing.', status: 'resolved', ...boss });
     assert.equal(resolved.status, 'resolved');
     for (const args of misnamed) {
-      await assert.rejects(call(hub, 'reply_review_comment', { id: c.id, body: 'Reopening.', status: 'open', ...args }), forbidden(/agent/), args.agent);
+      await assert.rejects(call(hub, 'reply_review_comment', { id: c.id, body: 'Reopening.', status: 'open', ...args }), forbidden(/orchestrator/), args.agent);
     }
     assert.equal(get<{ status: string }>(env.svc.db, 'SELECT status FROM review_comment WHERE id = ?', c.id)!.status, 'resolved');
   });
@@ -246,7 +258,7 @@ describe('orchestrator powers (#439)', () => {
     assert.equal(count(), MAX_ORCHESTRATOR_MIRRORED_REPOS + 1);
   });
 
-  it('lets the orchestrator archive, restore and move the bound agent of a sole-agent platform unless edit_any is involved', async () => {
+  it('lets the orchestrator archive, restore and move the bound agent of a sole-agent platform, edit_any or not, but not on its own platform', async () => {
     // Solo runs one agent, Sol, exclusively bound to the ordinary role Lone, and is set to run one agent.
     await owner.json('/api/owner/roles', { json: { name: 'Lone', instruction: 'Work alone.' } });
     await owner.json(`/api/owner/connections/${encodeURIComponent(soloId)}/roles`, { json: { roles: ['lone'], confirm: true } });
@@ -292,31 +304,45 @@ describe('orchestrator powers (#439)', () => {
     assert.equal(isSole(), false);
     await sole(true);
 
-    // A role with edit_any on Solo's list keeps Solo's implicit identity with the owner.
+    // A role with edit_any on Solo's list no longer keeps Solo's implicit identity with the owner: edit_any grants
+    // nothing (decision 0014), so the orchestrator may still change it.
     await owner.json(`/api/owner/connections/${encodeURIComponent(soloId)}/roles`, { json: { roles: ['lone', 'chief'], confirm: true } });
-    sol = await readSol();
-    const platformEditAny = /only the owner may change implicit identity on a platform with an edit_any role/;
-    await assert.rejects(call(hub, 'archive_agent', { id: 'sol', ...boss }), forbidden(platformEditAny));
-    await assert.rejects(call(hub, 'save_agent', { id: sol.id, rev: sol.rev, platform: fieldId, ...boss }), forbidden(platformEditAny));
-    await assert.rejects(call(hub, 'save_platform', { id: soloId, sole_agent: false, ...boss }), forbidden(platformEditAny));
+    await call(hub, 'save_platform', { id: soloId, sole_agent: false, ...boss });
+    assert.equal(isSole(), false);
+    await call(hub, 'save_platform', { id: soloId, sole_agent: true, ...boss });
+    assert.ok(isSole());
     await owner.json(`/api/owner/connections/${encodeURIComponent(soloId)}/roles`, { json: { roles: ['lone'], confirm: true } });
     assert.ok(isSole());
 
-    // So does an exclusive role with edit_any, also once that role is archived.
+    // What stays with the owner is implicit identity on the orchestrator's own platform, and the orchestrator agent itself.
+    const hubSole = () => get<{ sole_agent: number }>(env.svc.db, 'SELECT sole_agent FROM connection WHERE client_id = ?', hubId)!.sole_agent;
+    await assert.rejects(call(hub, 'save_platform', { id: hubId, sole_agent: true, ...boss }), forbidden(/only the owner may change implicit identity on the orchestrator's platform/));
+    assert.equal(hubSole(), 0);
+    await assert.rejects(call(hub, 'archive_agent', { id: 'boss', ...boss }), forbidden());
+    const bossRow = await owner.json<{ id: string; rev: number }>('/api/owner/agents/boss');
+    await assert.rejects(call(hub, 'save_agent', { id: bossRow.id, rev: bossRow.rev, platform: fieldId, ...boss }), forbidden(/only the owner can move the orchestrator agent/));
+    assert.equal((await owner.json<{ platform: { id: string } }>('/api/owner/agents/boss')).platform.id, hubId);
+
+    // An exclusive role with edit_any no longer protects its agent either, also once that role is archived.
     const captain = await owner.json<{ id: string }>('/api/owner/roles', { json: { name: 'Captain', edit_any: true, bound_agent: 'sol' } });
     for (const archivedRole of [false, true]) {
       if (archivedRole) await owner.json('/api/owner/archive', { json: { type: 'role', id: captain.id } });
+      assert.equal((await call<{ archived: boolean }>(hub, 'archive_agent', { id: 'sol', ...boss })).archived, true);
+      assert.equal(isSole(), false, 'archiving the sole agent ends sole-agent mode');
+      assert.equal((await call<{ archived: boolean }>(hub, 'restore_agent', { id: 'sol', ...boss })).archived, false);
       sol = await readSol();
-      await assert.rejects(call(hub, 'archive_agent', { id: 'sol', ...boss }), forbidden(/only the owner can archive or restore an agent exclusively bound/));
-      await assert.rejects(call(hub, 'save_agent', { id: sol.id, rev: sol.rev, platform: fieldId, ...boss }), forbidden(/only the owner can move an agent exclusively bound/));
-      await assert.rejects(call(hub, 'save_platform', { id: soloId, sole_agent: false, ...boss }),
-        forbidden(/only the owner may change implicit identity on a platform with an agent exclusively bound to an edit_any role/));
+      const away = await call<{ rev: number; platform: { id: string } }>(hub, 'save_agent', { id: sol.id, rev: sol.rev, platform: fieldId, ...boss });
+      assert.equal(away.platform.id, fieldId);
+      const home = await call<{ platform: { id: string } }>(hub, 'save_agent', { id: sol.id, rev: away.rev, platform: soloId, ...boss });
+      assert.equal(home.platform.id, soloId);
+      await call(hub, 'save_platform', { id: soloId, sole_agent: true, ...boss });
       assert.ok(isSole());
       assert.equal((await readSol()).archived, false);
     }
     const memberId = get<{ id: string }>(env.svc.db, 'SELECT id FROM member WHERE is_owner = 1')!.id;
     setAgentArchived(env.svc.db, { kind: 'owner', memberId }, 'sol', true);
-    await assert.rejects(call(hub, 'restore_agent', { id: 'sol', ...boss }), forbidden(/only the owner can archive or restore an agent exclusively bound/));
     assert.equal((await readSol()).archived, true);
+    assert.equal((await call<{ archived: boolean }>(hub, 'restore_agent', { id: 'sol', ...boss })).archived, false);
+    assert.equal((await readSol()).archived, false);
   });
 });

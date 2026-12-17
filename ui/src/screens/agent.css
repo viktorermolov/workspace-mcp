@@ -122,3 +122,6 @@
 .agent-activity > li { padding: var(--sp-3) 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .agent-activity > li:first-child { border-top: 0; padding-top: 0; }
 .agent-activity .log-main { font-weight: 500; }
+
+/* The agent's description (decision 0014): plain text, line breaks kept. */
+.agent-description { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }

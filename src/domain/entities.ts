@@ -19,7 +19,7 @@ import {
   type Actor,
 } from './core.ts';
 import { purgeReviewData, recordSetupNotesChange, ensureSetupNotesHistory } from './reviews.ts';
-import { assertCanEdit, assertCanEditEntity, assertOwnerOrOrchestrator, documentOwnerRoleId, ownerSlug, withOwnerRole } from './access.ts';
+import { assertCanChangeDocument, assertCanEdit, assertCanEditEntity, assertOwnerOrOrchestrator, documentOwnerRoleId, hasOrchestrator, ownerSlug, withOwnerRole } from './access.ts';
 import { fileLinksText, normalizeFileLinks, parseFileLinks, storeFileLinks, type FileLinkInput } from './files.ts';
 
 // ---------- members ----------
@@ -118,6 +118,13 @@ export function listRules(db: DB, memberId: string, opts: { projectId?: string; 
   return all<RulesRow>(db, `SELECT * FROM rules WHERE member_id = ? ${arch} ORDER BY is_default DESC, slug`, memberId);
 }
 
+/**
+ * The rules set with this slug is the short version of the working rules: task instructions carry it in place
+ * of the full rules (decision 0014). It stays global, like the default set.
+ */
+export const SHORT_RULES_SLUG = 'short';
+const SHORT_RULES_GLOBAL = `the short working rules (slug "${SHORT_RULES_SLUG}") stay global; they cannot be attached to a project`;
+
 function checkRulesSlug(slug: string): void {
   if (!/^[a-z0-9][a-z0-9-]{0,59}$/.test(slug)) throw invalid('slug must be lowercase letters, digits and dashes (max 60)');
 }
@@ -147,6 +154,7 @@ export function updateRules(
       if (input.text === undefined) throw invalid('text is required to create a rules set');
       const title = (input.title ?? '').trim() || input.slug;
       const projectId = input.project ? requireProject(db, actor.memberId, input.project).id : null;
+      if (input.slug === SHORT_RULES_SLUG && projectId) throw invalid(SHORT_RULES_GLOBAL);
       const id = newId('rul');
       const at = now();
       run(
@@ -177,6 +185,7 @@ export function updateRules(
       }
       projectId = input.project ? requireProject(db, actor.memberId, input.project).id : null;
     }
+    if (slugNext === SHORT_RULES_SLUG && projectId) throw invalid(SHORT_RULES_GLOBAL);
     const metaChanging = titleNext !== existing.title || slugNext !== existing.slug || projectId !== existing.project_id;
 
     if (current.version > 0 || input.rev !== undefined) {
@@ -475,13 +484,8 @@ function parentSummary(name: string, fromSlug: string | null, toSlug: string | n
   return `Role "${name}" no longer reports to ${fromSlug}`;
 }
 
-const ROLE_BINDINGS_MESSAGE = 'only the owner or the orchestrator (a confirmed role allowed to edit any item) can change role bindings';
-const ROLE_CREATE_MESSAGE = 'only the owner or the orchestrator (a confirmed role allowed to edit any item) can create roles once the workspace has one';
-
-/** Whether the workspace has an orchestrator role yet. Until it does, any agent may create roles (bootstrap). */
-function hasActiveEditAnyRole(db: DB, memberId: string): boolean {
-  return !!get(db, 'SELECT 1 FROM role WHERE member_id = ? AND edit_any = 1 AND archived_at IS NULL LIMIT 1', memberId);
-}
+const ROLE_BINDINGS_MESSAGE = 'only the owner or the orchestrator can change role bindings';
+const ROLE_CREATE_MESSAGE = 'only the owner or the orchestrator can create work types (roles) once the workspace has an orchestrator';
 
 /** `agentRef` is the agent the caller named, as passed, so the orchestrator check sees a wrong name even in warning mode. */
 export function saveRole(db: DB, actor: Actor, input: SaveRoleInput, agentRef?: string) {
@@ -497,7 +501,12 @@ export function saveRole(db: DB, actor: Actor, input: SaveRoleInput, agentRef?: 
   }
   return tx(db, () => {
     if (!input.id) {
-      if (actor.kind !== 'owner' && hasActiveEditAnyRole(db, actor.memberId)) assertOwnerOrOrchestrator(db, actor, ROLE_CREATE_MESSAGE, agentRef);
+      if (actor.kind !== 'owner') {
+        // Only the owner and the orchestrator create work types; with no orchestrator in place, only the owner,
+        // as for changing one (decision 0014).
+        if (hasOrchestrator(db, actor.memberId)) assertOwnerOrOrchestrator(db, actor, ROLE_CREATE_MESSAGE, agentRef);
+        else assertCanEdit(db, actor, null, { what: 'role' });
+      }
       return idempotent(db, actor.memberId, input.idempotency_key, 'save_role', () => {
         if (!input.name?.trim()) throw invalid('name is required to create a role');
         const slug = input.slug ?? slugify(input.name);
@@ -901,13 +910,11 @@ export function saveProject(db: DB, actor: Actor, input: SaveProjectInput) {
       return r.id;
     };
     const requestedOwner = resolveOwner(input.owner_role);
-    if (requestedOwner) {
-      const acting = actor.role ? findRole(db, actor.memberId, actor.role, false) : undefined;
-      if (actor.kind === 'agent' && acting?.id !== requestedOwner) {
-        assertCanEdit(db, actor, requestedOwner, { what: 'project' });
-      }
-    }
     if (!input.id) {
+      // Any agent may create a project; giving one an owning work type is the orchestrator's, as for any
+      // change to a project (decision 0014: the role an agent names grants nothing). A change to an existing
+      // project is checked once, below.
+      if (requestedOwner && actor.kind === 'agent') assertCanEdit(db, actor, requestedOwner, { what: 'project' });
       return idempotent(db, actor.memberId, input.idempotency_key, 'save_project', () => {
         if (!input.name?.trim()) throw invalid('name is required to create a project');
         const slug = input.slug ?? slugify(input.name);
@@ -1177,8 +1184,6 @@ export function saveDocument(db: DB, actor: Actor, input: SaveDocumentInput) {
       return idempotent(db, actor.memberId, input.idempotency_key, 'save_document', () => {
         if (!input.title?.trim()) throw invalid('title is required to create a document');
         const scope = resolveScope(db, actor.memberId, input.attach_to);
-        const createOwner = scope.type === 'role' ? scope.id : scope.type === 'project' ? documentOwnerRoleId(db, { scope_type: scope.type, scope_id: scope.id }) : null;
-        if (scope.type !== 'workspace') assertCanEdit(db, actor, createOwner, { what: 'document' });
         const id = newId('doc');
         const at = now();
         const agentSave = actor.kind === 'agent';
@@ -1205,7 +1210,7 @@ export function saveDocument(db: DB, actor: Actor, input: SaveDocumentInput) {
       });
     }
     const d = requireDocument(db, actor.memberId, input.id);
-    assertCanEdit(db, actor, documentOwnerRoleId(db, d), { what: 'document' });
+    assertCanChangeDocument(db, actor, d.id);
     checkRev('document', d.id, d.rev, input.rev, {
       version: currentVersionNumber(db, d.current_version),
       versionField: 'version',

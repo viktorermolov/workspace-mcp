@@ -132,8 +132,8 @@ export function setMirroredIssueRole(
 
 export type RepoSettingsInput = { project?: string | null; default_role?: string | null; assigners?: string[] };
 
-const REPO_SETTINGS_MESSAGE = "only the owner or the orchestrator (a confirmed role allowed to edit any item) can set a repository's project, default role or assigners";
-const REPO_ADD_MESSAGE = 'only the owner or the orchestrator (a confirmed role allowed to edit any item) can add a repository to the issue mirror';
+const REPO_SETTINGS_MESSAGE = "only the owner or the orchestrator can set a repository's project, default role or assigners";
+const REPO_ADD_MESSAGE = 'only the owner or the orchestrator can add a repository to the issue mirror';
 
 /**
  * How many mirrored repositories a workspace may have before the orchestrator can no longer add one.

@@ -45,7 +45,7 @@ function renderParts(parts: Part[] | undefined, fallback: string) {
 }
 
 /**
- * Search (redesign spec 3.14, #290): one query across Tasks, Projects, Documents, Roles, Agents and Routines,
+ * Search (redesign spec 3.14, #290): one query across Tasks, Projects, Documents, Roles and Agents,
  * each a group with its count. "Show archived" adds archived items, tagged "Archived"; items of a personal
  * project are tagged "Personal" (spec 3 conventions, #442).
  */

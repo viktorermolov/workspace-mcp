@@ -1,0 +1,54 @@
+import type { DatabaseSync } from 'node:sqlite';
+import type { MigrationLog } from './schema.ts';
+
+/**
+ * Frozen backfill for migration 44 (the agent-and-work-type model). Never change it once released.
+ *
+ * - The orchestrator: in each workspace where exactly one active agent on a live platform holds an active
+ *   role marked "may edit any item" as 0.23.0 counted it (its own list within the platform's confirmed list,
+ *   exclusive bindings respected), that agent becomes the orchestrator. With none or several, nobody is
+ *   marked and the owner ticks the box on the dashboard; the log says which case it was.
+ * - An agent's last contact: the latest log entry written under its name, or the latest poll or push it made.
+ * - Delivery traces are not filled here: migration 46 fills them once each task's current assignment is known
+ *   (backfillDeliveryTraces), so a delivery is judged against the same start as live.
+ */
+export function backfillAgentModel(db: DatabaseSync): MigrationLog[] {
+  const logs: MigrationLog[] = [];
+  const members = db.prepare('SELECT id FROM member').all() as { id: string }[];
+  for (const { id: memberId } of members) {
+    // An agent counts only when 0.23.0 would have let it act with that role: the role is on its own list and on its
+    // platform's confirmed list, and a role bound to one agent counts only for that agent on a confirmed
+    // single-agent platform. A role a coordinator added to the agent alone, never confirmed by the owner, does not.
+    const candidates = db.prepare(`
+      SELECT DISTINCT a.id, a.slug FROM agent a
+      JOIN connection c ON c.client_id = a.client_id
+      JOIN agent_role ar ON ar.agent_id = a.id
+      JOIN role r ON r.id = ar.role_id
+      JOIN connection_role cr ON cr.client_id = a.client_id AND cr.role_id = ar.role_id
+      LEFT JOIN role_binding b ON b.role_id = r.id
+      WHERE a.member_id = ? AND a.archived_at IS NULL AND c.revoked_at IS NULL AND c.merged_into_client_id IS NULL
+        AND c.roles_confirmed_at IS NOT NULL AND r.archived_at IS NULL AND r.edit_any = 1
+        AND (b.agent_id IS NULL OR (b.agent_id = a.id AND c.sole_agent = 1
+          AND NOT EXISTS (SELECT 1 FROM agent other WHERE other.client_id = c.client_id AND other.id <> a.id AND other.archived_at IS NULL)))
+      ORDER BY a.slug`).all(memberId) as { id: string; slug: string }[];
+    if (candidates.length === 1) {
+      db.prepare('UPDATE agent SET orchestrator = 1 WHERE id = ?').run(candidates[0]!.id);
+      logs.push({ msg: 'orchestrator set from the agent holding the edit-any role', fields: { member: memberId, agent: candidates[0]!.slug } });
+    } else if (candidates.length > 1) {
+      logs.push({ msg: 'orchestrator not set: several agents hold an edit-any role; the owner ticks one on the dashboard', fields: { member: memberId, agents: candidates.map((c) => c.slug) } });
+    } else {
+      logs.push({ msg: 'orchestrator not set: no active agent on a live platform holds a confirmed edit-any role; the owner ticks one on the dashboard', fields: { member: memberId } });
+    }
+  }
+
+  db.exec(`
+UPDATE agent SET last_contact_at = (
+  SELECT max(at) FROM (
+    SELECT max(e.at) AS at FROM event e WHERE e.member_id = agent.member_id AND e.agent = agent.slug
+    UNION ALL
+    SELECT max(r.last_at) AS at FROM event_reader r WHERE r.agent_id = agent.id
+  )
+);
+`);
+  return logs;
+}

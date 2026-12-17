@@ -1,5 +1,5 @@
 import { api } from '../api.ts';
-import { FilterBar, ListRow, SyncLine } from '../components.tsx';
+import { FilterBar, ListRow } from '../components.tsx';
 import { navigate, useLocation } from '../router.ts';
 import { SHELL_ICON } from '../shell-icons.ts';
 import {
@@ -15,7 +15,7 @@ import {
   type DocumentsFilter,
   type DocumentsRow,
 } from '../sync-line.ts';
-import { Alert, Badge, Button, Empty, Page, Time, useData } from '../ui.tsx';
+import { Alert, Button, Empty, Page, Time, useData } from '../ui.tsx';
 import './documents.css';
 
 function Glyph({ d }: { d: string }) {
@@ -26,7 +26,7 @@ function Glyph({ d }: { d: string }) {
   );
 }
 
-/** "Role instruction · Role: Builder · version 7", "Updated by Ada · Grok, 2 days ago", then the sync warning. */
+/** "Role instruction · Role: Builder · version 7", then "Updated by Ada · Grok, 2 days ago". */
 function RowMeta({ row }: { row: DocumentsRow }) {
   const who = actorName(row.updated_by);
   return (
@@ -38,19 +38,19 @@ function RowMeta({ row }: { row: DocumentsRow }) {
       <span class="docs-row-line">
         {who ? <>Updated by {who}, </> : 'Updated '}<Time at={row.updated_at} />
       </span>
-      {row.sync_stale && <span class="docs-row-line"><SyncLine doc={row} staleOnly /></span>}
     </>
   );
 }
 
 /**
  * Documents (redesign spec 3.11, #443): every text agents work from (working rules, role instructions and
- * documents) in one list, with the Type and Project filters and "Show archived". Each row says what the text is
- * attached to, its version, who changed it last, and warns when an agent's copy has not been synced.
+ * documents) in one list, with the Type and Project filters. Each row says what the text is
+ * attached to, its version and who changed it last. Decision 0014: archived texts and agents' sync status are not
+ * shown; an address with `archived=1` still lists active texts only.
  */
 export function DocumentsScreen() {
   const { query } = useLocation();
-  const f = parseDocumentsFilter(query);
+  const f: DocumentsFilter = { ...parseDocumentsFilter(query), archived: false };
   // The page address and the API query use the same parameters.
   const list = useData(() => api<{ items: DocumentsRow[] }>(documentsHref(f)), [f.type, f.project, f.archived]);
   const choices = useData(() => api<{ projects: { slug: string; name: string }[] }>('/choices'), []);
@@ -79,10 +79,6 @@ export function DocumentsScreen() {
           <option value="">All projects</option>
           {projectChoices.map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
         </select>
-        <label class="check">
-          <input type="checkbox" checked={f.archived} onChange={(e) => update({ archived: e.currentTarget.checked })} />
-          Show archived
-        </label>
         {active > 0 && (
           <button type="button" class="linkish docs-clear-filters" onClick={() => update({ type: 'all', project: '', archived: false })}>
             Clear filters
@@ -111,7 +107,6 @@ export function DocumentsScreen() {
                 icon={<Glyph d={row.type === 'document' ? SHELL_ICON.reading : SHELL_ICON.rules} />}
                 title={row.title}
                 meta={<RowMeta row={row} />}
-                trailing={row.archived ? <Badge>Archived</Badge> : undefined}
               />
             ))}
           </ul>

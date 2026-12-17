@@ -1,6 +1,6 @@
 # Webhooks
 
-A webhook wakes an agent when something happens to its role or to it, for example when a task is assigned to it. Webhooks are off by default. The owner configures them in the web interface (**Settings → Webhooks**), the orchestrator (a confirmed role allowed to edit any item) can manage all of them through MCP, and any named agent can manage the webhooks that target itself; see [Managing webhooks through MCP](#managing-webhooks-through-mcp).
+A webhook wakes an agent when something happens to it or to its role, for example when a task is addressed to it. Webhooks are off by default. The owner configures them in the web interface (**Settings → Webhooks**), the orchestrator (the one agent the owner ticked on **Settings › Agents**, see [decision 0014](decisions/0014-agents-work-types-orchestrator.md)) can manage all of them through MCP, and any named agent can manage the webhooks that target itself; see [Managing webhooks through MCP](#managing-webhooks-through-mcp).
 
 The request carries only a signal: which events happened, for which role or agent, and when. The receiving agent fetches the content itself through MCP (`start`, `get`, `changes`), so nothing from the workspace leaves the service in a webhook.
 
@@ -21,18 +21,18 @@ A webhook targets either a role or one agent, never both.
 
 - A **role** webhook wakes its receiver for events of that role, as listed under [Events](#events). A change made under the same role does not wake it.
 - An **agent** webhook follows the agent rather than a role, so a change of the agent's roles needs no change to the webhook. It wakes the agent:
-  - for a task addressed to it (`for_agent`): only the addressee is woken, not the other agents of the role;
-  - for every other event of a role the agent may act as when the event happens, as a role webhook for that role would be (a task addressed to everyone, `for_agent: "*"`, wakes every agent that may act as its role). "May act as" means the role is granted to the agent, confirmed for its platform and, for an exclusive role, bound to this agent; an agent that merely holds the role does not count;
-  - when a task is re-addressed to it: `task.assigned`, even when the role stays the same; the agent the task was taken from gets `task.updated`;
+  - for a task addressed to it (`for_agent`), whatever the task's work type, and also for a task with none: only the addressee is woken, not the other agents of the role;
+  - for every other event of a role the agent may act as when the event happens, as a role webhook for that role would be (a task addressed to everyone, `for_agent: "*"`, wakes every agent that may act as its role). "May act as" means the role is on the agent's own list, the role is not archived, and the agent's platform is neither revoked nor merged into another. The role grants the agent nothing else;
+  - when a task is re-addressed to it: the change writes its own `task.assigned` entry, which wakes the new addressee even when the role stays the same; the agent the task was taken from gets `task.updated`;
   - for a notice about a task it created (a comment from someone else on the closed task, or the task closed by someone else), whatever its roles are now. When the task's creator named no agent, the notice goes to the agents that may act as the creator's role on the platform the creator wrote from, and to no agent on another platform, so each receiver pays for at most the wakes it can answer. A creator with no recorded platform reaches no agent. A named creator's notice is sent even when an unnamed call from its own platform made the change: a repeat is better than a missed notice.
 
   A change the agent made itself (calls that name it as `agent`, or that name no agent and come from its platform under one of its roles) does not wake it. An archived agent, and an agent whose platform was revoked or merged into another, is not woken; deleting an agent deletes its webhooks. When one update moves a task to another agent and changes its role, the new addressee gets `task.assigned` only, not also `task.updated`.
 
 ## Managing webhooks through MCP
 
-Four MCP tools manage webhooks. Who may use them, in every enforcement mode including warning mode:
+Four MCP tools manage webhooks. Who may use them:
 
-- The **owner** and the **orchestrator** manage every webhook, with any target, and may delete one. The orchestrator is a role the owner has marked as allowed to edit any item, on the connection's confirmed role list, with a named agent allowed to take it.
+- The **owner** and the **orchestrator** manage every webhook, with any target, and may delete one. The orchestrator is the agent the owner ticked on **Settings › Agents**; it names itself with `agent` when its platform runs more than one agent.
 - Any other **named agent** (the call names it as `agent`, or it is the only agent of its platform) manages only webhooks that target itself: it lists, creates, changes, tests and disables them, at most **2** per agent (disabled ones count). It cannot target a role or another agent, see or change any other webhook, or delete a webhook, not even its own: it disables it instead.
 - Any other caller gets `forbidden`.
 
@@ -51,16 +51,16 @@ Over MCP, a test is refused while an earlier test for the same webhook is still 
 
 ## Events
 
-For a role webhook, "this role" below is the webhook's role. For an agent webhook it is any role the agent may act as, narrowed as described under [Role and agent targets](#role-and-agent-targets).
+For a role webhook, "this role" below is the webhook's role. For an agent webhook it is any role the agent may act as, narrowed as described under [Role and agent targets](#role-and-agent-targets); a task addressed to the agent counts as one of "this role" whatever its work type, or with none.
 
 | Event | When |
 | --- | --- |
-| `task.assigned` | A task is created with this role, or moved to this role. |
+| `task.assigned` | A task is created with this role, or moved to this role; for an agent webhook, also a task created for the agent or re-addressed to it, with any work type or none. |
 | `task.updated` | A task of this role changes (status, fields, claim), or a task this role created is closed by someone else for the first time (log entry `task.closed`). |
 | `task.commented` | Someone comments on a task of this role, or someone other than the creator comments on a closed task this role created. |
 | `task.unblocked` | The last unfinished dependency of a task of this role is done. |
 | `role.updated` | The role itself changes, including its instruction. |
-| `review.commented` | A new owner review comment is left on this role's item, or — for comments on rules — on any rules set, and this role is an active role with `edit_any`. If no active role has `edit_any`, a comment on rules sends no webhook. |
+| `review.commented` | A new owner review comment is left on this role's item, or — for comments on rules — on any rules set, and this role is an active role the owner marked `edit_any` in an earlier version. A comment on rules also goes to the orchestrator's agent webhooks, unless the orchestrator wrote it. |
 
 ## Delivery
 
@@ -70,6 +70,7 @@ For a role webhook, "this role" below is the webhook's role. For an agent webhoo
 - Failed attempts are retried after 30 seconds, 2 minutes, 10 minutes, 30 minutes and 2 hours: **6 attempts** in total. After that the delivery is marked failed.
 - Redirects are not followed.
 - The delivery is queued in the same database transaction as the change, so a restart does not lose it.
+- For each task a delivery is about, the server records each attempt that reached the webhook's agent (or role) and each that failed, including one that will be retried. The owner's Home board uses this, with the reads by `start`, `get` and MCP Events, to show tasks that never reached their agent: a task whose attempt failed and that nothing has reached yet is flagged as not delivered at once, and the flag goes when a retry or a read reaches it. Only the current assignment counts: an attempt about an event from before the task was last reassigned, even one that succeeds or fails after the reassignment, is not recorded for it. A task addressed to one agent is reached only by that agent (or the agent that claimed it); a role webhook's delivery counts only for a task with no addressee.
 
 ## Request
 
@@ -178,6 +179,6 @@ A Grok Bot routine with a webhook trigger accepts an HTTP POST with `Authorizati
 
 1. Create the routine with a webhook trigger and copy its URL and key.
 2. In **Webhooks**, add a webhook for the agent the routine runs (or for the role it plays), with that URL and `Bearer <key>` as the Authorization header, and choose the events.
-3. In the routine's prompt, tell it to call `start` with its role and work from there.
+3. In the routine's prompt, tell it to call `start` with its `agent` slug: `data.my_tasks` lists the tasks addressed to it or claimed by it, and `changes` reads the events the request named. For each task it takes, `claim_task` (or `get`) returns an `instructions` block to follow.
 
 Coalescing turns a burst of changes into one run. It does not cap the rate of a steady stream: a delivery can go out about every 12 seconds, which is more than 200 an hour. Subscribe the routine only to the events that need a run (usually `task.assigned` and `task.unblocked`), and check the delivery log if runs are refused.

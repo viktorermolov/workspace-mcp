@@ -71,7 +71,7 @@ describe('requests between agents on the owner pages (#444)', () => {
 
     await ownerSave(task.checked!.id, { status: 'in_review' });
     await ownerSave(task.unchecked!.id, { status: 'in_review' });
-    await ownerSave(task.answered!.id, { status: 'done' });
+    await ownerSave(task.answered!.id, { status: 'done', result: 'Done.' });
     await ownerSave(task.dropped!.id, { status: 'cancelled' });
     await owner.json('/api/owner/archive', { json: { type: 'task', id: task.hidden!.id } });
   });
@@ -142,7 +142,7 @@ describe('requests between agents on the owner pages (#444)', () => {
     await owner.json(`/api/owner/tasks/${id}/comment`, { json: { body: 'Please keep it short.' } });
     const comments = (await owner.json<{ comments: { body: string }[] }>(`/api/owner/entity/task/${id}`)).comments;
     assert.equal(comments.at(-1)?.body, 'Please keep it short.');
-    await ownerSave(id, { status: 'done' });
+    await ownerSave(id, { status: 'done', result: 'Done.' });
     assert.equal((await team()).requests.total, 5);
     assert.equal((await owner.json<{ requests: List }>(`/api/owner/entity/project/${projectId}`)).requests.total, 0);
   });

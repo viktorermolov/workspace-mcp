@@ -5,7 +5,7 @@ import { recordEvent } from '../src/domain/core.ts';
 import { run as runSql, tx } from '../src/db/db.ts';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
-test('dashboard polish: Home routines card, responsive routine details and single Inbox heading', async ({ page, context }, info) => {
+test('dashboard polish: no routine card on Home, routine pages open Home and single Inbox heading (0014)', async ({ page, context }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
@@ -16,9 +16,9 @@ test('dashboard polish: Home routines card, responsive routine details and singl
     await owner.json('/api/owner/routines', { json: { name: 'Weekly documentation review', role: 'operator', schedule: 'Saturday at 12:00', status: 'paused' } });
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
     await page.goto(server.base);
-    // Home's Routines card (spec 3.1, #448) lists failing routines and next runs; these two have neither.
-    const homeRoutines = page.getByRole('region', { name: 'Routines', exact: true });
-    await expect(homeRoutines).toContainText('No routine is failing and none is scheduled to run.');
+    // Home is the board since decision 0014: routine cards are not shown there.
+    await expect(page.getByRole('heading', { name: 'Home', exact: true, level: 1 })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Routines', exact: true })).toHaveCount(0);
 
     const run = '2026-11-29T09:00:00.000Z';
     const { rev } = await owner.json<{ rev: number }>(`/api/owner/routines/${routine.id}`);
@@ -38,50 +38,13 @@ test('dashboard polish: Home routines card, responsive routine details and singl
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
     };
     await checkWidth();
-    await homeRoutines.getByRole('link', { name: 'All routines', exact: true }).click();
-    const newRoutine = page.getByRole('link', { name: 'New routine' });
-    await expect(newRoutine).toBeVisible();
-    expect((await newRoutine.boundingBox())?.height).toBeGreaterThanOrEqual(44);
-    await newRoutine.click();
-    const createRoutine = page.getByRole('button', { name: 'Create routine' });
-    await expect(createRoutine).toBeVisible();
-    expect((await createRoutine.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    // Routines left the navigation and Home (0014), and their old address opens Home.
+    await expect(page.locator('main').getByRole('link', { name: 'All routines', exact: true })).toHaveCount(0);
+    await page.goto(server.base + '/routines');
+    await expect(page).toHaveURL(server.base + '/');
+    await expect(page.getByRole('heading', { name: 'Home', exact: true, level: 1 })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'New routine' })).toHaveCount(0);
     await checkWidth();
-    await page.goBack();
-    const list = page.getByRole('region', { name: 'Routine list' });
-    const entry = list.getByRole('link', { name: /Daily build check/ });
-    await expect(entry).toBeVisible();
-    const table = list.getByRole('table', { name: 'Routines' });
-    const entryRow = phone ? entry : table.getByRole('row', { name: /Daily build check/ });
-    await expect(entryRow.getByText('Active', { exact: true })).toHaveCSS('color', 'rgb(23, 115, 74)');
-    const columns = table.getByRole('columnheader');
-    if (phone) await expect(table).toHaveCount(0);
-    else {
-      await expect(table).toBeVisible();
-      await expect(columns).toHaveText(['Name', 'Schedule', 'Status', 'Last run']);
-    }
-    await checkWidth();
-    await entry.click();
-    const title = page.getByRole('heading', { name: 'Daily build check', level: phone ? 1 : 2 });
-    await expect(title).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Daily build check' }).getByText('Active', { exact: true })).toHaveClass(/badge-ok/);
-    const up = page.getByRole('link', { name: 'Back to routines' });
-    if (phone) {
-      await expect(up).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'Routines', exact: true })).toBeHidden();
-      await expect(page.getByRole('link', { name: 'New routine' })).toBeHidden();
-      await checkWidth();
-      await up.click();
-      await expect(entry).toBeVisible();
-    } else {
-      await expect(up).toBeHidden();
-      await expect(list).toBeVisible();
-      await expect(table).toBeVisible();
-      await expect(entry).toHaveAttribute('aria-current', 'page');
-      await expect(columns).toHaveText(['Name', 'Status', 'Last run']);
-      await expect(title).toHaveCSS('margin-top', '0px');
-      await checkWidth();
-    }
     await page.goto(server.base + '/inbox');
     await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
     // One page heading; an empty Inbox says what will appear there (#370).
@@ -96,7 +59,8 @@ test('dashboard polish: Home routines card, responsive routine details and singl
       ['Check the sample export', 'blocked'], ['Review dashboard copy', 'in_review'], ['Publish build notes', 'done'],
       ['Remove duplicate draft', 'cancelled']] as const) {
       await owner.json('/api/owner/tasks', { json: { title: name, project: 'atlas', role: 'operator', status,
-        ...(status === 'blocked' ? { blocking_reason: 'Waiting for the test export', priority: 'high' } : {}) } });
+        ...(status === 'blocked' ? { blocking_reason: 'Waiting for the test export', priority: 'high' } : {}),
+        ...(status === 'done' ? { result: 'Build notes are on the release page.' } : {}) } });
     }
     const actor = { kind: 'owner' as const, memberId };
     createReviewComment(server.svc.db, actor, { target_type: 'role', target_id: roleId, field: 'instruction', body: 'Confirm the release checklist.' });
@@ -142,8 +106,7 @@ test('dashboard polish: Home routines card, responsive routine details and singl
           await page.screenshot({ path: `docs/screenshots/269/search-desktop-${theme}.png` });
         }
       }
-      for (const [path, screen, heading] of [['/', 'overview', 'Home'], ['/routines', 'routines', 'Routines'],
-        ['/tasks', 'tasks', 'Tasks'], ['/inbox', 'inbox', 'Inbox']]) {
+      for (const [path, screen, heading] of [['/', 'overview', 'Home'], ['/tasks', 'tasks', 'Tasks'], ['/inbox', 'inbox', 'Inbox']]) {
         await page.goto(server.base + path);
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
         await expect(page.getByRole('heading', { name: heading, exact: true, level: 1 })).toBeVisible();
@@ -162,13 +125,6 @@ test('dashboard polish: Home routines card, responsive routine details and singl
             await page.locator('.ui-filter-done').click();
           }
         }
-        if (screen === 'routines') {
-          await expect(page.locator('.routine-status .status-pill:visible svg[aria-hidden="true"]').first()).toBeVisible();
-          await assertContrast('.routine-status .badge-ok:visible', 'body');
-          await assertContrast('.routine-status .badge-warn:visible', 'body');
-          await assertContrast('.ui-chip[aria-pressed=true]', 'body');
-          await assertContrast('.page-actions .btn-primary', 'body');
-        }
         if (screen === 'inbox') {
           await expect(page.getByRole('heading', { name: 'Needs you', level: 2 })).toBeVisible();
           await assertContrast('.inbox-group-head .ui-section-count', 'body');
@@ -176,16 +132,11 @@ test('dashboard polish: Home routines card, responsive routine details and singl
         }
         const nav = phone ? '.tabbar' : '.sidebar';
         await assertContrast('body', 'body');
-        await assertContrast(`${nav} a.on`, nav);
         const light = theme === 'light';
         await expect(page.locator('body')).toHaveCSS('background-color', light ? 'rgb(245, 247, 251)' : 'rgb(10, 16, 32)');
+        await assertContrast(`${nav} a.on`, nav);
         await expect(page.locator(`${nav} a.on`)).toHaveCSS('background-color', light ? 'rgb(37, 86, 217)' : 'rgb(59, 108, 240)');
         await expect(page.locator(`${nav} a.on`)).toHaveCSS('color', 'rgb(255, 255, 255)');
-        if (light && screen === 'routines') {
-          await expect(page.locator('.ui-chip[aria-pressed=true]').first()).toHaveCSS('background-color', 'rgb(37, 86, 217)');
-          await expect(page.locator('.page-actions .btn-primary').first()).toHaveCSS('background-color', 'rgb(37, 86, 217)');
-          await expect(page.locator('.routine-status .badge-ok:visible').first()).toHaveCSS('color', 'rgb(23, 115, 74)');
-        }
         await checkWidth();
         if (phone) {
           const bar = (await page.locator('.tabbar').boundingBox())!;

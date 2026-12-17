@@ -4,14 +4,13 @@
  * results, a group's count and the tags of a result.
  */
 
-/** The result groups in the order the page shows them: Tasks, Projects, Documents, Roles, Agents, Routines. */
+/** The result groups in the order the page shows them: Tasks, Projects, Documents, Roles, Agents. */
 export const SEARCH_CATEGORIES = [
   { type: 'task', label: 'Tasks', route: '/tasks/' },
   { type: 'project', label: 'Projects', route: '/projects/' },
   { type: 'document', label: 'Documents', route: '/documents/' },
   { type: 'role', label: 'Roles', route: '/roles/' },
   { type: 'agent', label: 'Agents', route: '/agents/' },
-  { type: 'routine', label: 'Routines', route: '/routines/' },
 ] as const;
 
 export type SearchCategory = (typeof SEARCH_CATEGORIES)[number]['type'];

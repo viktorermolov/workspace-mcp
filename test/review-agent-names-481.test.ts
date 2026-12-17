@@ -21,11 +21,12 @@ describe('review threads in the owner API name agents by display name (#481)', (
     const list = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
     const platform = list.connections.find((c) => c.name === 'Grok')!.client_id;
     await owner.json(`/api/owner/connections/${encodeURIComponent(platform)}/roles`, { json: { roles: ['lead'], confirm: true } });
-    await owner.json('/api/owner/agents', { json: { name: 'Ada', platform, roles: ['lead'] } });
+    const ada = await owner.json<{ id: string }>('/api/owner/agents', { json: { name: 'Ada', platform, roles: ['lead'] } });
     await owner.json('/api/owner/agents', { json: { name: 'Zed', platform, roles: ['lead'] } });
     roleId = (await owner.json<{ id: string }>('/api/owner/entity/role/lead')).id;
-    // Only the orchestrator (a role allowed to edit any item) may open a thread over MCP.
+    // Only the orchestrator may open a thread over MCP: the agent the owner marks (decision 0014).
     await owner.json(`/api/owner/roles/${encodeURIComponent(roleId)}/edit-any`, { json: { edit_any: true } });
+    await owner.json(`/api/owner/agents/${encodeURIComponent(ada.id)}/orchestrator`, { json: { orchestrator: true } });
   });
   after(async () => {
     await grok.close();

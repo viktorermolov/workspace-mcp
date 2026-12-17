@@ -1,7 +1,7 @@
 import { expect, test, pageLoaded } from './loaded.ts';
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
+import { connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
 test('task short number, reviewer, progress, checklist, and the old Mine address leads to Inbox', async ({ page, context }, info) => {
   const desktop = info.project.name === 'desktop';
@@ -29,7 +29,7 @@ test('task short number, reviewer, progress, checklist, and the old Mine address
       },
     });
     expect(parent.short_id).toBe('#CS-1');
-    await owner.json('/api/owner/tasks', { json: { title: 'Write stylesheet', parent_id: parent.id, status: 'done', role: 'builder' } });
+    await owner.json('/api/owner/tasks', { json: { title: 'Write stylesheet', parent_id: parent.id, status: 'done', result: 'Stylesheet merged.', role: 'builder' } });
     await owner.json('/api/owner/tasks', { json: { title: 'Wire export button', parent_id: parent.id, status: 'open', role: 'builder' } });
     await owner.json('/api/owner/tasks', { json: { title: 'Agent-only task', project: 'clipstay', role: 'builder' } });
     const { client } = await connectAgent(server, owner, 'Grok platform');
@@ -38,7 +38,9 @@ test('task short number, reviewer, progress, checklist, and the old Mine address
       const platform = connections.find((c) => c.name === 'Grok platform')!.client_id;
       await owner.json(`/api/owner/connections/${encodeURIComponent(platform)}/roles`, { json: { roles: ['builder', 'qa'], confirm: true } });
       await owner.json('/api/owner/agents', { json: { name: 'Ada', platform, roles: ['builder'] } });
-      await call(client, 'save_task', { id: parent.id, rev: parent.rev, for_agent: 'ada', claimed_role: 'builder', agent: 'ada' });
+      // Decision 0014: only the creator (here the owner), the addressee, the claimer or the orchestrator changes a
+      // task, so the owner hands it to Ada.
+      await owner.json('/api/owner/tasks', { json: { id: parent.id, rev: parent.rev, for_agent: 'ada' } });
     } finally {
       await client.close();
     }

@@ -118,7 +118,7 @@ describe('task short number, reviewer, progress, checklist-as-subtasks, and Mine
     const childDone = await call<Task>(agent, 'save_task', {
       title: 'Write stylesheet',
       parent_id: parent.id,
-      status: 'done',
+      status: 'done', result: 'Done.',
       role: 'builder',
       claimed_role: 'builder',
       agent: 'ada',
@@ -238,7 +238,7 @@ describe('task short number, reviewer, progress, checklist-as-subtasks, and Mine
     assert.deepEqual(all(env.svc.db, 'PRAGMA foreign_key_check'), []);
   });
 
-  it('denies reviewer and for_owner edits from a role that cannot edit the task', async () => {
+  it('denies reviewer and for_owner edits from a caller that is not the task\'s creator, addressee or claimer, whatever role it claims (decision 0014)', async () => {
     await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'enforce', override: true } });
     try {
       const created = await call<Task>(agent, 'save_task', {
@@ -247,34 +247,23 @@ describe('task short number, reviewer, progress, checklist-as-subtasks, and Mine
         claimed_role: 'builder',
         agent: 'ada',
       });
-      await assert.rejects(
-        () =>
-          call(agent, 'save_task', {
-            id: created.id,
-            rev: created.rev,
-            reviewer: 'qa',
-            claimed_role: 'qa',
-          }),
-        (e: unknown) => {
-          assert.equal(err(e).error, 'forbidden');
-          assert.match(err(e).message, /belongs to role "builder"/);
-          return true;
-        },
-      );
-      await assert.rejects(
-        () =>
-          call(agent, 'save_task', {
-            id: created.id,
-            rev: created.rev,
-            for_owner: true,
-            claimed_role: 'qa',
-          }),
-        (e: unknown) => {
-          assert.equal(err(e).error, 'forbidden');
-          assert.match(err(e).message, /belongs to role "builder"/);
-          return true;
-        },
-      );
+      const row = () => get<{ rev: number; reviewer_role_id: string | null; for_owner: number }>(env.svc.db, 'SELECT rev, reviewer_role_id, for_owner FROM task WHERE id = ?', created.id)!;
+      const before = row();
+      // A call that names no agent is not the task's addressee (Ada), so it is refused and nothing changes.
+      for (const patch of [{ reviewer: 'qa' }, { for_owner: true }]) {
+        await assert.rejects(
+          () => call(agent, 'save_task', { id: created.id, rev: created.rev, ...patch, claimed_role: 'qa' }),
+          (e: unknown) => {
+            assert.equal(err(e).error, 'conflict');
+            assert.match(err(e).message, /addressed to agent "ada".*named no agent/);
+            return true;
+          },
+        );
+        assert.deepEqual(row(), before, `the task changed on ${JSON.stringify(patch)}`);
+      }
+      // The claimed role grants and refuses nothing: the addressee may set both while claiming another role.
+      const byAda = await call<Task>(agent, 'save_task', { id: created.id, rev: created.rev, reviewer: 'qa', for_owner: true, claimed_role: 'qa', agent: 'ada' });
+      assert.deepEqual([byAda.reviewer, byAda.for_owner], ['qa', true]);
     } finally {
       await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'warn' } });
     }
@@ -414,7 +403,7 @@ describe('migration 27 and export/import for task short numbers (#294)', () => {
         'SELECT id, rev, updated_at FROM task ORDER BY id',
       );
 
-      assert.equal(runAppMigrations(db), 17); // #555 added migration 43, #544 added migration 42, #475 added migration 35, #443 added 36, #442 added 37, #456 added 38, #457 added 39, #473 added 40, #535 added 41
+      assert.equal(runAppMigrations(db), 20); // task assignment and closing facts added migration 46, task attached documents added migration 45, the agent/work-type model added migration 44, #555 added migration 43, #544 added migration 42, #475 added migration 35, #443 added 36, #442 added 37, #456 added 38, #457 added 39, #473 added 40, #535 added 41
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 27')!.name, 'task-short-number-reviewer-owner');
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 28')!.name, 'routine-run-fields');
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 29')!.name, 'agent-capacity');

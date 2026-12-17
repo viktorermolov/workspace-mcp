@@ -12,7 +12,7 @@ test('task field edits create immutable versions that compare line by line', asy
   try {
     const owner = (await registerOwner(env)).browser;
     const client = (await connectAgent(env, owner, 'Task versions')).client;
-    await call(client, 'save_role', { name: 'Developer', slug: 'dev', instruction: 'Build.' });
+    await owner.json('/api/owner/roles', { json: { name: 'Developer', slug: 'dev', instruction: 'Build.' } });
     const created = await call<{ id: string; rev: number }>(client, 'save_task', {
       title: 'Ship the board',
       role: 'dev',
@@ -183,7 +183,7 @@ test('migration 26 keeps version rows and review references, restores triggers a
       at,
     );
 
-    assert.equal(runAppMigrations(db), 18); // #555 added migration 43, #544 added migration 42, #475 added migration 35, #443 added 36, #442 added 37, #456 added 38, #457 added 39, #473 added 40, #535 added 41
+    assert.equal(runAppMigrations(db), 21); // task assignment and closing facts added migration 46, task attached documents added migration 45, the agent/work-type model added migration 44, #555 added migration 43, #544 added migration 42, #475 added migration 35, #443 added 36, #442 added 37, #456 added 38, #457 added 39, #473 added 40, #535 added 41
     assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 26')!.name, 'task-versions');
     assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 27')!.name, 'task-short-number-reviewer-owner');
     assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 28')!.name, 'routine-run-fields');
@@ -234,11 +234,9 @@ test('archive and purge of a task remove its versions and leave other entities a
   try {
     const owner = (await registerOwner(env)).browser;
     const client = (await connectAgent(env, owner, 'Task purge versions')).client;
-    await call(client, 'save_role', { name: 'Developer', slug: 'dev', instruction: 'Build.' });
-    const keptRole = await call<{ id: string; rev: number }>(client, 'save_role', {
-      id: (await call<{ id: string }>(client, 'get', { type: 'role', id: 'dev' })).id,
-      rev: 1,
-      instruction: 'Build with care.',
+    await owner.json('/api/owner/roles', { json: { name: 'Developer', slug: 'dev', instruction: 'Build.' } });
+    const keptRole = await owner.json<{ id: string; rev: number }>('/api/owner/roles', {
+      json: { id: (await call<{ id: string }>(client, 'get', { type: 'role', id: 'dev' })).id, rev: 1, instruction: 'Build with care.' },
     });
     const task = await call<{ id: string; rev: number }>(client, 'save_task', {
       title: 'Purge me',
@@ -270,7 +268,7 @@ test('a versioned edit of a task with no versions yet writes the starting-state 
   try {
     const owner = (await registerOwner(env)).browser;
     const client = (await connectAgent(env, owner, 'Task baseline version')).client;
-    await call(client, 'save_role', { name: 'Developer', slug: 'dev', instruction: 'Build.' });
+    await owner.json('/api/owner/roles', { json: { name: 'Developer', slug: 'dev', instruction: 'Build.' } });
     const created = await call<{ id: string; rev: number }>(client, 'save_task', {
       title: 'Pre-existing',
       role: 'dev',
@@ -315,7 +313,7 @@ test('versions rollback with type=task is rejected', async () => {
   try {
     const owner = (await registerOwner(env)).browser;
     const client = (await connectAgent(env, owner, 'Task rollback reject')).client;
-    await call(client, 'save_role', { name: 'Developer', slug: 'dev', instruction: 'Build.' });
+    await owner.json('/api/owner/roles', { json: { name: 'Developer', slug: 'dev', instruction: 'Build.' } });
     const task = await call<{ id: string; rev: number }>(client, 'save_task', {
       title: 'No rollback',
       role: 'dev',

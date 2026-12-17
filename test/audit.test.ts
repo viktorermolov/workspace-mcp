@@ -172,8 +172,14 @@ it('compensates task priorities and agent roles without rewriting history or gra
       const delta = JSON.parse(settings.data);
       assert.equal(delta.before.mode, 'warn');
       assert.equal(delta.after.mode, 'enforce');
-      await assert.rejects(call(client, 'rollback_event', { event_id: original.id, claimed_role: 'reviewer' }), /belongs to role/);
-      const restored = await call(client, 'rollback_event', { event_id: original.id, claimed_role: 'developer' });
+      // A role grants nothing in enforce either (decision 0014): the owner's task is not this agent's, whichever role it names.
+      await assert.rejects(call(client, 'rollback_event', { event_id: original.id, claimed_role: 'reviewer' }), /is not yours/);
+      await assert.rejects(call(client, 'rollback_event', { event_id: original.id, claimed_role: 'developer' }), /is not yours/);
+      assert.equal(get<{ priority: string }>(db, 'SELECT priority FROM task WHERE id = ?', task.id)!.priority, 'high');
+      // The orchestrator the owner marks may change any task, so it may roll the change back.
+      const orchestrator = await browser.json('/api/owner/agents', { json: { name: 'Audit Orchestrator', slug: 'audit-orchestrator', platform } });
+      await browser.json(`/api/owner/agents/${encodeURIComponent(orchestrator.id)}/orchestrator`, { json: { orchestrator: true } });
+      const restored = await call(client, 'rollback_event', { event_id: original.id, claimed_role: 'developer', agent: 'audit-orchestrator' });
       assert.equal(restored.priority, 'normal');
       const taskEvents = all<{ id: number; data: string }>(db, "SELECT id, data FROM event WHERE action = 'task.updated' AND entity_id = ? ORDER BY id", task.id);
       assert.deepEqual(taskEvents[0], original);

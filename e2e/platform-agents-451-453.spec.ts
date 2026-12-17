@@ -18,7 +18,7 @@ async function shot(page: Page, name: string) {
   }
 }
 
-test('Platforms: the role list follows its agents, archived roles do not block saves, and a removed agent comes back under its short name (#451, #453, #456)', async ({ context, page }, info) => {
+test('Platforms: agents with no roles or capacity, a restored agent saves, and a removed agent comes back under its short name (#451, #453, #456, 0014)', async ({ context, page }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   page.on('dialog', (dialog) => void dialog.accept());
@@ -47,37 +47,38 @@ test('Platforms: the role list follows its agents, archived roles do not block s
       const platformRoles = platform.locator('.connection-roles:not(.agents)');
       const agents = platform.locator('.connection-roles.agents');
 
-      await test.step('the platform list is read-only, follows its agents and links to them (#456)', async () => {
-        await expect(platformRoles.getByText('archived: grants nothing')).toBeVisible();
-        await expect(platformRoles.getByRole('checkbox')).toHaveCount(0);
-        await expect(platformRoles.getByRole('button', { name: 'Save and confirm this list' })).toHaveCount(0);
-        const developerRow = platformRoles.locator('li').filter({ hasText: '@developer' });
-        await expect(developerRow.getByRole('link', { name: 'Duet' })).toBeVisible();
-        await expect(developerRow.getByRole('link', { name: 'Zed' })).toBeVisible();
+      await test.step('the platform lists its agents, with no role list (#456, 0014)', async () => {
+        // An agent may take a task of any work type since decision 0014: no platform role list, no role choices.
+        await expect(platformRoles).toHaveCount(0);
+        await expect(platform.getByText('archived: grants nothing')).toHaveCount(0);
+        await expect(agents.getByRole('link', { name: 'Duet' })).toBeVisible();
+        await expect(agents.getByRole('link', { name: 'Zed' })).toBeVisible();
+        await expect(agents.getByRole('link', { name: 'Agents', exact: true })).toHaveAttribute('href', '/settings/agents');
         await agents.getByRole('button', { name: 'Add an agent' }).click();
         const form = agents.locator('.agent-form');
         await expect(form.getByRole('heading', { name: 'Add an agent on Example platform' })).toBeVisible();
-        await expect(form.getByLabel(/Coordinator/)).toBeVisible();
-        await platformRoles.scrollIntoViewIfNeeded();
-        await shot(page, 'platform-roles-derived');
+        await expect(form.getByRole('checkbox')).toHaveCount(0);
+        await expect(form.getByLabel('Capacity')).toHaveCount(0);
+        await shot(page, 'platform-agents');
         await form.getByRole('button', { name: 'Cancel' }).click();
         await expect(platform.getByRole('alert')).toHaveCount(0);
       });
 
-      await test.step('the restored agent keeps its archived role, takes the new one and saves (#451)', async () => {
+      await test.step('the restored agent, whose stored role is archived, saves a new name (#451)', async () => {
         const row = agents.locator('li').filter({ hasText: '@duet' }).first();
         await row.getByRole('button', { name: 'Edit' }).click();
         const form = agents.locator('.agent-form');
         await expect(form.getByRole('heading', { name: 'Edit agent: Duet' })).toBeVisible();
-        await expect(form.getByLabel(/Retired/)).toBeChecked();
-        await expect(form.getByText('archived: grants nothing')).toBeVisible();
-        await form.getByLabel(/Coordinator/).check();
-        await form.getByLabel('Capacity').fill('25');
+        await expect(form.getByRole('checkbox')).toHaveCount(0);
+        await form.getByLabel('Agent name').fill('Duet the builder');
         await form.getByRole('button', { name: 'Save changes' }).scrollIntoViewIfNeeded();
-        await shot(page, 'agent-edit-archived-role');
+        await shot(page, 'agent-edit-restored');
         await form.getByRole('button', { name: 'Save changes' }).click();
         await expect(agents.locator('.agent-form')).toHaveCount(0);
-        await expect(agents.locator('li').filter({ hasText: '@duet' }).first()).toContainText('Coordinator');
+        await expect(agents.locator('li').filter({ hasText: '@duet' }).first()).toContainText('Duet the builder');
+        // The save left the stored roles as they were.
+        const saved = (await browser.json('/api/owner/agents')).agents.find((a: { slug: string }) => a.slug === 'duet');
+        expect(saved.name).toBe('Duet the builder');
       });
 
       await test.step('a deleted agent is added again under its own short name (#453)', async () => {
@@ -90,7 +91,6 @@ test('Platforms: the role list follows its agents, archived roles do not block s
         await expect(reuse).toBeVisible();
         await expect(reuse).not.toBeChecked();
         await reuse.check();
-        await form.getByLabel(/Developer/).check();
         await reuse.scrollIntoViewIfNeeded();
         await shot(page, 'agent-add-reuse-short-name');
         await form.getByRole('button', { name: 'Add agent' }).click();

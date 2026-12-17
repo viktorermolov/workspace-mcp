@@ -173,10 +173,11 @@ describe('GitHub issue roles (#75)', () => {
   });
 
   it('set_issue_role accepts id or repo+number, but not both or a partial pair', async () => {
-    const byId = await call(agent, 'set_issue_role', { id: issueTwo, role: 'builder', claimed_role: 'guardian' });
-    assert.equal(byId.role, 'builder');
-    const byRef = await call(agent, 'set_issue_role', { repo: 'team/two', number: 70, role: 'intern', claimed_role: 'guardian' });
-    assert.equal(byRef.role, 'intern');
+    // Guardian assigns issue roles on team/one.
+    const byId = await call(agent, 'set_issue_role', { id: issueOne, role: 'intern', claimed_role: 'guardian' });
+    assert.equal(byId.role, 'intern');
+    const byRef = await call(agent, 'set_issue_role', { repo: 'team/one', number: 55, role: 'builder', claimed_role: 'guardian' });
+    assert.equal(byRef.role, 'builder');
     await assert.rejects(
       () => call(agent, 'set_issue_role', { id: issueTwo, repo: 'team/two', number: 70, role: 'builder', claimed_role: 'guardian' }),
       (e: unknown) => err(e).error === 'invalid' && /not both/.test(err(e).message),
@@ -185,27 +186,84 @@ describe('GitHub issue roles (#75)', () => {
       () => call(agent, 'set_issue_role', { repo: 'team/two', role: 'builder', claimed_role: 'guardian' }),
       (e: unknown) => err(e).error === 'invalid' && /together/.test(err(e).message),
     );
-    await owner.json(`/api/owner/issues/${encodeURIComponent(issueTwo)}/role`, { json: { role: null } });
+    await owner.json(`/api/owner/issues/${encodeURIComponent(issueOne)}/role`, { json: { role: 'builder' } });
   });
 
-  it('in warning mode records warnings and still changes the label, including across repos', async () => {
+  it('in warning mode records warnings and still changes the label, including across repos (issue mirroring stays as in 0.23.0)', async () => {
     const settings = await owner.json<{ role_enforcement: string }>('/api/owner/connections');
     assert.equal(settings.role_enforcement, 'warn');
+    const own = await call<{ role: string; warnings?: { code: string }[] }>(agent, 'set_issue_role', { id: issueOne, role: 'builder', claimed_role: 'guardian' });
+    assert.equal(own.role, 'builder');
+    assert.ok(!own.warnings?.some((w) => w.code === 'issue_role_forbidden'));
     const out = await call<{ role: string; warnings?: { code: string }[] }>(agent, 'set_issue_role', { id: issueTwo, role: 'intern', claimed_role: 'guardian' });
     assert.equal(out.role, 'intern');
-    assert.ok(out.warnings?.some((w) => w.code === 'role_not_allowed' || w.code === 'issue_role_forbidden'));
+    assert.ok(out.warnings?.some((w) => w.code === 'issue_role_forbidden'));
+    const audit = get<{ outcome: string; detail: string }>(
+      env.svc.db,
+      "SELECT outcome, detail FROM oauth_diag WHERE step = 'role_check' ORDER BY id DESC LIMIT 1",
+    )!;
+    assert.equal(audit.outcome, 'warning');
+    assert.equal(JSON.parse(audit.detail).reason, 'issue_role_forbidden');
+    assert.equal(JSON.parse(audit.detail).repo_id, repoTwo);
     const missing = await call<{ role: string; warnings?: { code: string }[] }>(agent, 'set_issue_role', { id: issueTwo, role: 'builder' });
     assert.equal(missing.role, 'builder');
-    assert.ok(missing.warnings?.some((w) => w.code === 'claimed_role_missing'));
+    assert.ok(missing.warnings?.some((w) => w.code === 'issue_role_forbidden'));
     await owner.json(`/api/owner/issues/${encodeURIComponent(issueTwo)}/role`, { json: { role: null } });
   });
 
-  it('after the list is confirmed, enforce allows assigners on their repo only, and edit_any on any repo', async () => {
+  it('after the list is confirmed, enforce allows confirmed assigners on their repo only, and the orchestrator (in place of edit_any) on any repo', async () => {
     await owner.json(`/api/owner/connections/${encodeURIComponent(clientId)}/roles`, { json: { roles: ['guardian', 'intern', 'builder'], confirm: true } });
     await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'enforce' } });
 
     const ok = await call(agent, 'set_issue_role', { id: issueOne, role: 'builder', claimed_role: 'guardian' });
     assert.equal(ok.role, 'builder');
+
+    // In enforce the assigner role counts only as 0.23.0 counted it.
+    const forbidden = (e: unknown) => err(e).error === 'forbidden';
+    // Not on the platform's confirmed list.
+    await owner.json(`/api/owner/connections/${encodeURIComponent(clientId)}/roles`, { json: { roles: ['intern', 'builder'], confirm: true } });
+    await assert.rejects(() => call(agent, 'set_issue_role', { id: issueOne, role: 'intern', claimed_role: 'guardian' }), forbidden, 'assigner not on the confirmed platform list');
+    await owner.json(`/api/owner/connections/${encodeURIComponent(clientId)}/roles`, { json: { roles: ['guardian', 'intern', 'builder'], confirm: true } });
+    // A named agent whose own list lacks the role, and a role bound to another agent (refused in warn mode too).
+    // These use a second platform, so the agents they add do not change this platform's identity for later tests.
+    const side = (await connectAgent(env, owner, 'Side bot')).client;
+    const sideList = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
+    const sideId = sideList.connections.find((c) => c.name === 'Side bot')!.client_id;
+    await owner.json(`/api/owner/connections/${encodeURIComponent(sideId)}/roles`, { json: { roles: ['guardian', 'builder'], confirm: true } });
+    await owner.json('/api/owner/agents', { json: { name: 'Outsider', slug: 'outsider', platform: sideId, roles: ['builder'] } });
+    const insider = await owner.json<{ id: string }>('/api/owner/agents', { json: { name: 'Insider', slug: 'insider', platform: sideId, roles: ['guardian'] } });
+    await assert.rejects(() => call(side, 'set_issue_role', { id: issueOne, role: 'intern', claimed_role: 'guardian', agent: 'outsider' }), forbidden, 'named agent does not hold the role');
+    const byInsider = await call(side, 'set_issue_role', { id: issueOne, role: 'intern', claimed_role: 'guardian', agent: 'insider' });
+    assert.equal(byInsider.role, 'intern', 'a named agent holding the confirmed assigner role may');
+    // In warn mode the same call goes through, with a warning and an audit row, as in 0.23.0.
+    await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'warn' } });
+    try {
+      const notHeld = await call<{ role: string; warnings?: { code: string }[] }>(side, 'set_issue_role', { id: issueOne, role: 'builder', claimed_role: 'guardian', agent: 'outsider' });
+      assert.equal(notHeld.role, 'builder', 'warn mode lets an assigner role the agent does not hold through');
+      assert.ok(notHeld.warnings?.some((w) => w.code === 'issue_role_not_held'), 'with an issue_role_not_held warning');
+      const audit = get<{ outcome: string; detail: string }>(env.svc.db, "SELECT outcome, detail FROM oauth_diag WHERE step = 'role_check' ORDER BY id DESC LIMIT 1")!;
+      assert.equal(audit.outcome, 'warning');
+      assert.equal(JSON.parse(audit.detail).reason, 'issue_role_not_held');
+      const held = await call<{ role: string; warnings?: { code: string }[] }>(side, 'set_issue_role', { id: issueOne, role: 'intern', claimed_role: 'guardian', agent: 'insider' });
+      assert.ok(!held.warnings?.some((w) => w.code === 'issue_role_not_held' || w.code === 'issue_role_forbidden'), 'an agent that holds the role gets no warning');
+    } finally {
+      await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'enforce' } });
+    }
+    run(env.svc.db, 'INSERT INTO role_binding (role_id, agent_id) VALUES (?, ?)', guardianId, insider.id);
+    try {
+      await assert.rejects(() => call(side, 'set_issue_role', { id: issueOne, role: 'builder', claimed_role: 'guardian', agent: 'outsider' }), forbidden, 'role bound to another agent');
+      await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'warn' } });
+      await assert.rejects(
+        () => call(side, 'set_issue_role', { id: issueOne, role: 'builder', claimed_role: 'guardian', agent: 'outsider' }),
+        (e: unknown) => forbidden(e) && /exclusive to its configured agent/.test(err(e).message),
+        'a bound role is refused in warn mode as in 0.23.0',
+      );
+    } finally {
+      run(env.svc.db, 'DELETE FROM role_binding WHERE role_id = ?', guardianId);
+      await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'enforce' } });
+    }
+    await owner.json(`/api/owner/issues/${encodeURIComponent(issueOne)}/role`, { json: { role: 'builder' } });
+    assert.equal((await call(agent, 'get', { type: 'issue', id: issueOne })).role, 'builder');
 
     await assert.rejects(
       () => call(agent, 'set_issue_role', { id: issueTwo, role: 'builder', claimed_role: 'guardian' }),
@@ -217,13 +275,23 @@ describe('GitHub issue roles (#75)', () => {
       () => call(agent, 'set_issue_role', { id: issueOne, role: 'builder', claimed_role: 'intern' }),
       (e: unknown) => err(e).error === 'forbidden',
     );
+    // No claimed_role is no longer invalid (a role is optional), but naming none makes no one an assigner.
     await assert.rejects(
       () => call(agent, 'set_issue_role', { id: issueOne, role: 'intern' }),
-      (e: unknown) => err(e).error === 'invalid' && /claimed_role/.test(err(e).message),
+      (e: unknown) => err(e).error === 'forbidden' && /this repository/.test(err(e).message),
     );
+    assert.equal((await call(agent, 'get', { type: 'issue', id: issueOne })).role, 'builder');
 
+    // The old setup (intern marked edit_any) stays; the owner also marks this platform's agent as the orchestrator.
     await owner.json(`/api/owner/roles/${encodeURIComponent(internId)}/edit-any`, { json: { edit_any: true } });
-    const any = await call(agent, 'set_issue_role', { repo: 'Team/Two', number: 70, role: 'builder', claimed_role: 'intern' });
+    await assert.rejects(
+      () => call(agent, 'set_issue_role', { repo: 'Team/Two', number: 70, role: 'builder', claimed_role: 'intern' }),
+      (e: unknown) => err(e).error === 'forbidden',
+      'edit_any alone grants nothing',
+    );
+    const lead = await owner.json<{ id: string }>('/api/owner/agents', { json: { name: 'Issue lead', slug: 'issue-lead', platform: clientId } });
+    await owner.json(`/api/owner/agents/${encodeURIComponent(lead.id)}/orchestrator`, { json: { orchestrator: true } });
+    const any = await call(agent, 'set_issue_role', { repo: 'Team/Two', number: 70, role: 'builder', claimed_role: 'intern', agent: 'issue-lead' });
     assert.equal(any.role, 'builder');
     await owner.json(`/api/owner/roles/${encodeURIComponent(internId)}/edit-any`, { json: { edit_any: false } });
     await owner.json(`/api/owner/issues/${encodeURIComponent(issueTwo)}/role`, { json: { role: null } });
@@ -231,6 +299,7 @@ describe('GitHub issue roles (#75)', () => {
 
   it('does not let an issue label grant or remove rights, and a slug rename keeps default and assigners', async () => {
     await owner.json(`/api/owner/issues/${encodeURIComponent(issueTwo)}/role`, { json: { role: 'intern' } });
+    // An orchestrator is set (previous test), and this call does not speak for it.
     await assert.rejects(
       () => call(agent, 'update_rules', { text: 'Intern must not change rules just because an issue is labelled intern.', claimed_role: 'guardian' }),
       (e: unknown) => err(e).error === 'forbidden',

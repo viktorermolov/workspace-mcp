@@ -23,7 +23,7 @@ test('owner overview counts current work and attention from the existing domain 
   await create('tasks', { title: 'In progress', project: project.id, status: 'in_progress' });
   await create('tasks', { title: 'Blocked', project: project.id, status: 'blocked', blocking_reason: 'Waiting on design.' });
   await create('tasks', { title: 'Review', project: project.id, status: 'in_review' });
-  await create('tasks', { title: 'Done', project: project.id, status: 'done' });
+  await create('tasks', { title: 'Done', project: project.id, status: 'done', result: 'Done.' });
   await create('tasks', { title: 'Cancelled', project: project.id, status: 'cancelled' });
   const archived = await create('tasks', { title: 'Archived', project: project.id });
   await create('archive', { type: 'task', id: archived.id });

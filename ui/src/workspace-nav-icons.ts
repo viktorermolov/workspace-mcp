@@ -2,7 +2,6 @@ import { SHELL_ICON } from './shell-icons.ts';
 
 export const WORKSPACE_NAV_ICONS = {
   tasks: 'M4 5h3v3H4v-3Zm5 .5h11v2H9v-2ZM4 10.5h3v3H4v-3Zm5 .5h11v2H9v-2Zm-5 5h3v3H4v-3Zm5 .5h11v2H9v-2Z',
-  routines: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16Zm-1 2h2v5.4l3.7 2.2-1 1.7-4.7-2.8V6Z',
   changes: 'M12 3a9 9 0 1 1-9 9h2a7 7 0 1 0 2.05-4.95L9 9H3V3l2.64 2.64A8.97 8.97 0 0 1 12 3Zm-1 4h2v5l3.5 2.1-1 1.7L11 13V7Z',
   overview: 'M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z',
   home: 'M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z',
@@ -27,6 +26,10 @@ export const WORKSPACE_NAV_ICONS = {
   webhooks: SHELL_ICON.webhooks,
   data: SHELL_ICON.data,
   passkeys: SHELL_ICON.passkeys,
+  // Settings › Agents (0014): an outlined person, with the even-odd holes of the other Settings glyphs.
+  agents: 'M12 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8Zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM5 20v-2a7 7 0 0 1 14 0v2H5Zm2-2h10a5 5 0 0 0-10 0Z',
+  // Settings › Stuck tasks (0014): the bell of a flag that needs a look.
+  stuck: SHELL_ICON.bell,
 } as const;
 
 /** Glyphs drawn as outlines: their holes need the even-odd fill rule. Every place that draws one uses it. */
@@ -41,5 +44,6 @@ export const OUTLINED_NAV_ICONS: ReadonlySet<string> = new Set([
   WORKSPACE_NAV_ICONS.webhooks,
   WORKSPACE_NAV_ICONS.data,
   WORKSPACE_NAV_ICONS.passkeys,
+  WORKSPACE_NAV_ICONS.agents,
   SHELL_ICON.bell,
 ]);

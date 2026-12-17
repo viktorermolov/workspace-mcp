@@ -114,9 +114,11 @@ describe('closed tasks reach their creator (#183)', () => {
 
   it('wakes the creator role with the existing task.updated type, even when the closer has the same role', async () => {
     const t = await call(grok, 'save_task', { title: 'Ben closes this', role: 'lead', for_agent: '*', claimed_role: 'lead', agent: 'ada' });
+    // Decision 0014: an agent changes a task it created, is addressed to or claimed, so Ben claims it before closing it.
+    const claimed = await call(grok, 'claim_task', { id: t.id, claimed_role: 'lead', agent: 'ben' });
     await env.svc.webhooks.tick(later(3600));
     received = [];
-    await call(grok, 'save_task', { id: t.id, rev: t.rev, status: 'done', claimed_role: 'lead', agent: 'ben' });
+    await call(grok, 'save_task', { id: t.id, rev: claimed.rev, status: 'done', result: 'Done.', claimed_role: 'lead', agent: 'ben' });
     await env.svc.webhooks.tick(later(3600));
     const lead = received.filter((r) => r.role === 'lead');
     assert.equal(lead.length, 1, 'the creator role is woken');
@@ -128,7 +130,7 @@ describe('closed tasks reach their creator (#183)', () => {
     const t = await call(grok, 'save_task', { title: 'My own chore', role: 'lead', for_agent: '*', claimed_role: 'lead', agent: 'ada' });
     await env.svc.webhooks.tick(later(3600));
     received = [];
-    await call(grok, 'save_task', { id: t.id, rev: t.rev, status: 'done', claimed_role: 'lead', agent: 'ada' });
+    await call(grok, 'save_task', { id: t.id, rev: t.rev, status: 'done', result: 'Done.', claimed_role: 'lead', agent: 'ada' });
     await env.svc.webhooks.tick(later(3600));
     assert.equal(notices(t.id).length, 0);
     assert.deepEqual(received, [], 'no wake-up for its own close');
@@ -190,7 +192,7 @@ describe('closed tasks reach their creator (#183)', () => {
 
   it('the owner closing an agent task notifies the creator', async () => {
     const t = await call(grok, 'save_task', { title: 'Owner wraps this up', role: 'builder', claimed_role: 'lead', agent: 'ada' });
-    await owner.json('/api/owner/tasks', { json: { id: t.id, rev: t.rev, status: 'done' } });
+    await owner.json('/api/owner/tasks', { json: { id: t.id, rev: t.rev, status: 'done', result: 'Done.' } });
     assert.equal(notices(t.id).length, 1);
     assert.equal((await closedFor(grok, { agent: 'ada' }))[0]?.task_id, t.id);
     // An owner comment on the closed task reaches the creator too.

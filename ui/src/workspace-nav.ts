@@ -23,6 +23,11 @@ export const TASKS: WorkspaceDestination = {
   // A task's version history, opened from the task page (#368).
   also: ['/history/task'],
 };
+/**
+ * Team and Projects left the navigation in 0014; their pages still open by address and from Settings. Routines are
+ * not shown in the dashboard at all (0014): their old addresses open Home (`redirectFor`), and the MCP tools keep
+ * answering for saved prompts.
+ */
 export const TEAM: WorkspaceDestination = {
   href: '/team',
   label: 'Team',
@@ -30,54 +35,65 @@ export const TEAM: WorkspaceDestination = {
   // Agent and role pages with a role's version history.
   also: ['/agents', '/roles', '/history/role'],
 };
-export const ROUTINES: WorkspaceDestination = {
-  href: '/routines', label: 'Routines', icon: WORKSPACE_NAV_ICONS.routines, description: 'Scheduled work and its last runs',
-  also: ['/history/routine'],
-};
 export const DOCUMENTS: WorkspaceDestination = {
   href: '/documents',
   label: 'Documents',
   icon: WORKSPACE_NAV_ICONS.documents,
   description: 'Working rules, role instructions and documents',
-  // Working rules and the version history of documents and rules.
-  also: ['/rules', '/history/document', '/history/rules'],
+  // Working rules, work types (role pages) and the version history of documents, rules and work types (0014).
+  also: ['/rules', '/roles', '/history/document', '/history/rules', '/history/role'],
 };
-/** Personal (spec 3.12, #442): on the desktop sidebar after Documents; on a phone it is a More row and a Home card. */
+/** Personal (spec 3.12, #442). Out of the navigation since 0014; the page still opens by its address. */
 export const PERSONAL: WorkspaceDestination = {
   href: '/personal', label: 'Personal', icon: WORKSPACE_NAV_ICONS.personal, description: 'Personal matters your assistant handles',
 };
 export const ACTIVITY: WorkspaceDestination = {
   href: '/activity', label: 'Activity', icon: WORKSPACE_NAV_ICONS.activity, description: 'Everything that changed, and who did it',
 };
-export const SETTINGS: WorkspaceDestination = {
-  href: '/settings', label: 'Settings', icon: WORKSPACE_NAV_ICONS.settings, description: 'Platforms, agent access, backups, sign-in',
+
+/**
+ * Settings subpages, in the order of the Settings index (spec 3.15, 0014). Agents and Projects are managed here
+ * since they left the navigation; the agent and role pages and a project's history belong to them.
+ */
+export const SETTINGS_AGENTS: WorkspaceDestination = {
+  href: '/settings/agents', label: 'Agents', icon: WORKSPACE_NAV_ICONS.agents, description: 'Agents by platform, their descriptions and the orchestrator',
+  also: ['/team', '/agents'],
 };
-
-/** Phone only: the rows of More, and the pages under it for the active tab. */
-export const MORE_ROWS: WorkspaceDestination[] = [TASKS, PERSONAL, ROUTINES, DOCUMENTS, ACTIVITY, SETTINGS];
-export const MORE: WorkspaceDestination = {
-  href: '/more',
-  label: 'More',
-  icon: WORKSPACE_NAV_ICONS.more,
-  also: MORE_ROWS.flatMap((row) => [row.href, ...(row.also ?? [])]),
+export const SETTINGS_STUCK: WorkspaceDestination = {
+  href: '/settings/stuck', label: 'Stuck tasks', icon: WORKSPACE_NAV_ICONS.stuck, description: 'When Home flags a task as not claimed or not touched',
 };
-
-/** Desktop sidebar (1280): primary destinations, then Activity and Settings below a rule. */
-export const DESKTOP_NAV: WorkspaceDestination[] = [HOME, INBOX, PROJECTS, TASKS, TEAM, ROUTINES, DOCUMENTS, PERSONAL];
-export const DESKTOP_NAV_SECONDARY: WorkspaceDestination[] = [ACTIVITY, SETTINGS];
-
-/** Phone tab bar (375). Tasks is the first row of More (owner decision, 2026-12-08). */
-export const MOBILE_TABS: WorkspaceDestination[] = [HOME, INBOX, PROJECTS, TEAM, MORE];
-
-/** Settings subpages, in the order of the Settings index (spec 3.15). */
+export const SETTINGS_PROJECTS: WorkspaceDestination = { ...PROJECTS, description: 'Names, descriptions and repository links' };
 export const SETTINGS_PAGES: WorkspaceDestination[] = [
-  { href: '/settings/platforms', label: 'Platforms', icon: WORKSPACE_NAV_ICONS.platforms, description: 'AI platforms with access, and their agents' },
-  { href: '/settings/access', label: 'Agent access', icon: WORKSPACE_NAV_ICONS.access, description: 'Orchestrator, task assignment and role checks' },
+  SETTINGS_AGENTS,
+  SETTINGS_STUCK,
+  SETTINGS_PROJECTS,
+  { href: '/settings/platforms', label: 'Platforms', icon: WORKSPACE_NAV_ICONS.platforms, description: 'AI platforms with access' },
   { href: '/settings/github', label: 'GitHub', icon: WORKSPACE_NAV_ICONS.github, description: 'Read-only mirror of issues' },
   { href: '/settings/webhooks', label: 'Webhooks', icon: WORKSPACE_NAV_ICONS.webhooks, description: 'Wake agents on changes' },
   { href: '/settings/data', label: 'Export and backups', icon: WORKSPACE_NAV_ICONS.data, description: 'Your data, in readable form' },
   { href: '/settings/passkeys', label: 'Passkeys', icon: WORKSPACE_NAV_ICONS.passkeys, description: 'How you sign in' },
 ];
+
+export const SETTINGS: WorkspaceDestination = {
+  href: '/settings', label: 'Settings', icon: WORKSPACE_NAV_ICONS.settings, description: 'Agents, projects, platforms, backups, sign-in',
+  also: SETTINGS_PAGES.flatMap((page) => [page.href, ...(page.also ?? [])]),
+};
+
+/** Phone only: the rows of More, and the pages under it for the active tab. Personal opens by address only. */
+export const MORE_ROWS: WorkspaceDestination[] = [DOCUMENTS, ACTIVITY, SETTINGS];
+export const MORE: WorkspaceDestination = {
+  href: '/more',
+  label: 'More',
+  icon: WORKSPACE_NAV_ICONS.more,
+  also: [...MORE_ROWS.flatMap((row) => [row.href, ...(row.also ?? [])]), PERSONAL.href],
+};
+
+/** Desktop sidebar (1280): Home, Inbox, Tasks, Documents, then Activity and Settings below a rule (0014). */
+export const DESKTOP_NAV: WorkspaceDestination[] = [HOME, INBOX, TASKS, DOCUMENTS];
+export const DESKTOP_NAV_SECONDARY: WorkspaceDestination[] = [ACTIVITY, SETTINGS];
+
+/** Phone tab bar (375): Home, Inbox, Tasks and More (0014). */
+export const MOBILE_TABS: WorkspaceDestination[] = [HOME, INBOX, TASKS, MORE];
 
 export function withinPath(path: string, href: string): boolean {
   return path === href || (href !== '/' && path.startsWith(`${href}/`));
@@ -85,6 +101,11 @@ export function withinPath(path: string, href: string): boolean {
 
 export function isNavActive(path: string, destination: WorkspaceDestination): boolean {
   return withinPath(path, destination.href) || !!destination.also?.some((href) => withinPath(path, href));
+}
+
+/** A routine's old pages: the list, a routine and its history. Routines are not shown in the dashboard (0014). */
+function isRoutinePath(path: string): boolean {
+  return path === '/routines' || path.startsWith('/routines/') || path === '/history/routine' || path.startsWith('/history/routine/');
 }
 
 /** Old paths that now open a page under a new path. Only paths whose destination exists are listed. */
@@ -97,6 +118,8 @@ const MOVED: Record<string, string> = {
   '/webhooks': '/settings/webhooks',
   '/data': '/settings/data',
   '/passkeys': '/settings/passkeys',
+  // Agent access held the orchestrator and the role checks; the orchestrator is ticked on Agents now (0014).
+  '/settings/access': '/settings/agents',
   // The log became Activity (spec 3.13, #449); the query (an item's history) is kept.
   '/log': '/activity',
 };
@@ -179,6 +202,7 @@ function tasksRedirect(path: string, query: URLSearchParams, hash: string): stri
  * hub's old filter (`documentsRedirect`) and the Roles
  * list (`/roles`, `/agents?tab=roles`, `/team?tab=roles`), which opens Team at `#roles`. Agent and role
  * pages (`/agents/:slug`, `/roles/:slug`) keep their paths. The Reading pages (`/read…`) open the text's own page.
+ * A routine's pages (`/routines…`, `/history/routine…`) open Home, since routines are not shown in the dashboard.
  */
 export function redirectFor(path: string, search: string, hash: string): string | null {
   const query = new URLSearchParams(search);
@@ -192,6 +216,7 @@ export function redirectFor(path: string, search: string, hash: string): string 
     query.delete('tab');
     return `/team${query.size ? `?${query}` : ''}#roles`;
   }
+  if (isRoutinePath(path)) return '/';
   const to = MOVED[path] ?? readRedirect(path);
   if (!to) return null;
   return `${to}${query.size ? `?${query}` : ''}${hash}`;
@@ -205,18 +230,18 @@ const BACK_LABELS: Record<string, string> = {
   '/projects': 'Projects',
   '/tasks': 'Tasks',
   '/team': 'Team',
-  '/routines': 'Routines',
   '/documents': 'Documents',
   '/personal': 'Personal',
   '/rules': 'Working rules',
   '/activity': 'Activity',
   '/settings': 'Settings',
+  '/settings/agents': 'Agents',
   '/more': 'More',
   '/search': 'Search',
 };
 
 /** Every destination, most specific first, for naming the section a page belongs to. */
-const SECTIONS: WorkspaceDestination[] = [...SETTINGS_PAGES, ...DESKTOP_NAV, ...DESKTOP_NAV_SECONDARY, MORE];
+const SECTIONS: WorkspaceDestination[] = [...SETTINGS_PAGES, ...DESKTOP_NAV, ...DESKTOP_NAV_SECONDARY, TEAM, PERSONAL, MORE];
 
 /**
  * The label of a back link to `href`: the title of a known list page, or else the destination the page

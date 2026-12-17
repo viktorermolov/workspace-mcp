@@ -65,6 +65,8 @@ describe('save_task respects the addressee and the claimed agent', () => {
     await owner.json('/api/owner/agents', { json: { name: 'Hal', platform: homeId, roles: ['developer'] } });
     await owner.json('/api/owner/agents', { json: { name: 'Mia', platform: grokId, roles: ['coordinator', 'developer'] } });
     await owner.json('/api/owner/roles/coordinator/routes-tasks', { json: { routes_tasks: true } });
+    // Decision 0014: routes_tasks grants nothing now; the owner marks the coordinator agent as the orchestrator.
+    await owner.json('/api/owner/agents/mia/orchestrator', { json: { orchestrator: true } });
   });
 
   after(async () => {
@@ -93,7 +95,7 @@ describe('save_task respects the addressee and the claimed agent', () => {
       assert.equal(after.rev, t.rev);
     }
 
-    await call<Task>(grok, 'save_task', { id: t.id, rev: t.rev, status: 'done', claimed_role: 'developer', agent: 'ada' });
+    await call<Task>(grok, 'save_task', { id: t.id, rev: t.rev, status: 'done', result: 'Done.', claimed_role: 'developer', agent: 'ada' });
     const done = snapshot();
     await assert.rejects(
       call(home, 'save_task', { id: t.id, rev: done.rev, status: 'open', claimed_role: 'developer', agent: 'hal' }),
@@ -125,53 +127,54 @@ describe('save_task respects the addressee and the claimed agent', () => {
     });
     assert.equal(blocked.status, 'blocked');
     assert.equal(blocked.blocking_reason, 'needs a review');
-    const done = await call<Task>(grok, 'save_task', { id: blocked.id, rev: blocked.rev, status: 'done', claimed_role: 'developer', agent: 'ada' });
+    const done = await call<Task>(grok, 'save_task', { id: blocked.id, rev: blocked.rev, status: 'done', result: 'Done.', claimed_role: 'developer', agent: 'ada' });
     const reopened = await call<Task>(grok, 'save_task', { id: done.id, rev: done.rev, status: 'open', claimed_role: 'developer', agent: 'ada' });
     assert.equal(reopened.status, 'open');
     const toSelf = await call<Task>(grok, 'save_task', { id: reopened.id, rev: reopened.rev, for_agent: 'ada', claimed_role: 'developer', agent: 'ada' });
     assert.equal(toSelf.for_agent, 'ada');
   });
 
-  it('a coordinator without the task role is forbidden from changing status or result, and the task and rev stay the same', async () => {
+  it('the orchestrator, claiming a role other than the task role, may route a task and change its status and result (decision 0014)', async () => {
     await setMode('enforce');
     const t = await addressed('Coordinator Forbidden');
     const routed = await call<Task>(grok, 'save_task', { id: t.id, rev: t.rev, for_agent: 'hal', claimed_role: 'coordinator', agent: 'mia' });
     assert.equal(routed.for_agent, 'hal');
     const before = taskRow(routed.id);
-    await assert.rejects(
-      call(grok, 'save_task', { id: routed.id, rev: routed.rev, status: 'done', claimed_role: 'coordinator', agent: 'mia' }),
-      (e) => err(e).error === 'forbidden' && /belongs to role "developer"/.test(err(e).message),
+    const withResult = await call<Task>(grok, 'save_task', { id: routed.id, rev: routed.rev, result: 'Mia wrote this', claimed_role: 'coordinator', agent: 'mia' });
+    assert.equal(withResult.result, 'Mia wrote this');
+    assert.equal(withResult.for_agent, 'hal', 'the addressee stays');
+    const done = await call<Task>(grok, 'save_task', { id: routed.id, rev: withResult.rev, status: 'done', claimed_role: 'coordinator', agent: 'mia' });
+    assert.equal(done.status, 'done');
+    const after = taskRow(routed.id);
+    assert.deepEqual(
+      { status: after.status, result: after.result, rev: after.rev, agent_id: after.agent_id, role_id: after.role_id },
+      { status: 'done', result: 'Mia wrote this', rev: routed.rev + 2, agent_id: before.agent_id, role_id: before.role_id },
     );
-    assert.deepEqual(taskRow(routed.id), before);
-    await assert.rejects(
-      call(grok, 'save_task', { id: routed.id, rev: routed.rev, result: 'Mia wrote this', claimed_role: 'coordinator', agent: 'mia' }),
-      (e) => err(e).error === 'forbidden' && /belongs to role "developer"/.test(err(e).message),
-    );
-    assert.deepEqual(taskRow(routed.id), before);
-    assert.equal(taskRow(routed.id).rev, routed.rev);
-    assert.equal(taskRow(routed.id).status, t.status);
-    assert.equal(taskRow(routed.id).result, t.result);
   });
 
-  it('a coordinator who also takes the task role is refused with conflict for status or result, and the task and rev stay the same', async () => {
+  it('the orchestrator claiming the task role may also change status and result of a task addressed to another agent; the claimed role grants nothing (decision 0014)', async () => {
     await setMode('enforce');
     const t = await addressed('Coordinator Conflict');
     const routed = await call<Task>(grok, 'save_task', { id: t.id, rev: t.rev, for_agent: 'hal', claimed_role: 'coordinator', agent: 'mia' });
     assert.equal(routed.for_agent, 'hal');
     const before = taskRow(routed.id);
-    await assert.rejects(
-      call(grok, 'save_task', { id: routed.id, rev: routed.rev, status: 'done', claimed_role: 'developer', agent: 'mia' }),
-      (e) => err(e).error === 'conflict' && /addressed to agent "hal"/.test(err(e).message),
+    const done = await call<Task>(grok, 'save_task', { id: routed.id, rev: routed.rev, status: 'done', result: 'Done.', claimed_role: 'developer', agent: 'mia' });
+    assert.equal(done.status, 'done');
+    const withResult = await call<Task>(grok, 'save_task', { id: routed.id, rev: done.rev, result: 'Mia wrote this', claimed_role: 'developer', agent: 'mia' });
+    assert.equal(withResult.result, 'Mia wrote this');
+    const after = taskRow(routed.id);
+    assert.deepEqual(
+      { status: after.status, result: after.result, rev: after.rev, agent_id: after.agent_id, role_id: after.role_id },
+      { status: 'done', result: 'Mia wrote this', rev: routed.rev + 2, agent_id: before.agent_id, role_id: before.role_id },
     );
-    assert.deepEqual(taskRow(routed.id), before);
+    // The same call from an agent that is not the orchestrator, claiming the same role, is still refused.
+    const other = await addressed('Not The Orchestrator');
+    const otherBefore = taskRow(other.id);
     await assert.rejects(
-      call(grok, 'save_task', { id: routed.id, rev: routed.rev, result: 'Mia wrote this', claimed_role: 'developer', agent: 'mia' }),
-      (e) => err(e).error === 'conflict' && /addressed to agent "hal"/.test(err(e).message),
+      call(home, 'save_task', { id: other.id, rev: other.rev, status: 'done', result: 'Done.', claimed_role: 'developer', agent: 'hal' }),
+      (e) => err(e).error === 'conflict' && /addressed to agent "ada"/.test(err(e).message),
     );
-    assert.deepEqual(taskRow(routed.id), before);
-    assert.equal(taskRow(routed.id).rev, routed.rev);
-    assert.equal(taskRow(routed.id).status, t.status);
-    assert.equal(taskRow(routed.id).result, t.result);
+    assert.deepEqual(taskRow(other.id), otherBefore);
   });
 
   it('the owner can change status, result, reopen, and re-address an addressed task', async () => {
@@ -180,7 +183,7 @@ describe('save_task respects the addressee and the claimed agent', () => {
     const updated = await owner.json<Task>('/api/owner/tasks', { json: { id: t.id, rev: t.rev, status: 'in_progress', result: 'Owner note' } });
     assert.equal(updated.status, 'in_progress');
     assert.equal(updated.result, 'Owner note');
-    const done = await owner.json<Task>('/api/owner/tasks', { json: { id: t.id, rev: updated.rev, status: 'done' } });
+    const done = await owner.json<Task>('/api/owner/tasks', { json: { id: t.id, rev: updated.rev, status: 'done', result: 'Done.' } });
     const reopened = await owner.json<Task>('/api/owner/tasks', { json: { id: t.id, rev: done.rev, status: 'open' } });
     assert.equal(reopened.status, 'open');
     const routed = await owner.json<Task>('/api/owner/tasks', { json: { id: t.id, rev: reopened.rev, for_agent: 'hal' } });
@@ -201,32 +204,41 @@ describe('save_task respects the addressee and the claimed agent', () => {
     assert.equal(after.rev, t.rev);
   });
 
-  it('a second agent may still comment on an addressed task, and may still edit title, description and priority', async () => {
+  it('a second agent may still comment on an addressed task, but may no longer edit its title, description or priority (decision 0014)', async () => {
     await setMode('enforce');
     const t = await addressed('Comment Ok');
     const out = await call<{ comment_id: string }>(home, 'comment_task', { id: t.id, body: 'A note from Hal.', claimed_role: 'developer', agent: 'hal' });
     assert.ok(out.comment_id);
-    const edited = await call<Task>(home, 'save_task', {
-      id: t.id,
-      rev: t.rev,
-      title: 'Hal renamed it',
-      description: 'A note in the description',
-      priority: 'high',
-      claimed_role: 'developer',
-      agent: 'hal',
-    });
-    assert.equal(edited.title, 'Hal renamed it');
-    assert.equal(edited.for_agent, 'ada');
-    const row = taskRow(t.id);
-    assert.equal(row.status, t.status);
-    assert.equal(row.agent_id, taskRow(t.id).agent_id);
+    const before = taskRow(t.id);
+    await assert.rejects(
+      call(home, 'save_task', {
+        id: t.id,
+        rev: t.rev,
+        title: 'Hal renamed it',
+        description: 'A note in the description',
+        priority: 'high',
+        claimed_role: 'developer',
+        agent: 'hal',
+      }),
+      (e) => err(e).error === 'conflict' && /addressed to agent "ada"/.test(err(e).message),
+    );
+    assert.deepEqual(taskRow(t.id), before, 'a refused edit changes nothing');
+    assert.equal(get<{ title: string }>(env.svc.db, 'SELECT title FROM task WHERE id = ?', t.id)!.title, 'Comment Ok');
   });
 
-  it('a task for any agent of the role ("*") behaves as an unaddressed task did before', async () => {
+  it('a task for any agent of the role ("*") is changed by whoever claims it; before the claim another agent is refused (decision 0014)', async () => {
     await setMode('enforce');
     const t = await call<Task>(grok, 'save_task', { title: 'Any Developer', role: 'developer', for_agent: '*', claimed_role: 'developer', agent: 'ada' });
     assert.equal(t.for_agent, null);
-    const byHal = await call<Task>(home, 'save_task', { id: t.id, rev: t.rev, status: 'in_progress', result: 'Hal picked it up', claimed_role: 'developer', agent: 'hal' });
+    const before = taskRow(t.id);
+    await assert.rejects(
+      call(home, 'save_task', { id: t.id, rev: t.rev, status: 'in_progress', result: 'Hal picked it up', claimed_role: 'developer', agent: 'hal' }),
+      (e) => err(e).error === 'forbidden' && /is not yours/.test(err(e).message),
+    );
+    assert.deepEqual(taskRow(t.id), before, 'a refused change writes nothing');
+    const claimed = await call<Task>(home, 'claim_task', { id: t.id, claimed_role: 'developer', agent: 'hal' });
+    assert.equal(claimed.claimed_by?.agent, 'hal');
+    const byHal = await call<Task>(home, 'save_task', { id: t.id, rev: claimed.rev, result: 'Hal picked it up', claimed_role: 'developer', agent: 'hal' });
     assert.equal(byHal.status, 'in_progress');
     assert.equal(byHal.result, 'Hal picked it up');
   });
@@ -238,7 +250,7 @@ describe('save_task respects the addressee and the claimed agent', () => {
     assert.equal(claimed.claimed_by?.agent, 'ada');
     const before = taskRow(t.id);
     await assert.rejects(
-      call(home, 'save_task', { id: t.id, rev: claimed.rev, status: 'done', claimed_role: 'developer', agent: 'hal' }),
+      call(home, 'save_task', { id: t.id, rev: claimed.rev, status: 'done', result: 'Done.', claimed_role: 'developer', agent: 'hal' }),
       (e) => err(e).error === 'conflict' && /claimed by agent "ada"/.test(err(e).message),
     );
     assert.deepEqual(taskRow(t.id), before);
@@ -247,7 +259,7 @@ describe('save_task respects the addressee and the claimed agent', () => {
       (e) => err(e).error === 'conflict' && /claimed by agent "ada"/.test(err(e).message),
     );
     assert.deepEqual(taskRow(t.id), before);
-    const done = await call<Task>(grok, 'save_task', { id: t.id, rev: claimed.rev, status: 'done', claimed_role: 'developer', agent: 'ada' });
+    const done = await call<Task>(grok, 'save_task', { id: t.id, rev: claimed.rev, status: 'done', result: 'Done.', claimed_role: 'developer', agent: 'ada' });
     const afterDone = taskRow(t.id);
     await assert.rejects(
       call(home, 'save_task', { id: t.id, rev: done.rev, status: 'open', claimed_role: 'developer', agent: 'hal' }),
@@ -282,7 +294,7 @@ describe('save_task respects the addressee and the claimed agent', () => {
     }
   });
 
-  it('a second agent cannot archive or change the role of an addressed task, in warn or enforce mode; title, description and priority stay editable', async () => {
+  it('a second agent cannot archive, change the role of, or edit the title, description and priority of an addressed task, in warn or enforce mode (decision 0014)', async () => {
     for (const mode of ['enforce', 'warn'] as const) {
       await setMode(mode);
       const t = await addressed(`Archive Role ${mode}`);
@@ -299,19 +311,20 @@ describe('save_task respects the addressee and the claimed agent', () => {
       );
       assert.deepEqual(taskRow(t.id), before, `role changed in ${mode}`);
       assert.equal(taskRow(t.id).rev, t.rev);
-      const edited = await call<Task>(home, 'save_task', {
-        id: t.id,
-        rev: t.rev,
-        title: `Still editable ${mode}`,
-        description: 'ok',
-        priority: 'low',
-        claimed_role: 'developer',
-        agent: 'hal',
-      });
-      assert.equal(edited.title, `Still editable ${mode}`);
-      assert.equal(edited.for_agent, 'ada');
-      assert.equal(taskRow(t.id).status, before.status);
-      assert.equal(taskRow(t.id).agent_id, before.agent_id);
+      await assert.rejects(
+        call(home, 'save_task', {
+          id: t.id,
+          rev: t.rev,
+          title: `No longer editable ${mode}`,
+          description: 'ok',
+          priority: 'low',
+          claimed_role: 'developer',
+          agent: 'hal',
+        }),
+        (e) => err(e).error === 'conflict' && /addressed to agent "ada"/.test(err(e).message),
+      );
+      assert.deepEqual(taskRow(t.id), before, `title edited in ${mode}`);
+      assert.equal(taskRow(t.id).rev, t.rev);
     }
   });
 
@@ -348,6 +361,8 @@ describe('save_task respects the addressee and the claimed agent', () => {
       t2.id,
     );
     assert.ok(ev2, 'expected a task.claim_reset journal event after the coordinator re-addressed');
+    const assigned2 = get<{ data: string }>(env.svc.db, "SELECT data FROM event WHERE entity_id = ? AND action = 'task.assigned' ORDER BY id DESC LIMIT 1", t2.id)!;
+    assert.equal(JSON.parse(assigned2.data).for_agent, 'hal', 'the new addressee is told it has the task');
     const taken2 = await call<Task>(home, 'claim_task', { id: t2.id, claimed_role: 'developer', agent: 'hal' });
     assert.equal(taken2.claimed_by?.agent, 'hal');
   });
@@ -371,7 +386,7 @@ describe('save_task respects the addressee and the claimed agent', () => {
       assert.equal(snapshot().rev, t.rev);
     }
 
-    await call<Task>(grok, 'save_task', { id: t.id, rev: t.rev, status: 'done', claimed_role: 'developer', agent: 'ada' });
+    await call<Task>(grok, 'save_task', { id: t.id, rev: t.rev, status: 'done', result: 'Done.', claimed_role: 'developer', agent: 'ada' });
     const done = snapshot();
     await assert.rejects(
       call(home, 'save_task', { id: t.id, rev: done.rev, status: 'open', claimed_role: 'developer', agent: 'hal' }),
@@ -389,7 +404,7 @@ describe('save_task respects the addressee and the claimed agent', () => {
     const claimed = await call<Task>(grok, 'claim_task', { id: claimedSrc.id, claimed_role: 'developer', agent: 'ada' });
     const claimedBefore = taskRow(claimed.id);
     await assert.rejects(
-      call(home, 'save_task', { id: claimed.id, rev: claimed.rev, status: 'done', claimed_role: 'developer', agent: 'hal' }),
+      call(home, 'save_task', { id: claimed.id, rev: claimed.rev, status: 'done', result: 'Done.', claimed_role: 'developer', agent: 'hal' }),
       (e) => err(e).error === 'conflict' && /claimed by agent "ada"/.test(err(e).message),
     );
     assert.deepEqual(taskRow(claimed.id), claimedBefore);

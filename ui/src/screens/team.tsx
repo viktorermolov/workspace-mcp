@@ -1,9 +1,8 @@
 import { createContext } from 'preact';
 import { useContext, useEffect, useState } from 'preact/hooks';
 import { api, enc, post } from '../api.ts';
-import { ListRow, RequestRows, Section, StaleDot } from '../components.tsx';
+import { ListRow, RequestRows, Section } from '../components.tsx';
 import type { RequestList } from '../request-line.ts';
-import { layoutTree } from '../role-layout.ts';
 import { Alert, Button, Empty, Page, StatusPill, Time, useAction, useData } from '../ui.tsx';
 import { stageSummary, useCurrentWork } from './current-work.tsx';
 import './team.css';
@@ -55,21 +54,13 @@ function initials(name: string): string {
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** "Lead · Orchestrator" for an orchestrator role, so the chip says it in words as well as in its colour. */
-function RoleChip({ name, orchestrator, note }: { name: string; orchestrator: boolean; note?: string }) {
-  return (
-    <span class={`team-chip${orchestrator ? ' team-chip-orchestrator' : ''}`}>
-      {name}{orchestrator ? ' · Orchestrator' : ''}{note ? ` (${note})` : ''}
-    </span>
-  );
-}
-
-/** One agent: roles, what it is working on, its slots and when it was last active (spec 3.7). */
-function AgentRow({ agent, orchestrators }: { agent: TeamAgent; orchestrators: Set<string> }) {
-  const roles = agent.roles.filter((r) => !r.archived);
+/**
+ * One agent: what it is working on and when it was last active (spec 3.7). Since decision 0014 agents hold no roles
+ * and no capacity: an agent may get a task of any work type, so neither is shown.
+ */
+function AgentRow({ agent }: { agent: TeamAgent; orchestrators: Set<string> }) {
   const [current, ...more] = agent.current_tasks;
   const held = useContext(WorkSummary).get(agent.slug);
-  const slots = agent.workload?.capacity != null ? `${agent.workload.in_progress} of ${agent.workload.capacity} ${agent.workload.capacity === 1 ? 'slot' : 'slots'}` : null;
   return (
     <ListRow
       class="team-agent"
@@ -77,15 +68,8 @@ function AgentRow({ agent, orchestrators }: { agent: TeamAgent; orchestrators: S
       icon={initials(agent.name)}
       title={agent.name}
       meta={<>
-        {roles.length > 0 && (
-          <span class="team-chips">
-            {roles.map((r) => <RoleChip key={r.id} name={r.name} orchestrator={orchestrators.has(r.id)} note={r.usable ? undefined : 'not in effect'} />)}
-          </span>
-        )}
-        {!roles.length && <span>No roles</span>}
         <span class="team-agent-now">{current ? <>Working on: {current.title}{more.length ? ` and ${more.length} more` : ''}</> : 'Idle'}{held && <> · {held}</>}</span>
         <span>
-          {slots && <>{slots} · </>}
           {agent.last_activity_at ? <>last active <Time at={agent.last_activity_at} /></> : 'no activity yet'}
         </span>
       </>}
@@ -174,38 +158,13 @@ function AgentsSection({ data, orchestrators, onRestored }: { data: TeamData; or
 }
 
 /**
- * Roles to list. Without "Show archived": active roles, plus the archived roles above them in the reporting
- * line, so a role still sits under its parent. With it: every role.
+ * Work types (decision 0014; called roles in the tools): a name and an instruction, with no reporting line and no
+ * orchestrator. Archived ones stay in the database and open by their address, but are not listed.
  */
-function shownRoles(roles: TeamRole[], archived: boolean): TeamRole[] {
-  if (archived) return roles;
-  const byId = new Map(roles.map((r) => [r.id, r]));
-  const show = new Set<string>();
-  for (const r of roles) {
-    if (r.archived) continue;
-    show.add(r.id);
-    const seen = new Set<string>();
-    for (let up = r.parent_id; up && !seen.has(up); up = byId.get(up)?.parent_id ?? null) {
-      seen.add(up);
-      show.add(up);
-    }
-  }
-  return roles.filter((r) => show.has(r.id));
-}
-
 function RolesSection({ roles }: { roles: TeamRole[] }) {
-  const [archived, setArchived] = useState(false);
-  const byId = new Map(roles.map((r) => [r.id, r]));
-  const list = shownRoles(roles, archived);
-  const { rows } = layoutTree(list.map((r) => ({ ...r, parent: r.parent_id ? { slug: byId.get(r.parent_id)?.slug ?? r.parent_id } : null })));
-  const hasArchived = roles.some((r) => r.archived);
+  const list = roles.filter((r) => !r.archived).sort((a, b) => a.name.localeCompare(b.name));
   return (
-    <Section id="roles" title="Roles" count={roles.filter((r) => !r.archived).length} showAll={roles.length ? { href: '/roles/new', label: 'New role' } : undefined} class="team-section">
-      {hasArchived && (
-        <label class="check team-roles-archived">
-          <input type="checkbox" checked={archived} onChange={(e) => setArchived((e.target as HTMLInputElement).checked)} /> Show archived
-        </label>
-      )}
+    <Section id="roles" title="Roles" count={list.length} showAll={list.length ? { href: '/roles/new', label: 'New role' } : undefined} class="team-section">
       {!list.length ? (
         <div class="team-roles-empty">
           <Empty>No roles yet.</Empty>
@@ -213,28 +172,17 @@ function RolesSection({ roles }: { roles: TeamRole[] }) {
         </div>
       ) : (
         <ul class="ui-list team-roles" aria-label="Roles">
-          {rows.map(({ role, depth }) => {
-            const parent = role.parent_id ? byId.get(role.parent_id) : undefined;
-            return (
-              <ListRow
-                key={role.id}
-                class={`team-role${role.archived ? ' team-role-archived' : ''}`}
-                indent={depth}
-                href={`/roles/${enc(role.slug)}`}
-                title={<span class="team-role-title" data-depth={depth}>
-                  {role.name}
-                  {role.orchestrator && <span class="team-chip team-chip-orchestrator">Orchestrator</span>}
-                  {role.archived && <span class="team-chip">Archived</span>}
-                </span>}
-                meta={<span class="team-role-meta">
-                  {parent && depth > 0 && <span>Reports to {parent.name}</span>}
-                  <span>{role.agents.length ? role.agents.map((a) => (a.platform ? `${a.name} · ${a.platform}` : a.name)).join(', ') : 'No agents take it'}</span>
-                  <span>{count(role.open, 'open task')} · {count(role.documents, 'document')}</span>
-                  {role.documents_stale > 0 && <StaleDot />}
-                </span>}
-              />
-            );
-          })}
+          {list.map((role) => (
+            <ListRow
+              key={role.id}
+              class="team-role"
+              href={`/roles/${enc(role.slug)}`}
+              title={<span class="team-role-title">{role.name}</span>}
+              meta={<span class="team-role-meta">
+                <span>{count(role.open, 'open task')} · {count(role.documents, 'document')}</span>
+              </span>}
+            />
+          ))}
         </ul>
       )}
     </Section>

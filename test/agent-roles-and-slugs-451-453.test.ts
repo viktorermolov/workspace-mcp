@@ -122,7 +122,9 @@ describe('a deleted or archived agent comes back under its short name (#453)', (
     client = (await connectAgent(env, owner, 'Example platform')).client;
     platform = (await owner.json<{ connections: { client_id: string }[] }>('/api/owner/connections')).connections[0]!.client_id;
     await owner.json(`/api/owner/connections/${encodeURIComponent(platform)}/roles`, { json: { roles: ['coordinator', 'developer'], confirm: true } });
-    await owner.json('/api/owner/agents', { json: { name: 'Lead', platform, roles: ['coordinator'] } });
+    const lead = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Lead', platform, roles: ['coordinator'] } });
+    // Decision 0014: the orchestrator is the agent the owner marks.
+    await owner.json(`/api/owner/agents/${encodeURIComponent(lead.id)}/orchestrator`, { json: { orchestrator: true } });
   });
 
   after(async () => {
@@ -167,7 +169,7 @@ describe('a deleted or archived agent comes back under its short name (#453)', (
     await call(client, 'save_task', { title: 'Written by Temp', claimed_role: 'developer', agent: 'temp' });
     await owner.json(`/api/owner/agents/${temp.id}`, { method: 'DELETE' });
     const asLead = { claimed_role: 'coordinator', agent: 'lead' };
-    // MCP has no reuse_slug argument, and a coordinator asking for the slug is refused.
+    // MCP has no reuse_slug argument, and the orchestrator asking for the slug is refused.
     await assert.rejects(
       call(client, 'save_agent', { name: 'Temp', slug: 'temp', reuse_slug: true, platform, idempotency_key: 'temp-back', ...asLead }),
       (e) => err(e).error === 'invalid' && /reuse_slug/.test(err(e).message),
@@ -176,7 +178,7 @@ describe('a deleted or archived agent comes back under its short name (#453)', (
       call(client, 'save_agent', { name: 'Temp', slug: 'temp', platform, idempotency_key: 'temp-back-2', ...asLead }),
       (e) => err(e).error === 'conflict' && /belonged to a removed agent/.test(err(e).message),
     );
-    // The domain refuses it too, for a verified coordinator calling saveAgent directly.
+    // The domain refuses it too, for the orchestrator calling saveAgent directly.
     const memberId = get<{ id: string }>(env.svc.db, 'SELECT id FROM member WHERE is_owner = 1')!.id;
     const coordinatorActor = { kind: 'agent' as const, memberId, connectionId: platform, role: 'coordinator', agent: 'lead' };
     assert.throws(

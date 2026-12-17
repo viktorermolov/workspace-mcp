@@ -13,7 +13,7 @@ import { migrations } from '../src/db/schema.ts';
 import { DomainError } from '../src/domain/core.ts';
 import { ensureOwnerMember, getRules, saveRole, updateRules } from '../src/domain/entities.ts';
 import { log } from '../src/util/log.ts';
-import { Browser, call, connectAgent, registerOwner, signIn, startService } from './helpers/harness.ts';
+import { Browser, call, connectAgent, makeOrchestrator, registerOwner, signIn, startService } from './helpers/harness.ts';
 
 
 function withTaskParents(zip: Uint8Array, parents: Record<string, string | null>): Uint8Array {
@@ -55,6 +55,7 @@ describe('data safety', () => {
     try {
       const { browser, authenticator } = await registerOwner(env);
       const { client, provider } = await connectAgent(env, browser, 'Restart agent');
+      await makeOrchestrator(browser, 'Restart agent'); // only the owner or the orchestrator changes work types (#565)
       await call(client, 'save_role', { name: 'Ops', slug: 'ops', instruction: 'Keep it running.' });
       await client.close();
       const backupsBefore = listBackups(env.config).length;
@@ -359,6 +360,7 @@ describe('data safety', () => {
     const src = await startService();
     const { browser } = await registerOwner(src);
     const { client } = await connectAgent(src, browser, 'Export agent');
+    await makeOrchestrator(browser, 'Export agent'); // only the owner or the orchestrator changes rules, work types, projects (#565)
     await call(client, 'update_rules', { text: 'Be brief.' });
     const role = await call(client, 'save_role', { name: 'Writer', slug: 'writer', instruction: 'Draft posts.' });
     await call(client, 'save_role', { id: role.id, rev: role.rev, instruction: 'Draft and edit posts.' });
@@ -391,6 +393,7 @@ describe('data safety', () => {
     const imp = await d.browser.fetch('/api/owner/import', { method: 'POST', body: zip, headers: { 'content-type': 'application/zip' } });
     assert.equal(imp.status, 200, await imp.clone().text());
     const agent = await connectAgent(dst, d.browser, 'After import');
+    await makeOrchestrator(d.browser, 'After import'); // the imported orchestrator's platform is not here (#565)
     const s = await call(agent.client, 'start', { role: 'writer' });
     assert.equal(s.instructions.working_rules, 'Be brief.');
     assert.equal(s.instructions.role_instruction, 'Draft and edit posts.');

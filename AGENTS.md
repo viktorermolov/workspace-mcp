@@ -50,7 +50,7 @@ For dashboard UI changes, attach fresh screenshots from a synthetic workspace fo
 - **Tests check real behaviour.** Add or update tests with every change. Never weaken or skip an existing test to make a change pass.
 - **Check before you build.** Before proposing a change or starting a task, check the current code and data yourself. Another agent's explanation, a handoff or an issue is a claim to verify, not a fact to build on.
 - **Migrations.** Never edit a migration in `src/db/schema.ts` that has been released; add a new one.
-- **Every change is logged.** A write in `src/domain` must update data, versions, the search index and the log in one transaction.
+- **Every change is logged.** A write in `src/domain` must update data, versions, the search index and the log in one transaction. Telemetry the server records by itself (event reader cursors, task delivery traces, an agent's last contact, document read counts) is not workspace content and is written outside the log.
 - **Security boundaries.** Nothing that manages connections, secrets or the owner account, and no permanent deletion of workspace content, may be reachable through MCP. The one exception is wake-up webhooks: the orchestrator may create, change, disable, test and delete any webhook (#461, #464), and any other named agent may manage, but not delete, the webhooks that target itself; stored webhook secrets are still never returned. Read [docs/security.md](docs/security.md) before changing authentication, outbound requests or the owner API.
 - **Dependencies.** Prefer the platform and the existing dependencies. Do not add hand-written cryptography or token handling.
 - **Documentation.** Update the docs in the same pull request when behaviour, configuration or tools change.

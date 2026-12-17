@@ -528,31 +528,29 @@ describe('review comments', () => {
     }
   });
 
-  it('writes a warning role_check row when an unauthorized answered status is applied in warning mode', () => {
+  it('lets any agent mark a comment answered, whatever role it claims, with no warning (decision 0014)', () => {
     const { db, owner, close } = memoryDb();
     try {
       saveRole(db, owner, { name: 'Writer', slug: 'writer', instruction: 'Hello.\nWorld.' });
       saveRole(db, owner, { name: 'Reader', slug: 'reader', instruction: 'Read only.' });
       const role = { id: get<{ id: string }>(db, "SELECT id FROM role WHERE slug = 'writer'")!.id };
-      const c = createReviewComment(db, owner, { target_type: 'role', target_id: role.id, field: 'instruction', body: 'Please fix.', line_start: 1, line_end: 1 });
-      const bot = { kind: 'agent' as const, memberId: owner.memberId, connectionId: 'c-reader', connectionName: 'Reader bot', role: 'reader' };
-      run(db, "UPDATE member SET role_enforcement = 'warn' WHERE id = ?", owner.memberId);
-      const { value, warnings } = runWithWarnings(() => replyReviewComment(db, bot, { id: c.id, body: 'Not my job, but answering.', status: 'answered' }));
-      assert.equal(value.status, 'answered');
-      assert.equal(warnings.some((w) => w.code === 'review_status_forbidden'), true);
-      const rows = listDiag(db, { client_id: 'c-reader' }) as { step: string; outcome: string; detail: Record<string, unknown> }[];
-      const hit = rows.find((r) => r.step === 'role_check' && r.outcome === 'warning');
-      assert.ok(hit, 'expected a warning role_check row');
-      const detail = hit!.detail as { reason?: string; claimed_role?: string; responsible_role?: string };
-      assert.equal(detail.reason, 'review_status');
-      assert.equal(detail.claimed_role, 'reader');
-      assert.equal(detail.responsible_role, 'writer');
+      for (const mode of ['warn', 'enforce'] as const) {
+        const c = createReviewComment(db, owner, { target_type: 'role', target_id: role.id, field: 'instruction', body: `Please fix (${mode}).`, line_start: 1, line_end: 1 });
+        const bot = { kind: 'agent' as const, memberId: owner.memberId, connectionId: `c-reader-${mode}`, connectionName: 'Reader bot', role: 'reader' };
+        run(db, 'UPDATE member SET role_enforcement = ? WHERE id = ?', mode, owner.memberId);
+        const { value, warnings } = runWithWarnings(() => replyReviewComment(db, bot, { id: c.id, body: 'Answering.', status: 'answered' }));
+        assert.equal(value.status, 'answered');
+        assert.equal(getReviewComment(db, owner.memberId, c.id).status, 'answered');
+        assert.deepEqual(warnings, []);
+        const rows = (listDiag(db, { client_id: `c-reader-${mode}` }) as unknown as { step: string }[]).filter((r) => r.step === 'role_check');
+        assert.deepEqual(rows, [], `${mode}: no role_check row for marking answered`);
+      }
     } finally {
       close();
     }
   });
 
-  it('writes a rejected role_check row that survives the rollback in enforce mode', () => {
+  it('writes rejected role_check rows that survive the rollback when another agent tries to resolve', () => {
     const { db, owner, close } = memoryDb();
     try {
       saveRole(db, owner, { name: 'Writer', slug: 'writer', instruction: 'Hello.\nWorld.' });
@@ -561,18 +559,22 @@ describe('review comments', () => {
       const c = createReviewComment(db, owner, { target_type: 'role', target_id: role.id, field: 'instruction', body: 'Please fix.', line_start: 1, line_end: 1 });
       const bot = { kind: 'agent' as const, memberId: owner.memberId, connectionId: 'c-reader', connectionName: 'Reader bot', role: 'reader' };
       run(db, "UPDATE member SET role_enforcement = 'enforce' WHERE id = ?", owner.memberId);
-      assert.throws(() => replyReviewComment(db, bot, { id: c.id, body: 'Done.', status: 'answered' }), (e: unknown) => e instanceof DomainError && e.code === 'forbidden');
       assert.throws(() => replyReviewComment(db, bot, { id: c.id, body: 'Closing this.', status: 'resolved' }), (e: unknown) => e instanceof DomainError && e.code === 'forbidden');
       assert.equal(getReviewComment(db, owner.memberId, c.id).status, 'open');
       assert.equal(get<{ n: number }>(db, 'SELECT count(*) AS n FROM review_reply WHERE comment_id = ?', c.id)!.n, 0);
       const rows = (listDiag(db, { client_id: 'c-reader' }) as { step: string; outcome: string; detail: Record<string, unknown> }[]).filter((r) => r.step === 'role_check' && r.outcome === 'rejected');
+      // Resolving is the orchestrator's (decision 0014): the refusal writes a review_status row and the
+      // orchestrator check's own not_orchestrator row.
       assert.equal(rows.length, 2);
-      for (const r of rows) {
-        const detail = r.detail as { reason?: string; claimed_role?: string; responsible_role?: string };
-        assert.equal(detail.reason, 'review_status');
-        assert.equal(detail.claimed_role, 'reader');
-        assert.equal(detail.responsible_role, 'writer');
-      }
+      const statusRows = rows.filter((r) => (r.detail as { reason?: string }).reason === 'review_status');
+      assert.equal(statusRows.length, 1);
+      const detail = statusRows[0]!.detail as { reason?: string; claimed_role?: string; responsible_role?: string };
+      assert.equal(detail.claimed_role, 'reader');
+      assert.equal(detail.responsible_role, 'writer');
+      const orchestratorRows = rows.filter((r) => (r.detail as { reason?: string }).reason === 'not_orchestrator');
+      assert.deepEqual(orchestratorRows.map((r) => r.detail), [{ reason: 'not_orchestrator', agent: null }]);
+      // The same agent may still mark it answered.
+      assert.equal(replyReviewComment(db, bot, { id: c.id, body: 'Done.', status: 'answered' }).status, 'answered');
     } finally {
       close();
     }
@@ -612,25 +614,23 @@ describe('review comments', () => {
     }
   });
 
-  it('lets a project owner see project-rules comments in start but not mark them answered', () => {
+  it('lets a project owner see project-rules comments in start, and any agent mark them answered (decision 0014)', () => {
     const { db, owner, close } = memoryDb();
     try {
       const lead = saveRole(db, owner, { name: 'Lead', slug: 'lead', instruction: 'Lead the work.' });
-      const project = saveProject(db, owner, { name: 'Site', slug: 'site', description: 'A site.', owner_role: 'lead' });
+      saveProject(db, owner, { name: 'Site', slug: 'site', description: 'A site.', owner_role: 'lead' });
       const rules = updateRules(db, owner, { slug: 'site-rules', title: 'Site rules', project: 'site', text: 'Write clearly.\nBe kind.' });
       const c = createReviewComment(db, owner, { target_type: 'rules', target_id: rules.id, field: 'text', body: 'Clarify this.', line_start: 1, line_end: 1 });
       const start = startReviewComments(db, owner.memberId, lead.id, 200, 'full');
       assert.equal((start as { review_comments_open_total: number }).review_comments_open_total, 1);
       const leadActor = { kind: 'agent' as const, memberId: owner.memberId, role: 'lead' };
       run(db, "UPDATE member SET role_enforcement = 'enforce' WHERE id = ?", owner.memberId);
-      assert.throws(() => replyReviewComment(db, leadActor, { id: c.id, body: 'ok', status: 'answered' }), /answered/);
-      run(db, "UPDATE member SET role_enforcement = 'warn' WHERE id = ?", owner.memberId);
-      const editAny = saveRole(db, owner, { name: 'Editor', slug: 'editor', instruction: 'Edit any.', edit_any: true });
-      const editor = { kind: 'agent' as const, memberId: owner.memberId, role: 'editor' };
-      const answered = replyReviewComment(db, editor, { id: c.id, body: 'Fixed.', status: 'answered' });
+      const answered = replyReviewComment(db, leadActor, { id: c.id, body: 'Clarified.', status: 'answered' });
       assert.equal(answered.status, 'answered');
-      void project;
-      void editAny;
+      assert.equal(getReviewComment(db, owner.memberId, c.id).status, 'answered');
+      // Resolving stays the owner's or the orchestrator's.
+      assert.throws(() => replyReviewComment(db, leadActor, { id: c.id, body: 'Closing.', status: 'resolved' }), (e: unknown) => e instanceof DomainError && e.code === 'forbidden');
+      assert.equal(getReviewComment(db, owner.memberId, c.id).status, 'answered');
     } finally {
       close();
     }

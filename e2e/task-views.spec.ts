@@ -38,7 +38,7 @@ test('owner tasks: grouped list, inline status with validation and audit, and de
     const engineering = await owner.json<{ id: string; slug: string }>('/api/owner/roles', { json: { name: 'Engineering', slug: 'engineering' } });
     const create = (json: Record<string, unknown>) => owner.json<{ id: string; rev: number }>('/api/owner/tasks', { json });
     const dashboard = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Dashboard', slug: 'dashboard' } });
-    const prerequisite = await create({ title: 'Sketch dashboard cards', status: 'done', role: 'design' });
+    const prerequisite = await create({ title: 'Sketch dashboard cards', status: 'done', result: 'Sketches attached.', role: 'design' });
     const selected = await create({ title: 'Build dashboard cards', role: 'engineering', project: dashboard.id, priority: 'high', depends_on: [prerequisite.id] });
     await create({ title: 'Review dashboard cards', status: 'in_review', role: 'engineering', depends_on: [selected.id] });
     await create({ title: 'Run acceptance checks', status: 'in_progress', role: 'engineering' });

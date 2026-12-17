@@ -8,7 +8,7 @@ import { MAX_MCP_WEBHOOKS } from '../src/webhooks/dispatcher.ts';
 import { call, connectAgent, registerOwner, startService, type Browser, type TestEnv } from './helpers/harness.ts';
 
 /**
- * #461: the owner or the orchestrator (a confirmed role with edit_any) manages wake-up webhooks over MCP,
+ * #461: the owner or the orchestrator (the agent the owner marked, decision 0014) manages wake-up webhooks over MCP,
  * with the dashboard's address, event and encryption rules. Stored secrets never come back over MCP.
  * Checked in warning mode (the default), where an ordinary agent or a spoofed orchestrator is still refused.
  */
@@ -53,6 +53,8 @@ async function setup(env: TestEnv) {
   await owner.json('/api/owner/agents', { json: { name: 'Wally', platform: fieldId, roles: ['worker'] } });
   const chief = await owner.json<{ id: string }>('/api/owner/entity/role/chief');
   await owner.json(`/api/owner/roles/${encodeURIComponent(chief.id)}/edit-any`, { json: { edit_any: true } });
+  // Decision 0014: edit_any grants nothing now; the owner marks the orchestrator on the agent.
+  await owner.json('/api/owner/agents/boss/orchestrator', { json: { orchestrator: true } });
   const retired = await owner.json<{ id: string }>('/api/owner/entity/role/retired');
   await owner.json('/api/owner/archive', { json: { type: 'role', id: retired.id } });
   const settings = await owner.json<{ role_enforcement: string }>('/api/owner/connections');
@@ -71,7 +73,7 @@ describe('webhooks over MCP (#461)', () => {
   let port = 0;
   const boss = { claimed_role: 'chief', agent: 'boss' };
   const worker = { claimed_role: 'worker', agent: 'wally' };
-  // An ordinary role, a platform with no confirmed list, and an agent on the orchestrator's platform that may not take chief.
+  // An ordinary agent, one claiming chief, a platform with no named agent, and an agent on the orchestrator's platform that is not the orchestrator.
   const outsiders = () => [
     { client: field, args: worker },
     { client: field, args: { claimed_role: 'chief', agent: 'wally' } },

@@ -1,4 +1,6 @@
-import { agentRoleLabel } from '../agent-role-label.ts';
+import {
+  AGENT_DESCRIPTION_MAX, agentsByPlatform, descriptionError, orchestratorResult, thresholdError, UNCLAIMED_HOURS_MAX, UNTOUCHED_DAYS_MAX,
+} from '../agents-settings.ts';
 import { AgentListMeta } from '../agent-list-meta.tsx';
 import { newAgentSlugClash } from '../agent-form.ts';
 import { useEffect, useState } from 'preact/hooks';
@@ -12,7 +14,6 @@ import { MORE_ROWS, SETTINGS_PAGES, type WorkspaceDestination } from '../workspa
 import { afterDelay } from '../timers.ts';
 import { Alert, Badge, Button, Card, Empty, Field, Loading, Page, Time, useAction, useData } from '../ui.tsx';
 import { entityHref } from './content.tsx';
-import { useWorkload, WorkloadCounts } from './workload.tsx';
 import './log.css';
 
 function Copy({ text, label = 'Copy' }: { text: string; label?: string }) {
@@ -130,7 +131,6 @@ export function ConnectionsScreen() {
   const me = useMe();
   const list = useData(() => api<ConnectionsPayload>('/connections'));
   const agents = useData(() => api<{ agents: Agent[]; removed_slugs?: string[] }>('/agents'));
-  const workload = useWorkload();
   const [diagFor, setDiagFor] = useState<string | null>(null);
   const [showManual, setShowManual] = useState(false);
   const act = useAction();
@@ -205,7 +205,7 @@ export function ConnectionsScreen() {
       {showManual && <ManualClient onCreated={() => list.reload()} />}
       {act.error && <Alert>{act.error}</Alert>}
       <Loading error={list.error} loading={list.loading}>
-        <UnattachedAgents workload={workload} agents={(agents.data?.agents ?? []).filter((a) => !a.platform)} platforms={active} onChanged={() => agents.reload()} />
+        <UnattachedAgents agents={(agents.data?.agents ?? []).filter((a) => !a.platform)} platforms={active} onChanged={() => agents.reload()} />
         <h2>Active</h2>
         {!active.length && <Empty>No platform is connected yet.</Empty>}
         <ul class="list">
@@ -242,21 +242,10 @@ export function ConnectionsScreen() {
                 </div>
               </div>
               {diagFor === c.client_id && <Diagnostics clientId={c.client_id} />}
-              {list.data && (
-                <ConnectionRoleList
-                  key={`${c.client_id}:${c.roles_confirmed_at ?? ''}`}
-                  connection={c}
-                  onSaved={() => {
-                    list.reload();
-                    agents.reload();
-                  }}
-                />
-              )}
               {list.data && c.active && (
-                <AgentList workload={workload} connection={c} agents={(agents.data?.agents ?? []).filter((a) => a.platform?.id === c.client_id)} workspaceRoles={list.data.roles}
+                <AgentList connection={c} agents={(agents.data?.agents ?? []).filter((a) => a.platform?.id === c.client_id)}
                   allAgents={agents.data?.agents ?? []}
                   removedSlugs={agents.data?.removed_slugs ?? []}
-                  slugLocked={list.data.role_enforcement === 'enforce'}
                   onChanged={() => {
                     agents.reload();
                     list.reload();
@@ -338,150 +327,198 @@ export function ConnectionsScreen() {
 /** Back link of every Settings subpage when it was opened directly (spec 3.15). */
 const SETTINGS_BACK = { href: '/settings', label: 'Settings' };
 
+interface SettingsAgent {
+  id: string;
+  slug: string;
+  name: string;
+  rev: number;
+  archived: boolean;
+  orchestrator: boolean;
+  description: string;
+  last_contact_at: string | null;
+  platform: { id: string; name: string; active: boolean } | null;
+}
+
 /**
- * Agent access (spec 3.15): who is the orchestrator, which roles may assign tasks to any agent, and the
- * role checks. Owner only: none of this is reachable over MCP.
+ * Agents (decision 0014): every active agent by platform, with its description, last contact and the orchestrator
+ * tick. Only the owner ticks the orchestrator, here; ticking one agent clears it from any other, and the page says
+ * what happened. Archive and restore stay on the agent's own page.
  */
-export function AgentAccessScreen() {
-  const list = useData(() => api<ConnectionsPayload>('/connections'));
+export function AgentsSettingsScreen() {
+  const list = useData(() => api<{ agents: SettingsAgent[] }>('/agents'));
   const act = useAction();
+  const [result, setResult] = useState<string | null>(null);
+  const agents = list.data?.agents ?? [];
+  const active = agents.filter((a) => !a.archived);
+  const archived = agents.filter((a) => a.archived);
+  // The tick the owner just made, shown while it is saved: the boxes follow it at once, instead of springing back to
+  // the stored mark until the list reloads. A failed save drops it, so the boxes show the stored mark again.
+  const [pending, setPending] = useState<{ id: string; on: boolean } | null>(null);
+  const markOf = (a: SettingsAgent) => (!pending ? a.orchestrator : a.id === pending.id ? pending.on : pending.on ? false : a.orchestrator);
+  const setOrchestrator = (a: SettingsAgent, on: boolean) => {
+    setPending({ id: a.id, on });
+    void act.run(async () => {
+      setResult(null);
+      await post(`/agents/${enc(a.id)}/orchestrator`, { orchestrator: on });
+      await list.reload();
+      setResult(orchestratorResult(a.name, on));
+    }).finally(() => setPending(null));
+  };
   return (
-    <Page title="Agent access" back={SETTINGS_BACK}>
+    <Page title="Agents" back={SETTINGS_BACK}>
+      <p class="muted small">
+        The orchestrator can change the working rules, work type instructions, agent descriptions, projects and anyone's tasks and documents. At most
+        one agent is the orchestrator, and only you choose it, here. Other agents set tasks for anyone and change only their own.
+      </p>
       {act.error && <Alert>{act.error}</Alert>}
+      {result && <Alert kind="ok">{result}</Alert>}
       <Loading error={list.error} loading={list.loading}>
-        {list.data && <RoleAccessSettings data={list.data} busy={act.busy} onChange={() => list.reload()} run={act.run} />}
+        {list.data && !active.length && (
+          <Empty>No agents yet. Add one on <a href="/settings/platforms">Platforms</a>, under the platform it runs on.</Empty>
+        )}
+        {agentsByPlatform(active).map((g) => (
+          <section key={g.platform ?? '-'} class="settings-agents-group" aria-label={g.platform ?? 'No platform'}>
+            <h2>{g.platform ?? 'No platform'}</h2>
+            {!g.platform && <p class="muted small">Attach these agents to a platform on <a href="/settings/platforms">Platforms</a>.</p>}
+            <ul class="list settings-agents">
+              {g.agents.map((a) => (
+                <SettingsAgentRow key={a.id} a={a} orchestrator={markOf(a)} busy={act.busy} onOrchestrator={(on) => setOrchestrator(a, on)} onSaved={() => void list.reload()} />
+              ))}
+            </ul>
+          </section>
+        ))}
+        {archived.length > 0 && (
+          <details class="settings-agents-archived">
+            <summary>Archived agents ({archived.length})</summary>
+            <p class="muted small">Restore one on its page.</p>
+            <ul class="plain">
+              {archived.map((a) => (
+                <li key={a.id}><a href={`/agents/${enc(a.slug)}`}>{a.name}</a> <span class="muted small">@{a.slug}{a.platform ? ` · ${a.platform.name}` : ''}</span></li>
+              ))}
+            </ul>
+          </details>
+        )}
       </Loading>
     </Page>
   );
 }
 
-function RoleAccessSettings({
-  data,
-  busy,
-  onChange,
-  run,
-}: {
-  data: ConnectionsPayload;
+function SettingsAgentRow({ a, orchestrator, busy, onOrchestrator, onSaved }: {
+  a: SettingsAgent;
+  /** The mark to show: the stored one, or the owner's tick while it is saved. */
+  orchestrator: boolean;
   busy: boolean;
-  onChange: () => void;
-  run: (fn: () => Promise<void>) => void;
+  onOrchestrator: (on: boolean) => void;
+  onSaved: () => void;
 }) {
-  const [mode, setMode] = useState(data.role_enforcement);
-  const [override, setOverride] = useState(false);
-  const pending = data.unconfirmed_active;
-  const blocked = mode === 'enforce' && data.role_enforcement !== 'enforce' && pending.length > 0 && !override;
-  const saveMode = () =>
-    run(async () => {
-      await post('/settings/role-enforcement', { mode, override });
-      setOverride(false);
-      onChange();
+  const [description, setDescription] = useState(a.description);
+  const [saved, setSaved] = useState(false);
+  const act = useAction();
+  const dirty = description !== a.description;
+  const descError = descriptionError(description);
+  const tooLong = descError !== null;
+  const fieldId = `agent-${a.id}-description`;
+  const save = (e: Event) => {
+    e.preventDefault();
+    if (tooLong) return;
+    void act.run(async () => {
+      setSaved(false);
+      await post('/agents', { id: a.id, rev: a.rev, description });
+      setSaved(true);
+      onSaved();
     });
-  const toggleEditAny = (r: WorkspaceRole, edit_any: boolean) =>
-    run(async () => {
-      await post(`/roles/${enc(r.id)}/edit-any`, { edit_any });
-      onChange();
-    });
-  const toggleRoutes = (r: WorkspaceRole, routes_tasks: boolean) =>
-    run(async () => {
-      await post(`/roles/${enc(r.id)}/routes-tasks`, { routes_tasks });
-      onChange();
-    });
-  const current = (m: 'warn' | 'enforce') => (data.role_enforcement === m ? ' (current)' : '');
+  };
   return (
-    <>
-      {data.role_enforcement === 'warn' && (
-        <Card class="notice">
-          <p>
-            Role checks are set to <strong>Warn only</strong>: writes still go through, but the server records a warning when a role is missing,
-            unknown, archived, not on a confirmed list, or used to edit someone else’s item. Review each platform’s list on{' '}
-            <a href="/settings/platforms">Platforms</a>, choose the orchestrator, then switch role checks to Block. A week is a reasonable window.
-          </p>
-        </Card>
-      )}
-      <Card>
-        <h2>Orchestrator</h2>
-        <p class="muted small">
-          The orchestrator can do everything you can in the workspace, including managing and deleting wake-up webhooks and adding GitHub repositories to the
-          mirror. It cannot choose the orchestrator, change role checks, delete workspace content permanently, approve or revoke platform connections, manage
-          the GitHub connection or backups, read stored secrets, or change your account. Only you can change this.
-        </p>
-        {!data.roles.length && <p class="muted small">No roles yet.</p>}
-        <ul class="list" aria-label="Orchestrator roles">
-          {data.roles.map((r) => (
-            <li key={r.id}>
-              <label class="row">
-                <input type="checkbox" checked={r.edit_any} disabled={busy} onChange={(e) => toggleEditAny(r, (e.target as HTMLInputElement).checked)} />{' '}
-                <strong>{r.name}</strong>
-                <span class="muted small">@{r.slug}</span>
-              </label>
-            </li>
-          ))}
-        </ul>
-      </Card>
-      <Card>
-        <h2>Can assign tasks to any agent</h2>
-        <p class="muted small">
-          A coordinator hands work out. Tick a role here if it may choose which agent any task is for, also on tasks of other roles. It
-          cannot change anything else on those tasks, and the agent must be able to take the task’s role. Only you can change this.
-        </p>
-        {!data.roles.length && <p class="muted small">No roles yet.</p>}
-        <ul class="list" aria-label="Roles that can assign tasks to any agent">
-          {data.roles.map((r) => (
-            <li key={r.id}>
-              <label class="row">
-                <input type="checkbox" checked={r.routes_tasks} disabled={busy} onChange={(e) => toggleRoutes(r, (e.target as HTMLInputElement).checked)} />{' '}
-                <strong>{r.name}</strong>
-                <span class="muted small">@{r.slug}</span>
-              </label>
-            </li>
-          ))}
-        </ul>
-      </Card>
-      <Card>
-        <h2>Role checks</h2>
-        <p class="muted small">
-          Each agent write must name a role that exists, is not archived, and is a role of one of that platform’s active agents. A suggested list from history
-          is a draft and has no effect until an agent on <a href="/settings/platforms">Platforms</a> takes the role. Only you can switch role checks to Block; they do not switch
-          automatically.
-        </p>
-        <fieldset class="choices">
-          <legend class="visually-hidden">Role checks</legend>
-          <label class="choice">
-            <input type="radio" name="role_enforcement" checked={mode === 'warn'} onChange={() => setMode('warn')} />
-            <span>
-              <strong>Warn only{current('warn')}</strong>
-              <span class="muted small">Agent writes go through; problems are logged.</span>
-            </span>
-          </label>
-          <label class="choice">
-            <input type="radio" name="role_enforcement" checked={mode === 'enforce'} onChange={() => setMode('enforce')} />
-            <span>
-              <strong>Block{current('enforce')}</strong>
-              <span class="muted small">Writes with a missing or wrong role are refused.</span>
-            </span>
-          </label>
-        </fieldset>
-        {mode === 'enforce' && pending.length > 0 && data.role_enforcement !== 'enforce' && (
-          <>
-            <p class="muted small">These active platforms do not yet have a confirmed list:</p>
-            <ul class="small">
-              {pending.map((c) => (
-                <li key={c.client_id}>{c.name}</li>
-              ))}
-            </ul>
-            <label class="row">
-              <input type="checkbox" checked={override} onChange={(e) => setOverride((e.target as HTMLInputElement).checked)} />{' '}
-              Block anyway (recorded in the log). Writes from a platform with no agent roles will be refused until an agent on it takes a role.
-            </label>
-          </>
-        )}
-        {mode !== data.role_enforcement && (
-          <Button kind="primary" class="touch-target" onClick={saveMode} busy={busy} disabled={blocked}>
-            Save role checks
-          </Button>
-        )}
-      </Card>
-    </>
+    <li class="settings-agent">
+      <div class="version-row">
+        <div>
+          <a href={`/agents/${enc(a.slug)}`}><strong>{a.name}</strong></a> <span class="muted small">@{a.slug}</span>
+          {a.orchestrator && <> <Badge tone="accent">Orchestrator</Badge></>}
+          <div class="small muted">{a.last_contact_at ? <>Last contact <Time at={a.last_contact_at} /></> : 'No contact yet'}</div>
+        </div>
+        <label class="row settings-orchestrator">
+          <input type="checkbox" checked={orchestrator} disabled={busy} aria-label={`Orchestrator: ${a.name}`}
+            onChange={(e) => onOrchestrator((e.target as HTMLInputElement).checked)} />{' '}
+          Orchestrator
+        </label>
+      </div>
+      <form class="settings-agent-description" onSubmit={save} aria-label={`Description of ${a.name}`}>
+        <Field label="Description" error={descError} errorId={`${fieldId}-error`}
+          hint={<>What it does and its standing duties. Sent with every task addressed to it. {description.length} / {AGENT_DESCRIPTION_MAX}</>}>
+          <textarea id={fieldId} rows={3} value={description} aria-invalid={tooLong || undefined} aria-describedby={tooLong ? `${fieldId}-error` : undefined}
+            onInput={(e) => { setDescription((e.target as HTMLTextAreaElement).value); setSaved(false); }} />
+        </Field>
+        {act.error && <Alert>{act.error}</Alert>}
+        <div class="row">
+          <Button kind="primary" type="submit" busy={act.busy} disabled={!dirty || tooLong}>Save description</Button>
+          {saved && !dirty && <span class="small muted" role="status">Saved.</span>}
+        </div>
+      </form>
+    </li>
+  );
+}
+
+
+/**
+ * Stuck tasks (decision 0014): when Home flags a task. A task delivered to its agent and not claimed for the first
+ * threshold, or claimed and not commented on or changed by its holder for the second, is shown as stuck.
+ */
+export function StuckTasksScreen() {
+  const current = useData(() => api<{ unclaimed_hours: number; untouched_days: number }>('/settings/stale'));
+  return (
+    <Page title="Stuck tasks" back={SETTINGS_BACK}>
+      <p class="muted small">
+        Home marks a task as stuck when its signal was not delivered, when it was delivered and nobody claimed it, or when it was claimed and its holder has
+        not commented on it or changed it. Reading a task does not count as progress.
+      </p>
+      <Loading error={current.error} loading={current.loading}>
+        {current.data && <ThresholdsForm initial={current.data} />}
+      </Loading>
+    </Page>
+  );
+}
+
+/** The thresholds as the server holds them; after a save the fields show what the server stored. */
+function ThresholdsForm({ initial }: { initial: { unclaimed_hours: number; untouched_days: number } }) {
+  const [hours, setHours] = useState(String(initial.unclaimed_hours));
+  const [days, setDays] = useState(String(initial.untouched_days));
+  const [tried, setTried] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
+  const act = useAction();
+  const hoursError = thresholdError(hours, UNCLAIMED_HOURS_MAX);
+  const daysError = thresholdError(days, UNTOUCHED_DAYS_MAX);
+  const save = (e: Event) => {
+    e.preventDefault();
+    setTried(true);
+    setSaved(null);
+    if (hoursError || daysError) return;
+    void act.run(async () => {
+      const r = await post<{ unclaimed_hours: number; untouched_days: number }>('/settings/stale', { unclaimed_hours: Number(hours), untouched_days: Number(days) });
+      setHours(String(r.unclaimed_hours));
+      setDays(String(r.untouched_days));
+      setSaved(`Saved: not claimed after ${r.unclaimed_hours} h, not touched for ${r.untouched_days} d.`);
+    });
+  };
+  return (
+    <form class="card thresholds-form" onSubmit={save} aria-label="Stuck-task thresholds" noValidate>
+      {act.error && <Alert>{act.error}</Alert>}
+      <Field label="Not claimed after (hours)" error={tried ? hoursError : null} errorId="unclaimed-error"
+        hint={`A task delivered to its agent and not claimed for this long. Default 4, at most ${UNCLAIMED_HOURS_MAX}.`}>
+        <input type="number" inputMode="numeric" min={1} max={UNCLAIMED_HOURS_MAX} step={1} required value={hours}
+          aria-invalid={tried && !!hoursError} aria-describedby={tried && hoursError ? 'unclaimed-error' : undefined}
+          onInput={(e) => { setHours((e.target as HTMLInputElement).value); setSaved(null); }} />
+      </Field>
+      <Field label="Not touched for (days)" error={tried ? daysError : null} errorId="untouched-error"
+        hint={`A claimed task its holder has not commented on or changed for this long. Default 3, at most ${UNTOUCHED_DAYS_MAX}.`}>
+        <input type="number" inputMode="numeric" min={1} max={UNTOUCHED_DAYS_MAX} step={1} required value={days}
+          aria-invalid={tried && !!daysError} aria-describedby={tried && daysError ? 'untouched-error' : undefined}
+          onInput={(e) => { setDays((e.target as HTMLInputElement).value); setSaved(null); }} />
+      </Field>
+      <div class="row">
+        <Button kind="primary" type="submit" busy={act.busy}>Save thresholds</Button>
+        {saved && <span class="small muted" role="status">{saved}</span>}
+      </div>
+    </form>
   );
 }
 
@@ -504,7 +541,7 @@ interface Agent {
  * Agents that came in with a zip import: connections are never exported, so each waits here until the
  * owner says which platform it runs on. It keeps its roles.
  */
-function UnattachedAgents({ agents, platforms, onChanged, workload }: { agents: Agent[]; platforms: Connection[]; onChanged: () => void; workload: ReturnType<typeof useWorkload> }) {
+function UnattachedAgents({ agents, platforms, onChanged }: { agents: Agent[]; platforms: Connection[]; onChanged: () => void }) {
   const [target, setTarget] = useState<Record<string, string>>({});
   const act = useAction();
   if (!agents.length) return null;
@@ -538,8 +575,6 @@ function UnattachedAgents({ agents, platforms, onChanged, workload }: { agents: 
                 <strong>{a.name}</strong>
               </a>{' '}
               <span class="muted small">@{a.slug}</span> {a.archived && <Badge>Archived</Badge>}
-              <div class="row"><WorkloadCounts value={workload.data?.agents[a.id]} error={workload.error} loading={workload.loading} /></div>
-              <div class="row">{a.roles.length ? a.roles.map((r) => <Badge key={r.id} tone={r.usable ? 'neutral' : 'warn'}>{agentRoleLabel(r)}</Badge>) : <span class="muted small">no roles</span>}</div>
             </div>
             <div class="row">
               <select aria-label={`Platform for ${a.name}`} value={target[a.id] ?? ''} onChange={(e) => setTarget({ ...target, [a.id]: (e.target as HTMLSelectElement).value })}>
@@ -569,25 +604,19 @@ function removeAgentQuestion(a: Agent): string {
   return `Delete the agent "${a.name}" permanently? The log keeps what it did under @${a.slug}. To bring it back later instead, archive it on its page.`;
 }
 
-/** The named bots that run on one platform, and the roles each of them may take. */
+/** The named bots that run on one platform. Roles, capacity and workload are not shown since 0014. */
 function AgentList({
   connection,
   agents,
   allAgents,
   removedSlugs,
-  slugLocked,
-  workspaceRoles,
   onChanged,
-  workload,
 }: {
   connection: Connection;
   agents: Agent[];
   allAgents: Agent[];
   removedSlugs: string[];
-  slugLocked: boolean;
-  workspaceRoles: WorkspaceRole[];
   onChanged: () => void;
-  workload: ReturnType<typeof useWorkload>;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   const act = useAction();
@@ -606,7 +635,7 @@ function AgentList({
   };
   return (
     <div class="connection-roles agents">
-      <p class="small muted">Agents on this platform. The platform may claim the roles of its active agents.</p>
+      <p class="small muted">Agents on this platform. Descriptions and the orchestrator are set on <a href="/settings/agents">Agents</a>.</p>
       {activeAgents.length === 1 && (
         <label class="row small">
           <input
@@ -621,8 +650,8 @@ function AgentList({
             }
           />{' '}
           <span>
-            <strong>{activeAgents[0]!.name}</strong> is the only agent on this platform: a call that names no agent counts as it, with its roles. Adding another
-            agent here switches this off.
+            <strong>{activeAgents[0]!.name}</strong> is the only agent on this platform: a call that names no agent counts as it. Adding another agent here
+            switches this off.
           </span>
         </label>
       )}
@@ -636,8 +665,6 @@ function AgentList({
                 agent={a}
                 agents={allAgents}
                 removedSlugs={removedSlugs}
-                slugLocked={slugLocked}
-                workspaceRoles={workspaceRoles}
                 onDone={() => {
                   setEditing(null);
                   onChanged();
@@ -652,11 +679,7 @@ function AgentList({
                   <strong>{a.name}</strong>
                 </a>{' '}
                 <span class="muted small">@{a.slug}</span> {a.archived && <Badge>Archived</Badge>}
-                <div class="row"><WorkloadCounts value={workload.data?.agents[a.id]} error={workload.error} loading={workload.loading} /></div>
                 <AgentListMeta last_activity_at={a.last_activity_at} current_tasks={a.current_tasks} />
-                <div class="row">{a.roles.length
-                    ? a.roles.map((r) => <Badge key={r.id} tone={r.usable ? 'neutral' : 'warn'}>{agentRoleLabel(r)}</Badge>)
-                    : <span class="muted small">no roles yet</span>}</div>
               </div>
               <div class="row">
                 {a.archived && (
@@ -680,8 +703,6 @@ function AgentList({
           connection={connection}
           agents={allAgents}
           removedSlugs={removedSlugs}
-          slugLocked={slugLocked}
-          workspaceRoles={workspaceRoles}
           onDone={() => {
             setEditing(null);
             onChanged();
@@ -702,8 +723,6 @@ function AgentForm({
   agent,
   agents,
   removedSlugs,
-  slugLocked,
-  workspaceRoles,
   onDone,
   onCancel,
 }: {
@@ -711,44 +730,26 @@ function AgentForm({
   agent?: Agent;
   agents: Agent[];
   removedSlugs: string[];
-  /** Role checks are enforced: an existing agent's short name cannot change (#457). */
-  slugLocked: boolean;
-  workspaceRoles: WorkspaceRole[];
   onDone: () => void;
   onCancel: () => void;
 }) {
   const [name, setName] = useState(agent?.name ?? '');
   const [slug, setSlug] = useState(agent?.slug ?? '');
   const [reuseSlug, setReuseSlug] = useState(false);
-  const [capacity, setCapacity] = useState(String(agent?.capacity ?? 3));
   // A name with no Latin letters or digits gives nothing to make a slug from, so the owner types one.
   const needsSlug = !agent && name.trim() !== '' && !/[a-z0-9]/i.test(name.normalize('NFKD'));
-  const [selected, setSelected] = useState<Set<string>>(new Set((agent?.roles ?? []).map((r) => r.id)));
   const act = useAction();
-  // Every active role can be given; the platform may claim the roles of its active agents (#456).
-  const offered: { id: string; slug: string; name: string; archived?: boolean }[] = [...workspaceRoles];
-  // A role archived since the agent got it is not in the workspace list; show it so it can be taken off (#451).
-  for (const r of agent?.roles ?? []) if (r.archived && !offered.some((o) => o.id === r.id)) offered.push({ id: r.id, slug: r.slug, name: r.name, archived: true });
   // The short name a new agent would get may belong to an archived agent or to a deleted one (#453).
   // Renaming an agent to the short name of a deleted one needs the same say-so (#457).
-  const renaming = !!agent && !slugLocked && slug.trim() !== '' && slug.trim() !== agent.slug;
+  const renaming = !!agent && slug.trim() !== '' && slug.trim() !== agent.slug;
   const clash = !agent || renaming ? newAgentSlugClash(agent ? agent.name : name, slug, agent ? agents.filter((a) => a.id !== agent.id) : agents, removedSlugs) : null;
-  const toggle = (id: string) =>
-    setSelected((cur) => {
-      const next = new Set(cur);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
   const save = (e: Event) => {
     e.preventDefault();
     act.run(async () => {
-      const capacityValue = Number(capacity);
       const reuse = clash?.kind === 'removed' && reuseSlug;
+      // Roles and capacity are left as they are: since 0014 they grant nothing and are not shown.
       const body = {
         name,
-        roles: [...selected],
-        capacity: capacityValue,
         ...(agent
           ? { id: agent.id, rev: agent.rev, ...(renaming ? { slug: slug.trim(), ...(reuse ? { reuse_slug: true } : {}) } : {}) }
           : {
@@ -773,12 +774,7 @@ function AgentForm({
       <Field label="Agent name">
         <input value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} required maxLength={300} />
       </Field>
-      {agent && slugLocked && (
-        <p class="small muted">
-          Short name <code>{agent.slug}</code>: the agent passes it as <code>agent</code>. It is locked while role checks are enforced; switch them to warning mode in Settings to change it.
-        </p>
-      )}
-      {agent && !slugLocked && (
+      {agent && (
         <Field label="Short name">
           <input
             value={slug}
@@ -812,7 +808,7 @@ function AgentForm({
             spellcheck={false}
           />
           <span class="small muted">
-            Lowercase Latin letters, digits and dashes. The agent passes it as <code>agent</code>. It can be changed later while role checks only warn.
+            Lowercase Latin letters, digits and dashes. The agent passes it as <code>agent</code>.
             {needsSlug ? ' Needed here because the name has no Latin letters.' : ' Left empty, it is made from the name.'}
           </span>
         </Field>
@@ -844,33 +840,6 @@ function AgentForm({
           </p>
         </div>
       )}
-      <Field label="Capacity">
-        <input
-          type="number"
-          min={1}
-          max={1000}
-          step={1}
-          required
-          value={capacity}
-          onInput={(e) => setCapacity((e.target as HTMLInputElement).value)}
-        />
-        <span class="small muted">How many in-progress tasks count as 100% load. Status is Partially busy when some task is in progress, and Busy at full load.</span>
-      </Field>
-      <fieldset>
-        <legend>Roles it may take</legend>
-        {!offered.length && <p class="small muted">Create a role first, then give it to the agent here.</p>}
-        <p class="small muted">The platform may claim whatever roles its active agents hold.</p>
-        <ul class="plain">
-          {offered.map((r) => (
-            <li key={r.id}>
-              <label class="row">
-                <input type="checkbox" checked={selected.has(r.id)} onChange={() => toggle(r.id)} /> {r.name} <span class="muted small">@{r.slug}</span>
-                {r.archived && <Badge tone="warn">archived: grants nothing</Badge>}
-              </label>
-            </li>
-          ))}
-        </ul>
-      </fieldset>
       <div class="row">
         <Button kind="primary" type="submit" busy={act.busy}>
           {agent ? 'Save changes' : 'Add agent'}
@@ -880,65 +849,6 @@ function AgentForm({
         </Button>
       </div>
     </form>
-  );
-}
-
-/**
- * The roles a platform may act as are the roles of its active agents (#456): read-only here, each with a link to
- * the agents that hold it. A role on the list that no agent holds (a legacy grant) can be removed.
- */
-function ConnectionRoleList({ connection, onSaved }: { connection: Connection; onSaved: () => void }) {
-  const act = useAction();
-  const roles = connection.roles ?? [];
-  const suggestedOnly = !connection.roles_confirmed && roles.length > 0;
-  const removeLegacy = (id: string) =>
-    act.run(async () => {
-      await post(`/connections/${enc(connection.client_id)}/roles`, { roles: roles.filter((r) => r.id !== id).map((r) => r.id), confirm: true });
-      onSaved();
-    });
-  return (
-    <div class="connection-roles">
-      <p class="small muted">
-        Roles this platform may act as: the roles of its active agents. To change the list, give a role to an agent or take it away below.
-      </p>
-      {suggestedOnly ? (
-        <p class="small muted">
-          Suggested from this platform’s history, no effect yet: {roles.map((r) => r.name).join(', ')}. Add an agent with one of these roles to make it count.
-        </p>
-      ) : !roles.length ? (
-        <p class="small muted">No roles yet. Add an agent on this platform and give it roles.</p>
-      ) : (
-        <ul class="plain">
-          {roles.map((r) => (
-            <li key={r.id} class="row">
-              <strong>{r.name}</strong> <span class="muted small">@{r.slug}</span>
-              {r.archived && <Badge tone="warn">archived: grants nothing</Badge>}
-              {r.legacy ? (
-                <>
-                  <Badge tone="warn">no agent holds it</Badge>
-                  <Button kind="quiet" onClick={() => removeLegacy(r.id)} busy={act.busy}>
-                    Remove
-                  </Button>
-                </>
-              ) : (
-                <span class="small">
-                  {(r.agents ?? []).map((a, i) => (
-                    <span key={a.slug}>
-                      {i > 0 ? ', ' : ''}
-                      <a href={`/agents/${enc(a.slug)}`}>{a.name}</a>
-                    </span>
-                  ))}
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {roles.some((r) => r.legacy) && (
-        <p class="small muted">A role no agent holds stays on the list from before it followed agents. Give it to an agent, or remove it.</p>
-      )}
-      {act.error && <Alert>{act.error}</Alert>}
-    </div>
   );
 }
 
@@ -1150,7 +1060,7 @@ function LogEventRow({
 }
 
 const ACTIVITY_WHAT = [
-  ['tasks', 'Tasks'], ['projects', 'Projects'], ['documents', 'Documents'], ['roles', 'Roles'], ['routines', 'Routines'], ['settings', 'Settings'],
+  ['tasks', 'Tasks'], ['projects', 'Projects'], ['documents', 'Documents'], ['roles', 'Roles'], ['settings', 'Settings'],
 ] as const;
 
 export function LogScreen() {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { all, get, run } from '../src/db/db.ts';
 import { FOR_AGENT_RULE, startView } from '../src/domain/views.ts';
-import { call, connectAgent, registerOwner, ToolError, startService, type Browser, type TestEnv } from './helpers/harness.ts';
+import { call, connectAgent, registerOwner, ToolError, startService, type Browser, type TestEnv, makeOrchestrator } from './helpers/harness.ts';
 
 const err = (e: unknown) => JSON.parse((e as ToolError).message) as { error: string; message: string };
 
@@ -19,6 +19,7 @@ describe('MCP behaviour', () => {
 
   it('fills an empty workspace through MCP only and hands it to a second platform', async () => {
     const a = (await connectAgent(env, owner, 'Platform A')).client;
+    await makeOrchestrator(owner, 'Platform A');
     const first = await call(a, 'start');
     assert.equal(first.data.empty_workspace, true);
     assert.match(first.data.how_to_fill, /update_rules/);
@@ -56,11 +57,12 @@ describe('MCP behaviour', () => {
     await b.close();
   });
 
-  it('lets a second platform continue the task of the first one from its checkpoint, also after the first is revoked', async () => {
+  it('lets a second platform continue the task of the first one from its checkpoint once it is handed on, also after the first is revoked', async () => {
     // SPEC section 12, the main scenario end to end.
     const a = (await connectAgent(env, owner, 'Handover platform A')).client;
-    await call(a, 'save_role', { name: 'Writer', slug: 'writer', instruction: 'Write the docs.' });
-    await call(a, 'save_project', { name: 'Docs', slug: 'docs' });
+    // Only the owner or the orchestrator sets work types and projects up (#565); the owner does it here.
+    await owner.json('/api/owner/roles', { json: { name: 'Writer', slug: 'writer', instruction: 'Write the docs.' } });
+    await owner.json('/api/owner/projects', { json: { name: 'Docs', slug: 'docs' } });
     const t = await call(a, 'save_task', { title: 'Write the install guide', role: 'writer', project: 'docs' });
     const claimed = await call(a, 'claim_task', { id: t.id, role: 'writer' });
     const half = await call(a, 'save_task', { id: t.id, rev: claimed.rev, status: 'in_progress', result: 'Prerequisites section drafted.', claimed_role: 'writer' });
@@ -78,7 +80,23 @@ describe('MCP behaviour', () => {
     assert.equal(open.status, 'in_progress');
     const full = await call(b, 'get', { type: 'task', id: t.id });
     assert.equal(full.result, 'Prerequisites section drafted.');
-    const done = await call(b, 'save_task', { id: t.id, rev: full.rev, status: 'done', result: 'Install guide written.', claimed_role: 'writer' });
+    // Decision 0014: a task is changed by its creator, addressee or claimer, the orchestrator or the owner. Platform B
+    // is none of them, so it is refused and nothing changes; it may still comment.
+    await assert.rejects(
+      call(b, 'save_task', { id: t.id, rev: full.rev, status: 'done', result: 'Install guide written.', claimed_role: 'writer' }),
+      (e) => err(e).error === 'forbidden' && /is not yours/.test(err(e).message),
+    );
+    const unchanged = await call(b, 'get', { type: 'task', id: t.id });
+    assert.deepEqual([unchanged.rev, unchanged.status, unchanged.result], [full.rev, 'in_progress', 'Prerequisites section drafted.']);
+    await call(b, 'comment_task', { id: t.id, body: 'Platform A is gone; I can finish this.', claimed_role: 'writer' });
+    // The owner hands the stalled task on: reopening it clears the claim of the revoked platform, and B claims it.
+    const reopened = await owner.json('/api/owner/tasks', { json: { id: t.id, rev: full.rev, status: 'open' } });
+    assert.equal(reopened.status, 'open');
+    assert.equal(reopened.claimed_by, null);
+    const taken = await call(b, 'claim_task', { id: t.id, role: 'writer' });
+    assert.equal(taken.status, 'in_progress');
+    assert.equal(taken.result, 'Prerequisites section drafted.', 'the work so far stays on the task');
+    const done = await call(b, 'save_task', { id: t.id, rev: taken.rev, status: 'done', result: 'Install guide written.', claimed_role: 'writer' });
     assert.equal(done.status, 'done');
     assert.ok(half.rev < done.rev);
     await call(b, 'checkpoint', { role: 'writer', project: 'docs', done: 'Finished the install guide.', stopped_at: 'Done.', next: 'Nothing open.' });
@@ -91,6 +109,7 @@ describe('MCP behaviour', () => {
     try {
       const o = (await registerOwner(big)).browser;
       const a = (await connectAgent(big, o, 'Large workspace')).client;
+      await makeOrchestrator(o, 'Large workspace');
       const long = (n: number) => 'Line of text.\n'.repeat(Math.ceil(n / 14)).slice(0, n);
       await call(a, 'update_rules', { text: long(100_000) });
       await call(a, 'save_role', { name: 'Heavy', slug: 'heavy', area: long(2000), instruction: long(100_000), setup_notes: long(50_000) });
@@ -129,6 +148,7 @@ describe('MCP behaviour', () => {
     try {
       const o = (await registerOwner(odd)).browser;
       const a = (await connectAgent(odd, o, 'Odd text')).client;
+      await makeOrchestrator(o, 'Odd text');
       await assert.rejects(call(a, 'update_rules', { text: 'ok\u0000' }), (e) => err(e).error === 'invalid' && /NUL character at position 2/.test(err(e).message));
       await assert.rejects(call(a, 'update_rules', { text: 'ok\ud800' }), (e) => err(e).error === 'invalid' && /broken Unicode/.test(err(e).message));
       // Terminal colours and form feeds are ordinary pasted text and are kept.
@@ -215,6 +235,7 @@ describe('MCP behaviour', () => {
 
   it('keeps versions, compares, rolls back, and never rewrites history', async () => {
     const a = (await connectAgent(env, owner, 'Platform D')).client;
+    await makeOrchestrator(owner, 'Platform D');
     let role = await call(a, 'get', { type: 'role', id: 'dev' });
     role = await call(a, 'save_role', { id: role.id, rev: role.rev, instruction: 'Write code through pull requests.\nAdd tests for every change.' });
     role = await call(a, 'save_role', { id: role.id, rev: role.rev, instruction: 'Rewritten badly.' });
@@ -241,10 +262,12 @@ describe('MCP behaviour', () => {
 
   it('detects version conflicts and lets only one of two concurrent claims win', async () => {
     const a = (await connectAgent(env, owner, 'Platform E')).client;
+    await makeOrchestrator(owner, 'Platform E');
     const b = (await connectAgent(env, owner, 'Platform F')).client;
     const role = await call(a, 'get', { type: 'role', id: 'lead' });
     await call(a, 'save_role', { id: role.id, rev: role.rev, area: 'Distributes and reviews work' });
-    await assert.rejects(call(b, 'save_role', { id: role.id, rev: role.rev, area: 'Stale write' }), (e) => err(e).error === 'conflict');
+    // A second write on the same stale rev is refused (only the orchestrator, or the owner, changes a work type: #565).
+    await assert.rejects(call(a, 'save_role', { id: role.id, rev: role.rev, area: 'Stale write' }), (e) => err(e).error === 'conflict');
 
     const t = await call(a, 'save_task', { title: 'Contested task', role: 'dev' });
     const results = await Promise.allSettled([call(a, 'claim_task', { id: t.id, role: 'dev' }), call(b, 'claim_task', { id: t.id, role: 'dev' })]);
@@ -413,6 +436,7 @@ describe('MCP behaviour', () => {
 
   it('names roles, projects and the working rules in rollback log entries', async () => {
     const a = (await connectAgent(env, owner, 'Platform RB2')).client;
+    await makeOrchestrator(owner, 'Platform RB2');
     const summaryOf = (id: string) => get<{ summary: string }>(env.svc.db, 'SELECT summary FROM event WHERE entity_id = ? ORDER BY id DESC LIMIT 1', id)!.summary;
 
     let r = await call(a, 'save_role', { name: 'Rollback role', slug: 'rollback-role', instruction: 'One' });
@@ -487,6 +511,7 @@ describe('MCP behaviour', () => {
 
   it('says when a slug belongs to an archived role and lists archived roles in start', async () => {
     const a = (await connectAgent(env, owner, 'Platform archived-slug')).client;
+    await makeOrchestrator(owner, 'Platform archived-slug');
     const role = await call(a, 'save_role', { name: 'Librarian', slug: 'librarian', area: 'Archives' });
     await call(a, 'archive', { type: 'role', id: role.id });
     const s = await call(a, 'start');
@@ -512,6 +537,7 @@ describe('MCP behaviour', () => {
 
   it('explains when version is passed as rev for working rules', async () => {
     const a = (await connectAgent(env, owner, 'Platform rev-vs-version')).client;
+    await makeOrchestrator(owner, 'Platform rev-vs-version');
     const current = await call(a, 'get', { type: 'rules' });
     const first = await call(a, 'update_rules', { text: 'Rules for the rev-vs-version check.', rev: current.rev });
     const second = await call(a, 'update_rules', { text: 'Rules for the rev-vs-version check, revised.', rev: first.rev });
@@ -551,6 +577,7 @@ describe('MCP behaviour', () => {
 
   it('supports additional titled rules sets and project_rules on start', async () => {
     const a = (await connectAgent(env, owner, 'Platform Rules49')).client;
+    await makeOrchestrator(owner, 'Platform Rules49');
     const baseline = await call(a, 'get', { type: 'rules' });
     assert.equal(baseline.slug, 'working-rules');
     assert.equal(baseline.title, 'Working rules');
@@ -628,6 +655,7 @@ describe('MCP behaviour', () => {
 
   it('sets versioned.id to the rule set id in the owner change feed', async () => {
     const a = (await connectAgent(env, owner, 'Platform Rules60')).client;
+    await makeOrchestrator(owner, 'Platform Rules60');
     const created = await call(a, 'update_rules', { slug: 'feed-set-60', title: 'Feed set 60', text: 'First text of the named set.' });
     const latest = (await owner.json<{ latest_event_id: number }>('/api/owner/changes')).latest_event_id;
     await owner.json('/api/owner/changes/reviewed', { json: { up_to: latest } });

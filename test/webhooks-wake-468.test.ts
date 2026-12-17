@@ -79,7 +79,7 @@ describe('fewer unneeded wakes (#468)', () => {
     // Hub created it as worker without naming an agent. Hana (Hub) and Wren (Field) both hold worker; Ada (Field) closes it.
     const t = await call<{ id: string; rev: number }>(clients.Hub!, 'save_task', { title: 'Sort parcels', role: 'builder', for_agent: 'ada', claimed_role: 'worker' });
     await wake();
-    await call(clients.Field!, 'save_task', { id: t.id, rev: t.rev, status: 'done', claimed_role: 'builder', agent: 'ada' });
+    await call(clients.Field!, 'save_task', { id: t.id, rev: t.rev, status: 'done', result: 'Done.', claimed_role: 'builder', agent: 'ada' });
     let by = await wake();
     assert.deepEqual(by['/hana'], ['task.updated'], 'the creator role\'s holder on the creator\'s platform hears it');
     assert.equal(by['/wren'], undefined, 'a holder on another platform was not the creator');

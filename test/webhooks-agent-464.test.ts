@@ -91,6 +91,8 @@ async function setup(env: TestEnv) {
   ] as const) {
     agents[name.toLowerCase()] = (await owner.json<{ id: string }>('/api/owner/agents', { json: { name, platform, roles } })).id;
   }
+  // Decision 0014: edit_any and routes_tasks grant nothing now; the owner marks the orchestrator on the agent.
+  await owner.json(`/api/owner/agents/${agents.boss}/orchestrator`, { json: { orchestrator: true } });
   return { owner, hub, field, agents };
 }
 
@@ -207,7 +209,7 @@ describe('agent webhooks (#464)', () => {
 
     const forHana = await call<{ id: string; rev: number }>(field, 'save_task', { title: 'Ask Hana', role: 'worker', for_agent: 'hana', ...ada });
     await wake();
-    await call(hub, 'save_task', { id: forHana.id, rev: forHana.rev, status: 'done', ...hana });
+    await call(hub, 'save_task', { id: forHana.id, rev: forHana.rev, status: 'done', result: 'Done.', ...hana });
     by = await wake();
     assert.deepEqual(by['/ada'], ['task.updated'], 'the creator hears that its task was closed');
     await call(hub, 'comment_task', { id: forHana.id, body: 'Done, see the shelf', ...hana });
@@ -218,7 +220,7 @@ describe('agent webhooks (#464)', () => {
   it('tells both the addressee and a creator with the same role about a comment on a closed task', async () => {
     const t = await call<{ id: string; rev: number }>(field, 'save_task', { title: 'Shelf for Ada', role: 'builder', for_agent: 'ada', ...bob });
     await wake();
-    await call(field, 'save_task', { id: t.id, rev: t.rev, status: 'done', ...ada });
+    await call(field, 'save_task', { id: t.id, rev: t.rev, status: 'done', result: 'Done.', ...ada });
     let by = await wake();
     assert.deepEqual(by['/bob'], ['task.updated'], 'Bob hears that his task was closed');
     await call(hub, 'comment_task', { id: t.id, body: 'One more shelf, please', ...boss });
@@ -230,7 +232,7 @@ describe('agent webhooks (#464)', () => {
   it('does not wake an agent for its own close or comment when the creator named no agent', async () => {
     const t = await call<{ id: string; rev: number }>(field, 'save_task', { title: 'Unnamed shelf', role: 'builder', for_agent: 'ada', claimed_role: 'builder' });
     await wake();
-    await call(field, 'save_task', { id: t.id, rev: t.rev, status: 'done', ...ada });
+    await call(field, 'save_task', { id: t.id, rev: t.rev, status: 'done', result: 'Done.', ...ada });
     let by = await wake();
     assert.equal(by['/ada'], undefined, 'Ada closed it herself');
     assert.deepEqual(by['/bob'], ['task.updated'], 'the other holder of the creator role hears it');
@@ -381,7 +383,7 @@ describe('agents managing their own webhooks (#464)', () => {
   });
 });
 
-test('an exclusive role wakes only the agent bound to it, not other holders (#464)', async () => {
+test('a role bound to one agent still wakes every agent holding it: a binding no longer narrows who hears (#464, decision 0014)', async () => {
   const env = await startService({ env: { WEBHOOK_ALLOW_PRIVATE_ADDRESSES: 'true' } });
   try {
     const owner = (await registerOwner(env)).browser;
@@ -401,11 +403,14 @@ test('an exclusive role wakes only the agent bound to it, not other holders (#46
       for (const name of ['ada', 'ben']) {
         hooks[name] = (await owner.json<Hook>('/api/owner/webhooks', { json: { for_agent: name, url: `http://127.0.0.1:9/${name}`, events: ALL } })).id;
       }
-      // A change of the role reaches the role's holders (a task of an exclusive role is addressed to its agent anyway).
+      // A change of the role reaches the role's holders. Decision 0014: bindings are kept but decide nothing, so an
+      // agent that holds the role is woken whether or not the role is bound to another agent.
+      const adaId = get<{ id: string }>(env.svc.db, "SELECT id FROM agent WHERE slug = 'ada'")!.id;
+      assert.equal(get<{ agent_id: string }>(env.svc.db, 'SELECT agent_id FROM role_binding WHERE role_id = ?', editor.id)?.agent_id, adaId, 'the binding is still stored');
       await owner.json('/api/owner/roles', { json: { id: editor.id, rev: bound.rev, instruction: 'Edit with care.' } });
       const queued = (id: string) => all<{ id: string }>(env.svc.db, 'SELECT id FROM webhook_delivery WHERE webhook_id = ?', id).length;
       assert.equal(queued(hooks.ada!), 1, 'the bound agent is woken');
-      assert.equal(queued(hooks.ben!), 0, 'an agent that holds the role but may not act as it is not');
+      assert.equal(queued(hooks.ben!), 1, 'another holder of the role is woken too: the binding grants and refuses nothing');
     } finally {
       await desk.client.close();
       await team.client.close();

@@ -1,7 +1,8 @@
+import { touchAgentContact } from './tracking.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { recordDiag } from '../auth/diagnostics.ts';
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
-import { DomainError, invalid, recordEvent, type Actor } from './core.ts';
+import { DomainError, currentSlug, invalid, recordEvent, type Actor } from './core.ts';
 
 export type Enforcement = 'warn' | 'enforce';
 
@@ -154,81 +155,55 @@ export function syncPlatformRoles(db: DB, actor: Actor, clientId: string | null 
   });
 }
 
-/** The platform authenticates the caller; an agent slug alone is not a credential. */
-function assertBoundRole(db: DB, actor: Actor, role: { id: string; slug: string; bound_agent_id: string | null }, namedId?: string): void {
-  if (!role.bound_agent_id) return;
-  if (namedId === role.bound_agent_id && agentMayTake(db, namedId, role.id)) return;
-  auditRoleCheck(db, actor, 'rejected', { reason: 'role_bound_to_agent', claimed_role: role.slug });
-  throw new DomainError('forbidden', `role "${role.slug}" is exclusive to its configured agent on a confirmed single-agent platform`);
+/**
+ * Whether this call speaks for the orchestrator: the one agent the owner ticked on the dashboard. The agent is
+ * the one the call names (or the caller's agent, or its platform's sole agent); it must be active and run on the
+ * caller's live platform. The server verifies the platform and takes the agent's name on trust, as everywhere.
+ */
+export function isOrchestrator(db: DB, actor: Actor, agentRef?: string): boolean {
+  if (actor.kind !== 'agent') return false;
+  const a = ownAgentOf(db, actor, agentRef);
+  if (!a) return false;
+  return get<{ orchestrator: number }>(db, 'SELECT orchestrator FROM agent WHERE id = ?', a.id)?.orchestrator === 1;
 }
-
-export function actorHasEditAny(db: DB, actor: Actor): boolean {
-  if (actor.kind !== 'agent' || !actor.role) return false;
-  const r = roleByRef(db, actor.memberId, actor.role);
-  return !!r && !r.archived_at && r.edit_any === 1;
-}
-
-const MANAGE_AGENTS_MESSAGE = 'only the owner or a role marked as allowed to edit any item can create, change, archive or restore agents';
 
 /**
- * The owner, or a verified orchestrator: a connection whose claimed role is active and has edit_any,
- * on an active connection whose confirmed allow-list holds that role, and (when an acting agent is
- * named, or the role is exclusively bound) an agent allowed to take it. These checks apply in every
- * enforcement mode: warn mode must not let a spoofed or unconfirmed orchestrator claim through.
- * `message` is the refusal for a caller that is neither the owner nor claiming an edit_any role.
+ * Whether the owner has ticked an active agent on a live platform as the orchestrator. An orchestrator whose
+ * platform was revoked cannot act, so it counts as none: until the owner ticks another, only the owner changes the
+ * rules, work types and existing projects, or gives a project an owning work type. Any agent may still create a
+ * plain project, one with no owning work type (#565).
  */
-export function assertOwnerOrOrchestrator(db: DB, actor: Actor, message: string, agentRef?: string): void {
-  if (actor.kind === 'owner') return;
-  if (!actorHasEditAny(db, actor)) throw new DomainError('forbidden', message);
-  const role = roleByRef(db, actor.memberId, actor.role!, true);
-  if (!role || role.archived_at || role.edit_any !== 1) throw new DomainError('forbidden', message);
-  const active = actor.connectionId && get(db, 'SELECT 1 FROM connection WHERE client_id = ? AND member_id = ? AND revoked_at IS NULL AND merged_into_client_id IS NULL', actor.connectionId, actor.memberId);
-  if (!actor.connectionId || !active || !isRoleAllowedForConnection(db, actor.connectionId, role.id)) {
-    const confirmed = actor.connectionId ? get(db, 'SELECT 1 FROM connection WHERE client_id = ? AND roles_confirmed_at IS NOT NULL', actor.connectionId) : undefined;
-    const refusal = confirmed
-      ? `role "${role.slug}" is not on this connection's confirmed allow-list`
-      : `role "${role.slug}" is not on a confirmed allow-list for this connection (a suggested list, if any, has no effect until the owner confirms it)`;
-    throw new DomainError('forbidden', refusal);
-  }
-  const ref = (agentRef ?? actor.agent)?.trim();
-  if (!ref) {
-    if (role.bound_agent_id) assertBoundRole(db, actor, role, soleAgent(db, actor.connectionId)?.id);
-    return;
-  }
-  const a = get<{ id: string; slug: string; client_id: string | null; archived_at: string | null }>(
+export function hasOrchestrator(db: DB, memberId: string): boolean {
+  return !!get(
     db,
-    'SELECT id, slug, client_id, archived_at FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)',
-    actor.memberId,
-    ref,
-    ref,
+    `SELECT 1 FROM agent a JOIN connection c ON c.client_id = a.client_id
+     WHERE a.member_id = ? AND a.orchestrator = 1 AND a.archived_at IS NULL AND c.revoked_at IS NULL AND c.merged_into_client_id IS NULL`,
+    memberId,
   );
-  if (!a) throw new DomainError('forbidden', `agent not found: ${ref}`);
-  if (a.archived_at) throw new DomainError('forbidden', `agent "${a.slug}" is archived`);
-  if (a.client_id !== actor.connectionId) throw new DomainError('forbidden', `agent "${a.slug}" does not run on this platform`);
-  assertBoundRole(db, actor, role, a.id);
-  if (!agentMayTake(db, a.id, role.id)) {
-    throw new DomainError(
-      'forbidden',
-      `agent "${a.slug}" may not take the role "${role.slug}"; the owner sets an agent's roles, within the roles confirmed for its platform, on the Platforms screen`,
-    );
-  }
 }
 
-/**
- * The owner, or a connection whose claimed role has edit_any (the coordinator).
- * In any enforcement mode the claimed role must be on this connection's confirmed
- * list, and a named acting agent (when one is passed) must be allowed to take it.
- * Warn mode must not let a spoofed coordinator claim through.
- */
+/** Kept for callers of the old name: the right to edit any item is now the orchestrator's alone. */
+export function actorHasEditAny(db: DB, actor: Actor): boolean {
+  return isOrchestrator(db, actor);
+}
+
+const MANAGE_AGENTS_MESSAGE = 'only the owner or the orchestrator can create, change, archive or restore agents';
+
+/** The owner, or the orchestrator (see isOrchestrator). `message` is the refusal for anyone else. */
+export function assertOwnerOrOrchestrator(db: DB, actor: Actor, message: string, agentRef?: string): void {
+  if (actor.kind !== 'agent') return;
+  if (isOrchestrator(db, actor, agentRef)) return;
+  auditRoleCheck(db, actor, 'rejected', { reason: 'not_orchestrator', agent: actor.agent ?? null });
+  throw new DomainError('forbidden', message);
+}
+
 export function assertCanManageAgents(db: DB, actor: Actor, agentRef?: string): void {
   assertOwnerOrOrchestrator(db, actor, MANAGE_AGENTS_MESSAGE, agentRef);
 }
 
-/** A role the owner marked as a coordinator: it may address any task to an agent (for_agent), and nothing more. */
+/** The orchestrator may address any task to any agent (for_agent), as may the task's own handlers. */
 export function actorRoutesTasks(db: DB, actor: Actor): boolean {
-  if (actor.kind !== 'agent' || !actor.role) return false;
-  const r = get<{ routes_tasks: number }>(db, 'SELECT routes_tasks FROM role WHERE member_id = ? AND (id = ? OR slug = ?) AND archived_at IS NULL', actor.memberId, actor.role, actor.role);
-  return r?.routes_tasks === 1;
+  return isOrchestrator(db, actor);
 }
 
 export function auditRoleCheck(
@@ -249,127 +224,49 @@ export function auditRoleCheck(
   });
 }
 
-const SYNONYM_WARNING =
-  'Passing the role argument as the author (because claimed_role was omitted) is deprecated and will be removed in a later release. Pass claimed_role for the acting role. The role argument names the item (the task or checkpoint), not the author.';
-
 /**
- * Resolves the acting role for an agent write. Owner and system actors are unchanged.
- * In warn mode, problems are returned as additive warnings and the write may proceed.
- * In enforce mode, missing claimed_role is invalid; any other failure is forbidden.
+ * Resolves who an agent write speaks for. A role (`claimed_role`, or the deprecated `role` synonym) names the
+ * work type the call is about and grants nothing: any agent may do any type of work. Rights differ only for the
+ * orchestrator. An unknown role is reported and kept as written; no role is fine.
  */
 export function resolveAgentActor(db: DB, actor: Actor, claimedRole: string | undefined, opts?: { synonym?: string; agent?: string }): Actor {
   if (actor.kind !== 'agent') return actor;
   const named = resolveNamedAgent(db, actor, opts?.agent);
   actor = { ...actor, agent: named?.slug };
-
-  let claimed = claimedRole?.trim() || undefined;
-  let usedSynonym = false;
-  if (!claimed && opts?.synonym?.trim()) {
-    claimed = opts.synonym.trim();
-    usedSynonym = true;
-  }
-
-  const mode = getEnforcement(db, actor.memberId);
-
-  if (usedSynonym) {
-    addWarning({ code: 'role_synonym_deprecated', message: SYNONYM_WARNING });
-  }
-
-  if (!claimed) {
-    const message = 'claimed_role is required on writes: pass your role slug or id.';
-    if (mode === 'enforce') throw invalid(message);
-    addWarning({ code: 'claimed_role_missing', message });
-    auditRoleCheck(db, actor, 'warning', { reason: 'claimed_role_missing' });
-    return { ...actor, role: undefined };
-  }
-
+  const claimed = claimedRole?.trim() || opts?.synonym?.trim() || undefined;
+  if (!claimed) return { ...actor, role: undefined };
   const role = roleByRef(db, actor.memberId, claimed, true);
   if (!role) {
-    const message = `role not found: ${claimed}`;
-    if (mode === 'enforce') {
-      auditRoleCheck(db, actor, 'rejected', { reason: 'role_not_found', claimed_role: claimed });
-      throw new DomainError('forbidden', message);
-    }
-    addWarning({ code: 'role_not_found', message });
+    addWarning({ code: 'role_not_found', message: `role not found: ${claimed}` });
     auditRoleCheck(db, actor, 'warning', { reason: 'role_not_found', claimed_role: claimed });
     return { ...actor, role: claimed };
   }
-  assertBoundRole(db, actor, role, named?.id);
-  if (role.archived_at) {
-    const message = `role "${role.slug}" is archived and cannot be used on a write`;
-    if (mode === 'enforce') {
-      auditRoleCheck(db, actor, 'rejected', { reason: 'role_archived', claimed_role: role.slug });
-      throw new DomainError('forbidden', message);
-    }
-    addWarning({ code: 'role_archived', message });
-    auditRoleCheck(db, actor, 'warning', { reason: 'role_archived', claimed_role: role.slug });
-    return { ...actor, role: role.slug };
-  }
-
-  if (!actor.connectionId) {
-    const message = 'this agent has no connection and cannot write under a role';
-    if (mode === 'enforce') throw new DomainError('forbidden', message);
-    addWarning({ code: 'no_connection', message });
-    return { ...actor, role: role.slug };
-  }
-
-  if (named) {
-    // A named agent answers with its own role list, which is always inside its platform's confirmed list.
-    if (!agentMayTake(db, named.id, role.id)) {
-      const message = `agent "${named.slug}" may not take the role "${role.slug}"; the owner sets an agent's roles, within the roles confirmed for its platform, on the Platforms screen`;
-      if (mode === 'enforce') {
-        auditRoleCheck(db, actor, 'rejected', { reason: 'agent_role_not_allowed', claimed_role: role.slug, agent: named.slug });
-        throw new DomainError('forbidden', message);
-      }
-      addWarning({ code: 'agent_role_not_allowed', message });
-      auditRoleCheck(db, actor, 'warning', { reason: 'agent_role_not_allowed', claimed_role: role.slug, agent: named.slug });
-    }
-    return { ...actor, role: role.slug };
-  }
-
-  if (!isRoleAllowedForConnection(db, actor.connectionId, role.id)) {
-    const confirmed = connectionHasConfirmedList(db, actor.connectionId);
-    const message = confirmed
-      ? `role "${role.slug}" is not on this connection's confirmed allow-list`
-      : `role "${role.slug}" is not on a confirmed allow-list for this connection (a suggested list, if any, has no effect until the owner confirms it)`;
-    if (mode === 'enforce') {
-      auditRoleCheck(db, actor, 'rejected', { reason: 'role_not_allowed', claimed_role: role.slug, list_confirmed: confirmed });
-      throw new DomainError('forbidden', message);
-    }
-    addWarning({ code: 'role_not_allowed', message });
-    auditRoleCheck(db, actor, 'warning', { reason: 'role_not_allowed', claimed_role: role.slug, list_confirmed: confirmed });
-  }
-
   return { ...actor, role: role.slug };
 }
 
 /**
- * The one rule for what a named agent may act as, used by start, by writes and by task addressing:
- * the role is active, granted to the agent and confirmed for its platform. Exclusive roles also
- * require the owner-confirmed single-agent platform, not just a matching agent name.
+ * Whether an agent holds a role on the old role lists (agent_role, platform list, binding). Roles no longer limit
+ * what an agent may do; this is kept for the legacy wake of an unaddressed task to the role's holders.
  */
 export function agentMayTake(db: DB, agentId: string, roleId: string): boolean {
+  // Bindings, confirmed platform lists and enforcement no longer gate who gets a task: the agent's own list
+  // of work types only says who hears about an unaddressed ("*") task of that type.
   return !!get(
     db,
     `SELECT 1 FROM agent_role ar
      JOIN agent a ON a.id = ar.agent_id
      JOIN role r ON r.id = ar.role_id
      JOIN connection c ON c.client_id = a.client_id
-     JOIN connection_role cr ON cr.client_id = a.client_id AND cr.role_id = ar.role_id
-     LEFT JOIN role_binding b ON b.role_id = r.id
-     WHERE ar.agent_id = ? AND ar.role_id = ? AND r.archived_at IS NULL AND a.archived_at IS NULL AND c.roles_confirmed_at IS NOT NULL
-       AND (b.agent_id IS NULL OR (
-         b.agent_id = a.id AND c.sole_agent = 1 AND c.revoked_at IS NULL AND c.merged_into_client_id IS NULL
-         AND NOT EXISTS (SELECT 1 FROM agent other WHERE other.client_id = c.client_id AND other.id <> a.id AND other.archived_at IS NULL)
-       ))`,
+     WHERE ar.agent_id = ? AND ar.role_id = ? AND r.archived_at IS NULL AND a.archived_at IS NULL
+       AND c.revoked_at IS NULL AND c.merged_into_client_id IS NULL`,
     agentId,
     roleId,
   );
 }
 
 /**
- * The agents a task of this role can be addressed to (#181): every agent that may take the role and
- * whose platform is not revoked. An agent with no platform cannot take a role. Sorted by slug.
+ * The agents an unaddressed task of this role would go to on its own (#181): every agent holding the role on
+ * the old lists whose platform is not revoked. Sorted by slug.
  */
 export function roleCandidateAgents(db: DB, roleId: string): { id: string; slug: string }[] {
   return all<{ id: string; slug: string }>(
@@ -381,12 +278,6 @@ export function roleCandidateAgents(db: DB, roleId: string): { id: string; slug:
   ).filter((a) => agentMayTake(db, a.id, roleId));
 }
 
-/**
- * Checks the agent a caller named: it must exist and run on the caller's platform. The server can
- * verify only the platform, so this guards against mix-ups, not against a hostile caller.
- * Naming no agent is allowed; when the platform has agents, the response says so once.
- * In warn mode a wrong name is reported and not recorded; in enforce it is forbidden.
- */
 /** The agent of a platform the owner marked as running exactly one. A second agent on the platform ends it. */
 export function soleAgent(db: DB, clientId: string): { id: string; slug: string } | undefined {
   if (get<{ sole_agent: number }>(db, 'SELECT sole_agent FROM connection WHERE client_id = ?', clientId)?.sole_agent !== 1) return undefined;
@@ -395,25 +286,15 @@ export function soleAgent(db: DB, clientId: string): { id: string; slug: string 
 }
 
 /**
- * Changing implicit identity on a privileged platform could widen unnamed access or lock out its coordinator.
- * A platform with an `edit_any` role on its list stays the owner's. On a platform with an active agent
- * exclusively bound to a role, a verified orchestrator may change it too (#439), unless a role bound to
- * an agent of that platform (archived agents and roles included) has `edit_any`: who holds the
- * orchestrator role is the owner's decision.
+ * Changing implicit identity could make unnamed calls speak for the orchestrator, or stop them: on the
+ * orchestrator's platform it stays the owner's. Elsewhere the owner or the orchestrator may change it.
  */
 export function assertMayChangeSoleAgent(db: DB, actor: Actor, clientId: string): void {
   if (actor.kind === 'owner') return;
-  if (get(db, `SELECT 1 FROM connection_role cr JOIN role r ON r.id = cr.role_id
-    WHERE cr.client_id = ? AND r.edit_any = 1`, clientId)) {
-    throw new DomainError('forbidden', 'only the owner may change implicit identity on a platform with an edit_any role');
+  if (get(db, 'SELECT 1 FROM agent WHERE client_id = ? AND orchestrator = 1', clientId)) {
+    throw new DomainError('forbidden', "only the owner may change implicit identity on the orchestrator's platform");
   }
-  if (!get(db, `SELECT 1 FROM role_binding b JOIN agent a ON a.id = b.agent_id
-    WHERE a.client_id = ? AND a.archived_at IS NULL`, clientId)) return;
-  if (get(db, `SELECT 1 FROM role_binding b JOIN agent a ON a.id = b.agent_id JOIN role r ON r.id = b.role_id
-    WHERE a.client_id = ? AND r.edit_any = 1`, clientId)) {
-    throw new DomainError('forbidden', 'only the owner may change implicit identity on a platform with an agent exclusively bound to an edit_any role');
-  }
-  assertOwnerOrOrchestrator(db, actor, 'only the owner or the orchestrator may change implicit identity on a platform with an exclusively bound agent');
+  assertOwnerOrOrchestrator(db, actor, 'only the owner or the orchestrator may change implicit identity on a platform');
 }
 
 /** Update only public management settings, atomically and with one receipt. */
@@ -452,19 +333,27 @@ export function setSoleAgent(db: DB, actor: Actor, clientId: string, on: boolean
   savePlatform(db, actor, clientId, { sole_agent: on });
 }
 
+/**
+ * Checks the agent a caller named: it must exist and run on the caller's platform. The server can
+ * verify only the platform, so this guards against mix-ups, not against a hostile caller.
+ * Naming no agent is allowed; when the platform has agents, the response says so once. A wrong
+ * name is reported and not recorded.
+ */
 export function resolveNamedAgent(db: DB, actor: Actor, agentRef: string | undefined): { id: string; slug: string } | undefined {
   if (actor.kind !== 'agent') return undefined;
   const ref = agentRef?.trim();
   if (!ref) {
     // The owner marked this platform as running one agent: a call that names nobody is that agent's.
     const sole = actor.connectionId ? soleAgent(db, actor.connectionId) : undefined;
-    if (sole) return sole;
+    if (sole) {
+      touchAgentContact(db, sole.id);
+      return sole;
+    }
     if (actor.connectionId && get(db, 'SELECT 1 FROM agent WHERE client_id = ? AND archived_at IS NULL LIMIT 1', actor.connectionId)) {
       addWarning({ code: 'agent_missing', message: 'This platform has named agents: pass agent (your agent slug from start, data.agents) so the log shows who made the change. If your tools have no agent argument, your client holds the tool list from before agents existed: ask the owner to disconnect and reconnect this connector so it loads the current tools.' });
     }
     return undefined;
   }
-  const mode = getEnforcement(db, actor.memberId);
   // A former short name (#457) names the agent it belongs to; the records then use the present one.
   const a = get<{ id: string; slug: string; client_id: string; archived_at: string | null }>(db, 'SELECT id, slug, client_id, archived_at FROM agent WHERE member_id = ? AND (id = ? OR slug = ?)', actor.memberId, ref, ref)
     ?? get<{ id: string; slug: string; client_id: string; archived_at: string | null }>(db, 'SELECT a.id, a.slug, a.client_id, a.archived_at FROM agent_slug_alias al JOIN agent a ON a.id = al.agent_id WHERE al.member_id = ? AND al.slug = ?', actor.memberId, ref);
@@ -475,97 +364,118 @@ export function resolveNamedAgent(db: DB, actor: Actor, agentRef: string | undef
       : a.client_id !== actor.connectionId
         ? { code: 'agent_wrong_platform', message: `agent "${a.slug}" does not run on this platform` }
         : undefined;
-  if (!problem) return { id: a!.id, slug: a!.slug };
-  if (mode === 'enforce') {
-    auditRoleCheck(db, actor, 'rejected', { reason: problem.code, agent: ref });
-    throw new DomainError('forbidden', problem.message);
+  if (!problem) {
+    touchAgentContact(db, a!.id);
+    return { id: a!.id, slug: a!.slug };
   }
   addWarning(problem);
   auditRoleCheck(db, actor, 'warning', { reason: problem.code, agent: ref });
   return undefined;
 }
 
-/** For start: in enforce, the requested role must be on the confirmed list. */
-export function assertStartRole(db: DB, actor: Actor, roleRef: string): void {
-  if (actor.kind !== 'agent') return;
-  const role = roleByRef(db, actor.memberId, roleRef, true);
-  if (!role) return; // startView already handles unknown roles
-  if (role.bound_agent_id) {
-    const named = actor.agent && actor.connectionId
-      ? get<{ id: string }>(db, 'SELECT id FROM agent WHERE member_id = ? AND slug = ? AND client_id = ? AND archived_at IS NULL', actor.memberId, actor.agent, actor.connectionId)
-      : undefined;
-    assertBoundRole(db, actor, role, named?.id);
-    return;
-  }
-  if (!actor.connectionId) return;
-  const mode = getEnforcement(db, actor.memberId);
-  if (actor.agent) {
-    // Same rule as on writes: a named agent is checked against its own list only.
-    const a = get<{ id: string; slug: string }>(db, 'SELECT id, slug FROM agent WHERE member_id = ? AND slug = ? AND client_id = ? AND archived_at IS NULL', actor.memberId, actor.agent, actor.connectionId);
-    if (a) {
-      if (agentMayTake(db, a.id, role.id)) return;
-      const message = `agent "${a.slug}" may not take the role "${role.slug}"; the owner sets an agent's roles, within the roles confirmed for its platform, on the Platforms screen`;
-      if (mode === 'enforce') {
-        auditRoleCheck(db, actor, 'rejected', { reason: 'start_agent_role_not_allowed', claimed_role: role.slug, agent: a.slug });
-        throw new DomainError('forbidden', message);
-      }
-      addWarning({ code: 'agent_role_not_allowed', message });
-      auditRoleCheck(db, actor, 'warning', { reason: 'start_agent_role_not_allowed', claimed_role: role.slug, agent: a.slug });
-      return;
-    }
-  }
-  if (isRoleAllowedForConnection(db, actor.connectionId, role.id)) return;
-  const confirmed = connectionHasConfirmedList(db, actor.connectionId);
-  const message = confirmed
-    ? `role "${role.slug}" is not on this connection's confirmed allow-list`
-    : `role "${role.slug}" is not on a confirmed allow-list for this connection (a suggested list, if any, has no effect until the owner confirms it)`;
-  if (mode === 'enforce') {
-    auditRoleCheck(db, actor, 'rejected', { reason: 'start_role_not_allowed', claimed_role: role.slug, list_confirmed: confirmed });
-    throw new DomainError('forbidden', message);
-  }
-  addWarning({ code: 'role_not_allowed', message });
-  auditRoleCheck(db, actor, 'warning', { reason: 'start_role_not_allowed', claimed_role: role.slug, list_confirmed: confirmed });
-}
 
+/** What only the orchestrator (or the owner) may change. Everything else is open to any agent, or checked per item. */
+const ORCHESTRATOR_ITEMS: Record<string, string> = {
+  rules: 'working rules can only be changed by the orchestrator or the owner',
+  parent: 'the reporting line can only be changed by the orchestrator or the owner',
+  role: 'work type (role) instructions can only be changed by the orchestrator or the owner',
+  project: 'projects can only be changed by the orchestrator or the owner',
+};
+
+/**
+ * Rights by item kind. The owner and the orchestrator may change everything. Rules, work types (roles) and
+ * projects are the orchestrator's; tasks and documents are checked per item (assertCanChangeTask,
+ * assertCanChangeDocument); routines, checkpoints and other items are open. `_ownerRoleId` is kept for callers.
+ */
 export function assertCanEdit(
   db: DB,
   actor: Actor,
-  ownerRoleId: string | null | undefined,
+  _ownerRoleId: string | null | undefined,
   opts?: { rules?: boolean; parent?: boolean; what?: string },
 ): void {
   if (actor.kind !== 'agent') return;
-  const mode = getEnforcement(db, actor.memberId);
-
-  if (opts?.rules || opts?.parent) {
-    if (actorHasEditAny(db, actor)) return;
-    const message = opts.parent
-      ? 'the reporting line can only be changed by a role the owner has marked as allowed to edit any item, or by the owner'
-      : 'working rules can only be changed by a role the owner has marked as allowed to edit any item, or by the owner';
-    const reason = opts.parent ? 'edit_parent' : 'edit_rules';
-    if (mode === 'enforce') {
-      auditRoleCheck(db, actor, 'rejected', { reason, claimed_role: actor.role ?? null });
-      throw new DomainError('forbidden', message);
-    }
-    addWarning({ code: 'edit_others', message });
-    auditRoleCheck(db, actor, 'warning', { reason, claimed_role: actor.role ?? null });
-    return;
+  const what = opts?.rules ? 'rules' : opts?.parent ? 'parent' : (opts?.what ?? 'item');
+  const message = ORCHESTRATOR_ITEMS[what];
+  if (!message) return;
+  if (isOrchestrator(db, actor)) return;
+  // With no orchestrator in place (none ticked, an ambiguous upgrade left none, or the ticked agent's platform was
+  // revoked) the shared items are the owner's alone: no ordinary agent gains the orchestrator's rights meanwhile.
+  if (!hasOrchestrator(db, actor.memberId)) {
+    auditRoleCheck(db, actor, 'rejected', { reason: `edit_${what}`, agent: actor.agent ?? null, no_orchestrator: true });
+    throw new DomainError('forbidden', `${message}; no orchestrator is in place (none is ticked, or the ticked agent's platform was revoked), so only the owner can make this change until the owner ticks an active agent on a live platform as the orchestrator on the dashboard (Settings, Agents). Ask the owner, or put the proposed change in a task for the owner (for_owner).`, { no_orchestrator: true });
   }
+  auditRoleCheck(db, actor, 'rejected', { reason: `edit_${what}`, agent: actor.agent ?? null, claimed_role: actor.role ?? null });
+  throw new DomainError('forbidden', message);
+}
 
-  if (!ownerRoleId) return;
+export interface TaskRights {
+  id: string;
+  agent_id: string | null;
+  claimed_by: string | null;
+  claimed_agent: string | null;
+  creator_agent: string | null;
+  created_by_kind: string;
+  created_by_connection: string | null;
+}
 
-  const acting = actor.role ? roleByRef(db, actor.memberId, actor.role) : undefined;
-  if (acting && acting.id === ownerRoleId) return;
-  if (actorHasEditAny(db, actor)) return;
-
-  const owner = ownerSlug(db, ownerRoleId) ?? ownerRoleId;
-  const what = opts?.what ?? 'item';
-  const message = `this ${what} belongs to role "${owner}"; only that role, or a role the owner has marked as allowed to edit any item, may change it`;
-  if (mode === 'enforce') {
-    auditRoleCheck(db, actor, 'rejected', { reason: 'edit_others', claimed_role: actor.role ?? null, owner_role: owner });
-    throw new DomainError('forbidden', message);
+/**
+ * Whether the task is the caller's: it created it, it is addressed to it, or it claimed it. A caller that names
+ * no agent is matched by its platform only where the task names no agent for that part.
+ */
+export function isOwnTask(db: DB, actor: Actor, t: TaskRights): boolean {
+  if (actor.kind !== 'agent') return true;
+  const addressed = t.agent_id ? (get<{ slug: string }>(db, 'SELECT slug FROM agent WHERE id = ?', t.agent_id)?.slug ?? null) : null;
+  if (actor.agent) {
+    if (addressed === actor.agent || t.claimed_agent === actor.agent || t.creator_agent === actor.agent) return true;
   }
-  addWarning({ code: 'edit_others', message });
-  auditRoleCheck(db, actor, 'warning', { reason: 'edit_others', claimed_role: actor.role ?? null, owner_role: owner });
+  if (!actor.connectionId) return false;
+  if (!t.claimed_agent && t.claimed_by === actor.connectionId) return true;
+  if (!t.creator_agent && t.created_by_kind === 'agent' && t.created_by_connection === actor.connectionId && !addressed) return true;
+  return false;
+}
+
+/**
+ * Its creator, the agent it is addressed to or that claimed it, the orchestrator and the owner may change a task,
+ * which includes handing it to another agent. Anyone may comment (comment_task).
+ */
+export function assertCanChangeTask(db: DB, actor: Actor, t: TaskRights): void {
+  if (actor.kind !== 'agent') return;
+  if (isOwnTask(db, actor, t) || isOrchestrator(db, actor)) return;
+  const addressed = t.agent_id ? (get<{ slug: string }>(db, 'SELECT slug FROM agent WHERE id = ?', t.agent_id)?.slug ?? null) : null;
+  const handler = addressed ?? t.claimed_agent;
+  if (handler) {
+    const kind: 'addressed' | 'claimed' = addressed ? 'addressed' : 'claimed';
+    auditRoleCheck(db, actor, 'rejected', { reason: kind === 'addressed' ? 'task_addressed' : 'task_claimed', agent: actor.agent ?? null, [kind === 'addressed' ? 'for_agent' : 'claimed_agent']: handler }, 409);
+    throw taskHandlerConflict(t.id, kind, handler, actor);
+  }
+  auditRoleCheck(db, actor, 'rejected', { reason: 'task_not_yours', agent: actor.agent ?? null });
+  throw new DomainError(
+    'forbidden',
+    `task ${t.id} is not yours: its creator, the agent it is addressed to or that claimed it, the orchestrator and the owner may change it; anyone may comment (comment_task).`,
+  );
+}
+
+/** Who wrote a document first, from the log. */
+export function documentAuthor(db: DB, docId: string): { kind: string; agent: string | null; connection: string | null } | undefined {
+  return get<{ kind: string; agent: string | null; connection: string | null }>(
+    db,
+    "SELECT actor_kind AS kind, agent, connection_id AS connection FROM event WHERE entity_type = 'document' AND entity_id = ? AND action = 'document.created' ORDER BY id LIMIT 1",
+    docId,
+  );
+}
+
+/** An agent may change the documents it wrote; the orchestrator and the owner may change any. */
+export function assertCanChangeDocument(db: DB, actor: Actor, docId: string): void {
+  if (actor.kind !== 'agent') return;
+  const author = documentAuthor(db, docId);
+  if (author && author.kind === 'agent') {
+    // The log keeps the short name the author had then; a renamed author keeps its documents (#457).
+    if (actor.agent && author.agent && currentSlug(db, actor.memberId, author.agent) === actor.agent) return;
+    if (!author.agent && actor.connectionId && author.connection === actor.connectionId) return;
+  }
+  if (isOrchestrator(db, actor)) return;
+  auditRoleCheck(db, actor, 'rejected', { reason: 'document_not_yours', agent: actor.agent ?? null });
+  throw new DomainError('forbidden', `document ${docId} was written by someone else: only its author, the orchestrator and the owner may change it`);
 }
 
 /** Owner role of a project (null = shared). */
@@ -594,17 +504,20 @@ export function entityOwnerRoleId(db: DB, memberId: string, type: string, id: st
   return null;
 }
 
+
+/** The rights check for a change to one item (versions, rollback, archive). */
 export function assertCanEditEntity(db: DB, actor: Actor, type: string, id: string): void {
-  const owner = entityOwnerRoleId(db, actor.memberId, type, id);
-  if (owner === 'rules') {
-    assertCanEdit(db, actor, null, { rules: true });
+  if (actor.kind !== 'agent') return;
+  if (type === 'rules' || type === 'role' || type === 'project') {
+    assertCanEdit(db, actor, null, type === 'rules' ? { rules: true } : { what: type });
     return;
   }
-  assertCanEdit(db, actor, owner, { what: type });
   if (type === 'task') {
-    const t = get<{ id: string; agent_id: string | null; claimed_agent: string | null }>(db, 'SELECT id, agent_id, claimed_agent FROM task WHERE id = ?', id);
-    if (t) assertTaskHandler(db, actor, t);
+    const t = get<TaskRights>(db, 'SELECT id, agent_id, claimed_by, claimed_agent, creator_agent, created_by_kind, created_by_connection FROM task WHERE id = ?', id);
+    if (t) assertCanChangeTask(db, actor, t);
+    return;
   }
+  if (type === 'document') assertCanChangeDocument(db, actor, id);
 }
 
 /**
@@ -620,17 +533,60 @@ export function isRepoRoleAssigner(db: DB, actor: Actor, repoId: number): boolea
 }
 
 /**
- * Owner always may. An agent may if it has edit_any or is an assigner of this repository.
- * In warn mode a failure is a warning and the write may proceed; in enforce it is forbidden.
- * Call after resolveAgentActor. Being an assigner does not bypass the connection allow-list.
+ * 0.23.0's test of whether an agent held a role: on its own role list, on its platform's confirmed list, and not
+ * bound to another agent. Roles grant nothing since decision 0014; only GitHub issue labels, kept as they were
+ * until reviewed, still ask it.
+ */
+export const LEGACY_HOLDS_ROLE_SQL = `
+  SELECT 1 FROM agent_role ar
+  JOIN agent a ON a.id = ar.agent_id
+  JOIN role r ON r.id = ar.role_id
+  JOIN connection c ON c.client_id = a.client_id
+  JOIN connection_role cr ON cr.client_id = a.client_id AND cr.role_id = ar.role_id
+  LEFT JOIN role_binding b ON b.role_id = r.id
+  WHERE ar.agent_id = ? AND ar.role_id = ? AND r.archived_at IS NULL AND a.archived_at IS NULL AND c.roles_confirmed_at IS NOT NULL
+    AND (b.agent_id IS NULL OR (
+      b.agent_id = a.id AND c.sole_agent = 1 AND c.revoked_at IS NULL AND c.merged_into_client_id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM agent other WHERE other.client_id = c.client_id AND other.id <> a.id AND other.archived_at IS NULL)
+    ))`;
+
+/**
+ * Owner always may, and so may the orchestrator (it takes the place of 0.23.0's edit_any roles). Decision 0014
+ * keeps GitHub issue mirroring as it was until it is reviewed, so this keeps 0.23.0's check, and with it the one
+ * place where the stored warn/enforce mode still decides:
+ * - a role bound to another agent is refused in both modes;
+ * - an assigner role of this repository passes when the caller holds it as 0.23.0 counted it (a named agent: its
+ *   own list within the confirmed platform list; otherwise the platform's confirmed list); one it does not hold
+ *   passes with an `issue_role_not_held` warning in warn mode and is refused in enforce;
+ * - anything else is a warning in warn mode (the change goes through) and refused in enforce.
  */
 export function assertCanSetIssueRole(db: DB, actor: Actor, repoId: number): void {
   if (actor.kind !== 'agent') return;
-  const mode = getEnforcement(db, actor.memberId);
-  if (actorHasEditAny(db, actor) || isRepoRoleAssigner(db, actor, repoId)) return;
+  if (isOrchestrator(db, actor)) return;
+  const enforce = getEnforcement(db, actor.memberId) === 'enforce';
+  const role = actor.role ? roleByRef(db, actor.memberId, actor.role, false) : undefined;
+  const named = actor.agent ? get<{ id: string }>(db, 'SELECT id FROM agent WHERE member_id = ? AND slug = ?', actor.memberId, actor.agent) : undefined;
+  const holds = () => !!role && (named
+    ? !!get(db, LEGACY_HOLDS_ROLE_SQL, named.id, role.id)
+    : !!actor.connectionId && isRoleAllowedForConnection(db, actor.connectionId, role.id));
+  if (role?.bound_agent_id && !(named?.id === role.bound_agent_id && holds())) {
+    auditRoleCheck(db, actor, 'rejected', { reason: 'role_bound_to_agent', claimed_role: role.slug, repo_id: repoId });
+    throw new DomainError('forbidden', `role "${role.slug}" is exclusive to its configured agent on a confirmed single-agent platform`);
+  }
+  if (isRepoRoleAssigner(db, actor, repoId)) {
+    if (holds()) return;
+    // 0.23.0 let a caller that named an assigner role it did not hold through in warn mode, with a warning and an
+    // audit row; it is refused below in enforce.
+    if (!enforce) {
+      const notHeld = `role "${actor.role}" is not one this agent holds on its confirmed platform list; in enforce mode this change would be refused`;
+      addWarning({ code: 'issue_role_not_held', message: notHeld });
+      auditRoleCheck(db, actor, 'warning', { reason: 'issue_role_not_held', claimed_role: actor.role ?? null, repo_id: repoId });
+      return;
+    }
+  }
   const message =
-    "only the owner, a role marked as allowed to edit any item, or a role the owner has allowed to assign issue roles on this repository may change the issue's role";
-  if (mode === 'enforce') {
+    "only the owner, the orchestrator, or a role the owner has allowed to assign issue roles on this repository may change the issue's role";
+  if (enforce) {
     auditRoleCheck(db, actor, 'rejected', { reason: 'issue_role_forbidden', claimed_role: actor.role ?? null, repo_id: repoId });
     throw new DomainError('forbidden', message);
   }
@@ -887,6 +843,8 @@ export function workspaceAccessSettings(db: DB, memberId: string) {
 }
 
 /** Label for the log: who edited whose item, when the owner role differs from the author. */
+
+/** Label for the log: who edited whose item, when the owner role differs from the author. */
 export function editedWhoseLabel(ownerRole: string | null | undefined, claimedRole: string | null | undefined): string | null {
   if (!ownerRole) return null;
   if (claimedRole && ownerRole === claimedRole) return null;
@@ -908,31 +866,6 @@ export function taskHandlerConflict(taskId: string, kind: 'addressed' | 'claimed
     `task ${taskId} is claimed by agent "${slug}"; it can be claimed by that agent, or re-addressed with save_task (for_agent).${who}`,
     { claimed_agent: slug },
   );
-}
-
-/**
- * On a task addressed to an agent (`for_agent`) or claimed by a named agent, only that
- * agent (or the owner) may change status, result, blocking_reason or role, reopen it,
- * archive it, or change who it is addressed to. A coordinator may still re-address it
- * (routing only). In both warn and enforce mode this is the same `conflict` as
- * claim_task; the write does not proceed, and the refusal is audited.
- */
-export function assertTaskHandler(db: DB, actor: Actor, t: { id: string; agent_id: string | null; claimed_agent: string | null }): void {
-  if (actor.kind !== 'agent') return;
-  const addressed = t.agent_id
-    ? (get<{ slug: string }>(db, 'SELECT slug FROM agent WHERE id = ?', t.agent_id)?.slug ?? null)
-    : null;
-  const claimed = t.claimed_agent ?? null;
-  const handler = addressed || claimed;
-  if (!handler) return;
-  if (actor.agent === handler) return;
-  const kind: 'addressed' | 'claimed' = addressed ? 'addressed' : 'claimed';
-  const slug = addressed || claimed!;
-  const err = taskHandlerConflict(t.id, kind, slug, actor);
-  const reason = kind === 'addressed' ? 'task_addressed' : 'task_claimed';
-  const detail = { reason, agent: actor.agent ?? null, ...(kind === 'addressed' ? { for_agent: slug } : { claimed_agent: slug }) };
-  auditRoleCheck(db, actor, 'rejected', detail, 409);
-  throw err;
 }
 
 /**

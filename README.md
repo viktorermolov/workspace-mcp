@@ -4,7 +4,7 @@
 
 A self-hosted, portable workspace for your AI agents, served as a remote MCP server.
 
-You keep one workspace (working rules, roles, agents, routines, projects, documents, tasks and checkpoints) and connect it to any AI platform that supports remote MCP with OAuth: Claude, ChatGPT, Grok or another client. When you move to a new platform, connect it and say *"This is my workspace, call `start` and continue from there."* Everything the platform changes stays in the workspace for the next one.
+You keep one workspace (working rules, work types, agents, projects, documents and tasks) and connect it to any AI platform that supports remote MCP with OAuth: Claude, ChatGPT, Grok or another client. When you move to a new platform, connect it and say *"This is my workspace, call `start` and continue from there."* Everything the platform changes stays in the workspace for the next one.
 
 The service stores, shows and notifies. It does not run agents, assign work, set priorities or call an LLM: your agents and you decide, the platform executes.
 
@@ -12,59 +12,57 @@ The service stores, shows and notifies. It does not run agents, assign work, set
 - Open source under the [GNU Affero General Public License v3.0](LICENSE). No paid features today; self-hosting stays free. No telemetry, no external services or accounts.
 - One Docker container with SQLite. Runs on a Raspberry Pi 4.
 
-> **Status:** 0.23.0. Versions follow Semantic Versioning: a patch is a fix, a minor adds functionality, and before 1.0 a breaking change is also a minor; 1.0.0 is released only after release approval; see [Versions and compatibility](#versions-and-compatibility). Claude, ChatGPT, Hermes, Grok, Muse AI, Manus and Gemini were verified live end to end through Workspace (November 2026). See [CHANGELOG.md](CHANGELOG.md).
+> **Status:** 0.24.0. Versions follow Semantic Versioning: a patch is a fix, a minor adds functionality, and before 1.0 a breaking change is also a minor; 1.0.0 is released only after release approval; see [Versions and compatibility](#versions-and-compatibility). Claude, ChatGPT, Hermes, Grok, Muse AI, Manus and Gemini were verified live end to end through Workspace (November 2026). See [CHANGELOG.md](CHANGELOG.md).
 
 ## Hosted early access
 
 Hosted early access. Want Workspace MCP without running a server? We're considering a managed option: your own isolated instance, your own URL, connect Claude, ChatGPT or other MCP clients over OAuth. Nothing is for sale yet. If you'd use it, open a '[Hosted early access request](https://github.com/viktorermolov/workspace-mcp/issues/new?template=hosted-early-access.yml)' issue and tell us your use case. Self-hosting stays free and open source.
 
-## Platforms, agents and roles
-
-Three different things, kept apart:
+## Platforms, agents and work types
 
 - A **platform** is a connection you approved: Claude, ChatGPT, Grok, a bot on your own server. The server can verify which platform is calling, and nothing more.
-- An **agent** is a named bot on one platform. One platform can host several agents (for example several bots behind one connector), and each call says which of them is acting.
-- A **role** is a function with an instruction: coordinator, developer, assistant. Agents on different platforms can take the same role, and one agent can take several.
+- An **agent** is a named bot on one platform, with a short description of what it does. One platform can host several agents, and each call says which of them is acting.
+- A **work type** is a kind of work with a short instruction: code, review, research. The tools still call it a **role**. It grants no permissions: any agent may get a task of any type.
+- The **orchestrator** is the one agent you tick on **Settings › Agents**. It may change the working rules, work types, projects, agents and anyone's tasks and documents; other agents create tasks for anyone and change only their own.
 
-You confirm which roles a platform may act as, add its agents, and give each agent some of those roles. An agent calls `start` with its name and gets its roles, their instructions, its open tasks and its last checkpoint. A task belongs to a role and can be addressed to one agent. The log shows the platform, the agent and the role behind every change.
+A task is an addressee plus a work type. When an agent reads or claims a task, the answer carries that task's instructions: the working rules, the work type's instruction, the project's repository line and the agent's description. The log shows the platform and the agent behind every change. See [decision 0014](docs/decisions/0014-agents-work-types-orchestrator.md) and the [starter work types](docs/work-types.md).
 
 ## What it stores
 
-- **Working rules**: how to work with you, shared by every role and platform.
-- **Agents**: the named bots on each platform and the roles each may take. Only you change this list.
-- **Roles**: area of responsibility, instruction, typed links to other roles, an optional wake-up webhook, and setup notes for what a new platform must recreate by hand (connectors, triggers).
-- **Routines**: a recurring job owned by a role, with a schedule, timezone, status, optional external platform id, last run (time, status, result), next run, optional project/agent/timeout/retries, and a run history. The server stores this; it does not run the schedule.
-- **Projects**: description, current focus, where work stopped, repositories, stage (idea, in development, on staging, released, paused), live and next version.
+- **Working rules**: how to work with you, shared by every agent and platform.
+- **Agents**: the named bots on each platform, each with a description and when it last reached the server. You and the orchestrator change this list; only you choose the orchestrator.
+- **Work types** (roles in the tools): a name, an instruction, and setup notes for what a new platform must recreate by hand (connectors, triggers).
+- **Projects**: description and repositories. A project's repositories come with every task of the project, and their `AGENTS.md` / `CLAUDE.md` come first.
 - **Documents**: Markdown of any kind, attached to the workspace, a project or a role, with full-text search.
 - **File links**: tasks, documents and task comments can carry named Google Drive links, so agents hand files to each other through Drive. The files stay in Drive; only https links on drive.google.com and docs.google.com are accepted.
-- **Tasks**: status, role, the agent it is addressed to (optional), project, parent, dependencies, priority, due date, result, comments and history. Claiming is atomic; cycles are rejected.
-- **Checkpoints**: per role, agent and project, what was done, where it stopped, what comes next.
+- **Tasks**: status, work type, the agent it is addressed to, project, parent, dependencies, priority, due date, result, comments and history. Claiming is atomic; cycles are rejected. The server also records, by itself, whether each task's signal reached its agent, when the agent read it, claimed it and last touched it.
 - **GitHub issues mirror** (optional): a read-only copy of issues from selected repositories, shown next to tasks.
-- **Activity**: which platform, agent and role changed what and when.
+- **Activity**: which platform and agent changed what and when.
+
+Routines, checkpoints and project stage, versions and focus are still stored, and their MCP tools still answer for agents that use them, but the dashboard no longer shows them (decision 0014).
 
 ## How it works
 
-- **MCP.** One endpoint, `https://<your address>/mcp`, over Streamable HTTP. The entry tool `start` returns your working rules and, for the agent that calls it, the instruction of each of its roles, its open tasks, last checkpoint, routines and what changed since its previous call. Everything else is fetched by id. Calls are stateless, so reconnects and restarts change nothing. See [docs/tools.md](docs/tools.md).
-- **Agents edit directly, and nothing is lost.** Working rules, role instructions, documents and project descriptions keep every version with its author. Any two versions can be compared line by line, and a rollback is one tap. Agents cannot change history or delete anything permanently.
-- **You see what changed.** The **Inbox** puts agents' questions and replies to your comments in one list, shows what each agent is working on, and counts everything else agents changed since your last visit. Edits to working rules and role instructions are read on each agent's page, with a link to what changed.
+- **MCP.** One endpoint, `https://<your address>/mcp`, over Streamable HTTP. The entry tool `start` returns your working rules, the work types, the projects, the calling agent's open tasks (`my_tasks`) and what changed since its previous call. An agent woken for one task needs no `start`: `get` of the task and `claim_task` return the task with its instructions. Everything else is fetched by id. Calls are stateless, so reconnects and restarts change nothing. See [docs/tools.md](docs/tools.md).
+- **Agents edit directly, and nothing is lost.** Working rules, work type instructions, documents and project descriptions keep every version with its author. Any two versions can be compared line by line, and a rollback is one tap. Agents cannot change history or delete anything permanently.
+- **You see where work stands.** **Home** shows the open tasks by agent, with what the server saw happen to each (delivered, seen, claimed, last touched) and a flag on tasks that look stuck. The **Inbox** puts agents' questions and replies to your comments in one list and counts everything else agents changed since your last visit.
 - **Sign-in without passwords.** Platforms connect through the service's own OAuth 2.1 server (CIMD, dynamic registration or a client you create, PKCE, resource-bound tokens, rotating refresh tokens). You approve each connection with a passkey and can revoke it at any time. Every step of a connection attempt is recorded for diagnosis.
-- **Wake-ups.** A role can have a webhook that signals your agent platform when, for example, a task is assigned to the role. The request carries only ids; the agent reads the content through MCP. Clients that speak the MCP Events extension (for example ChatGPT) can also poll, stream or subscribe a webhook themselves (`events/subscribe`).
+- **Wake-ups.** An agent (or a work type) can have a webhook that signals your agent platform when, for example, a task is assigned to it. The request carries only ids; the agent reads the content through MCP. Clients that speak the MCP Events extension (for example ChatGPT) can also poll, stream or subscribe a webhook themselves (`events/subscribe`).
 - **Portable.** Consistent backups, and export to a folder of `.md` files with a JSON file of structure, links and full history, which imports back.
 
 ## Web interface
 
-Phone first, with light and dark themes that follow the system unless Settings › Appearance sets one, served by the same container with no CDN. On a phone the tab bar holds **Home**, **Inbox**, **Projects**, **Team** and **More**; on a computer the sidebar lists every destination:
+Phone first, with light and dark themes that follow the system unless Settings › Appearance sets one, served by the same container with no CDN. On a phone the tab bar holds **Home**, **Inbox**, **Tasks** and **More**; on a computer the sidebar lists **Home**, **Inbox**, **Tasks** and **Documents**, then **Activity** and **Settings**:
 
-- **Home**: the first things waiting for you, current work by agent (every open task with its stage, priority and comments), open work counts, projects with stage, version and progress, how many requests between agents are waiting, routines (failing and next runs), and your open personal tasks.
-- **Inbox**: everything waiting for you (tasks for you, replies), what is in progress by agent, blocked tasks, what agents still have to answer and other changes since your last visit; resolved threads are kept on their own page.
-- **Projects**: view and edit, version history, line-by-line comparison, rollback. A project's page lists its open requests between agents.
-- **Tasks**: one list grouped by status, with plain filters (status, project, assigned to, role, created by, archived) and the mirrored issues. A task is one page: its facts with the status changed in place, checklist, dependencies, result and its conversation; a task that one agent asked of another opens with a banner naming who asked whom and who it waits on.
-- **Team**: your agents grouped by the platform they run on, with what each is working on and its free slots, archived agents to restore, open requests between agents (longest waiting first, with who each waits on), and your roles in their reporting line. Every role and every agent has a page of its own; an agent's page lists the open requests it asked and those asked of it.
-- **Documents**: working rules, role instructions and documents in one list, filtered by type and project, with what each is attached to, who changed it last, and a warning when no agent has synced a document's copy for 14 days. Each text is read on its own page, rendered, with paragraph comments; **Edit** turns that page into the editor, and **Version history** compares and restores versions. A role's page is its documentation: who takes it, its instruction, every attached document with its sync line, setup notes, open tasks and routines. Team marks a role whose documents went unsynced, and an agent's page shows the sync line of each document it works from.
-- **Personal** (on a phone, under More and on Home): your personal matters, which your assistant handles. A project marked personal (`kind`, set by an agent with `save_project` or under **Edit project**) shows here with its open tasks grouped Overdue, Due today, Later and No due date, the assistant (the agents that take its owner role) with what it is working on, and its routines, documents and recent activity. Personal projects and their tasks, routines and documents are left out of Tasks, Projects and the Home counts; Inbox, Routines and Search tag them "Personal". Agents still read them over MCP. With no personal project yet, **Set up Personal** asks which role handles personal matters and creates one.
-- **Search** (the search field in the top bar on a computer, the search button on a phone, or `Ctrl K` / `⌘K`): one query across tasks, projects, documents, roles, agents and routines, grouped in that order with a count for each. **Show archived** adds archived items, tagged "Archived"; items of personal projects are tagged "Personal".
-- **Routines** and **Activity** (the log).
-- **Settings**: platforms with their agents, role lists and connection diagnostics; agent access (orchestrator, task assignment, role checks); GitHub (a read-only token, repositories mapped to projects, sync status); webhooks with their delivery log; export, backups and import; passkeys; appearance.
+- **Home**: a board by agent. Each agent shows its open tasks with who set them, when the signal reached the agent, whether it read, claimed and last touched each task, and a flag on a task that is not delivered, not claimed or not touched for too long ([0014](docs/decisions/0014-agents-work-types-orchestrator.md#what-the-server-records-by-itself)). Below: tasks not addressed to anyone, tasks waiting for you, and what was closed in the last 7 days with its result.
+- **Inbox**: everything waiting for you (tasks for you, replies), blocked tasks, what agents still have to answer and other changes since your last visit; resolved threads are kept on their own page.
+- **Tasks**: one list grouped by status, with plain filters (status, project, assigned to, role, created by, archived) and the mirrored issues. A task is one page: its facts with the status changed in place, checklist, dependencies, result and its conversation.
+- **Documents** (on a phone, under More): working rules, work type instructions and documents in one list, filtered by type and project. Each text is read on its own page, rendered, with paragraph comments; **Edit** turns that page into the editor, and **Version history** compares and restores versions.
+- **Search** (the search field in the top bar on a computer, the search button on a phone, or `Ctrl K` / `⌘K`): one query across tasks, projects, documents, roles and agents. **Show archived** adds archived items.
+- **Activity** (the log).
+- **Settings**: **Agents** (every agent by platform, its description, last contact and the orchestrator tick), **Stuck tasks** (when Home flags a task), **Projects**, **Platforms** (connections, their agents and diagnostics), **GitHub** (a read-only token, repositories mapped to projects), **Webhooks** with their delivery log, **Export and backups**, **Passkeys** and appearance.
+
+Routines, checkpoints, project stage and versions, workload, role permission settings and document sync status are no longer shown. The Team and Personal pages still open by their address; a routine's address opens Home.
 
 ## Quick start
 
@@ -97,6 +95,7 @@ Versions follow [Semantic Versioning](https://semver.org/) and [0008](docs/decis
 - **A minor version (0.6 → 0.7)** adds functionality, and before 1.0 also covers a breaking change: configuration, MCP tools and their results, the owner API, the export format or the database can change in ways that need you to do something. The [changelog](CHANGELOG.md) says what and how; read it before such an update.
 - **1.0.0** is released only on the owner's explicit decision, never as a side effect of a feature or of a breaking change.
 - **Upgrades go forward only.** Migrations run automatically at start, after a `pre-migration` backup. An older version refuses to open a database a newer one has migrated; going back means restoring that backup ([Undoing an upgrade](docs/backups.md#undoing-an-upgrade)).
+- **Upgrading from 0.23.0** to 0.24.0, the release with the agent-and-work-type model (migrations 44 to 46), changes who may do what and what the dashboard shows. Read [Upgrading to the agent-and-work-type model](docs/deployment.md#upgrading-to-the-agent-and-work-type-model) first.
 - **A designated stable line** receives only security and bug-fix patches, with no new functionality. The line is 0.10.x, starting at `v0.10.0`. See [docs/releases.md](docs/releases.md).
 
 Each release is a GitHub Release with notes and a signed multi-arch image at `ghcr.io/viktorermolov/workspace-mcp` ([Published images](docs/deployment.md#published-images)).
@@ -111,6 +110,7 @@ Each release is a GitHub Release with notes and a signed multi-arch image at `gh
 | First-time setup for the owner | [docs/first-setup.md](docs/first-setup.md) |
 | Connecting Claude, ChatGPT, Grok and others | [Claude](docs/platforms/claude.md), [ChatGPT](docs/platforms/chatgpt.md), [Grok](docs/platforms/grok.md), [any other platform](docs/platforms/other.md) |
 | An instruction to paste into any platform | [docs/agent-instruction.md](docs/agent-instruction.md) |
+| Work types, the orchestrator and starter templates | [docs/work-types.md](docs/work-types.md) |
 | MCP tools | [docs/tools.md](docs/tools.md) |
 | Configuration and limits | [docs/configuration.md](docs/configuration.md) |
 | Webhooks | [docs/webhooks.md](docs/webhooks.md) |

@@ -66,6 +66,10 @@ describe('project stage and version (#475, part of #441)', () => {
     });
   };
 
+  const orchestrate = (agent: string | null) => agent
+    ? owner.json(`/api/owner/agents/${agent}/orchestrator`, { json: { orchestrator: true } })
+    : owner.json('/api/owner/agents/ada/orchestrator', { json: { orchestrator: false } });
+
   before(async () => {
     env = await startService();
     owner = (await registerOwner(env)).browser;
@@ -79,6 +83,8 @@ describe('project stage and version (#475, part of #441)', () => {
     await owner.json(`/api/owner/connections/${encodeURIComponent(id('Home server'))}/roles`, { json: { roles: ['builder'], confirm: true } });
     await owner.json('/api/owner/agents', { json: { name: 'Ada', platform: id('Grok'), roles: ['lead'] } });
     await owner.json('/api/owner/agents', { json: { name: 'Hal', platform: id('Home server'), roles: ['builder'] } });
+    // Only the owner or the orchestrator changes an existing project (#565): Ada orchestrates unless a test moves it.
+    await orchestrate('ada');
   });
   after(() => env.close());
 
@@ -150,6 +156,8 @@ describe('project stage and version (#475, part of #441)', () => {
 
   it('sets stage_updated_at and stage_updated_by only when the stage changes', async () => {
     const p = await call<Project>(grok, 'save_project', { name: 'Timing', stage: 'in_development', next_version: '0.1.0', ...ada });
+    await orchestrate('hal');
+    after(() => orchestrate('ada'));
     run(env.svc.db, "UPDATE project SET stage_updated_at = '2026-01-01T00:00:00.000Z' WHERE id = ?", p.id);
 
     const versionOnly = await call<Project>(home, 'save_project', { id: p.id, rev: p.rev, live_version: '0.0.9', next_version: '0.2.0', ...hal });
@@ -239,25 +247,41 @@ describe('project stage and version (#475, part of #441)', () => {
     assert.ok(overview.projects.length > 0);
   });
 
-  it('follows the project role rules: a warning in warn mode, refused under enforce', async () => {
-    const p = await ownerSave({ name: 'Lead owned', owner_role: 'lead', stage: 'idea' });
-    const warned = await call<Project>(home, 'save_project', { id: p.id, rev: p.rev, stage: 'in_development', ...hal });
-    assert.equal(warned.stage, 'in_development');
-    assert.ok(warned.warnings?.some((w) => w.code === 'edit_others'), 'another role editing the stage is warned about');
+  it('follows the orchestrator rule for projects: without one only the owner changes a project, under enforce too; then the owner and the orchestrator (decision 0014, #565)', async () => {
+    await orchestrate(null);
+    try {
+      const p = await ownerSave({ name: 'Lead owned', owner_role: 'lead', stage: 'idea' });
+      const refusedNoOrchestrator = /forbidden.*projects can only be changed by the orchestrator or the owner; no orchestrator is in place/;
+      await rejects(() => call(home, 'save_project', { id: p.id, rev: p.rev, stage: 'in_development', ...hal }), refusedNoOrchestrator);
+      // The owning role makes no difference: it is refused the same way.
+      await rejects(() => call(grok, 'save_project', { id: p.id, rev: p.rev, stage: 'released', live_version: '1.0.0', ...ada }), refusedNoOrchestrator);
+      // Enforce mode is stored but decides nothing: still refused.
+      await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'enforce', override: true } });
+      await rejects(() => call(home, 'save_project', { id: p.id, rev: p.rev, owner_role: 'builder', ...hal }), refusedNoOrchestrator);
+      const unchanged = await ownerProject(p.id);
+      assert.deepEqual([unchanged.stage, unchanged.rev], ['idea', p.rev], 'nothing changed');
+      const audit = all<{ outcome: string; detail: string }>(env.svc.db, "SELECT outcome, detail FROM oauth_diag WHERE step = 'role_check' AND detail LIKE '%edit_project%' ORDER BY id DESC LIMIT 3");
+      assert.ok(audit.length === 3 && audit.every((r) => r.outcome === 'rejected' && JSON.parse(r.detail).no_orchestrator === true), 'each refusal is audited');
+      // The owner still changes it.
+      const reowned = await ownerSave({ id: p.id, rev: p.rev, stage: 'paused', owner_role: 'builder' });
+      assert.deepEqual([reowned.stage, (reowned as Project & { owner_role?: string | null }).owner_role], ['paused', 'builder']);
 
-    const byOwnerRole = await call<Project>(grok, 'save_project', { id: p.id, rev: warned.rev, stage: 'released', live_version: '1.0.0', ...ada });
-    assert.ok(!byOwnerRole.warnings?.length, 'the owning role edits without a warning');
-
-    await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'enforce', override: true } });
-    await rejects(() => call(home, 'save_project', { id: p.id, rev: byOwnerRole.rev, stage: 'paused', ...hal }), /forbidden.*belongs to role/);
-    const after = await ownerProject(p.id);
-    assert.equal(after.stage, 'released');
-    assert.equal(after.rev, byOwnerRole.rev);
-    const allowed = await call<Project>(grok, 'save_project', { id: p.id, rev: byOwnerRole.rev, stage: 'paused', ...ada });
-    assert.equal(allowed.stage, 'paused');
+      // Once the owner marks an orchestrator, it (and the owner) may change a project; other agents may not.
+      await orchestrate('ada');
+      await rejects(() => call(home, 'save_project', { id: p.id, rev: reowned.rev, stage: 'released', ...hal }), /forbidden.*projects can only be changed by the orchestrator or the owner/);
+      const after = await ownerProject(p.id);
+      assert.equal(after.stage, 'paused');
+      assert.equal(after.rev, reowned.rev);
+      const allowed = await call<Project>(grok, 'save_project', { id: p.id, rev: reowned.rev, stage: 'released', ...ada });
+      assert.equal(allowed.stage, 'released');
+      assert.ok(!allowed.warnings?.length, 'the orchestrator edits without a warning');
+    } finally {
+      await orchestrate('ada');
+    }
   });
 
   it('records who set the live or next version and when, apart from the stage (#555)', async () => {
+    await orchestrate('hal');
     const none = await call<Project>(grok, 'save_project', { name: 'No versions', stage: 'idea', ...ada });
     assert.deepEqual([none.version_updated_at, none.version_updated_by], [null, null]);
 

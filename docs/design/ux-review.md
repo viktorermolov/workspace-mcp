@@ -1,5 +1,7 @@
 # UX review: Workspace MCP owner dashboard redesign spec
 
+> **Superseded in part (decision 0014).** [Decision 0014](../decisions/0014-agents-work-types-orchestrator.md) changed the dashboard after this review was written: Home is now a board of open tasks grouped by agent, with stuck-task flags; the navigation is Home, Inbox, Tasks, Documents, Activity and Settings (Documents, Activity and Settings under **More** on a phone); Team, Routines and Personal open by address only; agents, the orchestrator and stuck-task thresholds are set under **Settings**; project stages, versions, workload, checkpoints and document sync status are no longer shown. The current pages are described in the [README](../../README.md#web-interface). This review is kept as the record of the redesign.
+
 Reviewer: UX reviewer, 2026-12-08. Reviewed: `redesign-spec.md` (designer draft for #440) against `workspace-mcp` `master` 75eee25 (`ui/src`, `src/web`, `src/domain`, `src/db/schema.ts`) and issues #439–#445, #355, #365, #368–#370, #290.
 
 ## Verdict

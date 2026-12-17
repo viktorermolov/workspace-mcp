@@ -3,7 +3,7 @@ import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { api, ApiError, post, setUnauthorizedHandler } from './api.ts';
 import { match, navigate, onLinkClick, useLocation } from './router.ts';
-import { AgentAccessScreen, applyTheme, ConnectionsScreen, DataScreen, getTheme, GitHubScreen, LogScreen, MoreScreen, PasskeysScreen, SettingsScreen, WebhooksScreen } from './screens/admin.tsx';
+import { AgentsSettingsScreen, applyTheme, ConnectionsScreen, DataScreen, getTheme, GitHubScreen, LogScreen, MoreScreen, PasskeysScreen, SettingsScreen, StuckTasksScreen, WebhooksScreen } from './screens/admin.tsx';
 import { ConsentScreen, LoginScreen, SetupScreen } from './screens/auth.tsx';
 import { DocumentScreen, HistoryScreen, RoleScreen, RulesScreen } from './screens/content.tsx';
 import { ProjectDocumentsScreen, ProjectScreen, ProjectsScreen } from './screens/projects.tsx';
@@ -12,7 +12,6 @@ import { InboxScreen, ResolvedThreadsScreen } from './screens/inbox.tsx';
 import { onInboxChanged } from './inbox-events.ts';
 import { AgentActivityScreen, AgentScreen, AgentTasksScreen } from './screens/agent.tsx';
 import { TeamScreen } from './screens/team.tsx';
-import { RoutinesScreen } from './screens/routines.tsx';
 import { HomeScreen } from './screens/home.tsx';
 import { PersonalScreen } from './screens/personal.tsx';
 import { SearchScreen, SearchShortcut } from './screens/search.tsx';
@@ -47,14 +46,13 @@ const ROUTES: Route[] = [
   ['/agents/:id', (p) => <AgentScreen key={p.id} id={p.id!} />],
   ['/rules', () => <RulesScreen />],
   ['/rules/:id', (p) => <RulesScreen key={p.id} id={p.id!} />],
-  ['/routines', () => <RoutinesScreen />],
-  ['/routines/:id', (p) => <RoutinesScreen key={p.id} id={p.id!} />],
   ['/history/rules', () => <HistoryScreen type="rules" />],
-  ['/history/:type/:id', (p) => <HistoryScreen key={`${p.type}/${p.id}`} type={p.type as 'rules' | 'role' | 'project' | 'document' | 'task' | 'routine'} id={p.id!} />],
+  ['/history/:type/:id', (p) => <HistoryScreen key={`${p.type}/${p.id}`} type={p.type as 'rules' | 'role' | 'project' | 'document' | 'task'} id={p.id!} />],
   ['/activity', () => <LogScreen key={location.search} />],
   ['/settings', () => <SettingsScreen />],
   ['/settings/platforms', () => <ConnectionsScreen />],
-  ['/settings/access', () => <AgentAccessScreen />],
+  ['/settings/agents', () => <AgentsSettingsScreen />],
+  ['/settings/stuck', () => <StuckTasksScreen />],
   ['/settings/github', () => <GitHubScreen />],
   ['/settings/webhooks', () => <WebhooksScreen />],
   ['/settings/data', () => <DataScreen />],

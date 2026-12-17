@@ -5,15 +5,14 @@ import { useEffect, useState } from 'preact/hooks';
 import { api, enc, post, searchAll } from '../api.ts';
 import { navigate } from '../router.ts';
 import { Alert, ArchiveControls, Badge, Button, Card, Diff, Empty, Field, label, Loading, Page, STATUS_TONE, Time, useAction, useData, useUnsavedGuard, type BackTarget, type DiffLine } from '../ui.tsx';
-import { OverflowMenu, Section, SyncLine } from '../components.tsx';
+import { OverflowMenu, Section } from '../components.tsx';
 import { attachedLabel, type Actor, type Attachment, type SyncFacts } from '../sync-line.ts';
 import { CommentableText, EditorBar, HistoryLink, VersionLine } from './text-page.tsx';
 import { taskStatusWord } from '../pills.ts';
 
-import { useWorkload, WorkloadCounts } from './workload.tsx';
 import { reviewAuthorLabel, type ReviewAuthor } from '../agent-label.ts';
 
-type VType = 'rules' | 'role' | 'project' | 'document' | 'task' | 'routine';
+type VType = 'rules' | 'role' | 'project' | 'document' | 'task';
 const histHref = (type: VType, id?: string) => `/history/${type}${id ? `/${enc(id)}` : ''}`;
 
 // ---------------------------------------------------------------- rules
@@ -29,7 +28,15 @@ interface RulesPage {
   version: number;
   updated_at: string | null;
   updated_by?: Actor | null;
+  archived?: boolean;
+  /** Every active rules set; only the default-rules response carries it. */
+  sets?: { id: string; slug: string; project: string | null; is_default: boolean }[];
+  /** The short version, archived or not; only the default-rules response carries it. */
+  short?: { id: string; archived: boolean } | null;
 }
+
+/** The reserved slug of the short working rules, which the server delivers in a task's instructions when set. */
+const SHORT_RULES_SLUG = 'short';
 
 /**
  * Working rules (`/rules`) and any other rules set (`/rules/:id`), spec 3.11: the rendered text by default with
@@ -41,6 +48,8 @@ export function RulesScreen({ id }: { id?: string }) {
   const [editing, setEditing] = useState(false);
   const r = rules.data;
   const own = r && !r.is_default ? r.id : undefined;
+  const isShort = !!r && !r.is_default && r.slug === SHORT_RULES_SLUG && !r.project;
+  const restore = useAction();
   const title = r ? (r.is_default ? 'Working rules' : r.title) : id ? 'Rules set' : 'Working rules';
   return (
     <Page
@@ -48,7 +57,12 @@ export function RulesScreen({ id }: { id?: string }) {
       back="/documents"
       actions={r && !editing ? (
         <>
-          <Button onClick={() => setEditing(true)}>Edit</Button>
+          {r.archived ? (
+            <Button busy={restore.busy} onClick={() => void restore.run(() => post('/archive', { type: 'rules', id: r.id, restore: true }))
+              .then((done) => done && rules.reload())}>Restore</Button>
+          ) : (
+            <Button onClick={() => setEditing(true)}>Edit</Button>
+          )}
           <HistoryLink href={histHref('rules', own)} version={r.version} />
         </>
       ) : undefined}
@@ -59,8 +73,15 @@ export function RulesScreen({ id }: { id?: string }) {
             <p class="muted small">
               {r.is_default
                 ? <>Shared by every role on every platform. Agents receive them in the <code>instructions</code> of <code>start</code>.</>
-                : <>Rules set · {r.slug} · {r.project ? `Project: ${r.project}` : 'Workspace'}</>}
+                : isShort
+                  ? <>Short working rules · Agents receive this version in a task's instructions; the full working rules still apply.</>
+                  : <>Rules set · {r.slug} · {r.project ? `Project: ${r.project}` : 'Workspace'}</>}
+              {r.archived && <> · <Badge>archived</Badge></>}
             </p>
+            {r.archived && isShort && (
+              <p class="muted small">Archived, so a task's instructions carry the full working rules, shortened to fit. Restore it to use it again.</p>
+            )}
+            {restore.error && <Alert>{restore.error}</Alert>}
             <VersionLine version={r.version} by={r.updated_by} at={r.updated_at} />
             {/* The editor takes the place of the text only; nothing else on the page changes (spec 3.11). */}
             {editing ? (
@@ -73,10 +94,53 @@ export function RulesScreen({ id }: { id?: string }) {
                 versions={`/version/rules${own ? `/${enc(own)}` : ''}`} currentHref={own ? `/rules/${enc(own)}` : '/rules'}
                 empty="No working rules yet. Use Edit to write them." />
             )}
+            {r.is_default && !editing && <ShortRulesSection short={r.short ?? undefined} onCreated={(newId) => navigate(`/rules/${enc(newId)}`)} />}
           </>
         )}
       </Loading>
     </Page>
+  );
+}
+
+/**
+ * The short working rules (decision 0014): a task's instructions carry this version when it is set, and the full
+ * rules cut to the length limit when it is not. Writing it creates the reserved "short" rules set.
+ */
+function ShortRulesSection({ short, onCreated }: { short?: { id: string; archived: boolean }; onCreated: (id: string) => void }) {
+  const [writing, setWriting] = useState(false);
+  const [text, setText] = useState('');
+  const act = useAction();
+  const release = useUnsavedGuard(writing && text.trim() !== '');
+  const save = (e: Event) => {
+    e.preventDefault();
+    void act.run(async () => {
+      const saved = await post<{ id: string }>('/rules', { slug: SHORT_RULES_SLUG, title: 'Short working rules', text });
+      release();
+      onCreated(saved.id);
+    });
+  };
+  return (
+    <Section title="Short version" class="rules-short">
+      <p class="muted small">
+        A task's instructions carry the short version when one is set; otherwise they carry these rules, shortened to fit.
+      </p>
+      {short ? (
+        <>
+          {short.archived && <p class="muted small">The short version is archived, so tasks carry these rules for now. You can restore it on its page.</p>}
+          <a class="btn btn-default" href={`/rules/${enc(short.id)}`}>Open the short version</a>
+        </>
+      ) : writing ? (
+        <form class="stack" onSubmit={save}>
+          <Field label="Short working rules" hint="The few rules every task needs. The full rules still apply.">
+            <textarea class="tall mono" value={text} onInput={(e) => setText(e.currentTarget.value)} rows={8} />
+          </Field>
+          {act.error && <Alert>{act.error}</Alert>}
+          <EditorBar busy={act.busy} disabled={!text.trim()} onCancel={() => { release(); setWriting(false); setText(''); }} />
+        </form>
+      ) : (
+        <Button onClick={() => setWriting(true)}>Write a short version</Button>
+      )}
+    </Section>
   );
 }
 
@@ -157,99 +221,13 @@ interface RoleOverview {
   agents?: { slug: string; name: string; platform: string }[];
   last_checkpoint: { at: string; stopped_at: string; next: string; project: string | null } | null;
 }
-interface RoutineComment {
-  id: string;
-  body: string;
-  status: string;
-  author: ReviewAuthor;
-  created_at: string;
-  replies?: { id: string; body: string; author: ReviewAuthor; created_at: string }[];
-}
-
-/** One routine with the review comments on it (the owner's or the orchestrator's) and a box to add one. */
-export function RoutineItem({ routine, link = true }: { routine: Omit<NonNullable<RoleOverview['routines']>[number], 'last_run'>; link?: boolean }) {
-  const comments = useData(() => api<{ comments: RoutineComment[] }>(`/reviews?target_type=routine&target_id=${enc(routine.id)}&status=all`), [routine.id]);
-  const [open, setOpen] = useState(false);
-  const [body, setBody] = useState('');
-  const act = useAction();
-  const send = (e: Event) => {
-    e.preventDefault();
-    if (!body.trim()) return;
-    void act.run(async () => {
-      await post('/reviews', { target_type: 'routine', target_id: routine.id, field: 'item', body });
-      setBody('');
-      setOpen(false);
-      comments.reload();
-    });
-  };
-  const resolve = (c: RoutineComment) =>
-    act.run(async () => {
-      await post(`/reviews/${enc(c.id)}/status`, { status: 'resolved' });
-      comments.reload();
-    });
-  const shown = (comments.data?.comments ?? []).filter((c) => c.status !== 'resolved');
-  return (
-    <li class="routine-item">
-      <div class="version-row">
-        {/* In the routine's own panel the name, status and schedule are already shown above (#523). */}
-        {link && <div>
-          <strong><a href={`/routines/${enc(routine.id)}`}>{routine.name}</a></strong>
-          {routine.status === 'paused' && <Badge tone="warn">paused</Badge>}
-          <div class="small muted">{routine.schedule}</div>
-        </div>}
-        {!open && (
-          <Button kind="quiet" onClick={() => setOpen(true)}>
-            Comment
-          </Button>
-        )}
-      </div>
-      {act.error && <Alert>{act.error}</Alert>}
-      {shown.map((c) => (
-        <div key={c.id} class="routine-comment">
-          <div class="small muted">
-            {reviewAuthorLabel(c.author, { start: true })} · <Time at={c.created_at} /> · {c.status}
-          </div>
-          <Markdown text={c.body} />
-          {(c.replies ?? []).map((r) => (
-            <div key={r.id} class="routine-reply">
-              <div class="small muted">
-                {reviewAuthorLabel(r.author, { start: true })} · <Time at={r.created_at} />
-              </div>
-              <Markdown text={r.body} />
-            </div>
-          ))}
-          <Button kind="quiet" onClick={() => resolve(c)} busy={act.busy}>
-            Resolve
-          </Button>
-        </div>
-      ))}
-      {open && (
-        <form onSubmit={send}>
-          <Field label={`Comment on "${routine.name}"`} hint="The role sees it the next time it starts, and can answer.">
-            <textarea value={body} onInput={(e) => setBody((e.target as HTMLTextAreaElement).value)} rows={3} required />
-          </Field>
-          <div class="row">
-            <Button kind="primary" type="submit" busy={act.busy}>
-              Send comment
-            </Button>
-            <Button kind="quiet" type="button" onClick={() => setOpen(false)}>
-              Cancel
-            </Button>
-          </div>
-        </form>
-      )}
-    </li>
-  );
-}
-
-/** One attached document on the role page: title, kind, version and sync line; the rendered text when open. */
+/** One attached document on the role page: title, kind and version; the rendered text when open. Sync lines are not shown since 0014. */
 function RoleDocumentBlock({ doc }: { doc: RoleDocument }) {
   return (
     <details class="ui-doc-block">
       <summary>
         <strong>{doc.title}</strong>
         <span class="ui-doc-block-meta">{doc.kind} · version {doc.version}</span>
-        <SyncLine doc={doc} />
       </summary>
       <Markdown text={doc.body} />
       <p class="small"><a href={`/documents/${enc(doc.id)}`}>Open</a></p>
@@ -258,9 +236,9 @@ function RoleDocumentBlock({ doc }: { doc: RoleDocument }) {
 }
 
 /**
- * A role's documentation (spec 3.9, #443): who takes it, the instruction rendered with comments, every
- * attached document with its sync line, setup notes with their history, then open tasks, routines, the roles
- * it works with and its last checkpoint. "Edit" opens the role form on this page.
+ * A role's documentation (spec 3.9, #443): the instruction rendered with comments, every attached document,
+ * setup notes with their history, then open tasks and the roles it works with. Since decision 0014 a role is a
+ * work type: who takes it, routines, sync lines and checkpoints are not shown. "Edit" opens the role form here.
  */
 export function RoleScreen({ id }: { id: string }) {
   const isNew = id === 'new';
@@ -288,11 +266,10 @@ export function RoleScreen({ id }: { id: string }) {
   const works = r && map.data ? worksWith(r.slug, map.data.links, map.data.interactions) : [];
   const docs = r?.documents ?? [];
   const history = notesHistory.data?.history ?? [];
-  const workload = useWorkload();
   return (
     <Page
       title={isNew ? 'New role' : (r?.name ?? 'Role')}
-      back={{ href: '/team#roles', label: 'Team' }}
+      back={{ href: '/documents?type=instructions', label: 'Documents' }}
       actions={
         r && !editing ? (
           <>
@@ -316,39 +293,15 @@ export function RoleScreen({ id }: { id: string }) {
           <div class="role-view">
             <p class="role-facts">
               <span class="role-slug">@{r.slug}</span>
-              {r.orchestrator && <span class="team-chip team-chip-orchestrator">Orchestrator</span>}
               {r.archived && <span class="team-chip">Archived</span>}
               {r.area && <span class="muted">{r.area}</span>}
             </p>
-            {(r.parent || r.project || r.bound_agent) && (
+            {/* Decision 0014: a work type has no reporting line and no exclusive agent; neither is shown. */}
+            {r.project && (
               <p class="small muted">
-                {r.parent && <>Reports to <a href={`/roles/${enc(r.parent.slug)}`}>{r.parent.name}</a></>}
-                {r.parent && (r.project || r.bound_agent) && ' · '}
-                {r.project && <>Project: <a href={`/projects/${enc(r.project.slug)}`}>{r.project.name}</a>{r.project.archived ? ' (archived)' : ''}</>}
-                {r.project && r.bound_agent && ' · '}
-                {r.bound_agent && <>Exclusive agent: <a href={`/agents/${enc(r.bound_agent.slug)}`}>{r.bound_agent.name}</a>{r.bound_agent.archived ? ' (archived)' : ''}</>}
+                Project: <a href={`/projects/${enc(r.project.slug)}`}>{r.project.name}</a>{r.project.archived ? ' (archived)' : ''}
               </p>
             )}
-
-            {/* Agents (spec 3.9; was "Taken by", UX review should-fix 9): the agents with their platform, in one line. */}
-            <p class="role-taken small">
-              {(o?.agents ?? []).length > 0 ? (
-                <>
-                  Agents:{' '}
-                  {o!.agents!.map((a, i) => (
-                    <span key={a.slug}>
-                      {i > 0 && ', '}
-                      <a href={`/agents/${enc(a.slug)}`}><strong>{a.name}</strong></a>
-                      <span class="muted"> · {a.platform}</span>
-                    </span>
-                  ))}
-                </>
-              ) : (
-                <span class="muted">
-                  No agent takes this role yet. <a href="/settings/platforms">Add one under its platform</a>
-                </span>
-              )}
-            </p>
 
             <Section title="Instruction" class="role-instruction">
               <VersionLine version={r.instruction_version} by={r.instruction_updated_by} at={r.instruction_updated_at} />
@@ -382,9 +335,6 @@ export function RoleScreen({ id }: { id: string }) {
             </Section>
 
             <Section title="Open tasks" count={o?.open_total} showAll={{ href: `/tasks?role=${enc(r.slug)}`, label: 'All tasks of this role' }}>
-              <div class="workload-detail">
-                <WorkloadCounts value={workload.data?.roles[r.id]} error={workload.error} loading={workload.loading} />
-              </div>
               {(o?.open_task_list ?? []).length === 0 ? (
                 <Empty>No open tasks.</Empty>
               ) : (
@@ -398,18 +348,6 @@ export function RoleScreen({ id }: { id: string }) {
                     </li>
                   ))}
                   {(o!.open_more ?? 0) > 0 && <li class="muted small">{o!.open_more} more open</li>}
-                </ul>
-              )}
-            </Section>
-
-            <Section title="Routines">
-              {(o?.routines ?? []).length === 0 ? (
-                <Empty>No routines.</Empty>
-              ) : (
-                <ul class="plain">
-                  {o!.routines!.map((rt) => (
-                    <RoutineItem key={rt.id} routine={rt} />
-                  ))}
                 </ul>
               )}
             </Section>
@@ -428,18 +366,6 @@ export function RoleScreen({ id }: { id: string }) {
               </Section>
             )}
 
-            {o?.last_checkpoint && (
-              <Section title="Last checkpoint">
-                <div class="checkpoint">
-                  <span class="small muted">
-                    <Time at={o.last_checkpoint.at} />
-                    {o.last_checkpoint.project ? ` · ${o.last_checkpoint.project}` : ''}
-                  </span>
-                  {o.last_checkpoint.stopped_at && <p class="small">Stopped at: {o.last_checkpoint.stopped_at}</p>}
-                  {o.last_checkpoint.next && <p class="small">Next: {o.last_checkpoint.next}</p>}
-                </div>
-              </Section>
-            )}
           </div>
         )}
         {(isNew || (r && editing)) && (
@@ -481,11 +407,6 @@ function RoleForm({ role, others, projects, agents, onSaved }: { role?: RoleFull
   });
   const act = useAction();
   const set = (k: 'name' | 'slug' | 'area' | 'instruction' | 'setup_notes') => (e: Event) => setF({ ...f, [k]: (e.target as HTMLInputElement).value });
-  const parentChoices = [...others];
-  if (role?.parent && !parentChoices.some((o) => o.slug === role.parent!.slug)) {
-    parentChoices.push({ slug: role.parent.slug, name: `${role.parent.name} (archived)` });
-  }
-  const reportsHints = f.links.filter((l) => l.type === 'reports_to' && l.to && l.to !== f.parent);
   const save = (e: Event) => {
     e.preventDefault();
     void act.run(async () => {
@@ -526,35 +447,7 @@ function RoleForm({ role, others, projects, agents, onSaved }: { role?: RoleFull
             {projects.map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
           </select>
         </Field>
-        <Field label="Exclusive agent" hint="The agent must have this role on a confirmed platform set to run one agent.">
-          <select value={f.bound_agent} onChange={(e) => setF({ ...f, bound_agent: e.currentTarget.value })}>
-            <option value="">No exclusive agent</option>
-            {role?.bound_agent && !agents.some((a) => a.slug === role.bound_agent!.slug) && <option value={role.bound_agent.slug}>{role.bound_agent.name}{role.bound_agent.archived ? ' (archived)' : ''}</option>}
-            {agents.map((a) => <option key={a.slug} value={a.slug}>{a.name}</option>)}
-          </select>
-        </Field>
       </div>
-      <Field label="Reports to" hint="The reporting line. Optional; a role may have no manager. Existing reports-to links are separate and stay visible on the map.">
-        <select aria-label="Reports to" value={f.parent} onChange={(e) => setF({ ...f, parent: (e.target as HTMLSelectElement).value })}>
-          <option value="">No one</option>
-          {parentChoices.map((o) => (
-            <option key={o.slug} value={o.slug}>
-              {o.name}
-            </option>
-          ))}
-        </select>
-      </Field>
-      {reportsHints.map((l) => (
-        <p class="muted small" key={l.to}>
-          This role still has a reports-to link to {l.to}, which is not the reporting line{f.parent ? ` (currently ${f.parent})` : ''}.
-          <Button
-            kind="quiet"
-            onClick={() => setF({ ...f, parent: l.to })}
-          >
-            Use as parent
-          </Button>
-        </p>
-      ))}
       <fieldset class="links">
         <legend>Links to other roles</legend>
         {f.links.map((l, i) => (
@@ -662,7 +555,6 @@ export function DocumentScreen({ id }: { id: string }) {
               {d.archived ? ' · Archived' : ''}
             </p>
             <VersionLine version={d.version} by={d.updated_by} at={d.updated_at} />
-            <p class="ui-doc-sync"><SyncLine doc={d} /></p>
           </>
         )}
         {d && !editing && (
@@ -807,7 +699,7 @@ export function HistoryScreen({ type, id }: { type: VType; id?: string }) {
     });
   };
   const back = type === 'rules' ? (id ? `/rules/${enc(id)}` : '/rules') : type === 'role' ? `/roles/${enc(id!)}`
-    : type === 'project' ? `/projects/${enc(id!)}` : type === 'task' ? `/tasks/${enc(id!)}` : type === 'routine' ? `/routines/${enc(id!)}` : `/documents/${enc(id!)}`;
+    : type === 'project' ? `/projects/${enc(id!)}` : type === 'task' ? `/tasks/${enc(id!)}` : `/documents/${enc(id!)}`;
   // A task's versions are read-only: the server refuses to roll a task back (its status and fields move on).
   const restorable = type !== 'task';
   const name = type === 'rules' ? (entity.data?.title ?? 'Working rules') : (entity.data?.name ?? entity.data?.title ?? type);
@@ -898,8 +790,6 @@ export function entityHref(type: string, id: string | null): string | null {
       return `/documents/${enc(id)}`;
     case 'task':
       return `/tasks/${enc(id)}`;
-    case 'routine':
-      return `/routines/${enc(id)}`;
     case 'rules':
       return `/rules/${enc(id)}`;
     case 'connection':

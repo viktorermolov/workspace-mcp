@@ -126,21 +126,3 @@ export function workingOn(a: TeamAgent): { title: string; more: number } | null 
   const [task] = a.current_tasks;
   return task ? { title: task.title, more: Math.max(a.current_task_count - 1, 0) } : null;
 }
-
-// ---------------------------------------------------------------- Routines
-
-export interface RoutineRun { id: string; name: string }
-
-/** How many upcoming runs the Routines card lists (spec 3.1: the next 3). */
-export const NEXT_RUNS_SHOWN = 3;
-
-/**
- * The Routines card: failing routines first (as the server lists them, newest failure first), then overdue routines (next run in the past, #556), then the next
- * runs. A failing routine is listed once, as failing, so the next runs are the next ones of other routines.
- */
-export function routineRows<F extends RoutineRun, O extends RoutineRun, U extends RoutineRun>(failing: F[], upcoming: U[], overdue: O[] = [], shown = NEXT_RUNS_SHOWN) {
-  const listed = new Set(failing.map((r) => r.id));
-  const late = overdue.filter((r) => !listed.has(r.id));
-  for (const r of late) listed.add(r.id);
-  return { failing, overdue: late, upcoming: upcoming.filter((r) => !listed.has(r.id)).slice(0, shown) };
-}

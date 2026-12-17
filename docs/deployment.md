@@ -152,8 +152,6 @@ curl -s http://127.0.0.1:8080/healthz   # shows the new version
 
 Migrations run automatically at start. If the database already holds data, a `pre-migration` backup is made first.
 
-After upgrading to 0.2.0 (or later, the first time role checks are present): open **Settings → Platforms**, review each connection's suggested role list and confirm it; then, under **Settings → Agent access**, tick the orchestrator roles and switch role checks to **Block** when you are ready. Role checks stay in warning mode until you do. After enforcement is on, a newly approved connection cannot write until you confirm its role list.
-
 To roll back:
 
 ```sh
@@ -162,6 +160,33 @@ docker compose up -d --force-recreate workspace
 ```
 
 If the newer release migrated the database, the older release refuses to start and says so. Then also restore the newest `pre-migration` backup, as described in [Undoing an upgrade](backups.md#undoing-an-upgrade).
+
+### Upgrading to the agent-and-work-type model
+
+Release 0.24.0 brings [decision 0014](decisions/0014-agents-work-types-orchestrator.md): roles become work types that grant nothing, and one agent you tick is the orchestrator. Platforms do not need to reconnect, and webhooks and MCP Events subscriptions keep working.
+
+What happens on the first start:
+
+- **Migration 44** (`agent-work-type-model`) runs. As for every migration of a database that holds data, a `pre-migration` backup is made first; the log shows `backup before migration` with its file name.
+- **The orchestrator** is set only when exactly one active agent on a live platform held an active role marked "may edit any item" (`edit_any`) the way 0.23.0 counted it: the role is on the agent's own list and on its platform's confirmed role list, and a role bound to one agent counts only for that agent on a confirmed single-agent platform. A role a coordinator added to an agent that you never confirmed for the platform does not count. The log line says which case it was: `orchestrator set from the agent holding the edit-any role` (with the agent), or `orchestrator not set: several agents hold an edit-any role…` or `orchestrator not set: no active agent on a live platform holds a confirmed edit-any role…`. In the last two cases open **Settings › Agents** and tick one agent. Until you do, only you change the working rules and work types and change existing projects (an agent may still create a plain project), and agent and platform management over MCP is refused.
+- **Migration 45** (`task-attached-documents`) adds the documents attached to a task. **Migration 46** (`task-assignment-and-closing`) adds when each task's current assignment began and when and by whom it was closed, filled from the log: the latest change of addressee or work type (else the creation), and the latest change that closed it (left empty when the log no longer has it), credited to the agent's present short name if it was renamed since. Log entries whose data is not valid JSON are passed over. Delivery and read records from before a task's current assignment are dropped, so Home does not show an older delivery as one for the present addressee.
+- Past webhook deliveries become delivery records on their tasks (in migration 46, once each task's current assignment is known), so Home shows whether older tasks reached their agent. A delivery counts only for an event of the task's current assignment and, for a task addressed to an agent, only by that agent's or its claimer's webhook. If you archived old log entries (`audit-prune`) before upgrading and with them a task's later changes, its current assignment is taken to begin at the latest moment it can have, so such a task may show as not delivered until its next signal. Each agent's last contact is filled from the log.
+- The role checks (warn/enforce), confirmed platform role lists, bindings, `edit_any`, `routes_tasks` and the reporting line stay in the database but no longer grant or limit what an agent may do. Three things still read them: only you archive a role marked `edit_any` or change its bindings, review comments on rules still go to active `edit_any` roles (and to the orchestrator), and setting issue role labels on mirrored GitHub issues works as in 0.23.0, with the orchestrator in place of `edit_any` (the per-repository list of allowed roles, and warn or enforce). An agent's short name can be changed on **Settings › Agents** in either mode.
+
+After the upgrade, give each agent a description on **Settings › Agents** (it travels with every task addressed to the agent), and set the stuck-task thresholds on **Settings › Stuck tasks** if 4 hours and 3 days do not suit you.
+
+To go back to 0.23.0: it refuses to start on a database with migration 44, so switch back to the previous image and restore the `pre-migration` backup, as in [Undoing an upgrade](backups.md#undoing-an-upgrade):
+
+```sh
+docker compose stop workspace
+docker tag workspace-mcp:previous workspace-mcp:local    # or set WORKSPACE_IMAGE=ghcr.io/viktorermolov/workspace-mcp:0.23.0 in .env
+docker compose run --rm workspace cli backups            # the newest name ending in -pre-migration.sqlite
+docker compose run --rm workspace cli restore <name>
+docker compose up -d --force-recreate workspace
+docker compose logs --tail 20 workspace                  # expect a "listening" line
+```
+
+Changes made after the upgrade stay in the `pre-restore` backup that the restore makes, but they are not merged back.
 
 ## Published images
 

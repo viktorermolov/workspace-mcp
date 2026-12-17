@@ -1,9 +1,10 @@
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
 import { addVersion, checkLen, checkRev, DomainError, idempotent, indexEntity, invalid, LIMITS, newId, notFound, recordEvent, type Actor } from './core.ts';
-import { actorRoutesTasks, agentMayTake, assertCanEdit, assertTaskHandler, roleCandidateAgents, taskHandlerConflict, withOwnerRole } from './access.ts';
+import { assertCanChangeTask, roleCandidateAgents, taskHandlerConflict, withOwnerRole } from './access.ts';
 import { findRole, requireProject, requireRole } from './entities.ts';
 import { fileLinksText, normalizeFileLinks, parseFileLinks, storeFileLinks, type FileLinkInput } from './files.ts';
 import { closedCommentData, noticeTaskClosed } from './task-notices.ts';
+import { closedByOf } from '../db/task-assignment-facts.ts';
 
 export const TASK_STATUSES = ['open', 'in_progress', 'blocked', 'in_review', 'done', 'cancelled'] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
@@ -31,6 +32,8 @@ export interface TaskRow {
   github_issue_url: string | null;
   /** JSON list of { title, url } Google Drive file links (#455). */
   files: string;
+  /** JSON list of the ids of documents attached to the task (decision 0014). */
+  documents: string;
   claimed_by: string | null;
   claimed_role: string | null;
   /** The one agent this task is addressed to, besides its role (null: any agent with the role). */
@@ -50,6 +53,13 @@ export interface TaskRow {
   owner_read_comment_id: string | null;
   /** When the task last became blocked; null while it is not blocked (#473). Owner-only; not in MCP views. */
   blocked_at: string | null;
+  /** When the current assignment began: creation, or the last change of addressee or work type. Delivery, reads
+   * and the stuck flags count from it. Null for a task never addressed to anyone. */
+  assigned_at: string | null;
+  /** When the task was last closed (done or cancelled), and by whom: 'owner', an agent's slug, 'agent' for an agent
+   * that named none, or 'system'. Recorded at the change of status; cleared when the task is reopened. */
+  closed_at: string | null;
+  closed_by: string | null;
   rev: number;
   archived_at: string | null;
   created_at: string;
@@ -190,6 +200,7 @@ export function taskVersionText(db: DB, t: TaskRow): string {
   const link = taskIssueLink(t);
   const issue = link ? [link.repo ?? '', link.number == null ? '' : String(link.number), link.url ?? ''].filter((part) => part !== '').join(' ') : '';
   const files = parseFileLinks(t.files);
+  const docs = attachedDocumentIds(t);
   const line = (name: string, value: string) => `${name}: ${value}`;
   return [
     line('title', t.title),
@@ -208,6 +219,8 @@ export function taskVersionText(db: DB, t: TaskRow): string {
     ...t.result.split('\n'),
     // Only tasks with file links get this section, so the text of every other task stays as before (#455).
     ...(files.length ? ['files:', ...fileLinksText(files).split('\n')] : []),
+    // Likewise attached documents: by id, so renaming a document does not change the task's text.
+    ...(docs.length ? ['documents:', ...docs.map((d) => `- ${d}`)] : []),
   ].join('\n');
 }
 
@@ -247,6 +260,8 @@ export function taskView(db: DB, t: TaskRow, opts: { comments?: boolean; comment
     ...(childCount > 100 ? { more_subtasks: childCount - 100 } : {}),
     archived: !!t.archived_at,
     created_at: t.created_at,
+    // When and by whom a done or cancelled task was closed, as recorded at the change of status.
+    ...(t.closed_at && FINISHED.includes(t.status) ? { closed: { at: t.closed_at, by: t.closed_by } } : {}),
   };
   if (opts.comments) {
     // The newest page of comments, oldest first within the page; `comments_cursor` pages back.
@@ -262,7 +277,76 @@ export function taskView(db: DB, t: TaskRow, opts: { comments?: boolean; comment
     out.comments_total = get<{ n: number }>(db, 'SELECT count(*) AS n FROM task_comment WHERE task_id = ?', t.id)!.n;
     out.comments_cursor = more ? `c${shown[0]!.rowid}` : null;
   }
+  // Attached documents always; with the comments also those the task's text names by id.
+  const docs = taskDocuments(db, t, { mentions: !!opts.comments });
+  if (docs.length) out.documents = docs;
   return out;
+}
+
+const DOC_ID = /\bdoc_[0-9a-z]{12}\b/g;
+/** At most this many documents are attached to a task, and at most this many are listed with it. */
+export const TASK_DOCUMENTS_MAX = 20;
+
+/** The ids of the documents attached to a task, in the order they were attached. */
+export function attachedDocumentIds(t: Pick<TaskRow, 'documents'>): string[] {
+  try {
+    const v = JSON.parse(t.documents ?? '[]') as unknown;
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export interface TaskDocument { id: string; title: string; archived: boolean; attached: boolean }
+
+/**
+ * Documents handed over with a task: first those attached to it (`documents` of save_task), then, with
+ * `mentions`, those its description, result or comments name by id. The addressee sees them in the task
+ * itself (title and id; the body is one get away, which also counts the read). A document deleted for good
+ * drops out of the list; one archived later stays, marked archived.
+ */
+export function taskDocuments(db: DB, t: TaskRow, opts: { mentions?: boolean } = { mentions: true }): TaskDocument[] {
+  const attached = attachedDocumentIds(t);
+  const byId = (ids: string[]) => ids.length
+    ? new Map(all<{ id: string; title: string; archived_at: string | null }>(
+        db,
+        `SELECT id, title, archived_at FROM document WHERE member_id = ? AND id IN (${ids.map(() => '?').join(',')})`,
+        t.member_id,
+        ...ids,
+      ).map((d) => [d.id, d]))
+    : new Map<string, { id: string; title: string; archived_at: string | null }>();
+  const found = byId(attached);
+  const out: TaskDocument[] = attached.flatMap((id) => {
+    const d = found.get(id);
+    return d ? [{ id: d.id, title: d.title, archived: !!d.archived_at, attached: true }] : [];
+  });
+  if (opts.mentions && out.length < TASK_DOCUMENTS_MAX) {
+    const texts = [t.description, t.result, ...all<{ body: string }>(db, 'SELECT body FROM task_comment WHERE task_id = ? ORDER BY rowid DESC LIMIT 200', t.id).map((c) => c.body)];
+    const ids = [...new Set(texts.flatMap((x) => (x ?? '').match(DOC_ID) ?? []))].filter((id) => !found.has(id)).slice(0, 100);
+    const named = [...byId(ids).values()]
+      .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id))
+      .slice(0, TASK_DOCUMENTS_MAX - out.length);
+    out.push(...named.map((d) => ({ id: d.id, title: d.title, archived: !!d.archived_at, attached: false })));
+  }
+  return out;
+}
+
+/**
+ * Checks the documents to attach: ids of this member's documents, at most TASK_DOCUMENTS_MAX, no duplicates.
+ * A document that is newly attached must not be archived; one already attached may stay after it was archived.
+ */
+function normalizeTaskDocuments(db: DB, memberId: string, input: string[] | null | undefined, current: string[]): string[] | undefined {
+  if (input === undefined) return undefined;
+  if (input === null) return [];
+  if (!Array.isArray(input)) throw invalid('documents must be a list of document ids');
+  const ids = [...new Set(input.map((x) => String(x).trim()).filter(Boolean))];
+  if (ids.length > TASK_DOCUMENTS_MAX) throw invalid(`at most ${TASK_DOCUMENTS_MAX} documents can be attached to a task`);
+  for (const id of ids) {
+    const d = get<{ archived_at: string | null }>(db, 'SELECT archived_at FROM document WHERE member_id = ? AND id = ?', memberId, id);
+    if (!d) throw notFound('document', id);
+    if (d.archived_at && !current.includes(id)) throw invalid(`document ${id} is archived; restore it before attaching it`);
+  }
+  return ids;
 }
 
 /** Reverse edges use the requested task's archive context and the same member scope. */
@@ -363,6 +447,8 @@ export interface SaveTaskInput {
   github_issue?: { repo?: string | null; number?: number | null; url?: string | null } | null;
   /** Replaces the Google Drive file links (#455). Null or [] clears them. Omitted leaves them unchanged. */
   files?: FileLinkInput[] | null;
+  /** Replaces the attached documents (ids). Null or [] clears them. Omitted leaves them unchanged. */
+  documents?: string[] | null;
   idempotency_key?: string;
 }
 
@@ -453,19 +539,21 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
       return idempotent(db, actor.memberId, input.idempotency_key, 'save_task', () => {
         if (!input.title?.trim()) throw invalid('title is required to create a task');
         if (anyAgent) assertAnyAgentHasRole(roleId ?? null);
-        if (agentId) assertAgentFitsRole(db, agentId, roleId ?? null);
-        else if (!anyAgent) agentId = soleCandidate(db, roleId ?? null, 'created');
+        // Any agent may get a task of any work type (role); the role only picks the instruction it carries.
+        if (!agentId && !anyAgent) agentId = soleCandidate(db, roleId ?? null, 'created');
         const status = input.status ?? 'open';
         if (status === 'blocked' && !input.blocking_reason) throw invalid('blocking_reason is required when status is blocked');
+        if (status === 'done' && !input.result?.trim()) throw invalid(RESULT_REQUIRED);
+        const newDocs = normalizeTaskDocuments(db, actor.memberId, input.documents, []);
         const id = newId('task');
         const at = now();
         const number = projectId ? allocateTaskNumber(db, projectId) : null;
         run(
           db,
           `INSERT INTO task (id, member_id, title, description, status, role_id, project_id, number, agent_id, parent_id, priority, due_date, result, blocking_reason,
-             github_issue_repo, github_issue_number, github_issue_url, files, reviewer_role_id, for_owner,
-             created_by_kind, created_by_connection, created_by_role, blocked_at, rev, created_at, updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
+             github_issue_repo, github_issue_number, github_issue_url, files, documents, reviewer_role_id, for_owner,
+             created_by_kind, created_by_connection, created_by_role, blocked_at, assigned_at, closed_at, closed_by, rev, created_at, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
           id,
           actor.memberId,
           input.title.trim(),
@@ -484,12 +572,16 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
           issue?.number ?? null,
           issue?.url ?? null,
           storeFileLinks(files ?? []),
+          JSON.stringify(newDocs ?? []),
           reviewerRoleId ?? null,
           forOwner ?? 0,
           actor.kind,
           actor.connectionId ?? null,
           actor.role ?? null,
           status === 'blocked' ? at : null,
+          agentId || roleId ? at : null,
+          FINISHED.includes(status) ? at : null,
+          FINISHED.includes(status) ? closedByOf(actor.kind, actor.agent) : null,
           at,
           at,
         );
@@ -509,29 +601,18 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
           before: { exists: false },
           after: { exists: true, status: t.status, priority: t.priority },
         }));
-        if (t.role_id) recordEvent(db, actor, 'task', id, 'task.assigned', `Task "${t.title}" assigned to ${slugOf(db, 'role', t.role_id)}`, withOwnerRole(db, t.role_id, { role_id: t.role_id, from_role: actor.role ?? null }));
+        if (t.role_id || t.agent_id) recordEvent(db, actor, 'task', id, 'task.assigned', assignedText(db, t), withOwnerRole(db, t.role_id, { role_id: t.role_id, for_agent: slugOf(db, 'agent', t.agent_id), from_role: actor.role ?? null }));
         // Re-read: the creation event records the creating agent on the row (from_agent).
         return taskView(db, requireTask(db, actor.memberId, id));
       });
     }
 
     const t = requireTask(db, actor.memberId, input.id);
-    // A coordinator role may change who a task is addressed to on any task, and only that (#148).
-    const others = [input.title, input.description, input.status, input.role, input.project, input.parent_id, input.depends_on, input.priority, input.due_date, input.result, input.blocking_reason, input.github_issue, input.files, input.reviewer, input.for_owner];
-    const routingOnly = input.for_agent !== undefined && others.every((v) => v === undefined);
-    if (!(routingOnly && actorRoutesTasks(db, actor))) assertCanEdit(db, actor, t.role_id, { what: 'task' });
+    // Its creator, the agent it is addressed to or that claimed it, the orchestrator and the owner may change a
+    // task, including handing it to another agent; anyone may comment. A stalled claimed task can be handed on.
+    assertCanChangeTask(db, actor, t);
     checkRev('task', t.id, t.rev, input.rev);
-    const statusChanging = input.status !== undefined && input.status !== t.status;
-    const resultChanging = input.result !== undefined && input.result !== t.result;
-    const blockingChanging = input.blocking_reason !== undefined && input.blocking_reason !== t.blocking_reason;
-    const addressChanging = agentId !== undefined && agentId !== t.agent_id;
     const roleChanging = roleId !== undefined && roleId !== t.role_id;
-    if (
-      (statusChanging || resultChanging || blockingChanging || addressChanging || roleChanging) &&
-      !(routingOnly && actorRoutesTasks(db, actor))
-    ) {
-      assertTaskHandler(db, actor, t);
-    }
     // After the permission checks (#180): a change of role or address must leave the task addressed
     // when its role has several agents (#181). Other edits of an existing unaddressed task are not re-checked.
     {
@@ -567,11 +648,6 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
     setField('agent_id', agentId);
     setField('reviewer_role_id', reviewerRoleId);
     setField('for_owner', forOwner);
-    {
-      const nextAgent = agentId === undefined ? t.agent_id : agentId;
-      const nextRole = roleId === undefined ? t.role_id : roleId;
-      if (nextAgent && (agentId !== undefined || roleId !== undefined)) assertAgentFitsRole(db, nextAgent, nextRole);
-    }
     if (input.parent_id !== undefined && input.parent_id !== t.parent_id) {
       if (input.parent_id) assertNoParentCycle(db, t.id, input.parent_id);
       setField('parent_id', input.parent_id);
@@ -585,6 +661,13 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
       setField('github_issue_number', issue.number);
       setField('github_issue_url', issue.url);
     }
+    const docsBefore = attachedDocumentIds(t);
+    const docsNext = normalizeTaskDocuments(db, actor.memberId, input.documents, docsBefore);
+    if (docsNext && JSON.stringify(docsNext) !== JSON.stringify(docsBefore)) {
+      changes.documents = { from: docsBefore, to: docsNext };
+      sets.push('documents = ?');
+      vals.push(JSON.stringify(docsNext));
+    }
     if (files) {
       const next = storeFileLinks(files);
       // The log keeps counts; the links themselves are in the task's versions.
@@ -596,9 +679,29 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
     }
     const newStatus = input.status ?? t.status;
     if (newStatus === 'blocked' && !(input.blocking_reason ?? t.blocking_reason)) throw invalid('blocking_reason is required when status is blocked');
+    // A task is done when it says what came of it: closing as done, or clearing the result of a done task, needs one.
+    if (newStatus === 'done' && (newStatus !== t.status || input.result !== undefined) && !(input.result ?? t.result).trim()) {
+      throw invalid(RESULT_REQUIRED);
+    }
+    const at = now();
     // Blocked-since moves only when the task enters or leaves Blocked, not on an edit of a blocked task (#473).
-    if (newStatus !== t.status) sets.push('blocked_at = ?'), vals.push(newStatus === 'blocked' ? now() : null);
+    if (newStatus !== t.status) sets.push('blocked_at = ?'), vals.push(newStatus === 'blocked' ? at : null);
+    // Who closed the task and when are recorded as they happen, not inferred later from the last edit.
+    if (newStatus !== t.status && (FINISHED.includes(newStatus) || FINISHED.includes(t.status))) {
+      const closing = FINISHED.includes(newStatus);
+      sets.push('closed_at = ?', 'closed_by = ?');
+      vals.push(closing ? at : null, closing ? closedByOf(actor.kind, actor.agent) : null);
+    }
     const addressChanged = agentId !== undefined && agentId !== t.agent_id;
+    // A new addressee or work type is a new assignment: what the server saw happen to the task before it (an
+    // earlier delivery, read or claim by the same agent) says nothing about this one.
+    if (addressChanged || roleChanging) {
+      const nextAgent = agentId === undefined ? t.agent_id : agentId;
+      const nextRole = roleId === undefined ? t.role_id : roleId;
+      sets.push('assigned_at = ?');
+      vals.push(nextAgent || nextRole ? at : null);
+      run(db, 'DELETE FROM task_trace WHERE task_id = ?', t.id);
+    }
     const resetClaimOnReaddress = addressChanged && !!(t.claimed_by || t.claimed_agent);
     if (resetClaimOnReaddress && t.status === 'in_progress' && input.status === undefined) {
       setField('status', 'open');
@@ -622,7 +725,7 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
     }
     if (sets.length === 0 && !depsChanged) return { ...taskView(db, t), unchanged: true };
     sets.push('rev = rev + 1', 'updated_at = ?');
-    vals.push(now(), t.id);
+    vals.push(at, t.id);
     run(db, `UPDATE task SET ${sets.join(', ')} WHERE id = ?`, ...vals);
     const u = requireTask(db, actor.memberId, t.id);
     indexTask(db, u);
@@ -634,8 +737,9 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
       ...(version ? { version } : {}),
       ...audit,
     }));
-    if (changes.role_id && u.role_id) {
-      recordEvent(db, actor, 'task', t.id, 'task.assigned', `Task "${u.title}" assigned to ${slugOf(db, 'role', u.role_id)}`, withOwnerRole(db, u.role_id, { role_id: u.role_id, from_role: actor.role ?? null }));
+    // A new work type or a new addressee is a new assignment: the addressee is woken as on creation.
+    if ((changes.role_id && u.role_id) || (changes.agent_id && u.agent_id)) {
+      recordEvent(db, actor, 'task', t.id, 'task.assigned', assignedText(db, u), withOwnerRole(db, u.role_id, { role_id: u.role_id, for_agent: slugOf(db, 'agent', u.agent_id), from_role: actor.role ?? null }));
     }
     if (resetClaimOnReaddress) {
       recordEvent(db, actor, 'task', t.id, 'task.claim_reset', `Claim on task "${u.title}" was cleared after it was re-addressed`, withOwnerRole(db, u.role_id, {
@@ -652,6 +756,9 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
     return taskView(db, u);
   });
 }
+
+/** The refusal for a task closed as done without saying what came of it. */
+export const RESULT_REQUIRED = 'result is required when status is done: say what came of the task (what was done, where it is, what is left); use cancelled for a task that was dropped';
 
 /** The one explicit value for "any agent with the task's role" (#181). */
 export const ANY_AGENT = '*';
@@ -685,18 +792,28 @@ function requireTaskAgent(db: DB, memberId: string, ref: string): string {
   return a.id;
 }
 
-/** A task addressed to an agent must have a role that agent may take, so the agent sees it under that role. */
-function assertAgentFitsRole(db: DB, agentId: string, roleId: string | null): void {
-  const slug = slugOf(db, 'agent', agentId);
-  if (!roleId) throw invalid(`a task addressed to agent "${slug}" needs a role: pass role as well`);
-  if (!agentMayTake(db, agentId, roleId)) throw invalid(`agent "${slug}" may not take the role "${slugOf(db, 'role', roleId)}", so it would never see this task`);
+function assignedText(db: DB, t: TaskRow): string {
+  const to = [slugOf(db, 'agent', t.agent_id), slugOf(db, 'role', t.role_id)].filter(Boolean).join(' as ');
+  return `Task "${t.title}" assigned to ${to}`;
+}
+
+/** When the task was last claimed, from the log. */
+export function claimedAt(db: DB, taskId: string): string | null {
+  return get<{ at: string }>(db, "SELECT at FROM event WHERE entity_type = 'task' AND entity_id = ? AND action = 'task.claimed' ORDER BY id DESC LIMIT 1", taskId)?.at ?? null;
 }
 
 /** Atomic claim: only one caller can move an open, unclaimed task to in_progress. */
 export function claimTask(db: DB, actor: Actor, input: { id: string; role?: string }) {
   return tx(db, () => {
     const t = requireTask(db, actor.memberId, input.id);
-    assertCanEdit(db, actor, t.role_id, { what: 'task' });
+    // A repeated wake (the same webhook twice, a retry, a new session) must not start the work again.
+    if (t.claimed_by && actor.kind === 'agent' && actor.agent && t.claimed_agent === actor.agent && t.status === 'in_progress') {
+      throw new DomainError('conflict', `task ${t.id} is already claimed by you (agent "${actor.agent}") since ${claimedAt(db, t.id) ?? t.updated_at}; it is in progress, do not start it again`, {
+        status: t.status,
+        claimed_by_you: true,
+        claimed_at: claimedAt(db, t.id) ?? t.updated_at,
+      });
+    }
     const addressed = slugOf(db, 'agent', t.agent_id);
     // A call that names no agent is not the addressee either: a bot that forgot to pass agent must not take another agent's task.
     if (addressed && actor.kind === 'agent' && actor.agent !== addressed) {
@@ -801,7 +918,6 @@ export function writeCheckpoint(db: DB, actor: Actor, input: { role: string; pro
   return tx(db, () =>
     idempotent(db, actor.memberId, input.idempotency_key, 'checkpoint', () => {
       const role = requireRole(db, actor.memberId, input.role);
-      assertCanEdit(db, actor, role.id, { what: 'checkpoint' });
       const project = input.project ? requireProject(db, actor.memberId, input.project) : undefined;
       const id = newId('chk');
       const at = now();

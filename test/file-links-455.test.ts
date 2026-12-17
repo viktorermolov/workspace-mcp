@@ -64,7 +64,7 @@ describe('Google Drive file links (#455)', () => {
     try {
       const owner = (await registerOwner(env)).browser;
       const client = (await connectAgent(env, owner, 'Files platform')).client;
-      await call(client, 'save_role', { name: 'Developer', slug: 'dev', instruction: 'Build things.' });
+      await owner.json('/api/owner/roles', { json: { name: 'Developer', slug: 'dev', instruction: 'Build things.' } });
 
       type Task = { id: string; rev: number; files: { title: string; url: string }[]; comments?: { body: string; files: { title: string; url: string }[] }[] };
       const created = await call<Task>(client, 'save_task', { title: 'Hand over the report', role: 'dev', claimed_role: 'dev', files: [REPORT, SHEET] });
@@ -146,7 +146,7 @@ describe('Google Drive file links (#455)', () => {
     try {
       const owner = (await registerOwner(src)).browser;
       const client = (await connectAgent(src, owner, 'Export platform')).client;
-      await call(client, 'save_role', { name: 'Developer', slug: 'dev', instruction: 'Build things.' });
+      await owner.json('/api/owner/roles', { json: { name: 'Developer', slug: 'dev', instruction: 'Build things.' } });
       taskId = (await call<{ id: string }>(client, 'save_task', { title: 'Exported task', role: 'dev', claimed_role: 'dev', files: [REPORT] })).id;
       await call(client, 'comment_task', { id: taskId, body: 'Sheet attached.', files: [SHEET, { title: 'Notes [draft]', url: FOLDER.url }], claimed_role: 'dev' });
       docId = (await call<{ id: string }>(client, 'save_document', { title: 'Exported doc', body: 'Body.', files: [FOLDER] })).id;
@@ -180,7 +180,7 @@ describe('Google Drive file links (#455)', () => {
     try {
       const owner = (await registerOwner(src)).browser;
       const client = (await connectAgent(src, owner, 'Old export platform')).client;
-      await call(client, 'save_role', { name: 'Developer', slug: 'dev', instruction: 'Build things.' });
+      await owner.json('/api/owner/roles', { json: { name: 'Developer', slug: 'dev', instruction: 'Build things.' } });
       taskId = (await call<{ id: string }>(client, 'save_task', { title: 'Old task', role: 'dev', claimed_role: 'dev', files: [REPORT] })).id;
       await call(client, 'comment_task', { id: taskId, body: 'Old comment.', claimed_role: 'dev' });
       await call(client, 'save_document', { title: 'Old doc', body: 'Body.' });

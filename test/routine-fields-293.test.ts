@@ -215,7 +215,7 @@ describe('routine run status, next run, history, and optional fields (#293)', ()
         at,
         at,
       );
-      assert.equal(runAppMigrations(db), 16); // migrations 28 to 43 (#555 added 43, #544 added 42, #475 added 35, #443 added 36, #442 added 37, #456 added 38, #457 added 39, #473 added 40, #535 added 41)
+      assert.equal(runAppMigrations(db), 19); // migrations 28 to 46 (46 is task assignment and closing facts, 45 is task attached documents, 44 is the agent/work-type model, #555 added 43, #544 added 42, #475 added 35, #443 added 36, #442 added 37, #456 added 38, #457 added 39, #473 added 40, #535 added 41)
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 28')!.name, 'routine-run-fields');
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 29')!.name, 'agent-capacity');
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 30')!.name, 'review-comment-agent');
@@ -377,7 +377,7 @@ describe('routine run status, next run, history, and optional fields (#293)', ()
     assert.equal(get(env.svc.db, 'SELECT 1 FROM routine WHERE id = ?', roleRoutine.id), undefined);
   });
 
-  it('rejects archived or unknown project/agent, denies actors without edit rights, and hides other members\' rows', async () => {
+  it('rejects archived or unknown project/agent, lets an agent claiming another role change a routine (decision 0014), and hides other members\' rows', async () => {
     const project = await owner.json<{ id: string }>('/api/owner/projects', {
       json: { name: 'Parked', slug: 'parked' },
     });
@@ -449,17 +449,18 @@ describe('routine run status, next run, history, and optional fields (#293)', ()
       claimed_role: 'ops',
       agent: 'ada',
     });
-    await assert.rejects(
-      () => call(agent, 'save_routine', {
-        id: owned.id,
-        rev: owned.rev,
-        project: 'atlas',
-        timeout_seconds: 30,
-        claimed_role: 'helper',
-        agent: 'ada',
-      }),
-      (e) => err(e).error === 'forbidden',
-    );
+    // Decision 0014: a claimed role grants and refuses nothing, enforce mode decides nothing, and routines are open
+    // to any agent, so a change claiming another role than the routine's goes through, even under enforce.
+    const changed = await call<Routine & { warnings?: { code: string }[] }>(agent, 'save_routine', {
+      id: owned.id,
+      rev: owned.rev,
+      project: 'atlas',
+      timeout_seconds: 30,
+      claimed_role: 'helper',
+      agent: 'ada',
+    });
+    assert.deepEqual([changed.project, changed.timeout_seconds, changed.rev], ['atlas', 30, owned.rev + 1]);
+    assert.ok(!changed.warnings?.some((w) => w.code === 'no_orchestrator'), 'routines are not orchestrator-only');
     await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'warn' } });
 
     const memberId = ensureOwnerMember(env.svc.db).id;

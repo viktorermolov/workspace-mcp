@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import { all, get, run, tx, type DB } from '../db/db.ts';
+import { backfillTaskAssignmentFacts } from '../db/task-assignment-facts.ts';
 import { backfillTaskShortNumbers } from '../db/task-short-numbers.ts';
 import { currentBody, DomainError, indexEntity, invalid, slugify } from '../domain/core.ts';
 import { indexDocument, indexProject, indexRole, type DocumentRow, type ProjectRow, type RoleRow, type RulesRow } from '../domain/entities.ts';
 import { parseFileLinks } from '../domain/files.ts';
 import { indexRoutine, type RoutineRow } from '../domain/routines.ts';
-import { indexTask, type TaskRow } from '../domain/tasks.ts';
+import { attachedDocumentIds, indexTask, type TaskRow } from '../domain/tasks.ts';
 import { VERSION } from '../version.ts';
 import { applyImportedParentLinks, omitParentColumn, parentSpecFor } from './parent-import.ts';
 
@@ -234,6 +235,7 @@ export function buildExport(db: DB, memberId: string): { zip: Uint8Array; manife
         parent: t.parent_id,
         depends_on: deps.filter((d) => d.task_id === t.id).map((d) => d.depends_on_id),
         files: fileLinksOrNothing(t.files),
+        documents: attachedDocumentIds(t).length ? attachedDocumentIds(t) : undefined,
         due_date: t.due_date,
         archived_at: t.archived_at,
         created_at: t.created_at,
@@ -417,6 +419,8 @@ export function importExport(db: DB, memberId: string, zip: Uint8Array): { count
     }
     // Older exports omit project key / task numbers; fill them the same way as migration 27.
     backfillTaskShortNumbers(db, memberId);
+    // Older exports omit when a task's assignment began and who closed it; fill them as migration 46 does.
+    backfillTaskAssignmentFacts(db, memberId);
     // Rebuild the search index from the imported current state.
     for (const r of all<RoleRow>(db, 'SELECT * FROM role WHERE member_id = ?', memberId)) indexRole(db, r);
     for (const p of all<ProjectRow>(db, 'SELECT * FROM project WHERE member_id = ?', memberId)) indexProject(db, p);

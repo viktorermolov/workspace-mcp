@@ -33,10 +33,9 @@
 .personal-setup-form { width: 100%; }
 
 @media (min-width: 1100px) {
-  .personal { grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: repeat(4, auto) 1fr; }
+  .personal { grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: repeat(3, auto) 1fr; }
   .personal-tasks { grid-column: 1 / span 8; grid-row: 1 / -1; }
   .personal-assistant { grid-column: 9 / span 4; grid-row: 1; }
-  .personal-routines { grid-column: 9 / span 4; grid-row: 2; }
-  .personal-documents { grid-column: 9 / span 4; grid-row: 3; }
-  .personal-activity { grid-column: 9 / span 4; grid-row: 4; }
+  .personal-documents { grid-column: 9 / span 4; grid-row: 2; }
+  .personal-activity { grid-column: 9 / span 4; grid-row: 3; }
 }

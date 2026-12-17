@@ -38,7 +38,9 @@ async function connect(env: TestEnv, owner: Browser) {
   const { connections } = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
   const platform = connections.find((c) => c.name === 'Example platform')!.client_id;
   await owner.json(`/api/owner/connections/${encodeURIComponent(platform)}/roles`, { json: { roles: ['writer'], confirm: true } });
-  await owner.json('/api/owner/agents', { json: { name: 'Ada', platform, roles: ['writer'] } });
+  const ada = await owner.json<{ id: string }>('/api/owner/agents', { json: { name: 'Ada', platform, roles: ['writer'] } });
+  // Ada changes a work type below: only the owner or the orchestrator may (#565).
+  await owner.json(`/api/owner/agents/${ada.id}/orchestrator`, { json: { orchestrator: true } });
   return client;
 }
 

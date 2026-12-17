@@ -18,7 +18,7 @@ async function shot(page: Page, name: string) {
   }
 }
 
-test("Platforms: an agent's short name changes while role checks warn and is locked once they are enforced (#457)", async ({ context, page }, info) => {
+test("Platforms: an agent's short name changes and the rename keeps the history, in either role-check mode (#457, decision 0014)", async ({ context, page }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: path.resolve('dist/ui') } });
@@ -61,16 +61,18 @@ test("Platforms: an agent's short name changes while role checks warn and is loc
         expect(activity.items.length).toBeGreaterThan(0);
       });
 
-      await test.step('under enforcement the short name is read-only with the reason', async () => {
+      await test.step('a stored enforce mode no longer locks the short name (decision 0014)', async () => {
         await browser.json('/api/owner/settings/role-enforcement', { json: { mode: 'enforce', override: true } });
         await page.goto(`${env.base}/settings/platforms`);
         const row = agents.locator('li').filter({ hasText: '@duette' }).first();
         await row.getByRole('button', { name: 'Edit' }).click();
         const form = agents.locator('.agent-form');
-        await expect(form.getByLabel('Short name')).toHaveCount(0);
-        await expect(form.getByText('It is locked while role checks are enforced')).toBeVisible();
-        await form.scrollIntoViewIfNeeded();
-        await shot(page, '457-agent-short-name-locked');
+        await expect(form.getByLabel('Short name')).toHaveValue('duette');
+        await expect(form.getByText('It is locked while role checks are enforced')).toHaveCount(0);
+        await form.getByLabel('Short name').fill('duo');
+        await form.getByRole('button', { name: 'Save changes' }).click();
+        await expect(agents.locator('li').filter({ hasText: '@duo' }).first()).toBeVisible();
+        expect((await browser.json('/api/owner/agents/duo')).slug).toBe('duo');
       });
     } finally {
       await client.close();

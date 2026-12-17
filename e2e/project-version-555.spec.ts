@@ -3,13 +3,16 @@ import { resolve } from 'node:path';
 import { run } from '../src/db/db.ts';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
 
-/** Home, the Projects list and the project page say when a version was set and flag a stale one (#555). */
+/**
+ * Project versions were shown with when they were set and a stale flag (#555). Decision 0014 hides stage and
+ * versions: Home, the Projects list and the project page no longer show them, stale or not; the data stays.
+ */
 const noSideScroll = async (page: Page) => {
   await pageLoaded(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 };
 
-test('a project version shows when it was set, flags one not updated for two weeks and says when no date is recorded (#555)', async ({ page, context }, info) => {
+test('project versions and their stale flag are hidden on Home, Projects and the project page (#555, 0014)', async ({ page, context }, info) => {
   const phone = info.project.name === 'phone';
   const env = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
   try {
@@ -24,33 +27,30 @@ test('a project version shows when it was set, flags one not updated for two wee
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: env.base })));
     const row = (name: string) => page.getByRole('main').locator(':is(li):visible').filter({ has: page.getByRole('link', { name, exact: true }) });
 
+    const versionWords = /Live \d|Next \d|version set|Version set|Not updated for|date not recorded/;
+
     await test.step('Home', async () => {
       await page.goto(`${env.base}/`);
-      await expect(row('Fresh')).toContainText('Live 2.0.0 · version set');
-      await expect(row('Fresh')).not.toContainText('Not updated');
-      await expect(row('Stale')).toContainText('Live 0.19.0');
-      await expect(row('Stale')).toContainText('Not updated for 30 days');
-      await expect(row('Legacy')).toContainText('date not recorded');
-      await expect(row('Legacy')).not.toContainText('Not updated');
-      await expect(row('Parked')).not.toContainText('Not updated');
+      await expect(page.getByRole('heading', { name: 'Home', exact: true, level: 1 })).toBeVisible();
+      await expect(page.getByRole('main')).not.toContainText(versionWords);
       await noSideScroll(page);
     });
 
     await test.step('Projects list', async () => {
       await page.goto(`${env.base}/projects`);
-      await expect(row('Stale')).toContainText('Not updated for 30 days');
-      await expect(row('Fresh')).toContainText('version set');
-      await expect(row('Legacy')).toContainText('date not recorded');
+      for (const name of ['Fresh', 'Stale', 'Legacy', 'Parked']) await expect(row(name)).toBeVisible();
+      await expect(page.getByRole('main')).not.toContainText(versionWords);
       await noSideScroll(page);
     });
 
     await test.step('Project page', async () => {
-      await page.goto(`${env.base}/projects/stale`);
-      const fact = page.getByRole('main').locator('dt', { hasText: 'Version set' }).locator('xpath=following-sibling::dd[1]');
-      await expect(fact).toContainText('by you');
-      await expect(fact).toContainText('Not updated for 30 days');
-      await page.goto(`${env.base}/projects/legacy`);
-      await expect(page.getByRole('main').locator('dt', { hasText: 'Version set' }).locator('xpath=following-sibling::dd[1]')).toContainText('date not recorded');
+      for (const slug of ['stale', 'legacy']) {
+        await page.goto(`${env.base}/projects/${slug}`);
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        await expect(page.getByRole('main').locator('dt', { hasText: 'Version set' })).toHaveCount(0);
+        await expect(page.getByRole('main').locator('dt', { hasText: /^Stage/ })).toHaveCount(0);
+        await expect(page.getByRole('main')).not.toContainText(versionWords);
+      }
       if (phone) await noSideScroll(page);
     });
   } finally {

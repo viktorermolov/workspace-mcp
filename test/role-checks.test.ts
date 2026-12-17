@@ -90,15 +90,19 @@ describe('role checks on writes', () => {
         [41, 'routine-prompt-versions-rules-archive'],
         [42, 'mcp-events-subscriptions'],
         [43, 'project-version-updated'],
+        [44, 'agent-work-type-model'],
+        [45, 'task-attached-documents'],
+        [46, 'task-assignment-and-closing'],
       ],
     );
   });
 
-  it('in warning mode, a write without a confirmed list succeeds, warns, and records connection, role and owner_role', async () => {
+  it('in warning mode, a write without a confirmed list succeeds without a role warning, and records connection, role and owner_role', async () => {
     const settings = await owner.json<{ role_enforcement: string }>('/api/owner/connections');
     assert.equal(settings.role_enforcement, 'warn');
     const task = await call<{ id: string; warnings?: Warning[] }>(agent, 'save_task', { title: 'Lead task', role: 'lead', claimed_role: 'lead' });
-    assert.ok(task.warnings?.some((w) => w.code === 'role_not_allowed'), 'expected a not-on-list warning');
+    // A role is a work type and grants nothing (decision 0014): no list is needed and nothing is reported.
+    assert.equal(task.warnings, undefined);
     const ev = get<{ claimed_role: string; connection_id: string; connection_name: string; data: string }>(
       env.svc.db,
       "SELECT claimed_role, connection_id, connection_name, data FROM event WHERE action = 'task.created' AND summary LIKE '%Lead task%' ORDER BY id DESC LIMIT 1",
@@ -203,38 +207,38 @@ describe('role checks on writes', () => {
     assert.equal(data.override, true);
   });
 
-  it('gives a draft (unconfirmed) list no effect in enforce', async () => {
-    await assert.rejects(() => call(agent, 'save_task', { title: 'Should fail', role: 'lead', claimed_role: 'lead' }), (e: unknown) => {
-      const b = err(e);
-      assert.equal(b.error, 'forbidden');
-      assert.match(b.message, /confirmed allow-list|no effect/i);
-      return true;
-    });
-    assert.equal(
-      get(env.svc.db, "SELECT 1 FROM event WHERE action = 'task.created' AND summary LIKE '%Should fail%'"),
-      undefined,
+  it('in enforce, a draft (unconfirmed) list refuses nothing: the write and start succeed and the write is recorded', async () => {
+    const task = await call<{ id: string; warnings?: Warning[] }>(agent, 'save_task', { title: 'Draft list in enforce', role: 'lead', claimed_role: 'lead' });
+    assert.equal(task.warnings, undefined);
+    const ev = get<{ claimed_role: string; connection_id: string }>(
+      env.svc.db,
+      "SELECT claimed_role, connection_id FROM event WHERE action = 'task.created' AND summary LIKE '%Draft list in enforce%' ORDER BY id DESC LIMIT 1",
     );
-    await assert.rejects(() => call(agent, 'start', { role: 'lead' }), (e: unknown) => {
-      assert.equal(err(e).error, 'forbidden');
-      return true;
-    });
+    assert.ok(ev, 'the write is recorded');
+    assert.equal(ev.claimed_role, 'lead');
+    assert.equal(ev.connection_id, clientId);
+    const started = await call<{ instructions: { role: string } }>(agent, 'start', { role: 'lead' });
+    assert.equal(started.instructions.role, 'lead');
   });
 
-  it('after the list is confirmed, the allowed role can write and a role off the list cannot', async () => {
+  it('a confirmed list grants and refuses nothing: the listed role and a role off the list both write in enforce', async () => {
     await owner.json(`/api/owner/connections/${encodeURIComponent(clientId)}/roles`, { json: { roles: ['lead'], confirm: true } });
     const task = await call<{ id: string; warnings?: Warning[] }>(agent, 'save_task', { title: 'Allowed lead task', role: 'lead', claimed_role: 'lead' });
-    assert.ok(!task.warnings?.some((w) => w.code === 'role_not_allowed'));
-    await assert.rejects(() => call(agent, 'save_task', { title: 'Intern off list', role: 'intern', claimed_role: 'intern' }), (e: unknown) => {
-      assert.equal(err(e).error, 'forbidden');
-      return true;
-    });
-    await assert.rejects(() => call(agent, 'save_routine', { name: 'Intern daily', role: 'intern', schedule: 'every day', claimed_role: 'intern' }), (e: unknown) => {
-      assert.equal(err(e).error, 'forbidden');
-      return true;
-    });
+    assert.equal(task.warnings, undefined);
+    const offList = await call<{ id: string; title: string; warnings?: Warning[] }>(agent, 'save_task', { title: 'Intern off list', role: 'intern', claimed_role: 'intern' });
+    assert.equal(offList.title, 'Intern off list');
+    assert.equal(offList.warnings, undefined);
+    const ev = get<{ claimed_role: string; data: string }>(
+      env.svc.db,
+      "SELECT claimed_role, data FROM event WHERE action = 'task.created' AND summary LIKE '%Intern off list%' ORDER BY id DESC LIMIT 1",
+    )!;
+    assert.equal(ev.claimed_role, 'intern');
+    assert.equal(JSON.parse(ev.data).owner_role, 'intern');
+    const routine = await call<{ id: string; name: string }>(agent, 'save_routine', { name: 'Intern daily', role: 'intern', schedule: 'every day', claimed_role: 'intern' });
+    assert.equal(routine.name, 'Intern daily');
   });
 
-  it('two roles on one connection sign as themselves; editing another role\'s item needs edit_any', async () => {
+  it('two roles on one connection sign as themselves; a role grants nothing, so the creator edits its task under either role, and edit_any does not open another\'s task', async () => {
     await owner.json(`/api/owner/connections/${encodeURIComponent(clientId)}/roles`, { json: { roles: ['lead', 'intern'], confirm: true } });
     const leadTask = await call<{ id: string; rev: number }>(agent, 'save_task', { title: 'Owned by lead', role: 'lead', claimed_role: 'lead' });
     const internTask = await call<{ id: string; rev: number }>(agent, 'save_task', { title: 'Owned by intern', role: 'intern', claimed_role: 'intern' });
@@ -243,23 +247,20 @@ describe('role checks on writes', () => {
     assert.equal(asLead.claimed_role, 'lead');
     assert.equal(asIntern.claimed_role, 'intern');
 
-    await assert.rejects(
-      () => call(agent, 'save_task', { id: leadTask.id, rev: leadTask.rev, result: 'intern tried', claimed_role: 'intern' }),
-      (e: unknown) => {
-        assert.equal(err(e).error, 'forbidden');
-        assert.match(err(e).message, /belongs to role "lead"/);
-        return true;
-      },
-    );
+    // The connection created the lead task, so it may change it whatever work type it names (decision 0014).
+    const byIntern = await call<{ result: string; rev: number }>(agent, 'save_task', { id: leadTask.id, rev: leadTask.rev, result: 'intern helped', claimed_role: 'intern' });
+    assert.equal(byIntern.result, 'intern helped');
+    const internEdit = get<{ claimed_role: string; data: string }>(
+      env.svc.db,
+      "SELECT claimed_role, data FROM event WHERE action = 'task.updated' AND summary LIKE '%Owned by lead%' ORDER BY id DESC LIMIT 1",
+    )!;
+    assert.equal(internEdit.claimed_role, 'intern');
+    assert.equal(JSON.parse(internEdit.data).owner_role, 'lead');
 
+    // Routines are open to any agent.
     const routine = await call<{ id: string; rev: number }>(agent, 'save_routine', { name: 'Lead morning', role: 'lead', schedule: 'weekdays 9am', claimed_role: 'lead' });
-    await assert.rejects(
-      () => call(agent, 'save_routine', { id: routine.id, rev: routine.rev, status: 'paused', claimed_role: 'intern' }),
-      (e: unknown) => {
-        assert.equal(err(e).error, 'forbidden');
-        return true;
-      },
-    );
+    const paused = await call<{ status: string }>(agent, 'save_routine', { id: routine.id, rev: routine.rev, status: 'paused', claimed_role: 'intern' });
+    assert.equal(paused.status, 'paused');
 
     // MCP cannot grant edit_any: the tool has no such argument and refuses the call (#157), and the domain rejects it too.
     const roleBefore = await call<{ edit_any: boolean; rev: number }>(agent, 'get', { type: 'role', id: leadId });
@@ -279,6 +280,17 @@ describe('role checks on writes', () => {
     );
 
     await owner.json(`/api/owner/roles/${encodeURIComponent(leadId)}/edit-any`, { json: { edit_any: true } });
+    // edit_any is still stored but grants nothing: a task the owner created is not this agent's to change.
+    const ownerTask = await owner.json<{ id: string; rev: number; result: string }>('/api/owner/tasks', { json: { title: 'Owner item for lead', role: 'lead' } });
+    await assert.rejects(
+      () => call(agent, 'save_task', { id: ownerTask.id, rev: ownerTask.rev, result: 'lead with edit_any tried', claimed_role: 'lead' }),
+      (e: unknown) => {
+        assert.equal(err(e).error, 'forbidden');
+        assert.match(err(e).message, /is not yours/);
+        return true;
+      },
+    );
+    assert.equal(get<{ result: string }>(env.svc.db, 'SELECT result FROM task WHERE id = ?', ownerTask.id)!.result, ownerTask.result);
     const edited = await call<{ result: string }>(agent, 'save_task', { id: internTask.id, rev: internTask.rev, result: 'lead helped', claimed_role: 'lead' });
     assert.equal(edited.result, 'lead helped');
     const ev = get<{ claimed_role: string; data: string }>(
@@ -289,13 +301,42 @@ describe('role checks on writes', () => {
     assert.equal(JSON.parse(ev.data).owner_role, 'intern');
   });
 
-  it('lets only a role marked edit_any (or the owner) change a rules set', async () => {
+  it('lets only the orchestrator (or the owner) change a rules set; until one is set, only the owner, and an agent is refused with no_orchestrator (#565)', async () => {
     await owner.json(`/api/owner/connections/${encodeURIComponent(clientId)}/roles`, { json: { roles: ['lead', 'intern'], confirm: true } });
+    // No orchestrator yet: no ordinary agent gains the orchestrator's rights meanwhile, and the refusal says why.
+    const textBefore = (await call<{ text: string }>(agent, 'get', { type: 'rules' })).text;
+    await assert.rejects(
+      () => call(agent, 'update_rules', { text: 'Set up before an orchestrator.', claimed_role: 'intern' }),
+      (e: unknown) => {
+        const body = err(e) as { error: string; message: string; no_orchestrator?: boolean };
+        assert.equal(body.error, 'forbidden');
+        assert.equal(body.no_orchestrator, true);
+        assert.match(body.message, /only the owner can make this change/);
+        return true;
+      },
+    );
+    assert.equal((await call<{ text: string }>(agent, 'get', { type: 'rules' })).text, textBefore, 'the rules are unchanged');
+    const refused = get<{ detail: string }>(
+      env.svc.db,
+      "SELECT detail FROM oauth_diag WHERE step = 'role_check' AND outcome = 'rejected' AND detail LIKE '%edit_rules%' ORDER BY id DESC LIMIT 1",
+    );
+    assert.ok(refused, 'expected a rejected audit for edit_rules');
+    assert.equal(JSON.parse(refused.detail).no_orchestrator, true);
+    // The owner still changes them.
+    const ownerRules = await call<{ rev: number }>(agent, 'get', { type: 'rules' });
+    await owner.json('/api/owner/rules', { json: { text: 'Set up by the owner before an orchestrator.', rev: ownerRules.rev } });
+    assert.match((await call<{ text: string }>(agent, 'get', { type: 'rules' })).text, /Set up by the owner/);
+
+    // The old setup (lead marked edit_any, from the previous test) stays, and the owner also ticks the lead agent as the orchestrator.
+    assert.equal(get<{ edit_any: number }>(env.svc.db, 'SELECT edit_any FROM role WHERE id = ?', leadId)!.edit_any, 1);
+    const leadAgent = await owner.json<{ id: string; slug: string }>('/api/owner/agents', { json: { name: 'Lead agent', slug: 'lead-agent', platform: clientId } });
+    await owner.json(`/api/owner/agents/${encodeURIComponent(leadAgent.id)}/orchestrator`, { json: { orchestrator: true } });
+
     await assert.rejects(
       () => call(agent, 'update_rules', { text: 'Intern must not change rules.', claimed_role: 'intern' }),
       (e: unknown) => {
         assert.equal(err(e).error, 'forbidden');
-        assert.match(err(e).message, /working rules|edit any item/i);
+        assert.match(err(e).message, /working rules/i);
         return true;
       },
     );
@@ -306,28 +347,43 @@ describe('role checks on writes', () => {
         return true;
       },
     );
-    const updated = await call<{ text: string }>(agent, 'update_rules', { text: 'Lead may change the working rules.', claimed_role: 'lead' });
+    // edit_any grants nothing: the lead role without the orchestrator agent is refused as well.
+    await assert.rejects(
+      () => call(agent, 'update_rules', { text: 'Lead without the orchestrator agent.', claimed_role: 'lead' }),
+      (e: unknown) => {
+        assert.equal(err(e).error, 'forbidden');
+        assert.match(err(e).message, /working rules/i);
+        return true;
+      },
+    );
+    const current = await call<{ rev: number }>(agent, 'get', { type: 'rules' });
+    const updated = await call<{ text: string; warnings?: Warning[] }>(agent, 'update_rules', { text: 'Lead may change the working rules.', rev: current.rev, claimed_role: 'lead', agent: 'lead-agent' });
     assert.match(updated.text, /Lead may change/);
-    const created = await call<{ slug: string; is_default: boolean }>(agent, 'update_rules', { slug: 'lead-extra', text: 'Extra set.', title: 'Lead extra', claimed_role: 'lead' });
+    assert.ok(!updated.warnings?.some((w) => w.code === 'no_orchestrator'));
+    const created = await call<{ slug: string; is_default: boolean }>(agent, 'update_rules', { slug: 'lead-extra', text: 'Extra set.', title: 'Lead extra', claimed_role: 'lead', agent: 'lead-agent' });
     assert.equal(created.slug, 'lead-extra');
     assert.equal(created.is_default, false);
   });
 
-  it('rejects a missing claimed_role in enforce, and treats the old role argument as a deprecated synonym in warn', async () => {
-    await assert.rejects(() => call(agent, 'save_task', { title: 'No author' }), (e: unknown) => {
-      assert.equal(err(e).error, 'invalid');
-      assert.match(err(e).message, /claimed_role is required/);
-      return true;
-    });
+  it('accepts a write with no claimed_role in enforce, and takes the old role argument as a plain synonym in warn', async () => {
+    // A role grants nothing (decision 0014), so naming none is fine in enforce too; the write is recorded without one.
+    const noAuthor = await call<{ id: string; title: string; warnings?: Warning[] }>(agent, 'save_task', { title: 'No author' });
+    assert.equal(noAuthor.title, 'No author');
+    assert.ok(!noAuthor.warnings?.some((w) => w.code === 'role_not_found'));
+    const ev = get<{ claimed_role: string | null; connection_id: string }>(
+      env.svc.db,
+      "SELECT claimed_role, connection_id FROM event WHERE action = 'task.created' AND entity_id = ?",
+      noAuthor.id,
+    )!;
+    assert.equal(ev.claimed_role, null);
+    assert.equal(ev.connection_id, clientId);
 
     await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'warn' } });
     const claimed = await call<{ id: string; status: string; warnings?: Warning[] }>(agent, 'save_task', { title: 'To claim', role: 'lead', claimed_role: 'lead' });
-    const out = await call<{ status: string; warnings?: Warning[] }>(agent, 'claim_task', { id: claimed.id, role: 'lead' });
+    const out = await call<{ status: string; claimed_by: { role: string | null } | null; warnings?: Warning[] }>(agent, 'claim_task', { id: claimed.id, role: 'lead' });
     assert.equal(out.status, 'in_progress');
-    const syn = out.warnings?.find((w) => w.code === 'role_synonym_deprecated');
-    assert.ok(syn, 'expected a deprecation warning');
-    assert.match(syn!.message, /deprecated/);
-    assert.match(syn!.message, /will be removed/);
+    assert.equal(out.claimed_by?.role, 'lead');
+    assert.ok(!out.warnings?.some((w) => w.code === 'role_synonym_deprecated'), 'the synonym is no longer reported');
   });
 
   it('in warning mode, claim_task with an unknown claimed_role and no role proceeds with a warning', async () => {
@@ -344,7 +400,7 @@ describe('role checks on writes', () => {
   });
 
 
-  it('in enforce mode, claim_task with an unknown claimed_role and no role is forbidden', async () => {
+  it('in enforce mode, claim_task with an unknown claimed_role and no role proceeds with a role_not_found warning, as in warn', async () => {
     await owner.json(`/api/owner/connections/${encodeURIComponent(clientId)}/roles`, { json: { roles: ['lead'], confirm: true } });
     if (otherClientId) {
       await owner.json(`/api/owner/connections/${encodeURIComponent(otherClientId)}/roles`, { json: { roles: ['intern'], confirm: true } });
@@ -352,17 +408,22 @@ describe('role checks on writes', () => {
     await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'enforce' } });
     try {
       const task = await call<{ id: string }>(agent, 'save_task', { title: 'Claim unknown in enforce', role: 'lead', claimed_role: 'lead' });
-      await assert.rejects(() => call(agent, 'claim_task', { id: task.id, claimed_role: 'no-such-role' }), (e: unknown) => {
-        assert.equal(err(e).error, 'forbidden');
-        assert.match(err(e).message, /role not found: no-such-role/);
-        return true;
-      });
+      const out = await call<{ status: string; claimed_by: { role: string | null } | null; warnings?: Warning[] }>(
+        agent,
+        'claim_task',
+        { id: task.id, claimed_role: 'no-such-role' },
+      );
+      assert.equal(out.status, 'in_progress');
+      const w = out.warnings?.find((x) => x.code === 'role_not_found');
+      assert.ok(w, 'expected a role_not_found warning');
+      assert.match(w.message, /role not found: no-such-role/);
+      assert.equal(out.claimed_by?.role, 'no-such-role');
     } finally {
       await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'warn' } });
     }
   });
 
-  it('lets the owner write as before, and a role removed from the list is refused in enforce', async () => {
+  it('lets the owner write as before, and a role removed from the list still writes in enforce', async () => {
     const created = await owner.json<{ id: string; title: string }>('/api/owner/tasks', { json: { title: 'Owner task', role: 'lead' } });
     assert.equal(created.title, 'Owner task');
 
@@ -370,10 +431,12 @@ describe('role checks on writes', () => {
     // The second connection from the prefill test is still unconfirmed; confirm it so enforce can be turned on without an override.
     await owner.json(`/api/owner/connections/${encodeURIComponent(otherClientId)}/roles`, { json: { roles: ['intern'], confirm: true } });
     await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'enforce' } });
-    await assert.rejects(() => call(agent, 'save_task', { title: 'Lead after removal', role: 'lead', claimed_role: 'lead' }), (e: unknown) => {
-      assert.equal(err(e).error, 'forbidden');
-      return true;
-    });
+    const afterRemoval = await call<{ id: string; title: string; warnings?: Warning[] }>(agent, 'save_task', { title: 'Lead after removal', role: 'lead', claimed_role: 'lead' });
+    assert.equal(afterRemoval.title, 'Lead after removal');
+    assert.ok(!afterRemoval.warnings?.some((w) => w.code === 'role_not_found'));
+    const ev = get<{ claimed_role: string; data: string }>(env.svc.db, "SELECT claimed_role, data FROM event WHERE action = 'task.created' AND entity_id = ?", afterRemoval.id)!;
+    assert.equal(ev.claimed_role, 'lead');
+    assert.equal(JSON.parse(ev.data).owner_role, 'lead');
   });
 
   it('clears a purged role from allow-lists', async () => {
@@ -394,6 +457,13 @@ describe('role checks on writes', () => {
     const leadTask = await owner.json<{ id: string; rev: number; result: string | null }>('/api/owner/tasks', {
       json: { title: 'Lead item for #80', role: 'lead' },
     });
+    const rejectedCount = (reason: string) => get<{ n: number }>(
+      env.svc.db,
+      "SELECT count(*) AS n FROM oauth_diag WHERE step = 'role_check' AND outcome = 'rejected' AND detail LIKE ?",
+      `%"${reason}"%`,
+    )!.n;
+    const notYoursBefore = rejectedCount('task_not_yours');
+    // The owner created this task, so the agent may comment on it but not change it (decision 0014).
     await assert.rejects(
       () => call(agent, 'save_task', { id: leadTask.id, rev: leadTask.rev, result: 'intern must not write this', claimed_role: 'intern' }),
       (e: unknown) => {
@@ -403,14 +473,18 @@ describe('role checks on writes', () => {
     );
     const others = get<{ outcome: string; detail: string }>(
       env.svc.db,
-      "SELECT outcome, detail FROM oauth_diag WHERE step = 'role_check' AND outcome = 'rejected' AND detail LIKE '%edit_others%' ORDER BY id DESC LIMIT 1",
+      "SELECT outcome, detail FROM oauth_diag WHERE step = 'role_check' AND outcome = 'rejected' AND detail LIKE '%task_not_yours%' ORDER BY id DESC LIMIT 1",
     );
-    assert.ok(others, 'expected a persisted rejected audit for edit_others');
-    assert.equal(JSON.parse(others.detail).reason, 'edit_others');
+    assert.ok(others, 'expected a persisted rejected audit for task_not_yours');
+    assert.equal(JSON.parse(others.detail).reason, 'task_not_yours');
+    assert.equal(rejectedCount('task_not_yours'), notYoursBefore + 1, 'this rejection is persisted');
     const unchanged = get<{ result: string | null }>(env.svc.db, 'SELECT result FROM task WHERE id = ?', leadTask.id)!;
     assert.equal(unchanged.result, leadTask.result);
 
+    // An orchestrator is set (the rules test), and this call does not speak for it.
+    assert.ok(get(env.svc.db, 'SELECT 1 FROM agent WHERE member_id = ? AND orchestrator = 1 AND archived_at IS NULL', memberId));
     const beforeRules = await call<{ text: string }>(agent, 'get', { type: 'rules' });
+    const rulesBefore = rejectedCount('edit_rules');
     await assert.rejects(
       () => call(agent, 'update_rules', { text: 'Intern must not change the working rules.', claimed_role: 'intern' }),
       (e: unknown) => {
@@ -424,6 +498,7 @@ describe('role checks on writes', () => {
     );
     assert.ok(rules, 'expected a persisted rejected audit for edit_rules');
     assert.equal(JSON.parse(rules.detail).reason, 'edit_rules');
+    assert.equal(rejectedCount('edit_rules'), rulesBefore + 1, 'this rejection is persisted');
     const afterRules = await call<{ text: string }>(agent, 'get', { type: 'rules' });
     assert.equal(afterRules.text, beforeRules.text);
 

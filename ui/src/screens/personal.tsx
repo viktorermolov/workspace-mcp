@@ -11,8 +11,8 @@ import { TaskRow, type Dep } from './tasks.tsx';
 /**
  * Personal (redesign spec 3.12, #442): the owner's personal matters, which their assistant handles. One request
  * (`/personal`) loads the page. On a computer the tasks take the left 8 of 12 columns and the Assistant,
- * Routines, Documents and Recent activity cards the right 4; on a phone the same sections stack in that order
- * after the tasks. Personal projects and their work are left out of Tasks, Projects and the Home counts.
+ * Documents and Recent activity cards the right 4; on a phone the same sections stack in that order after the
+ * tasks. Routines are not shown in the dashboard (0014). Personal projects and their work are left out of Tasks, Projects and the Home counts.
  */
 export function PersonalScreen() {
   const view = useData(() => api<PersonalData>('/personal'));
@@ -62,20 +62,6 @@ function PersonalPage({ d }: { d: PersonalData }) {
 
       <Assistant d={d} />
 
-      <Section title="Routines" count={d.routines.total} class="personal-routines">
-        {d.routines.items.length === 0 ? <Empty>No personal routines.</Empty> : (
-          <ul class="ui-list">
-            {d.routines.items.map((r) => (
-              <ListRow key={r.id} href={`/routines/${enc(r.id)}`} title={r.name}
-                meta={<>{r.schedule}{several && r.project_name && <> · {r.project_name}</>}</>}
-                trailing={r.last_run_status === 'failed'
-                  ? <StatusPill tone="danger" icon="alert">Failing</StatusPill>
-                  : r.status === 'paused' ? <StatusPill tone="warn" icon="pause">Paused</StatusPill> : undefined} />
-            ))}
-          </ul>
-        )}
-      </Section>
-
       <Section title="Documents" count={d.documents.total} class="personal-documents"
         showAll={only && d.documents.total > d.documents.items.length ? { href: `/projects/${enc(only.slug)}/documents` } : undefined}>
         {d.documents.items.length === 0 ? <Empty>No personal documents.</Empty> : (
@@ -109,7 +95,7 @@ function who(by: PersonalData['activity'][number]['by']): string {
 }
 
 function activityHref(type: string, id: string): string {
-  const base: Record<string, string> = { project: '/projects', task: '/tasks', routine: '/routines', document: '/documents' };
+  const base: Record<string, string> = { project: '/projects', task: '/tasks', document: '/documents' };
   return base[type] ? `${base[type]}/${enc(id)}` : '/activity';
 }
 

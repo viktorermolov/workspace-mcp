@@ -67,6 +67,7 @@ test.describe('visual tokens and shared components (#447)', () => {
       const task = await owner.json<{ id: string }>('/api/owner/tasks', { json: {
         title, status, project: project.id, role: 'operator',
         ...(status === 'blocked' ? { blocking_reason: 'Waiting for the test export' } : {}),
+        ...(status === 'done' ? { result: 'Checked and closed.' } : {}),
       } });
       ids[status] = task.id;
     }
@@ -221,7 +222,8 @@ test.describe('visual tokens and shared components (#447)', () => {
       const list = page.getByRole('list', { name, exact: true });
       await expect(list).toBeVisible();
       const rows = list.getByRole('link');
-      expect(await rows.count()).toBeGreaterThan(3);
+      // Since decision 0014 More holds exactly Documents, Activity and Settings; Settings lists its eight pages.
+      await expect(rows).toHaveCount(name === 'More' ? 3 : 8);
       for (const row of await rows.all()) {
         const box = (await row.boundingBox())!;
         expect(box.height, await row.innerText()).toBeGreaterThanOrEqual(56);
@@ -242,7 +244,7 @@ test.describe('visual tokens and shared components (#447)', () => {
     const screens = [
       ['home', '/', 'Home'], ['inbox', '/inbox', 'Inbox'], ['projects', '/projects', 'Projects'], ['tasks', '/tasks', 'Tasks'],
       ['task', `/tasks/${ids.in_review}`, 'Review dashboard copy'], ['new-task', '/tasks/new', 'New task'], ['team', '/team', 'Team'],
-      ['routines', '/routines', 'Routines'], ['documents', '/documents', 'Documents'], ['activity', '/activity', 'Activity'],
+      ['documents', '/documents', 'Documents'], ['activity', '/activity', 'Activity'],
       ['settings', '/settings', 'Settings'], ...(phone ? [['more', '/more', 'More']] : []),
     ] as const;
     for (const [name, path, heading] of screens) {

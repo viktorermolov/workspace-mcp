@@ -56,7 +56,7 @@ describe('Team page data in one request (#478)', () => {
     await owner.json('/api/owner/tasks', { json: { title: 'Draft', role: 'writer' } });
     await owner.json('/api/owner/tasks', { json: { title: 'Plan', role: 'lead', for_agent: 'ada' } });
     const done = await owner.json<{ id: string; rev: number }>('/api/owner/tasks', { json: { title: 'Shipped', role: 'writer' } });
-    await owner.json('/api/owner/tasks', { json: { id: done.id, rev: done.rev, status: 'done' } });
+    await owner.json('/api/owner/tasks', { json: { id: done.id, rev: done.rev, status: 'done', result: 'Done.' } });
     await owner.json('/api/owner/documents', { json: { title: 'Style guide', body: 'Short.', attach_to: { type: 'role', id: roleId.writer } } });
     await owner.json('/api/owner/archive', { json: { type: 'role', id: roleId.old } });
     await owner.json(`/api/owner/connections/${encodeURIComponent(platformId.Hermes!)}/revoke`, { json: {} });

@@ -11,7 +11,7 @@
 .project-table-head,
 .project-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) 9.5rem minmax(0, 1.2fr) minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.4fr) 1rem;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 1fr) 1rem;
   align-items: center;
   gap: var(--sp-3);
   padding: var(--sp-2) var(--sp-4);
@@ -42,8 +42,7 @@
 .project-row-link:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
 .project-cell-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .project-cell-name strong { font: var(--type-body); font-weight: 600; }
-.project-cell-set, .project-cell-owner { color: var(--muted); }
-.project-set-short { display: none; color: var(--muted); }
+.project-cell-owner { color: var(--muted); }
 .project-row-chevron { color: var(--muted); font-size: 1.3rem; line-height: 1; }
 .project-progress {
   display: grid;
@@ -68,21 +67,18 @@
 .project-empty { display: grid; justify-items: start; gap: var(--sp-3); }
 
 @media (max-width: 899px) {
-  /* Phone card (spec 3.3): line 1 name and stage, line 2 version and "set …", line 3 progress. */
+  /* Phone card (spec 3.3): line 1 name and owner role, line 2 progress. */
   .project-table-head { display: none; }
   .project-row {
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: 'name stage' 'version version' 'tasks tasks';
+    grid-template-areas: 'name owner' 'tasks tasks';
     gap: var(--sp-1) var(--sp-3);
     padding: var(--sp-3) var(--sp-4);
   }
   .project-cell-name { grid-area: name; }
-  .project-cell-stage { grid-area: stage; justify-self: end; }
-  .project-cell-version { grid-area: version; color: var(--muted); }
+  .project-cell-owner { grid-area: owner; justify-self: end; }
   .project-cell-tasks { grid-area: tasks; }
-  .project-cell-owner, .project-cell-set, .project-row-chevron { display: none; }
-  .project-set-short { display: inline; }
-  .project-cell-version:has(.project-set-short) .project-no-version { display: none; }
+  .project-row-chevron { display: none; }
   .project-progress { grid-template-columns: auto minmax(3rem, 1fr) auto; }
   /* A tap target of at least 44 px for the counts link (spec 4.3). */
   .project-progress-counts { grid-column: auto; display: inline-flex; align-items: center; min-height: var(--tap); }
@@ -114,7 +110,6 @@
 .project-fact-list > div + div { border-top: 1px solid var(--border); }
 .project-fact-list dt { color: var(--muted); font: var(--type-small); }
 .project-fact-list dd { margin: 0; min-width: 0; }
-.project-focus-text { margin: 0; }
 .project-task-group + .project-task-group { margin-top: var(--sp-3); }
 .project-task-group h3 {
   display: flex;
@@ -126,13 +121,9 @@
   color: var(--muted);
 }
 .project-more { margin: var(--sp-3) 0 0; }
-.project-form-stage { display: grid; gap: var(--sp-3); }
-@media (min-width: 640px) {
-  .project-form-stage { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
-}
 @media (min-width: 1100px) {
-  /* Computer: Status note, Current focus, Open tasks and Description on the left (8/12); Facts, Routines,
-     Documents and GitHub issues on the right (4/12). Grid areas place the sections without reordering them.
+  /* Computer: Open tasks, requests and Description on the left (8/12); Facts, Documents and GitHub issues on
+     the right (4/12). Grid areas place the sections without reordering them.
      The last row is flexible: the side sections (which span it) grow into it, so the description follows the
      open tasks and the side sections follow the facts, each column at its own height. */
   .project-page {
@@ -152,5 +143,6 @@
   .project-description { grid-area: description; }
 }
 
-/* A version of a project in flight that has stood unchanged for two weeks (#555). */
-.version-stale { color: var(--warn); font-weight: 600; }
+/* Repository links on the project page (decision 0014). */
+.project-repos { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
+.project-repos a { overflow-wrap: anywhere; }

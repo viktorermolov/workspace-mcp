@@ -14,7 +14,7 @@ interface AgentView {
   unchanged?: boolean;
 }
 
-describe("an agent's short name can change while role checks warn (#457)", () => {
+describe("an agent's short name can change (#457)", () => {
   let env: TestEnv;
   let owner: Browser;
   let grok: Awaited<ReturnType<typeof connectAgent>>['client'];
@@ -32,7 +32,9 @@ describe("an agent's short name can change while role checks warn (#457)", () =>
     grok = (await connectAgent(env, owner, 'Grok')).client;
     grokId = (await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections')).connections.find((c) => c.name === 'Grok')!.client_id;
     await owner.json(`/api/owner/connections/${encodeURIComponent(grokId)}/roles`, { json: { roles: ['coordinator', 'developer'], confirm: true } });
-    await owner.json('/api/owner/agents', { json: { name: 'Ada', platform: grokId, roles: ['coordinator'] } });
+    const ada = await owner.json<AgentView>('/api/owner/agents', { json: { name: 'Ada', platform: grokId, roles: ['coordinator'] } });
+    // Decision 0014: the orchestrator is the agent the owner marks.
+    await owner.json(`/api/owner/agents/${encodeURIComponent(ada.id)}/orchestrator`, { json: { orchestrator: true } });
   });
 
   after(async () => {
@@ -156,29 +158,37 @@ describe("an agent's short name can change while role checks warn (#457)", () =>
     assert.equal(get<{ slug: string }>(env.svc.db, 'SELECT slug FROM agent WHERE id = ?', bob.id)!.slug, 'rob');
   });
 
-  it('is locked once role checks are enforced, with a reason, and works again in warning mode', async () => {
+  it('is not locked when role checks are enforced: the owner and the orchestrator rename in either mode (decision 0014)', async () => {
     const rob = (await agents()).agents.find((a) => a.slug === 'rob')!;
     await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'enforce', override: true } });
-    const locked = await save({ id: rob.id, rev: rob.rev, slug: 'rob-3' });
-    assert.equal(locked.status, 403);
-    assert.match(await msg(locked), /locked while role checks are enforced/);
+    // Sending the same short name back is not a change; the other change goes through.
+    const name = await save({ id: rob.id, rev: rob.rev, slug: 'rob', name: 'Robert' });
+    assert.equal(name.status, 200, await name.clone().text());
+    const named = (await name.json()) as AgentView;
+    assert.equal(named.slug, 'rob');
+    assert.equal(named.name, 'Robert');
+    // The owner renames while checks are enforced.
+    const byOwner = await save({ id: rob.id, rev: named.rev, slug: 'rob-3' });
+    assert.equal(byOwner.status, 200, await byOwner.clone().text());
+    const renamed = (await byOwner.json()) as AgentView;
+    assert.equal(renamed.slug, 'rob-3');
+    assert.ok(renamed.former_slugs.includes('rob'));
+    // So does the orchestrator over MCP; another agent still may not.
     const asCoord = { claimed_role: 'coordinator', agent: 'ada' };
     await assert.rejects(
-      call(grok, 'save_agent', { id: rob.id, rev: rob.rev, slug: 'rob-3', ...asCoord }),
-      (e) => err(e).error === 'forbidden' && /locked while role checks are enforced/.test(err(e).message),
+      call(grok, 'save_agent', { id: rob.id, rev: renamed.rev, slug: 'rob-5', claimed_role: 'developer', agent: 'rob-3' }),
+      (e) => err(e).error === 'forbidden',
     );
-    assert.equal(get<{ slug: string }>(env.svc.db, 'SELECT slug FROM agent WHERE id = ?', rob.id)!.slug, 'rob');
-    // Other changes still go through, and sending the same short name back is not a change.
-    const name = await save({ id: rob.id, rev: rob.rev, slug: 'rob', name: 'Robert' });
-    assert.equal(name.status, 200);
+    const byOrchestrator = await call<AgentView>(grok, 'save_agent', { id: rob.id, rev: renamed.rev, slug: 'rob-4', ...asCoord });
+    assert.equal(byOrchestrator.slug, 'rob-4');
+    assert.ok(byOrchestrator.former_slugs.includes('rob-3'));
+    assert.equal(get<{ slug: string }>(env.svc.db, 'SELECT slug FROM agent WHERE id = ?', rob.id)!.slug, 'rob-4');
     await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'warn' } });
-    const again = (await agents()).agents.find((a) => a.id === rob.id)!;
-    assert.equal((await save({ id: again.id, rev: again.rev, slug: 'rob-3' })).status, 200);
   });
 
   it('deleting the agent drops its former names; the ones with history stay reserved as a removed agent\'s', async () => {
-    const agent = (await agents()).agents.find((a) => a.slug === 'rob-3')!;
-    assert.deepEqual(agent.former_slugs.sort(), ['bob', 'dan', 'robert', 'rob'].sort());
+    const agent = (await agents()).agents.find((a) => a.slug === 'rob-4')!;
+    assert.deepEqual(agent.former_slugs.sort(), ['bob', 'dan', 'robert', 'rob', 'rob-3'].sort());
     await owner.json(`/api/owner/agents/${agent.id}`, { method: 'DELETE' });
     assert.equal(get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM agent_slug_alias WHERE agent_id = ?', agent.id)!.n, 0);
     const removed = (await agents()).removed_slugs;
