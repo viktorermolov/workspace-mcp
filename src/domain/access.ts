@@ -169,7 +169,8 @@ export function isOrchestrator(db: DB, actor: Actor, agentRef?: string): boolean
 
 /**
  * Whether the owner has ticked an active agent on a live platform as the orchestrator. An orchestrator whose
- * platform was revoked cannot act, so it does not lock the other agents out of setting the workspace up.
+ * platform was revoked cannot act, so it counts as none: until the owner ticks another, only the owner changes the
+ * rules, work types and projects (#565).
  */
 export function hasOrchestrator(db: DB, memberId: string): boolean {
   return !!get(
