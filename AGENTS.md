@@ -1,15 +1,15 @@
 # Workspace MCP development
 
-[README.md](README.md) describes product scope, [SPEC.md](SPEC.md) the shipped product, and [TESTING.md](TESTING.md) the build and checks. Workspace MCP stores, shows, and notifies; it does not run agents or LLMs or serve as a file or secrets store. This guide covers repository work, not the working rules stored in an instance. Use English in repository communications and files.
+[README.md](README.md) describes product scope, [SPEC.md](SPEC.md) the shipped product, and [TESTING.md](TESTING.md) the build and checks. Use English in repository communications and files.
 
 ## Development setup
 
-Use Node.js 26 or newer, `npm ci`, and `npm run build:ui`. For a local run, copy `.env.example` to `.env`, set a local `PUBLIC_URL=http://localhost:8080` and a local `SECRET_KEY`, load the environment, and run `npm start`. Passkeys work on localhost; retrieve a one-time setup code with `npm run cli -- setup-code`, not from the service log. Use `npm run dev:ui` alongside the service for Vite hot reload. Docker is needed for container checks, not for the local Node server. Keep local and synthetic test records out of version control.
+Use Node.js 26+ and the local setup in [TESTING.md](TESTING.md). For local UI work, use `npm run dev:ui` alongside the service. Use synthetic data and keep local credentials and setup codes out of the repository.
 
 ## Checks
 
-- Follow [TESTING.md](TESTING.md). CI runs typecheck, the coverage suite, UI build, tree and registry checks, Playwright end-to-end tests, and native amd64/arm64 image smoke and upgrade checks. Run focused local checks where meaningful; hosted checks still apply to documentation-only pull requests. Do not weaken or skip a test to clear a failure.
-- Server coverage must not lower any floor in [`.github/coverage.json`](.github/coverage.json) relative to the PR base. QA sets the floor; proposed increases use the ordinary review gate. UI Markdown timing tests run uninstrumented and browser tests are outside server coverage. CI uploads LCOV. The `tests-changed` label is informational, not a merge requirement.
+- Use [TESTING.md](TESTING.md) for the checks. Run focused local checks where useful; hosted CI still applies to docs-only work. Do not weaken tests to pass.
+- Do not lower the coverage floor. QA reviews increases; `tests-changed` is informational.
 - For dashboard UI changes, attach synthetic-workspace screenshots for every affected screen at **375 × 812** and **1280 × 800** CSS pixels. Capture the viewport, not the full page; take another viewport capture for changed controls below the fold. Keep the mobile tab bar at the viewport bottom.
 - Verify the current code and evidence rather than relying on a report or handoff. Test behavior that changes. Update affected product or tool docs in the same PR.
 
@@ -27,29 +27,7 @@ Use Node.js 26 or newer, `npm ci`, and `npm run build:ui`. For a local run, copy
 
 ## Changelog fragments
 
-Do not edit the `## [Unreleased]` section of `CHANGELOG.md` in a feature pull request. A pull request that changes `src/` adds its own file under `changelog.d/`:
-
-```text
-changelog.d/<issue-or-pr-number>.<type>.md
-```
-
-`<type>` is `added`, `changed`, `fixed`, `security`, or `removed`. The file contains the changelog bullets, lines starting with `- `, and no headings. Two pull requests then use different files, so one can merge without a `CHANGELOG.md` conflict in the other.
-
-A docs-only or test-only pull request that does not change `src/` needs no fragment. When a pull request does change `src/` and should not appear in the changelog, including a docs-only or test-only change that still touches `src/`, put this line alone in the pull request description:
-
-```text
-Changelog: skip
-```
-
-CI rejects a `src/` change that has neither a new fragment nor that line. At release, from the repository root:
-
-```sh
-npm run changelog:assemble -- X.Y.Z YYYY-MM-DD
-```
-
-That writes `## [X.Y.Z] - YYYY-MM-DD` from the fragments, in the order Added, Changed, Fixed, Security, Removed, and deletes the fragment files. Bullets in a section are ordered by issue or pull request number. Add `### Upgrade` and `### Docs` to that section afterwards when the release needs them; those are not fragment types. `npm run changelog:assemble -- X.Y.Z YYYY-MM-DD --dry-run` prints the section and leaves the files in place.
-
-A stable-line patch still follows the [changelog convention](docs/releases.md#changelog-convention): `fixed` or `security`, not `added`.
+Use the format in the [PR template](.github/PULL_REQUEST_TEMPLATE.md). At release, assemble the fragments with `npm run changelog:assemble -- X.Y.Z YYYY-MM-DD`. Do not edit `Unreleased` in a feature PR. Follow the [stable-line changelog convention](docs/releases.md#changelog-convention) for stable patches.
 
 ## Merge gate
 
@@ -62,11 +40,11 @@ A stable-line patch still follows the [changelog convention](docs/releases.md#ch
 - A `master` push runs the [release guard](.github/workflows/release.yml). It exits for an already-published version, including the usual docs-only merge. If the master version is unreleased, the next commit can become the release; do not merge unrelated work (including docs) while an unreleased version or legacy draft is pending. Check publication before assuming a merge cannot release.
 - Cut releases only from `master` through the workflow. Match the version in `package.json`, `package-lock.json`, [registry metadata](docs/releases.md#directory-package-metadata) and the README status; assemble a non-empty changelog section. The workflow checks notes, lockfile and registry/tag availability, then verifies commit QA before the build and again before publication. Releases require `workspace-mcp/release-qa` PASS on the release commit, or the merged PR head's PASS where the verified trees are identical and no newer release-commit verdict disallows it; see [Release QA](docs/releases.md#release-qa).
 - The QA-comment workflow auto-dispatches for a passing `master` tip only for 0.x. Version 1.0.0 and later (including prereleases) require prior release approval and manual dispatch under the release policy. The general `master` push guard still starts; do not rely on the dispatch rule to make a version-changing merge safe.
-- The same-commit CI and the amd64/arm64 image builds, digest-specific smoke and upgrade checks, and signature verification precede version tagging in GHCR. The multi-arch image carries SBOM and provenance. The workflow creates the GitHub Release and `vX.Y.Z` git tag; image version tags are immutable and `latest` changes only for the highest release. A legacy draft is published only after re-verifying its original commit and signature. Never create tags or rebuild/republish a released version by hand. If a release fails before tags are set, resolve the cause before retrying on the approved commit; after tagging, rerun failed jobs rather than rebuilding the released image.
+- Publish only through the release workflow, which verifies signed amd64/arm64 artifacts before tagging. Do not rebuild an already-published version or change its tags. See [release policy](docs/releases.md) and [release workflow](.github/workflows/release.yml).
 
 ## Production deployment
 
-Publishing a GitHub Release and GHCR image does not deploy any Workspace instance. On the Raspberry Pi, the authorized operator upgrades separately after explicit owner approval: use the [Raspberry Pi runbook](docs/runbook-raspberry-pi.md), verify the signed published release, pin that version, preserve the pre-upgrade backup, and verify health and the version after rollout. Never deploy the current `master` checkout in place of a published release. Deployment, rollback, and any publication outside GitHub/GHCR are separate decisions.
+Publishing a release and signed image does not deploy the Raspberry Pi instance. Deploy a pinned, published release only after separate owner approval, following the [Raspberry Pi runbook](docs/runbook-raspberry-pi.md), including backup and post-upgrade verification.
 
 ## License
 
