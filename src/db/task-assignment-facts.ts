@@ -5,8 +5,11 @@ import type { DatabaseSync } from 'node:sqlite';
  *
  * - assigned_at: when the task's current assignment began: its latest `task.assigned` event or change of addressee
  *   or work type (0.23.0 logged a new addressee alone only as a `task.updated` change of `agent_id`), else its creation.
- *   0.23.0 wrote each `task.assigned` right after the creation or change that made it, a moment later; the assignment
- *   begins at that entry, as it does live, so a signal for the change itself counts (recordSignal starts there).
+ *   0.23.0 wrote each `task.assigned` right after the creation or change that made it, in the same save, a moment
+ *   later; the assignment begins at that entry, as it does live, so a signal for the change itself counts
+ *   (recordSignal starts there). Only the entry written just before counts: when the owner archived old log entries
+ *   and took that one with them, an older entry of the task must not move the start back, so the `task.assigned`
+ *   keeps its own time.
  *   Delivery, reads and the "not taken in time" flag are counted from this moment, not from older events of the
  *   same agent.
  * - closed_at, closed_by: for a done or cancelled task, when it was closed and by whom ('owner', an agent's slug,
@@ -26,7 +29,7 @@ export function backfillTaskAssignmentFacts(db: DatabaseSync, memberId?: string)
     `UPDATE task SET assigned_at = coalesce(
        (SELECT CASE WHEN e.action = 'task.assigned' THEN coalesce(
            (SELECT p.at FROM event p
-             WHERE p.id = (SELECT max(x.id) FROM event x WHERE x.entity_type = 'task' AND x.entity_id = e.entity_id AND x.id < e.id)
+             WHERE p.id = e.id - 1 AND p.entity_type = 'task' AND p.entity_id = e.entity_id
                AND (p.action = 'task.created' OR (p.action = 'task.updated' AND CASE WHEN json_valid(p.data)
                  THEN json_type(p.data, '$.changes.agent_id') IS NOT NULL OR json_type(p.data, '$.changes.role_id') IS NOT NULL END))),
            e.at) ELSE e.at END

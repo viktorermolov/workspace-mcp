@@ -426,4 +426,27 @@ describe('migration 46 fills the assignment and closing facts from the log', () 
     m46.run!(db);
     assert.deepEqual(snapshot(), first, 'running it again changes nothing');
   });
+
+  it('keeps a work-type change\'s own time when the owner archived the entry before it, so the old assignment\'s traces do not count', () => {
+    const db = at45();
+    run(db, "INSERT INTO agent (id, member_id, slug, name, created_at, updated_at) VALUES ('ag_1','mem_1','remy','Remy',?,?)", AT, AT);
+    const ms = (minutes: number, plus: number) => new Date(Date.parse(t(minutes)) + plus).toISOString();
+    task(db, 'split', { role: 'role_1' });
+    // 0.23.0: created for a work type at t(0), moved to another at t(60); each save wrote its entry, then task.assigned.
+    const created = Number(event(db, t(0), 'split', 'task.created', { role_id: 'role_0' }).lastInsertRowid);
+    event(db, ms(0, 1), 'split', 'task.assigned', {});
+    const changed = Number(event(db, t(60), 'split', 'task.updated', { changes: { role_id: { from: 'role_0', to: 'role_1' } } }).lastInsertRowid);
+    const assigned = Number(event(db, ms(60, 1), 'split', 'task.assigned', {}).lastInsertRowid);
+    // 0.23.0's audit-prune archives the owner's entries oldest first, never task.created; this batch ended at the change.
+    db.exec('DROP TRIGGER event_immutable_delete');
+    run(db, 'DELETE FROM event WHERE id > ? AND id <= ?', created, changed);
+    run(db, 'UPDATE member SET event_pruned_through = ?', changed);
+    run(db, "INSERT INTO task_trace (task_id, agent_id, kind, channel, first_at, last_at, count) VALUES ('split','','delivered','webhook',?,?,2)", t(10), t(20));
+    trace(db, 'split', 'ag_1', 'seen', t(30), t(30), 1);
+    db.exec(m46.sql!);
+    m46.run!(db);
+    assert.equal(get<{ assigned_at: string }>(db, "SELECT assigned_at FROM task WHERE id = 'split'")!.assigned_at, ms(60, 1), 'not moved back to the creation');
+    assert.equal(assignmentStartId(db, 'split'), assigned, 'the assignment starts at the kept task.assigned, not at the creation');
+    assert.equal(all(db, "SELECT 1 FROM task_trace WHERE task_id = 'split'").length, 0, 'the old assignment\'s delivery and read are dropped');
+  });
 });
