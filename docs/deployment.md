@@ -163,7 +163,7 @@ If the newer release migrated the database, the older release refuses to start a
 
 ### Upgrading to the agent-and-work-type model
 
-The first release after 0.23.0 brings [decision 0014](decisions/0014-agents-work-types-orchestrator.md): roles become work types that grant nothing, and one agent you tick is the orchestrator. Platforms do not need to reconnect, and webhooks and MCP Events subscriptions keep working.
+Release 0.24.0 brings [decision 0014](decisions/0014-agents-work-types-orchestrator.md): roles become work types that grant nothing, and one agent you tick is the orchestrator. Platforms do not need to reconnect, and webhooks and MCP Events subscriptions keep working.
 
 What happens on the first start:
 

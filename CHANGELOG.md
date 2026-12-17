@@ -6,6 +6,39 @@ All notable changes to this project are documented here. The format follows [Kee
 
 Unreleased changes are recorded as fragments in `changelog.d/` and assembled into a version section at release.
 
+## [0.24.0] - 2026-12-17
+
+### Added
+
+- A task carries an `instructions` block in `get` and `claim_task` (working rules, its work type's instruction, its project and addressee; at most 6,000 characters) and lists the documents it names (`documents`, at most 20). `start` returns `my_tasks`: the open tasks addressed to or claimed by the named agent (#565).
+- The server records task traces (delivered, failed and seen, by webhook, MCP Events, `start` or `get`), each agent's last contact, and how often and when a document was read (migration 44, `task_trace` table) (#565).
+- Stuck-task flags on Home: not delivered, delivered and not claimed after 4 hours, claimed and not touched for 3 days. The owner changes both thresholds in Settings, Stuck tasks. Owner API: `GET /api/owner/board`, `POST /api/owner/agents/:id/orchestrator`, `GET` and `POST /api/owner/settings/stale` (#565).
+- `docs/work-types.md` with seven starter work types (#565).
+- Documents can be attached to a task: `save_task` takes `documents` (document ids, at most 20; migration 45), the owner attaches them on the task's edit form, the task page lists them, and the task's `instructions` block carries them by id and title (#565).
+- Short working rules: the global rules set `short`, written by the owner (Rules page, Short version) or the orchestrator (`update_rules`), goes into a task's `instructions` block in place of the full working rules, with a note that the full rules apply too; without it the full rules are cut to fit as before (#565).
+- Tasks record when their current assignment began and when and by whom they were closed (migration 46, filled from the log on upgrade). Delivery, reads and the stuck-task flags count from the current assignment, so re-addressing a task does not carry an older delivery or read over to the new addressee. A delivery or failure counts only for an event of the current assignment, so an MCP Events page or a webhook outcome that settles late for an earlier assignment changes nothing, even after the owner archives old log entries, and a task addressed to an agent counts as delivered only to that agent or its claimer, not by a role webhook. The upgrade fills delivery traces from past webhook deliveries by the same rule, once each task's current assignment is known. Where the owner archived a task's later changes before upgrading, its current assignment is taken to begin at the latest moment it can have, so an older delivery or read does not count for it; a delivery or read of the current assignment before that moment is not counted either, so such a task, even one that was only edited, can show as not delivered after the upgrade until its next signal. Home lists a task the owner claimed with the owner's tasks and shows who closed each task in the last 7 days as recorded (#565).
+
+### Changed
+
+- Agents, work types and one orchestrator ([decision 0014](docs/decisions/0014-agents-work-types-orchestrator.md)): the owner ticks one agent as the orchestrator on the dashboard (Settings, Agents); roles are now work types that describe work and grant nothing. Anyone creates tasks, comments and projects (without an owning work type); a task is changed or closed by its creator, addressee, claimer, the orchestrator or the owner; rules, work types and projects by the owner or the orchestrator (until the owner ticks one, only the owner, though any agent may still create a plain project: an agent's change is refused with `no_orchestrator`, so a fresh workspace is filled over MCP only after the owner ticks an orchestrator); agents and platforms by the owner or the orchestrator. `claimed_role` is optional and grants nothing. The warn/enforce switch, role bindings, edit-any and role routing stay in the data and no longer decide access, except for issue labels below. On upgrade, the one active agent that holds an edit-any role as 0.23.0 counted it becomes the orchestrator; with none or several, nobody is marked and the log says why (#565).
+- Re-addressing a task writes its own `task.assigned`, which wakes the new addressee once (#565).
+- Comments on the working rules go to the orchestrator in `start` and by its webhooks (#565).
+- The owner dashboard: Home is a board of open work by agent (orchestrator first) with who set each task, whether it was delivered, seen and claimed, the last touch, tasks not addressed, tasks waiting for the owner and tasks closed in the last 7 days. Navigation is Home, Inbox, Tasks, Documents, Activity and Settings; Projects opens from Settings; Team and Personal open by their address, and a routine's address opens Home. Routines, checkpoints, project stage, versions and focus, workload and capacity, role permission settings, document sync status and archived roles and documents are no longer shown (#565).
+- An agent's short name can be changed in either role-check mode (#565).
+- Setting a role label on a mirrored GitHub issue keeps its 0.23.0 rules, with the orchestrator in place of edit-any roles: the per-repository assigner list, held as 0.23.0 counted it (the role on the platform's confirmed list, exclusive bindings respected); a role bound to another agent is refused in both modes, and in warn mode any other change by another agent goes through with a warning (`issue_role_not_held` when the caller names an assigner role it does not hold) (#565).
+- An agent's own documents stay its own after it is renamed (#565).
+- An orchestrator whose platform is revoked counts as none: until the owner ticks another, only the owner changes the rules, work types and existing projects; any agent may still create a plain project (#565).
+- A task can no longer be marked done without a `result` (#565).
+- The agent slugs `owner`, `system` and `agent` are reserved, so an agent is never shown as the owner, the server or an unnamed agent; a slug made from a name skips them (#565).
+
+### Upgrade
+
+- Read [Upgrading to the agent-and-work-type model](docs/deployment.md#upgrading-to-the-agent-and-work-type-model) first: this release changes who may do what and what the dashboard shows.
+- Make a consistent local backup of the database before upgrading, for example with `cli backup` or with the container stopped.
+- Three migrations (44, 45, 46). The service makes a `pre-migration` backup before applying them. Migration 44 sets the orchestrator only when exactly one active agent held a confirmed edit-any role; otherwise tick one agent on **Settings › Agents**, and until then only the owner changes the rules, work types and existing projects. Migration 46 fills each task's current assignment and closing from the log and turns past webhook deliveries into delivery records.
+- Going back to 0.23.0 afterwards needs a restore of that `pre-migration` backup, because 0.23.0 refuses a database migrated by a newer release.
+- The MCP tool list is unchanged (32 tools) and there are no new environment variables. After the upgrade, give each agent a description on **Settings › Agents** and check the stuck-task thresholds on **Settings › Stuck tasks**.
+
 ## [0.23.0] - 2026-12-16
 
 ### Added
