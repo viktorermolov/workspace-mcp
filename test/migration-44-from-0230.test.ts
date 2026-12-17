@@ -305,6 +305,27 @@ describe('migrations 44 to 46 on a 0.23.0 database (migration 43)', () => {
     }
   });
 
+  it('traces a delivery only for the task\'s current assignment and its addressee, as the live dispatcher does', () => {
+    const db = at43();
+    try {
+      workspace(db);
+      task(db, 'mem_1', 'task_d', { role: 'rol_builder', agent: 'agt_bob' });
+      const created = event(db, 'mem_1', t(70), 'task', 'task_d', 'task.created', 'boss');
+      // Ada was the first addressee; the owner then addressed the task to Bob.
+      const readdressed = Number(run(db, `INSERT INTO event (member_id, at, actor_kind, entity_type, entity_id, action, summary, data) VALUES ('mem_1', ?, 'owner', 'task', 'task_d', 'task.updated', 'task.updated', ?)`,
+        t(71), JSON.stringify({ changes: { agent_id: { from: 'agt_ada', to: 'agt_bob' } } })).lastInsertRowid);
+      // Ada's webhook settled late for the first assignment, the role webhook heard the change, and Bob's webhook did too.
+      delivery(db, 'mem_1', 'dlv_d1', 'whk_ada', 'delivered', [created], t(70), t(72));
+      delivery(db, 'mem_1', 'dlv_d2', 'whk_role', 'delivered', [readdressed], t(71), t(71.5));
+      delivery(db, 'mem_1', 'dlv_d3', 'whk_bob', 'delivered', [readdressed], t(71), t(71.6));
+      migrate44Direct(db);
+      const traces = all(db, "SELECT agent_id, kind, channel, first_at FROM task_trace WHERE task_id = 'task_d' ORDER BY agent_id, kind").map((r) => ({ ...r }));
+      assert.deepEqual(traces, [{ agent_id: 'agt_bob', kind: 'delivered', channel: 'webhook', first_at: t(71.6) }]);
+    } finally {
+      db.close();
+    }
+  });
+
   it('decides per workspace: each member with one holder gets its own orchestrator', () => {
     const db = at43();
     try {

@@ -29,22 +29,35 @@ export function recordTrace(db: DB, taskId: string, agentId: string | null, kind
   );
 }
 
+/** Log entries that begin an assignment: the creation, or a change of addressee or work type (alias `e`). */
+export const ASSIGNMENT_START_SQL = `(e.action = 'task.created'
+  OR (e.action = 'task.updated' AND CASE WHEN json_valid(e.data)
+    THEN json_type(e.data, '$.changes.agent_id') IS NOT NULL OR json_type(e.data, '$.changes.role_id') IS NOT NULL END))`;
+
 /**
- * The id of the log entry that began the task's current assignment: its latest change of addressee or work type,
- * else its creation. 0 when the log no longer has it: every entry still kept is then newer. Unlike `assigned_at`, an
- * id orders entries written in the same millisecond. A `task.assigned` entry is not the start: it always follows the
- * creation or the change in the same transaction, and a subscriber to `task.updated` but not `task.assigned` is
- * woken for the new assignment by that change.
+ * The id from which the log's entries about a task belong to its current assignment: the entry that began it, its
+ * latest change of addressee or work type, else its creation. Unlike `assigned_at`, an id orders entries written in
+ * the same millisecond. A `task.assigned` entry is not the start: it always follows the creation or the change in
+ * the same transaction, and a subscriber to `task.updated` but not `task.assigned` is woken for the new assignment by
+ * that change.
+ *
+ * The owner may have archived the entry that began it (`audit-prune` keeps creations and agents' entries, but
+ * archives the owner's own changes). An entry older than `assigned_at` then cannot be the start, and an older one
+ * still kept would wrongly count again; so the start is the first kept entry about the task written at or after
+ * `assigned_at`, or, with none, past every entry in the log.
  */
 export function assignmentStartId(db: DB, taskId: string): number {
-  return get<{ id: number | null }>(
+  const found = get<{ id: number; at: string }>(
     db,
-    `SELECT max(id) AS id FROM event WHERE entity_type = 'task' AND entity_id = ?
-       AND (action = 'task.created'
-         OR (action = 'task.updated' AND CASE WHEN json_valid(data)
-           THEN json_type(data, '$.changes.agent_id') IS NOT NULL OR json_type(data, '$.changes.role_id') IS NOT NULL END))`,
+    `SELECT e.id, e.at FROM event e WHERE e.entity_type = 'task' AND e.entity_id = ? AND ${ASSIGNMENT_START_SQL}
+     ORDER BY e.id DESC LIMIT 1`,
     taskId,
-  )?.id ?? 0;
+  );
+  const assignedAt = get<{ assigned_at: string | null }>(db, 'SELECT assigned_at FROM task WHERE id = ?', taskId)?.assigned_at ?? null;
+  if (found && (!assignedAt || found.at >= assignedAt)) return found.id;
+  if (!assignedAt) return 0;
+  const next = get<{ id: number | null }>(db, "SELECT min(id) AS id FROM event WHERE entity_type = 'task' AND entity_id = ? AND at >= ?", taskId, assignedAt)?.id;
+  return next ?? (get<{ id: number | null }>(db, 'SELECT max(id) AS id FROM event')?.id ?? 0) + 1;
 }
 
 /**

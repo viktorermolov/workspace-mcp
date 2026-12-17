@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import * as z from 'zod';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { archiveOldAuditEvents } from '../src/backup/audit-retention.ts';
 import { get } from '../src/db/db.ts';
 import { call, connectAgent, registerOwner, startService, type Browser, type TestEnv } from './helpers/harness.ts';
 
@@ -12,7 +16,9 @@ import { call, connectAgent, registerOwner, startService, type Browser, type Tes
  *   delivery nor a failure of the current one;
  * - a role webhook's delivery is not a delivery to a task's named addressee;
  * - a new addressee that hears only `task.updated` (not `task.assigned`) is still reached by the change that
- *   addressed the task to it, by MCP Events or by its webhook (QA of 1261c37).
+ *   addressed the task to it, by MCP Events or by its webhook (QA of 1261c37);
+ * - after the owner archives old log entries, their re-addressing included, a kept event of an earlier
+ *   assignment does not count again (QA of 84d1af7).
  * Example values only.
  */
 
@@ -105,6 +111,35 @@ describe('a stale signal never marks the current assignment delivered (#565)', (
     assert.ok(page.events.some((e: { eventId: string }) => e.eventId === `evt_${change}`), 'the change reached arina');
     assert.ok(!page.events.some((e: { action?: string; type?: string }) => (e.action ?? e.type) === 'task.assigned'));
     assert.equal((await factsOf('arina', t.id)).delivered?.channel, 'events_poll');
+  });
+
+  it('an earlier assignment\'s kept event does not count again after the owner archived the re-addressing', async () => {
+    const from = (await poll(null, undefined, 'task.commented')).cursor as string;
+    const t = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Pruned round trip', for_agent: 'arina' } });
+    await call(alpha, 'comment_task', { id: t.id, body: 'A comment on the first assignment.', ...cora });
+    const stale = get<{ id: number }>(env.svc.db, "SELECT max(id) AS id FROM event WHERE entity_id = ? AND action = 'task.commented'", t.id)!.id;
+    await tick();
+    await owner.json('/api/owner/tasks', { json: { id: t.id, rev: rev(t.id), for_agent: 'remy' } });
+    await tick();
+    await owner.json('/api/owner/tasks', { json: { id: t.id, rev: rev(t.id), for_agent: 'arina' } });
+    const memberId = get<{ member_id: string }>(env.svc.db, 'SELECT member_id FROM task WHERE id = ?', t.id)!.member_id;
+    const archive = path.join(os.tmpdir(), `stale-signal-prune-${process.pid}-${Date.now()}.jsonl`);
+    try {
+      archiveOldAuditEvents(env.svc.db, { kind: 'owner', memberId } as never, 1, archive);
+    } finally {
+      fs.rmSync(archive, { force: true });
+    }
+    assert.equal(get(env.svc.db, "SELECT 1 AS x FROM event WHERE entity_id = ? AND action = 'task.updated'", t.id), undefined, 'no change of addressee is left in the log');
+    assert.ok(get(env.svc.db, 'SELECT 1 AS x FROM event WHERE id = ?', stale), 'the comment on the first assignment is kept');
+
+    const page = await poll(from, undefined, 'task.commented');
+    assert.ok(page.events.some((e: { eventId: string }) => e.eventId === `evt_${stale}`), 'Arina reads the old comment');
+    assert.equal((await factsOf('arina', t.id)).delivered, null, 'a comment on the first assignment is not a delivery of this one');
+
+    await call(alpha, 'comment_task', { id: t.id, body: 'A comment on the current assignment.', ...cora });
+    const next = await poll(page.cursor as string, undefined, 'task.commented');
+    assert.equal(next.events.length, 1);
+    assert.equal((await factsOf('arina', t.id)).delivered?.channel, 'events_poll', 'a comment on the current assignment is a delivery');
   });
 
   describe('webhook outcomes', () => {

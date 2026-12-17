@@ -52,7 +52,10 @@ UPDATE agent SET last_contact_at = (
 
 INSERT OR IGNORE INTO task_trace (task_id, agent_id, kind, channel, first_at, last_at, count)
 WITH per_task AS (
-  -- One row per delivery and task, as the live dispatcher traces it (a delivery naming a task twice counts once).
+  -- One row per delivery and task (count is how many deliveries, not events; nothing reads it). As the live
+  -- dispatcher judges each event (recordSignal): only an event of the task's current assignment counts, from its
+  -- creation or latest change of addressee or work type on, and a task addressed to an agent is reached only by that
+  -- agent's or its claimer's webhook, never by a role webhook. Migration 46 then drops rows from before assigned_at.
   SELECT DISTINCT d.id, e.entity_id AS task_id, COALESCE(w.agent_id, '') AS agent_id, d.status, d.attempts,
     CASE WHEN s.webhook_id IS NULL THEN 'webhook' ELSE 'events_webhook' END AS channel,
     COALESCE(d.delivered_at, d.created_at) AS at
@@ -63,6 +66,11 @@ WITH per_task AS (
   JOIN event e ON e.id = json_extract(j.value, '$.id')
   JOIN task t ON t.id = e.entity_id
   WHERE d.status IN ('delivered', 'failed') AND e.entity_type = 'task'
+    AND e.id >= COALESCE((SELECT max(b.id) FROM event b WHERE b.entity_type = 'task' AND b.entity_id = t.id
+      AND (b.action = 'task.created' OR (b.action = 'task.updated' AND CASE WHEN json_valid(b.data)
+        THEN json_type(b.data, '$.changes.agent_id') IS NOT NULL OR json_type(b.data, '$.changes.role_id') IS NOT NULL END))), 0)
+    AND (t.agent_id IS NULL OR w.agent_id = t.agent_id
+      OR w.agent_id = (SELECT a.id FROM agent a WHERE a.member_id = t.member_id AND a.slug = t.claimed_agent))
 ), traced AS (
   -- The live dispatcher records each failed attempt and the one successful attempt.
   SELECT task_id, agent_id, 'delivered' AS kind, channel, at, 1 AS n FROM per_task WHERE status = 'delivered'
