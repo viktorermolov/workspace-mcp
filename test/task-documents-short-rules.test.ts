@@ -21,6 +21,8 @@ type Instructions = {
   rules_short?: { version: number; note: string };
   documents?: { note: string; items: { id: string; title: string }[] };
   shortened?: string[];
+  project?: { slug: string; name: string; repos: string[]; rule: string };
+  addressee?: { agent: string; description: string };
 };
 type TaskRead = { id: string; rev: number; documents: Doc[]; instructions: Instructions };
 
@@ -223,5 +225,33 @@ describe('documents attached to a task and the short working rules (0014)', () =
     const left = TASK_DOCUMENTS_MAX - listed.length;
     assert.ok(got.instructions.shortened?.some((n) => n.startsWith(`${left} more attached documents are not listed here`)), JSON.stringify(got.instructions.shortened));
     assert.equal(got.documents.filter((d) => d.attached).length, TASK_DOCUMENTS_MAX, 'the task itself lists them all');
+  });
+
+  it('keeps the instructions within the limit when every part is at its own maximum', async () => {
+    // A project name of 300 characters, ten repository addresses of 500 characters, a work type far over its
+    // share, an addressee description at its 1000-character limit, long short rules and twenty documents.
+    await owner.json('/api/owner/roles', { json: { name: 'Huge', instruction: 'Huge work type. '.repeat(400) } });
+    const name = 'P'.repeat(300);
+    const repos = Array.from({ length: 10 }, (_, i) => `https://git.example.com/${'r'.repeat(460)}/${String(i).padStart(10, '0')}`);
+    assert.ok(repos.every((r) => r.length <= 500));
+    await owner.json('/api/owner/projects', { json: { name, slug: 'maximal', repos } });
+    const { connections } = await owner.json<{ connections: { client_id: string }[] }>('/api/owner/connections');
+    await mcp('cora', 'save_agent', { name: 'Vale', platform: connections[0]!.client_id, description: 'D'.repeat(1000), idempotency_key: 'vale-1' });
+    const shortSet = await owner.json<{ rev: number; id: string }>('/api/owner/entity/rules/short');
+    await owner.json('/api/owner/rules', { json: { id: shortSet.id, rev: shortSet.rev, text: 'Short rule. '.repeat(500) } });
+    const many: string[] = [];
+    for (let i = 0; i < TASK_DOCUMENTS_MAX; i++) {
+      many.push((await owner.json<{ id: string }>('/api/owner/documents', { json: { title: `${'T'.repeat(290)}${i}`, body: 'Body.' } })).id);
+    }
+    const t = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Maximal task', role: 'huge', project: 'maximal', for_agent: 'vale', documents: many } });
+    const got = await read(t.id, 'vale');
+    const length = instructionsLength(got.instructions as never);
+    assert.ok(length <= TASK_INSTRUCTIONS_MAX, `length ${length}`);
+    assert.ok(got.instructions.rules.startsWith('Short rule.') && got.instructions.rules.length >= 400, `rules length ${got.instructions.rules.length}`);
+    assert.ok(got.instructions.project!.name.length <= 120);
+    assert.ok(got.instructions.project!.repos.length > 0 && got.instructions.project!.repos.length < 10);
+    assert.deepEqual(got.instructions.project!.repos, repos.slice(0, got.instructions.project!.repos.length), 'the first repositories, whole');
+    assert.ok(got.instructions.shortened!.some((n) => /more repositories are not listed here to fit: see repos in get\(type: project, id: "maximal"\)/.test(n)));
+    assert.equal(got.instructions.addressee!.description.length, 1000);
   });
 });

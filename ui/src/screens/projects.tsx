@@ -393,7 +393,7 @@ function ProjectForm({ project, roles, onSaved, onCancel }: {
           {ownerChoices.map((r) => <option key={r.slug} value={r.slug}>{r.name}</option>)}
         </select>
       </Field>
-      <Field label="Kind" hint="A personal project and its tasks, routines and documents appear on Personal, not on Projects or Tasks.">
+      <Field label="Kind" hint="A personal project and its tasks and documents appear on Personal, not on Projects or Tasks.">
         <select value={f.kind} onChange={set('kind')}>
           <option value="work">Work</option>
           <option value="personal">Personal</option>

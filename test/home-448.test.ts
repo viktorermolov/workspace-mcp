@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { agentLabel, taskRowAgent } from '../ui/src/agent-label.ts';
-import { agentsNow, routineRows, waitingForYou, workingOn, type NeedsYou, type NeedsYouTask, type TeamAgent } from '../ui/src/home.ts';
+import { agentsNow, waitingForYou, workingOn, type NeedsYou, type NeedsYouTask, type TeamAgent } from '../ui/src/home.ts';
 
 const task = (id: string, extra: Partial<NeedsYouTask> = {}): NeedsYouTask => ({
   id, title: `Task ${id}`, project_name: null, from: null, waiting_since: '2026-12-01T10:00:00.000Z', updated_at: '2026-12-01T10:00:00.000Z', ...extra,
@@ -118,26 +118,5 @@ describe('Home: Agents now (#448, spec 3.1)', () => {
 
   it('counts exactly 24 hours ago as now', () => {
     assert.deepEqual(agentsNow([agent('edge', { last_activity_at: '2026-12-08T12:00:00.000Z' })], now).map((a) => a.slug), ['edge']);
-  });
-});
-
-describe('Home: Routines (#448, spec 3.1)', () => {
-  it('lists failing routines, then the next three runs of other routines', () => {
-    const failing = [{ id: 'r1', name: 'Export' }];
-    const upcoming = [{ id: 'r1', name: 'Export' }, { id: 'r2', name: 'Sync' }, { id: 'r3', name: 'Backup' }, { id: 'r4', name: 'Report' }, { id: 'r5', name: 'Digest' }];
-    const rows = routineRows(failing, upcoming);
-    assert.deepEqual(rows.failing.map((r) => r.id), ['r1']);
-    assert.deepEqual(rows.upcoming.map((r) => r.id), ['r2', 'r3', 'r4']);
-    assert.deepEqual(routineRows([], []), { failing: [], overdue: [], upcoming: [] });
-  });
-
-  it('lists overdue routines (#556) after failing ones, each routine once', () => {
-    const failing = [{ id: 'r1', name: 'Export' }];
-    const overdue = [{ id: 'r1', name: 'Export' }, { id: 'r2', name: 'Sync' }];
-    const upcoming = [{ id: 'r2', name: 'Sync' }, { id: 'r3', name: 'Backup' }];
-    const rows = routineRows(failing, upcoming, overdue);
-    assert.deepEqual(rows.failing.map((r) => r.id), ['r1']);
-    assert.deepEqual(rows.overdue.map((r) => r.id), ['r2']);
-    assert.deepEqual(rows.upcoming.map((r) => r.id), ['r3']);
   });
 });

@@ -487,7 +487,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     'save_project',
     {
       title: 'Create or update a project',
-      description: 'Create a project (omit id) or update one (id + rev). The description is versioned; focus and state say where work stopped. stage is the state of the newest version in flight (on_staging needs next_version); live_version and next_version name the versions. The server records when and by whom the stage was last changed. kind is work (default) or personal: the owner\'s dashboard shows personal projects, their tasks, routines and documents on its Personal page instead of Tasks, Projects and the Home counts; MCP reads are not filtered by kind.',
+      description: 'Create a project (omit id) or update one (id + rev). The description is versioned; focus and state say where work stopped. stage is the state of the newest version in flight (on_staging needs next_version); live_version and next_version name the versions. The server records when and by whom the stage was last changed. kind is work (default) or personal: the owner\'s dashboard shows personal projects, their tasks and documents on its Personal page instead of Tasks, Projects and the Home counts; MCP reads are not filtered by kind.',
       inputSchema: z.object({
         id: id.optional(),
         rev: rev.optional(),

@@ -59,8 +59,9 @@ test('a task carries attached documents; the Working rules page sets the short v
       await main.getByRole('button', { name: 'Save', exact: true }).click();
       const section = main.getByRole('region', { name: /Documents/ });
       await expect(section.getByRole('link')).toHaveText(['Brand notes', 'Release checklist', 'Style guide']);
-      const saved = await owner.json<{ documents: Doc[]; depends_on?: unknown[] }>('/api/owner/entity/task/' + task.id);
+      const saved = await owner.json<{ documents: Doc[]; depends_on: { id: string }[] }>('/api/owner/entity/task/' + task.id);
       expect(saved.documents.map((d) => d.id).sort()).toEqual([brand.id, checklist.id, guide.id].sort());
+      expect(saved.depends_on.map((d) => d.id).sort()).toEqual([first.id, second.id].sort());
     });
 
     await test.step('the Working rules page writes the short version and links to it', async () => {
