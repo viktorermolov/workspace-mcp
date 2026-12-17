@@ -4,7 +4,7 @@
 
 ## Development setup
 
-Use Node.js 26+ and the local setup in [TESTING.md](TESTING.md). For local UI work, use `npm run dev:ui` alongside the service. Use synthetic data and keep local credentials and setup codes out of the repository.
+Use Node.js 26+ and install/build per [TESTING.md](TESTING.md). To start locally, copy `.env.example` to `.env`, set `PUBLIC_URL=http://localhost:8080` and a local `SECRET_KEY`, load `.env`, run `npm start`, and get the passkey setup code with `npm run cli -- setup-code` in another terminal. For local UI work, use `npm run dev:ui` alongside the service. Use synthetic data and keep local credentials and setup codes out of the repository.
 
 ## Checks
 
