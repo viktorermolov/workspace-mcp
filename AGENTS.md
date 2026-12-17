@@ -23,7 +23,7 @@ Use Node.js 26+ and install/build per [TESTING.md](TESTING.md). To start locally
 
 - An issue is optional. Discuss larger changes before implementation; an issue can track that discussion. Use `Closes #N` only when resolving an existing local issue. Use issue forms, include `file:line` for documentation issues and assign one type label plus one `priority: critical`, `priority: normal`, or `priority: low` label. For decisions or blockers use `needs-decision` or `blocked` as appropriate. Link duplicates or state why an issue is closed without a fix. Report vulnerabilities privately using [SECURITY.md](SECURITY.md); never publish unpatched details, secrets, personal data or private strategy.
 - Every change uses a topic branch and a PR; never push directly to `master` or force-push. Use the PR template, explain user impact and record evidence. Do not edit closed or merged PR metadata. Let GitHub's configured automatic head-branch deletion run on merge; do not clean up unrelated branches without verifying unique work is preserved.
-- A documentation-only or test-only PR that does not touch `src/` needs no fragment. A PR that touches `src/` must add a fragment or explicitly state `Changelog: skip` in its body. See below.
+- A documentation-only or test-only PR that does not touch `src/` needs no fragment. A PR that touches `src/` must add a `changelog.d/` fragment or explicitly state `Changelog: skip` in its body. See below.
 
 ## Changelog fragments
 
