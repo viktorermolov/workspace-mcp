@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 Unreleased changes are recorded as fragments in `changelog.d/` and assembled into a version section at release.
 
+## [0.24.1] - 2026-12-17
+
+### Changed
+
+- Open Tasks from legacy Personal bookmarks when no personal project is active.
+
 ## [0.24.0] - 2026-12-17
 
 ### Added
