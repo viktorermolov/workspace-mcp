@@ -217,52 +217,57 @@ test('Personal: tasks by due date, the assistant, documents and activity, no rou
   }
 });
 
-test('Personal not set up: the empty state, then Set up Personal with a role creates it (#442)', async ({ page, context }, info) => {
+test('legacy Personal bookmarks redirect only after a successful load without active projects', async ({ page, context }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
   try {
     const owner = (await registerOwner(env)).browser;
-    await owner.json('/api/owner/roles', { json: { name: 'Assistant', slug: 'assistant' } });
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: env.base })));
+    const legacy = `${env.base}/personal?setup=1`;
+    const endpoint = '**/api/owner/personal';
 
-    // Home has no Personal card since decision 0014; the setup address still opens the form at once.
-    await page.goto(env.base);
-    await expect(page.getByRole('region', { name: 'Personal', exact: true })).toHaveCount(0);
-    await page.goto(`${env.base}/personal?setup=1`);
-    await expect(fieldSelect(page, 'Which role handles personal matters?')).toBeVisible();
-    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await expect(page).toHaveURL(`${env.base}/personal`);
+    // An incomplete or unsuccessful read must keep the URL and show the owner what happened.
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    await page.route(endpoint, async (route) => {
+      await pending;
+      await route.fulfill({ status: 403, json: { message: 'Personal access unavailable' } });
+    });
+    try {
+      await page.goto(legacy);
+      await expect(page.getByText('Loading…', { exact: true })).toBeVisible();
+      await expect(page).toHaveURL(legacy);
+    } finally {
+      finish();
+    }
+    await expect(page.getByRole('alert')).toHaveText('Personal access unavailable');
+    await expect(page).toHaveURL(legacy);
+    await page.unroute(endpoint);
 
-    const main = page.locator('main');
-    await expect(main.locator('.empty')).toHaveText("Personal isn't set up yet. Ask your assistant to create it, or set it up here.");
-    await expect(page.getByRole('link', { name: 'New personal task' })).toHaveCount(0);
+    // An empty dashboard opens the standard Tasks page, even from the retired setup bookmark.
+    await page.goto(legacy);
+    await expect(page).toHaveURL(`${env.base}/tasks`);
+    await expect(page.getByRole('heading', { name: 'Tasks', exact: true, level: 1 })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Set up Personal' })).toHaveCount(0);
     await noSideScroll(page);
-    await capture(page, 'empty');
-    await page.getByRole('button', { name: 'Set up Personal', exact: true }).click();
-    const role = fieldSelect(page, 'Which role handles personal matters?');
-    await expect(role.locator('option')).toHaveText(['Choose a role', 'Assistant']);
-    await role.selectOption('assistant');
-    await capture(page, 'setup');
-    await page.getByRole('button', { name: 'Create', exact: true }).click();
+    await capture(page, 'retired-setup');
 
-    await expect(main.getByRole('heading', { level: 2 })).toHaveText(['Tasks', 'Assistant', 'Documents', 'Recent activity']);
-    await expect(page.getByRole('region', { name: 'Tasks', exact: true }).locator('.empty')).toHaveText('No open personal tasks.');
-    // No active agent takes the role yet: the card says so and points to Team.
-    await expect(page.getByRole('region', { name: 'Assistant', exact: true })).toContainText('No active agent takes Assistant.');
-    await expect(page.getByRole('link', { name: 'New personal task', exact: true })).toHaveAttribute('href', '/tasks/new?project=personal');
-    const projects = await owner.json<{ projects: { slug: string }[] }>('/api/owner/projects');
-    expect(projects.projects.map((p) => p.slug)).not.toContain('personal');
-    const created = await owner.json<{ name: string; kind: string; owner_role: string }>('/api/owner/entity/project/personal');
-    expect([created.name, created.kind, created.owner_role]).toEqual(['Personal', 'personal', 'assistant']);
-    await capture(page, 'set-up');
-
-    // A personal project without an owner role says so and links to its edit form.
-    await owner.json('/api/owner/projects', { json: { name: 'Garden', kind: 'personal' } });
-    await page.reload();
-    const note = page.getByRole('region', { name: 'Assistant', exact: true }).locator('.personal-note').filter({ hasText: 'Garden' });
-    await expect(note).toContainText('Garden: no assistant role set.');
+    // Existing projects still load by address and can be recovered without relying on this page.
+    const project = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Garden', kind: 'personal' } });
+    await page.goto(legacy);
+    const note = page.getByRole('region', { name: 'Assistant', exact: true }).locator('.personal-note');
+    await expect(note).toContainText('No assistant role set.');
     await expect(note.getByRole('link', { name: 'Edit project', exact: true })).toHaveAttribute('href', '/projects/garden?edit=1');
+
+    await owner.json('/api/owner/archive', { json: { type: 'project', id: project.id } });
+    await page.reload();
+    await expect(page).toHaveURL(`${env.base}/tasks`);
+    const archived = await owner.json<{ archived: boolean }>('/api/owner/entity/project/garden');
+    expect(archived.archived).toBe(true);
+    await owner.json('/api/owner/archive', { json: { type: 'project', id: project.id, restore: true } });
+    await page.goto(`${env.base}/personal`);
+    await expect(note).toContainText('No assistant role set.');
   } finally {
     await env.close();
   }

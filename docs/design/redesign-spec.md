@@ -392,7 +392,7 @@ Layout 1280: left 8/12 Tasks; right 4/12 Assistant, Routines, Documents, Activit
 
 Data [new data]: a project marker `kind` with values `work` (default) and `personal`. It is not called `area`, because roles already have a free-text `area` that the role page shows. Personal is the project(s) with `kind = personal` (several are allowed, for example Family and Errands); their tasks, routines and documents follow from the existing `project_id` links, so no second task model is needed. Where personal items appear and where they do not is the Personal scope rule in the screen conventions. Agents set `kind` with `save_project`; the change is logged like every write. No finance fields (#442). The marker separates what the dashboard shows; it does not limit what connected agents can read over MCP.
 
-Empty (no personal project): "Personal isn't set up yet. Ask your assistant to create it, or set it up here." Button "Set up Personal" opens a short form: "Which role handles personal matters?" (role select); "Create" makes a project "Personal" with `kind = personal` and that owner role.
+Legacy URL: when `/personal` loads successfully with no active personal project, it opens `/tasks` instead, including from a `?setup=1` bookmark. The setup form is retired. Existing active personal projects remain readable by address; the underlying project kind and owner API are unchanged.
 
 ### 3.13 Activity `/activity`
 

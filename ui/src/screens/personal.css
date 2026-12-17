@@ -28,10 +28,6 @@
 .personal-note:first-child { margin-top: 0; }
 .personal-note a { display: inline-flex; align-items: center; min-height: var(--tap); }
 
-.personal-setup { display: grid; justify-items: start; gap: var(--sp-3); max-width: 40rem; }
-.personal-setup .empty { margin: 0; }
-.personal-setup-form { width: 100%; }
-
 @media (min-width: 1100px) {
   .personal { grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: repeat(3, auto) 1fr; }
   .personal-tasks { grid-column: 1 / span 8; grid-row: 1 / -1; }

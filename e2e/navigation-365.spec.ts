@@ -25,7 +25,7 @@ const SETTINGS = [
   ['GitHub', '/settings/github'], ['Webhooks', '/settings/webhooks'], ['Export and backups', '/settings/data'], ['Passkeys', '/settings/passkeys'],
 ] as const;
 /** Pages that left the navigation in 0014 and still open by their address. */
-const OFF_NAV = [['/team', 'Team'], ['/personal', 'Personal'], ['/projects', 'Projects']] as const;
+const OFF_NAV = [['/team', 'Team'], ['/projects', 'Projects']] as const;
 
 /** Viewport-only captures of the current screen in both themes, named by screen and viewport. */
 async function capture(page: Page, name: string) {
@@ -191,6 +191,7 @@ test('each destination opens a page whose title is its label, on the phone and t
       await expect(title(page, label)).toBeVisible();
       expect(await overflow(page)).toBeLessThanOrEqual(1);
     }
+    await expect(menu.getByRole('link', { name: 'Personal', exact: true })).toHaveCount(0);
     // Routines are hidden from the dashboard (0014): their old address opens Home, and no menu names them.
     await expect(menu.getByRole('link', { name: 'Routines', exact: true })).toHaveCount(0);
     await page.goto(env.base + '/routines');
@@ -198,7 +199,7 @@ test('each destination opens a page whose title is its label, on the phone and t
     await expect(title(page, 'Home')).toBeVisible();
     if (phone) {
       await page.goto(env.base + '/more');
-      for (const [, label] of [...OFF_NAV, ['', 'Routines']] as const) {
+      for (const [, label] of [...OFF_NAV, ['', 'Personal'], ['', 'Routines']] as const) {
         await expect(page.getByRole('list', { name: 'More', exact: true }).getByRole('link', { name: new RegExp(`^${label}`) })).toHaveCount(0);
       }
     }
