@@ -30,15 +30,17 @@ export function recordTrace(db: DB, taskId: string, agentId: string | null, kind
 }
 
 /**
- * The id of the log entry that began the task's current assignment: its latest `task.assigned` entry or change of
- * addressee or work type, else its creation. 0 when the log no longer has it: every entry still kept is then newer.
- * Unlike `assigned_at`, an id orders entries written in the same millisecond.
+ * The id of the log entry that began the task's current assignment: its latest change of addressee or work type,
+ * else its creation. 0 when the log no longer has it: every entry still kept is then newer. Unlike `assigned_at`, an
+ * id orders entries written in the same millisecond. A `task.assigned` entry is not the start: it always follows the
+ * creation or the change in the same transaction, and a subscriber to `task.updated` but not `task.assigned` is
+ * woken for the new assignment by that change.
  */
 export function assignmentStartId(db: DB, taskId: string): number {
   return get<{ id: number | null }>(
     db,
     `SELECT max(id) AS id FROM event WHERE entity_type = 'task' AND entity_id = ?
-       AND (action IN ('task.created', 'task.assigned')
+       AND (action = 'task.created'
          OR (action = 'task.updated' AND CASE WHEN json_valid(data)
            THEN json_type(data, '$.changes.agent_id') IS NOT NULL OR json_type(data, '$.changes.role_id') IS NOT NULL END))`,
     taskId,

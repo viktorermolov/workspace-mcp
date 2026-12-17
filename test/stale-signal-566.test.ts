@@ -10,7 +10,9 @@ import { call, connectAgent, registerOwner, startService, type Browser, type Tes
  *   delivered while it holds only an event of an earlier assignment;
  * - a webhook outcome that settles after a reassignment, for an event of the earlier assignment, is neither a
  *   delivery nor a failure of the current one;
- * - a role webhook's delivery is not a delivery to a task's named addressee.
+ * - a role webhook's delivery is not a delivery to a task's named addressee;
+ * - a new addressee that hears only `task.updated` (not `task.assigned`) is still reached by the change that
+ *   addressed the task to it, by MCP Events or by its webhook (QA of 1261c37).
  * Example values only.
  */
 
@@ -32,8 +34,8 @@ describe('a stale signal never marks the current assignment delivered (#565)', (
   const factsOf = async (slug: string, id: string) => (await board()).agents.find((a) => a.slug === slug)!.tasks.find((t) => t.id === id)!.facts;
   const rev = (id: string) => get<{ rev: number }>(env.svc.db, 'SELECT rev FROM task WHERE id = ?', id)!.rev;
   const req = (c: Client, method: string, params: Record<string, unknown>) => c.request({ method, params } as never, loose as never) as Promise<Record<string, any>>;
-  const poll = (cursor: string | null, maxEvents?: number) =>
-    req(beta, 'events/poll', { name: 'task.assigned', arguments: { for_agent: 'arina' }, cursor, ...(maxEvents ? { maxEvents } : {}) });
+  const poll = (cursor: string | null, maxEvents?: number, name = 'task.assigned') =>
+    req(beta, 'events/poll', { name, arguments: { for_agent: 'arina' }, cursor, ...(maxEvents ? { maxEvents } : {}) });
   /** Addresses the task to Arina, then to Remy, then back to Arina, with nothing read in between. */
   const backAndForth = async (title: string, extra: Record<string, unknown> = {}) => {
     const t = await call<{ id: string }>(alpha, 'save_task', { title, for_agent: 'arina', ...extra, ...cora });
@@ -53,7 +55,7 @@ describe('a stale signal never marks the current assignment delivered (#565)', (
     const ids = Object.fromEntries(connections.map((c) => [c.name, c.client_id]));
     await owner.json('/api/owner/roles', { json: { name: 'Code', instruction: 'Code instruction.' } });
     const agentIds: Record<string, string> = {};
-    for (const [name, platform] of [['Cora', 'Alpha'], ['Remy', 'Alpha'], ['Arina', 'Beta']] as const) {
+    for (const [name, platform] of [['Cora', 'Alpha'], ['Remy', 'Alpha'], ['Tess', 'Alpha'], ['Arina', 'Beta']] as const) {
       agentIds[name.toLowerCase()] = (await owner.json<{ id: string }>('/api/owner/agents', { json: { name, platform: ids[platform] } })).id;
     }
     await owner.json(`/api/owner/agents/${agentIds.cora}/orchestrator`, { json: { orchestrator: true } });
@@ -93,6 +95,18 @@ describe('a stale signal never marks the current assignment delivered (#565)', (
     assert.ok(facts.delivered!.at >= readAt, 'the claim timer starts when the current assignment was read');
   });
 
+  it('a new addressee that reads only task.updated is reached by the change that addressed the task to it', async () => {
+    const from = (await poll(null, undefined, 'task.updated')).cursor as string;
+    const t = await call<{ id: string }>(alpha, 'save_task', { title: 'Updates only, by poll', for_agent: 'remy', ...cora });
+    await tick();
+    await call(alpha, 'save_task', { id: t.id, rev: rev(t.id), for_agent: 'arina', ...cora });
+    const change = get<{ id: number }>(env.svc.db, "SELECT max(id) AS id FROM event WHERE entity_id = ? AND action = 'task.updated'", t.id)!.id;
+    const page = await poll(from, undefined, 'task.updated');
+    assert.ok(page.events.some((e: { eventId: string }) => e.eventId === `evt_${change}`), 'the change reached arina');
+    assert.ok(!page.events.some((e: { action?: string; type?: string }) => (e.action ?? e.type) === 'task.assigned'));
+    assert.equal((await factsOf('arina', t.id)).delivered?.channel, 'events_poll');
+  });
+
   describe('webhook outcomes', () => {
     let hold: Promise<void> | null = null;
     let release: () => void = () => {};
@@ -102,6 +116,7 @@ describe('a stale signal never marks the current assignment delivered (#565)', (
     before(async () => {
       await owner.json('/api/owner/webhooks', { json: { for_agent: 'arina', url: 'https://hooks.example.org/arina', events: ['task.assigned'] } });
       await owner.json('/api/owner/webhooks', { json: { role: 'code', url: 'https://hooks.example.org/code', events: ['task.assigned'] } });
+      await owner.json('/api/owner/webhooks', { json: { for_agent: 'tess', url: 'https://hooks.example.org/tess', events: ['task.updated'] } });
       env.svc.webhooks.send = async (u) => {
         sent.push(u);
         if (hold) await hold;
@@ -170,6 +185,18 @@ describe('a stale signal never marks the current assignment delivered (#565)', (
       assert.equal((await factsOf('remy', t.id)).delivered, null, 'remy has no webhook of its own and read nothing');
       await call(alpha, 'get', { type: 'task', id: t.id, agent: 'remy' });
       assert.equal((await factsOf('remy', t.id)).delivered?.channel, 'get');
+    });
+
+    it('an agent webhook for task.updated only is a delivery of the assignment that change began', async () => {
+      await flush();
+      sent = [];
+      status = 200;
+      const t = await call<{ id: string }>(alpha, 'save_task', { title: 'Updates only, by webhook', for_agent: 'remy', ...cora });
+      await flush();
+      await call(alpha, 'save_task', { id: t.id, rev: rev(t.id), for_agent: 'tess', ...cora });
+      await flush();
+      assert.ok(sent.includes('https://hooks.example.org/tess'), 'tess was woken by the change');
+      assert.equal((await factsOf('tess', t.id)).delivered?.channel, 'webhook');
     });
   });
 });
