@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { archiveOldAuditEvents } from '../src/backup/audit-retention.ts';
 import { all, get, openDatabase, run, type DB } from '../src/db/db.ts';
 import { migrations } from '../src/db/schema.ts';
 import { getRules } from '../src/domain/entities.ts';
-import { assignmentStartId } from '../src/domain/tracking.ts';
+import { assignmentStartId, recordSignal } from '../src/domain/tracking.ts';
 import { call, connectAgent, registerOwner, startService, type Browser, type TestEnv } from './helpers/harness.ts';
 
 /**
@@ -448,5 +452,43 @@ describe('migration 46 fills the assignment and closing facts from the log', () 
     assert.equal(get<{ assigned_at: string }>(db, "SELECT assigned_at FROM task WHERE id = 'split'")!.assigned_at, ms(60, 1), 'not moved back to the creation');
     assert.equal(assignmentStartId(db, 'split'), assigned, 'the assignment starts at the kept task.assigned, not at the creation');
     assert.equal(all(db, "SELECT 1 FROM task_trace WHERE task_id = 'split'").length, 0, 'the old assignment\'s delivery and read are dropped');
+  });
+
+  it('starts an assignment no earlier than the archiving when the owner archived the change of addressee, and leaves untouched tasks alone', () => {
+    const db = at45();
+    run(db, "INSERT INTO agent (id, member_id, slug, name, created_at, updated_at) VALUES ('ag_a','mem_1','arina','Arina',?,?),('ag_r','mem_1','remy','Remy',?,?)", AT, AT, AT, AT);
+    // A task nobody changed after it was created keeps its start and its delivery.
+    task(db, 'untouched', { role: 'role_1' });
+    run(db, "UPDATE task SET updated_at = created_at WHERE id = 'untouched'");
+    event(db, t(0), 'untouched', 'task.created', { role_id: 'role_1' });
+    run(db, "INSERT INTO task_trace (task_id, agent_id, kind, channel, first_at, last_at, count) VALUES ('untouched','','delivered','webhook',?,?,1)", t(1), t(1));
+    // 0.23.0: created for Arina, moved to Remy at t(10), Remy commented at t(15), moved back to Arina at t(20).
+    // A new addressee alone was logged only as the owner's task.updated, which audit-prune archives; task.created
+    // and agents' entries are kept.
+    task(db, 'moved', { agent: 'ag_a' });
+    run(db, "UPDATE task SET updated_at = ? WHERE id = 'moved'", t(20));
+    event(db, t(0), 'moved', 'task.created', { agent_id: 'ag_a' });
+    event(db, t(10), 'moved', 'task.updated', { changes: { agent_id: { from: 'ag_a', to: 'ag_r' } } });
+    const stale = Number(event(db, t(15), 'moved', 'task.commented', {}, 'remy').lastInsertRowid);
+    event(db, t(20), 'moved', 'task.updated', { changes: { agent_id: { from: 'ag_r', to: 'ag_a' } } });
+    run(db, "INSERT INTO task_trace (task_id, agent_id, kind, channel, first_at, last_at, count) VALUES ('moved','ag_a','delivered','events_poll',?,?,1)", t(5), t(5));
+    const archive = path.join(os.tmpdir(), `m46-archive-${process.pid}-${Date.now()}.jsonl`);
+    try {
+      archiveOldAuditEvents(db, { kind: 'owner', memberId: 'mem_1' } as never, 1, archive);
+    } finally {
+      fs.rmSync(archive, { force: true });
+    }
+    assert.equal(all(db, "SELECT 1 FROM event WHERE entity_id = 'moved' AND action = 'task.updated'").length, 0, 'both changes of addressee are archived');
+    assert.ok(get(db, 'SELECT 1 AS x FROM event WHERE id = ?', stale), 'Remy\'s comment is kept');
+    db.exec(m46.sql!);
+    m46.run!(db);
+    const at = (id: string) => get<{ assigned_at: string }>(db, 'SELECT assigned_at FROM task WHERE id = ?', id)!.assigned_at;
+    assert.equal(at('moved'), t(20), 'the assignment begins no earlier than the last change, not at the creation');
+    assert.equal(all(db, "SELECT 1 FROM task_trace WHERE task_id = 'moved'").length, 0, 'the delivery before it is dropped');
+    assert.equal(recordSignal(db, 'moved', stale, 'ag_a', 'delivered', 'events_poll', t(30)), false, 'Remy\'s kept comment is not a delivery to Arina');
+    const fresh = Number(event(db, t(30), 'moved', 'task.commented', {}).lastInsertRowid);
+    assert.equal(recordSignal(db, 'moved', fresh, 'ag_a', 'delivered', 'events_poll', t(31)), true, 'a later event is');
+    assert.equal(at('untouched'), AT, 'a task changed only by its creation keeps its start');
+    assert.equal(all(db, "SELECT 1 FROM task_trace WHERE task_id = 'untouched'").length, 1, 'and its delivery');
   });
 });

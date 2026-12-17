@@ -9,7 +9,8 @@ import type { DatabaseSync } from 'node:sqlite';
  *   later; the assignment begins at that entry, as it does live, so a signal for the change itself counts
  *   (recordSignal starts there). Only the entry written just before counts: when the owner archived old log entries
  *   and took that one with them, an older entry of the task must not move the start back, so the `task.assigned`
- *   keeps its own time.
+ *   keeps its own time. When the owner archived the task's later changes altogether, the assignment is taken to begin
+ *   at the latest moment it can have (see below), so an older delivery or read never counts for it.
  *   Delivery, reads and the "not taken in time" flag are counted from this moment, not from older events of the
  *   same agent.
  * - closed_at, closed_by: for a done or cancelled task, when it was closed and by whom ('owner', an agent's slug,
@@ -25,6 +26,9 @@ import type { DatabaseSync } from 'node:sqlite';
 export function backfillTaskAssignmentFacts(db: DatabaseSync, memberId?: string): void {
   const scope = memberId ? 'AND task.member_id = ?' : '';
   const args = memberId ? [memberId] : [];
+  const unfilled = JSON.stringify((db.prepare(
+    `SELECT id FROM task WHERE assigned_at IS NULL AND (agent_id IS NOT NULL OR role_id IS NOT NULL) ${scope}`,
+  ).all(...args) as { id: string }[]).map((r) => r.id));
   db.prepare(
     `UPDATE task SET assigned_at = coalesce(
        (SELECT CASE WHEN e.action = 'task.assigned' THEN coalesce(
@@ -42,6 +46,26 @@ export function backfillTaskAssignmentFacts(db: DatabaseSync, memberId?: string)
        created_at)
      WHERE assigned_at IS NULL AND (agent_id IS NOT NULL OR role_id IS NOT NULL) ${scope}`,
   ).run(...args);
+  // The owner may have archived old log entries (audit-prune) before the upgrade, and with them a later change of
+  // addressee or work type. When the task's latest kept start entry is inside the archived range and the task was
+  // changed after it, the assignment may have begun at any moment up to the archiving, so it is taken to begin at
+  // the latest moment it can have: the task's last change, or the first entry kept after the archived range (the
+  // archive receipt), whichever is earlier. A delivery or read before then is not counted; one after it is.
+  db.prepare(
+    `UPDATE task SET assigned_at = max(assigned_at, min(updated_at, coalesce(
+       (SELECT k.at FROM event k WHERE k.member_id = task.member_id
+          AND k.id > (SELECT m.event_pruned_through FROM member m WHERE m.id = task.member_id) ORDER BY k.id LIMIT 1),
+       updated_at)))
+     WHERE id IN (SELECT value FROM json_each(?)) AND updated_at > assigned_at
+       AND coalesce((SELECT e.id FROM event e
+         WHERE e.member_id = task.member_id AND e.entity_type = 'task' AND e.entity_id = task.id
+           AND (e.action IN ('task.created', 'task.assigned')
+             OR (e.action = 'task.updated' AND CASE WHEN json_valid(e.data)
+               THEN json_type(e.data, '$.changes.agent_id') IS NOT NULL OR json_type(e.data, '$.changes.role_id') IS NOT NULL END))
+         ORDER BY e.id DESC LIMIT 1), 0)
+         <= (SELECT m.event_pruned_through FROM member m WHERE m.id = task.member_id)
+       AND (SELECT m.event_pruned_through FROM member m WHERE m.id = task.member_id) > 0`,
+  ).run(unfilled);
   const closers = db.prepare(
     `SELECT task.id AS id,
        (SELECT e.id FROM event e
