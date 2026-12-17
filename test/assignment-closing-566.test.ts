@@ -130,6 +130,18 @@ describe('facts count from the current assignment, and closing is recorded (#565
       assert.equal(onBoard(await board(), 'remy', t.id)!.facts.seen_at, null);
     });
 
+    it('a new work type for the agent that holds the task keeps its claim and when it was taken', async () => {
+      const t = await call<{ id: string }>(alpha, 'save_task', { title: 'Claimed, then new role', role: 'code', for_agent: 'remy', ...cora });
+      await call(alpha, 'claim_task', { id: t.id, ...remy });
+      const taken = onBoard(await board(), 'remy', t.id)!.facts.claimed_at;
+      assert.ok(taken);
+      await new Promise((r) => setTimeout(r, 5));
+      await call(alpha, 'save_task', { id: t.id, rev: rev(t.id), role: 'review', ...cora });
+      assert.ok(row(t.id).assigned_at! > taken!, 'the work type change starts a new assignment');
+      assert.equal(row(t.id).status, 'in_progress');
+      assert.equal(onBoard(await board(), 'remy', t.id)!.facts.claimed_at, taken, 'the claim still held is shown with its time');
+    });
+
     it('an edit that keeps the addressee keeps the facts', async () => {
       const t = await call<{ id: string }>(alpha, 'save_task', { title: 'Kept: edit', for_agent: 'remy', ...cora });
       await call(alpha, 'get', { type: 'task', id: t.id, ...remy });
@@ -366,6 +378,13 @@ describe('migration 46 fills the assignment and closing facts from the log', () 
     task(db, 'born-closed', { status: 'cancelled' });
     event(db, t(4), 'born-closed', 'task.created', { status: 'cancelled' });
     task(db, 'no-log', { status: 'done' });
+    // Remy was "rem" when it closed this one; the log keeps the old short name, the closing goes to the present one.
+    run(db, "INSERT INTO agent_slug_alias (member_id, slug, agent_id, renamed_at) VALUES ('mem_1','rem','ag_1',?)", t(5));
+    task(db, 'closed-before-rename', { status: 'done' });
+    event(db, t(4), 'closed-before-rename', 'task.updated', { changes: { status: { from: 'open', to: 'done' } } }, 'rem');
+    // A log entry whose data is not JSON (say, from a hand-edited import) is passed over, not a stopped upgrade.
+    run(db, `INSERT INTO event (member_id, at, actor_kind, entity_type, entity_id, action, summary, data) VALUES ('mem_1',?,'owner','task','closed','task.updated','broken','not json')`, t(60));
+    run(db, `INSERT INTO event (member_id, at, actor_kind, entity_type, entity_id, action, summary, data) VALUES ('mem_1',?,'owner','task','reassigned','task.updated','broken','{')`, t(90));
     db.exec(m46.sql!);
     m46.run!(db);
     const rows = Object.fromEntries(all<{ id: string; assigned_at: string | null; closed_at: string | null; closed_by: string | null }>(db, 'SELECT id, assigned_at, closed_at, closed_by FROM task')
@@ -378,12 +397,18 @@ describe('migration 46 fills the assignment and closing facts from the log', () 
       closed: [null, t(3), 'remy'],
       'born-closed': [null, t(4), 'owner'],
       'no-log': [null, null, null],
+      'closed-before-rename': [null, t(4), 'remy'],
     });
     const traces = all<{ kind: string; first_at: string; last_at: string; count: number }>(db, "SELECT kind, first_at, last_at, count FROM task_trace WHERE task_id = 'reassigned'").map((r) => ({ ...r }));
     assert.deepEqual(traces, [{ kind: 'delivered', first_at: t(40), last_at: t(40), count: 1 }], 'the read before the assignment is gone; the delivery keeps only its moment after it');
     const readdressed = all<{ agent_id: string; kind: string; first_at: string; last_at: string; count: number }>(db, "SELECT agent_id, kind, first_at, last_at, count FROM task_trace WHERE task_id = 'readdressed'").map((r) => ({ ...r }));
     assert.deepEqual(readdressed, [{ agent_id: 'ag_1', kind: 'seen', first_at: t(65), last_at: t(65), count: 1 }], 'a delivery before the new addressee was set does not count for it');
+    const snapshot = () => ({
+      tasks: all(db, 'SELECT id, assigned_at, closed_at, closed_by FROM task ORDER BY id').map((r) => ({ ...r })),
+      traces: all(db, 'SELECT task_id, agent_id, kind, first_at, last_at, count FROM task_trace ORDER BY task_id, agent_id, kind').map((r) => ({ ...r })),
+    });
+    const first = snapshot();
     m46.run!(db);
-    assert.deepEqual(all(db, 'SELECT id, assigned_at, closed_at, closed_by FROM task ORDER BY id').length, 7, 'running it again changes nothing');
+    assert.deepEqual(snapshot(), first, 'running it again changes nothing');
   });
 });

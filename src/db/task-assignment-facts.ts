@@ -11,6 +11,8 @@ import type { DatabaseSync } from 'node:sqlite';
  *   'agent' for an agent that named none, 'system'), from the latest change that set its status. Left empty when
  *   the log no longer has that change.
  *
+ * A log entry whose data is not valid JSON is passed over rather than stopping the upgrade.
+ *
  * Also drops task telemetry recorded before the current assignment, so an older delivery or read does not show
  * as one for the present assignee. Used by migration 46 and by import of exports that omit these columns.
  * When `memberId` is set, only that workspace is filled; otherwise every member. Facts already set are kept.
@@ -23,8 +25,8 @@ export function backfillTaskAssignmentFacts(db: DatabaseSync, memberId?: string)
        (SELECT e.at FROM event e
          WHERE e.member_id = task.member_id AND e.entity_type = 'task' AND e.entity_id = task.id
            AND (e.action = 'task.assigned'
-             OR (e.action = 'task.updated' AND (json_type(e.data, '$.changes.agent_id') IS NOT NULL
-               OR json_type(e.data, '$.changes.role_id') IS NOT NULL)))
+             OR (e.action = 'task.updated' AND CASE WHEN json_valid(e.data)
+               THEN json_type(e.data, '$.changes.agent_id') IS NOT NULL OR json_type(e.data, '$.changes.role_id') IS NOT NULL END))
          ORDER BY e.id DESC LIMIT 1),
        created_at)
      WHERE assigned_at IS NULL AND (agent_id IS NOT NULL OR role_id IS NOT NULL) ${scope}`,
@@ -33,12 +35,20 @@ export function backfillTaskAssignmentFacts(db: DatabaseSync, memberId?: string)
     `SELECT task.id AS id,
        (SELECT e.id FROM event e
          WHERE e.member_id = task.member_id AND e.entity_type = 'task' AND e.entity_id = task.id
-           AND ((e.action = 'task.updated' AND json_extract(e.data, '$.changes.status.to') IN ('done','cancelled'))
-             OR (e.action = 'task.created' AND json_extract(e.data, '$.status') IN ('done','cancelled')))
+           AND CASE WHEN json_valid(e.data) THEN
+             (e.action = 'task.updated' AND json_extract(e.data, '$.changes.status.to') IN ('done','cancelled'))
+             OR (e.action = 'task.created' AND json_extract(e.data, '$.status') IN ('done','cancelled')) END
          ORDER BY e.id DESC LIMIT 1) AS event_id
      FROM task WHERE status IN ('done','cancelled') AND closed_at IS NULL ${scope}`,
   ).all(...args) as { id: string; event_id: number | null }[];
-  const eventOf = db.prepare('SELECT at, actor_kind, agent FROM event WHERE id = ?');
+  // The log keeps the short name an agent had then; a renamed agent is recorded under its present one, as a
+  // rename after the upgrade moves its closings too (renamed short names stay with their agent, #457).
+  const eventOf = db.prepare(
+    `SELECT e.at, e.actor_kind, coalesce(
+       (SELECT x.slug FROM agent_slug_alias al JOIN agent x ON x.id = al.agent_id WHERE al.member_id = e.member_id AND al.slug = e.agent),
+       e.agent) AS agent
+     FROM event e WHERE e.id = ?`,
+  );
   const setClosed = db.prepare('UPDATE task SET closed_at = ?, closed_by = ? WHERE id = ?');
   for (const c of closers) {
     if (c.event_id == null) continue;

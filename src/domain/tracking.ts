@@ -153,7 +153,9 @@ export function taskFacts(db: DB, memberId: string, t: TaskFactsInput, threshold
   const failed = traces.filter((r) => r.kind === 'failed' && reached(r.agent_id)).map((r) => r.last_at).sort().at(-1) ?? null;
   const seen = traces.filter((r) => r.kind === 'seen' && (r.agent_id === t.agent_id || r.agent_id === handlerId)).map((r) => r.last_at).sort().at(-1) ?? null;
   const claimedAt = t.claimed_by
-    ? (get<{ at: string }>(db, `SELECT at FROM event WHERE entity_type = 'task' AND entity_id = ? AND action = 'task.claimed' AND at >= ? ORDER BY id DESC LIMIT 1`, t.id, since)?.at ?? null)
+    // A claim still held is the latest one: a new addressee clears the claim, and a new work type for the same
+    // agent keeps it, so its moment may come before the assignment point.
+    ? (get<{ at: string }>(db, `SELECT at FROM event WHERE entity_type = 'task' AND entity_id = ? AND action = 'task.claimed' ORDER BY id DESC LIMIT 1`, t.id)?.at ?? null)
     : null;
   const touched = handlerSlug
     ? (get<{ at: string | null }>(
