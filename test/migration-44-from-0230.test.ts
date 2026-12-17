@@ -414,6 +414,36 @@ describe('migrations 44 to 46 on a 0.23.0 database (migration 43)', () => {
     }
   });
 
+  it('counts no failure for a delivery cancelled before it was tried, and each attempt made before a cancellation, as live', () => {
+    const db = at43();
+    try {
+      member(db, 'mem_1');
+      connection(db, 'mem_1', 'cli_field');
+      role(db, 'mem_1', 'rol_builder', 'builder');
+      agent(db, 'mem_1', 'agt_ada', 'cli_field', 'ada');
+      agent(db, 'mem_1', 'agt_bob', 'cli_field', 'bob');
+      webhook(db, 'mem_1', 'whk_ada', { agent: 'agt_ada' });
+      webhook(db, 'mem_1', 'whk_bob', { agent: 'agt_bob' });
+      for (const [id, who] of [['task_g', 'agt_ada'], ['task_h', 'agt_bob']] as const) {
+        task(db, 'mem_1', id, { role: 'rol_builder', agent: who });
+        run(db, 'UPDATE task SET created_at = ?, updated_at = ? WHERE id = ?', t(50), t(50), id);
+      }
+      // 0.23.0 marked a pending delivery failed when the subscription was disabled or the agent was gone: Ada's was
+      // cancelled before any attempt, Bob's after two failed attempts.
+      const g = event(db, 'mem_1', t(50), 'task', 'task_g', 'task.assigned');
+      const h = event(db, 'mem_1', t(50), 'task', 'task_h', 'task.assigned');
+      delivery(db, 'mem_1', 'dlv_g', 'whk_ada', 'failed', [g], t(50));
+      run(db, "UPDATE webhook_delivery SET attempts = 0, last_error = 'subscription disabled' WHERE id = 'dlv_g'");
+      delivery(db, 'mem_1', 'dlv_h', 'whk_bob', 'failed', [h], t(50));
+      run(db, "UPDATE webhook_delivery SET attempts = 2, last_error = 'agent gone' WHERE id = 'dlv_h'");
+      migrateTo46Direct(db);
+      const traces = all(db, "SELECT task_id, agent_id, kind, count FROM task_trace WHERE task_id IN ('task_g', 'task_h') ORDER BY task_id").map((r) => ({ ...r }));
+      assert.deepEqual(traces, [{ task_id: 'task_h', agent_id: 'agt_bob', kind: 'failed', count: 2 }]);
+    } finally {
+      db.close();
+    }
+  });
+
   it('decides per workspace: each member with one holder gets its own orchestrator', () => {
     const db = at43();
     try {

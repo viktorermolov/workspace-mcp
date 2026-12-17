@@ -16,7 +16,9 @@ import type { DatabaseSync } from 'node:sqlite';
  * - a task addressed to an agent is reached only by that agent's or its claimer's webhook, never by a role webhook.
  *
  * One row per (task, agent, kind, channel): count is how many deliveries, not events (nothing reads it); a delivery
- * that took several attempts adds one failure per failed attempt, as the live dispatcher records them. A delivery is
+ * that took several attempts adds one failure per failed attempt, as the live dispatcher records them. A delivery
+ * cancelled without being tried (unsubscribed, subscription disabled or expired, agent gone) adds nothing, as live; its
+ * attempts before the cancellation still count as failures. A delivery is
  * stamped when it settled (or, given up, when it was made), but never before the latest of its events about the task:
  * pending deliveries took in later events, and their attempts were made after those events, so a delivery made
  * before the current assignment began and carrying its first event still shows on the board, which counts from then.
@@ -61,8 +63,8 @@ WITH latest AS (
   SELECT task_id, agent_id, 'delivered' AS kind, channel, at, 1 AS n FROM per_task WHERE status = 'delivered'
   UNION ALL
   SELECT task_id, agent_id, 'failed', channel, at,
-    CASE WHEN status = 'delivered' THEN attempts - 1 ELSE max(attempts, 1) END
-  FROM per_task WHERE status = 'failed' OR attempts > 1
+    CASE WHEN status = 'delivered' THEN attempts - 1 ELSE attempts END
+  FROM per_task WHERE (status = 'failed' AND attempts > 0) OR attempts > 1
 )
 SELECT task_id, agent_id, kind, channel, min(at), max(at), sum(n)
 FROM traced
