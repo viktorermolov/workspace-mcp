@@ -28,8 +28,11 @@ interface RulesPage {
   version: number;
   updated_at: string | null;
   updated_by?: Actor | null;
-  /** Every rules set; only the default-rules response carries it. */
+  archived?: boolean;
+  /** Every active rules set; only the default-rules response carries it. */
   sets?: { id: string; slug: string; project: string | null; is_default: boolean }[];
+  /** The short version, archived or not; only the default-rules response carries it. */
+  short?: { id: string; archived: boolean } | null;
 }
 
 /** The reserved slug of the short working rules, which the server delivers in a task's instructions when set. */
@@ -46,7 +49,7 @@ export function RulesScreen({ id }: { id?: string }) {
   const r = rules.data;
   const own = r && !r.is_default ? r.id : undefined;
   const isShort = !!r && !r.is_default && r.slug === SHORT_RULES_SLUG && !r.project;
-  const shortSet = r?.sets?.find((s) => s.slug === SHORT_RULES_SLUG && !s.project && !s.is_default);
+  const restore = useAction();
   const title = r ? (r.is_default ? 'Working rules' : r.title) : id ? 'Rules set' : 'Working rules';
   return (
     <Page
@@ -54,7 +57,12 @@ export function RulesScreen({ id }: { id?: string }) {
       back="/documents"
       actions={r && !editing ? (
         <>
-          <Button onClick={() => setEditing(true)}>Edit</Button>
+          {r.archived ? (
+            <Button busy={restore.busy} onClick={() => void restore.run(() => post('/archive', { type: 'rules', id: r.id, restore: true }))
+              .then((done) => done && rules.reload())}>Restore</Button>
+          ) : (
+            <Button onClick={() => setEditing(true)}>Edit</Button>
+          )}
           <HistoryLink href={histHref('rules', own)} version={r.version} />
         </>
       ) : undefined}
@@ -68,7 +76,12 @@ export function RulesScreen({ id }: { id?: string }) {
                 : isShort
                   ? <>Short working rules · Agents receive this version in a task's instructions; the full working rules still apply.</>
                   : <>Rules set · {r.slug} · {r.project ? `Project: ${r.project}` : 'Workspace'}</>}
+              {r.archived && <> · <Badge>archived</Badge></>}
             </p>
+            {r.archived && isShort && (
+              <p class="muted small">Archived, so a task's instructions carry the full working rules, shortened to fit. Restore it to use it again.</p>
+            )}
+            {restore.error && <Alert>{restore.error}</Alert>}
             <VersionLine version={r.version} by={r.updated_by} at={r.updated_at} />
             {/* The editor takes the place of the text only; nothing else on the page changes (spec 3.11). */}
             {editing ? (
@@ -81,7 +94,7 @@ export function RulesScreen({ id }: { id?: string }) {
                 versions={`/version/rules${own ? `/${enc(own)}` : ''}`} currentHref={own ? `/rules/${enc(own)}` : '/rules'}
                 empty="No working rules yet. Use Edit to write them." />
             )}
-            {r.is_default && !editing && <ShortRulesSection shortId={shortSet?.id} onCreated={(newId) => navigate(`/rules/${enc(newId)}`)} />}
+            {r.is_default && !editing && <ShortRulesSection short={r.short ?? undefined} onCreated={(newId) => navigate(`/rules/${enc(newId)}`)} />}
           </>
         )}
       </Loading>
@@ -93,7 +106,7 @@ export function RulesScreen({ id }: { id?: string }) {
  * The short working rules (decision 0014): a task's instructions carry this version when it is set, and the full
  * rules cut to the length limit when it is not. Writing it creates the reserved "short" rules set.
  */
-function ShortRulesSection({ shortId, onCreated }: { shortId?: string; onCreated: (id: string) => void }) {
+function ShortRulesSection({ short, onCreated }: { short?: { id: string; archived: boolean }; onCreated: (id: string) => void }) {
   const [writing, setWriting] = useState(false);
   const [text, setText] = useState('');
   const act = useAction();
@@ -111,8 +124,11 @@ function ShortRulesSection({ shortId, onCreated }: { shortId?: string; onCreated
       <p class="muted small">
         A task's instructions carry the short version when one is set; otherwise they carry these rules, shortened to fit.
       </p>
-      {shortId ? (
-        <a class="btn btn-default" href={`/rules/${enc(shortId)}`}>Open the short version</a>
+      {short ? (
+        <>
+          {short.archived && <p class="muted small">The short version is archived, so tasks carry these rules for now. You can restore it on its page.</p>}
+          <a class="btn btn-default" href={`/rules/${enc(short.id)}`}>Open the short version</a>
+        </>
       ) : writing ? (
         <form class="stack" onSubmit={save}>
           <Field label="Short working rules" hint="The few rules every task needs. The full rules still apply.">

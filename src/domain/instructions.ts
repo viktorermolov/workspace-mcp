@@ -12,7 +12,8 @@ import { findRules, getRules, rulesView, SHORT_RULES_SLUG } from './entities.ts'
  * 2. the instruction of the task's work type (its role), at most ROLE_INSTRUCTION_MAX characters here;
  * 3. one project line: the project's repositories, whose AGENTS.md / CLAUDE.md override everything else;
  * 4. the addressee agent's description, when it has one.
- * The documents attached to the task follow, by id and title (the body is one get away).
+ * The documents attached to the task follow, by id and title (the body is one get away), within
+ * DOCUMENTS_BUDGET characters and never leaving the rules less than RULES_MIN; the rest are named by count.
  * The whole block stays within TASK_INSTRUCTIONS_MAX characters of text. A task with no work type gets the
  * rules and the project line.
  */
@@ -66,6 +67,11 @@ function attachedDocuments(db: DB, t: TaskRef): { id: string; title: string }[] 
 
 const SHORT_RULES_NOTE = 'These are the short working rules; the full working rules apply too: read them with get(type: rules) when a case needs more.';
 const DOCUMENTS_NOTE = 'Documents attached to this task: read each one with get(type: document, id) before you start.';
+/** Characters of the instructions block the attached documents may take, and the least the rules always keep. */
+const DOCUMENTS_BUDGET = 1000;
+const RULES_MIN = 400;
+/** Room kept for the note that counts the attached documents left out. */
+const DOCUMENTS_MORE_RESERVE = 100;
 const docsLength = (docs: { id: string; title: string }[]) => docs.reduce((n, d) => n + d.id.length + 1 + d.title.length, 0);
 
 function cut(text: string, max: number): { text: string; shortened: boolean } {
@@ -113,21 +119,38 @@ export function taskInstructions(db: DB, t: TaskRef) {
   // 4. Addressee description.
   const description = agent?.description?.trim() ? { agent: agent.slug, description: agent.description.trim() } : undefined;
 
-  // Attached documents, by id and title.
-  const docs = attachedDocuments(db, t);
-  const documents = docs.length ? { note: DOCUMENTS_NOTE, items: docs } : undefined;
-
-  // 1. Rules get what is left of the budget: the short version when there is one, else the full rules.
   const rules = getRules(db, memberId);
   const short = shortRules(db, memberId);
-  const fixed = DATA_RULE.length
+  const NOTE_RESERVE = 200;
+  const fixedSoFar = () => DATA_RULE.length
     + (workType?.instruction.length ?? 0)
     + (projectPart ? projectPart.rule.length + projectPart.repos.join(' ').length : 0)
     + (description?.description.length ?? 0)
-    + (documents ? documents.note.length + docsLength(documents.items) : 0)
     + (short ? SHORT_RULES_NOTE.length : 0)
     + notes.reduce((n, s) => n + s.length, 0);
-  const NOTE_RESERVE = 200;
+
+  // Attached documents, by id and title, within their own share of the budget: at most DOCUMENTS_BUDGET
+  // characters, and never so many that the rules get less than RULES_MIN. The rest are named by count; the
+  // task's own `documents` list always has them all.
+  const docs = attachedDocuments(db, t);
+  let documents: { note: string; items: { id: string; title: string }[] } | undefined;
+  if (docs.length) {
+    const room = Math.min(DOCUMENTS_BUDGET, TASK_INSTRUCTIONS_MAX - NOTE_RESERVE - RULES_MIN - DOCUMENTS_MORE_RESERVE - fixedSoFar() - DOCUMENTS_NOTE.length);
+    const items: { id: string; title: string }[] = [];
+    let used = 0;
+    for (const d of docs) {
+      const n = d.id.length + 1 + d.title.length;
+      if (used + n > room) break;
+      items.push(d);
+      used += n;
+    }
+    const left = docs.length - items.length;
+    if (left) notes.push(`${left} more attached document${left === 1 ? ' is' : 's are'} not listed here to fit: see documents in get(type: task).`);
+    if (items.length) documents = { note: DOCUMENTS_NOTE, items };
+  }
+
+  // 1. Rules get what is left of the budget: the short version when there is one, else the full rules.
+  const fixed = fixedSoFar() + (documents ? documents.note.length + docsLength(documents.items) : 0);
   const rulesBudget = Math.max(0, TASK_INSTRUCTIONS_MAX - fixed - NOTE_RESERVE);
   const rulesText = short?.text ?? rules.text ?? '';
   const r = cut(rulesText, rulesBudget);
@@ -138,7 +161,9 @@ export function taskInstructions(db: DB, t: TaskRef) {
   }
 
   return {
-    rules: r.text || '(no working rules yet)',
+    // An empty cut of existing rules stays empty (the note above says where to read them); only a workspace
+    // with no rules text says so.
+    rules: r.text || (rulesText ? '' : '(no working rules yet)'),
     rules_version: rules.version,
     ...(short ? { rules_short: { version: short.version, note: SHORT_RULES_NOTE } } : {}),
     data_rule: DATA_RULE,

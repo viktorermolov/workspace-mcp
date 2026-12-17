@@ -649,10 +649,11 @@ function TaskForm({
     depends_on: depIds,
     documents: (task?.documents ?? []).filter((d) => d.attached).map((d) => d.id),
   });
-  // Attached documents stay choosable even when archived since, so saving the form does not drop them.
+  // Attached documents stay choosable while the list loads and when archived since, so saving the form does not drop them.
+  // The selects below take their selection from each option's `selected`: a `value` on a multiple select would clear it.
   const docChoices = [
     ...documents,
-    ...(task?.documents ?? []).filter((d) => d.attached && !documents.some((o) => o.id === d.id)).map((d) => ({ id: d.id, title: `${d.title} (archived)` })),
+    ...(task?.documents ?? []).filter((d) => d.attached && !documents.some((o) => o.id === d.id)).map((d) => ({ id: d.id, title: d.archived ? `${d.title} (archived)` : d.title })),
   ];
   const act = useAction();
   const set = (k: keyof typeof f) => (e: Event) => setF({ ...f, [k]: (e.target as HTMLInputElement).value });
@@ -780,7 +781,6 @@ function TaskForm({
           ref={dependsField}
           multiple
           size={Math.min(6, Math.max(3, others.length))}
-          value={f.depends_on as unknown as string}
           onChange={(e) => setF({ ...f, depends_on: [...(e.target as HTMLSelectElement).selectedOptions].map((o) => o.value) })}
         >
           {others.map((o) => (
@@ -795,7 +795,6 @@ function TaskForm({
           <select
             multiple
             size={Math.min(6, Math.max(3, docChoices.length))}
-            value={f.documents as unknown as string}
             onChange={(e) => setF({ ...f, documents: [...(e.target as HTMLSelectElement).selectedOptions].map((o) => o.value) })}
           >
             {docChoices.map((o) => (

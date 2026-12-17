@@ -71,7 +71,8 @@ function inPersonalProject(db: DB, personal: Set<string>, type: string, id: stri
 export function ownerWorkspaceSearch(db: DB, memberId: string, input: { query?: string; type?: string; cursor?: string; includeArchived?: boolean }) {
   const query = input.query?.trim() ?? '';
   if (query.length > maxQueryLength) throw invalid('Search queries must be at most 200 characters.');
-  const type = input.type;
+  // Routines left the dashboard (decision 0014): an older address with type=routine searches every category.
+  const type = input.type === 'routine' && input.cursor === undefined ? undefined : input.type;
   if (type !== undefined && !(kinds as readonly string[]).includes(type)) throw invalid('Unknown search category.');
   if (input.cursor !== undefined && !type) throw invalid('Choose a category before paginating.');
   if (!query) return { groups: [] };

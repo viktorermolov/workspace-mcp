@@ -9,7 +9,7 @@ import { all, get, now, run, tx, type DB } from '../db/db.ts';
 import { rollbackAuditEntry } from '../domain/audit-rollback.ts';
 import { setConnectionRoles, setEnforcement, setRoleEditAny, setRoleRoutesTasks, setSoleAgent, workspaceAccessSettings } from '../domain/access.ts';
 import { DomainError, getVersion, LIMITS, recordEvent, type Actor, type VersionedType } from '../domain/core.ts';
-import { listRules, memberByUser, purge, saveDocument, saveProject, saveRole, setArchived, updateRules, type ArchivableType } from '../domain/entities.ts';
+import { findRules, listRules, memberByUser, SHORT_RULES_SLUG, purge, saveDocument, saveProject, saveRole, setArchived, updateRules, type ArchivableType } from '../domain/entities.ts';
 import { listOwnerRoutines, requireRoutine, routineView, saveRoutine } from '../domain/routines.ts';
 import { agentOverview, agentSummaries, deleteAgent, listAgents, removedAgentSlugs, saveAgent, setAgentArchived, setAgentOrchestrator } from '../domain/agents.ts';
 import { getThresholds, setThresholds } from '../domain/tracking.ts';
@@ -381,7 +381,12 @@ export function createOwnerApi(deps: OwnerApiDeps) {
           updated_at: r.updated_at,
         };
       });
-      return c.json({ ...data, ...(typeof data.id === 'string' ? ownerRulesExtras(db, memberId, data.id) : {}), sets });
+      // The short version, archived or not: the page says it is archived rather than offering to write a new one.
+      const shortRow = findRules(db, memberId, SHORT_RULES_SLUG);
+      const short = shortRow && shortRow.is_default !== 1 && !shortRow.project_id
+        ? { id: shortRow.id, archived: !!shortRow.archived_at }
+        : null;
+      return c.json({ ...data, ...(typeof data.id === 'string' ? ownerRulesExtras(db, memberId, data.id) : {}), sets, short });
     }
     return c.json(data);
   });
@@ -559,7 +564,9 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.get('/roles/:id/setup-notes-history', (c) => c.json({ history: listSetupNotesHistory(db, actor(c).memberId, c.req.param('id')), starts_at_upgrade: true }));
   api.post('/archive', async (c) => {
     const b = await body<{ type: ArchivableType; id: string; restore?: boolean }>(c);
-    if (!ARCHIVABLE.includes(b.type)) throw new DomainError('invalid', 'unknown type');
+    // A rules set is archived only through MCP; the dashboard can bring one back (an archived short set, #565).
+    const restoresRules = b.type === 'rules' && b.restore === true;
+    if (!ARCHIVABLE.includes(b.type) && !restoresRules) throw new DomainError('invalid', 'unknown type');
     return c.json(setArchived(db, actor(c), b.type, String(b.id), !b.restore));
   });
   api.post('/purge', async (c) => {

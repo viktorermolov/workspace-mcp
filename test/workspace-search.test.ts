@@ -78,7 +78,11 @@ test('workspace-wide search is owner-only and searches five record kinds without
   assert.equal((await owner.fetch(endpoint + '?q=!!!')).status, 400);
   assert.equal((await owner.fetch(endpoint + '?q=' + 'q'.repeat(201))).status, 400);
   assert.equal((await owner.fetch(endpoint + '?q=atlas&type=unknown')).status, 400);
-  assert.equal((await owner.fetch(endpoint + '?q=atlas&type=routine')).status, 400, 'no Routines group in the dashboard');
+  // No Routines group in the dashboard: an older address that names it searches every category instead.
+  const routineAddress = await owner.json(endpoint + '?q=atlas&type=routine');
+  assert.deepEqual(routineAddress.groups.map((g: { type: string }) => g.type), (await owner.json(endpoint + '?q=atlas')).groups.map((g: { type: string }) => g.type));
+  assert.ok(!routineAddress.groups.some((g: { type: string }) => g.type === 'routine'));
+  assert.equal((await owner.fetch(endpoint + '?q=atlas&type=routine&cursor=12')).status, 400);
   assert.equal((await owner.fetch(endpoint + '?q=atlas&cursor=12')).status, 400);
   assert.equal((await owner.fetch(endpoint + '?q=atlas&type=agent&cursor=-2')).status, 400);
 });

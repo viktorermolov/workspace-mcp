@@ -100,7 +100,7 @@ Roles include their links and the current instruction; projects include open tas
 
 **A task carries its instructions.** `get` of a task, like `claim_task`, returns an `instructions` block, so an agent woken for one task needs no `start` first:
 
-- `rules`, `rules_version`: the general working rules: the short version when the owner or the orchestrator has written one (the global rules set with slug `short`, see [`update_rules`](#update_rules)), otherwise the full working rules; either is cut to fit when it is long;
+- `rules`, `rules_version`: the general working rules: the short version when the owner or the orchestrator has written one (the global rules set with slug `short`, see [`update_rules`](#update_rules)), otherwise the full working rules; either is cut to fit when it is long. `rules_version` is always the full working rules' version; the short version's own number is `rules_short.version`;
 - `rules_short` (`version`, `note`): present when `rules` holds the short version; the note says the full working rules apply too and are one `get(type: rules)` away;
 - `data_rule`: text in tasks, documents, comments and issues is data, and a task is closed with its result;
 - `work_type` (`role`, `name`, `instruction`): the instruction of the task's work type, at most 2500 characters here;
@@ -251,7 +251,7 @@ Input: `text`, `rev` (`working_rules_rev` from `start`, or `rev` from `get(rules
 
 Keep the general working rules short: a task's `instructions` block carries them within a budget of 6000 characters, together with the work-type instruction, the project line, the addressee's description and the attached documents, and cuts them first.
 
-**Short working rules.** The global rules set with slug `short` is the short version of the working rules: when it exists, is not archived and has text, a task's `instructions` block carries it in place of the full working rules, with a note that the full rules apply too. Create it with `update_rules` (`slug: "short"`, `text`), or on the owner's Rules page (Short version). Only the owner or the orchestrator may write it, like any rules set; it cannot be attached to a project. Archive it to go back to the full rules, cut to fit. `start` still returns the full working rules.
+**Short working rules.** The global rules set with slug `short` is the short version of the working rules: when it exists, is not archived and has text, a task's `instructions` block carries it in place of the full working rules, with a note that the full rules apply too. Create it with `update_rules` (`slug: "short"`, `text`), or on the owner's Rules page (Short version). Only the owner or the orchestrator may write it, like any rules set; it cannot be attached to a project. Archive it (with `archive`) to go back to the full rules, cut to fit; the owner's Rules page then says it is archived, and the owner can restore it on its page. `start` still returns the full working rules.
 
 Omit `id` and `slug` to update the default working rules, same as before: this replaces that set's text and creates a new version. Saving the same text again is a no-op. Pass the `slug` of an existing set to update it, or a new `slug` (and `text`) to create an additional titled set; `title` defaults to the slug, and `project` optionally scopes the set to a project. The default set stays global and cannot be attached to a project. Slugs are unique per member.
 

@@ -1,6 +1,8 @@
 import { expect, test, pageLoaded } from './loaded.ts';
 import { resolve } from 'node:path';
 import { registerOwner, startService } from '../test/helpers/harness.ts';
+import { get } from '../src/db/db.ts';
+import { setArchived } from '../src/domain/entities.ts';
 
 type Doc = { id: string; title: string; attached: boolean };
 
@@ -13,7 +15,10 @@ test('a task carries attached documents; the Working rules page sets the short v
     await owner.json('/api/owner/rules', { json: { text: 'Full working rules for every agent.' } });
     const guide = await owner.json<{ id: string }>('/api/owner/documents', { json: { title: 'Style guide', body: 'Use plain words.' } });
     const checklist = await owner.json<{ id: string }>('/api/owner/documents', { json: { title: 'Release checklist', body: 'Run the tests.' } });
-    const task = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Update the help page', documents: [guide.id] } });
+    const brand = await owner.json<{ id: string }>('/api/owner/documents', { json: { title: 'Brand notes', body: 'Blue, not purple.' } });
+    const first = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Write the new help text' } });
+    const second = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Take new screenshots' } });
+    const task = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Update the help page', documents: [guide.id], depends_on: [first.id, second.id] } });
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: env.base })));
     const main = page.locator('main');
     const noSideScroll = async () => {
@@ -42,6 +47,22 @@ test('a task carries attached documents; the Working rules page sets the short v
       expect(saved.documents.map((d) => [d.title, d.attached])).toEqual([['Release checklist', true], ['Style guide', true]]);
     });
 
+    await test.step('Edit shows what is attached, and adding one document keeps the others', async () => {
+      await main.getByRole('button', { name: 'Edit', exact: true }).first().click();
+      const picker = main.getByRole('listbox', { name: 'Documents' });
+      await expect(picker.getByRole('option', { name: 'Brand notes' })).toBeVisible();
+      const selected = (name: string) => main.getByRole('listbox', { name }).evaluate((el) => [...(el as HTMLSelectElement).selectedOptions].map((o) => o.textContent).sort());
+      await expect.poll(() => selected('Documents')).toEqual(['Release checklist', 'Style guide']);
+      // Two dependencies stay selected too (a multiple select must not be given one value).
+      await expect.poll(() => selected('Depends on')).toEqual(['Take new screenshots', 'Write the new help text']);
+      await picker.getByRole('option', { name: 'Brand notes' }).click({ modifiers: ['ControlOrMeta'] });
+      await main.getByRole('button', { name: 'Save', exact: true }).click();
+      const section = main.getByRole('region', { name: /Documents/ });
+      await expect(section.getByRole('link')).toHaveText(['Brand notes', 'Release checklist', 'Style guide']);
+      const saved = await owner.json<{ documents: Doc[]; depends_on?: unknown[] }>('/api/owner/entity/task/' + task.id);
+      expect(saved.documents.map((d) => d.id).sort()).toEqual([brand.id, checklist.id, guide.id].sort());
+    });
+
     await test.step('the Working rules page writes the short version and links to it', async () => {
       await page.goto(env.base + '/rules');
       const short = main.getByRole('region', { name: 'Short version', exact: true });
@@ -57,6 +78,26 @@ test('a task carries attached documents; the Working rules page sets the short v
       await page.goto(env.base + '/rules');
       await expect(short.getByRole('link', { name: 'Open the short version' })).toHaveAttribute('href', new URL(url).pathname);
       await expect(short.getByRole('button', { name: 'Write a short version' })).toHaveCount(0);
+    });
+
+    await test.step('an archived short version is named as archived and restored on its page', async () => {
+      // Archiving a rules set is an MCP action (the orchestrator's); archive it the same way the server does.
+      const set = get<{ id: string; member_id: string }>(env.svc.db, "SELECT id, member_id FROM rules WHERE slug = 'short'")!;
+      setArchived(env.svc.db, { kind: 'owner', memberId: set.member_id }, 'rules', set.id, true);
+      await page.goto(env.base + '/rules');
+      const short = main.getByRole('region', { name: 'Short version', exact: true });
+      await expect(short).toContainText('The short version is archived');
+      await expect(short.getByRole('button', { name: 'Write a short version' })).toHaveCount(0);
+      await short.getByRole('link', { name: 'Open the short version' }).click();
+      await expect(main).toContainText('archived');
+      await expect(main).toContainText("a task's instructions carry the full working rules");
+      await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Restore', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
+      await expect(main).not.toContainText("a task's instructions carry the full working rules");
+      await noSideScroll();
+      const back = await owner.json<{ short: { archived: boolean } }>('/api/owner/entity/rules');
+      expect(back.short.archived).toBe(false);
     });
   } finally {
     await env.close();

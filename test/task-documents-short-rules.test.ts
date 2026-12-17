@@ -184,10 +184,44 @@ describe('documents attached to a task and the short working rules (0014)', () =
     got = await read(t.id);
     assert.equal(got.instructions.rules_short, undefined);
     assert.match(got.instructions.rules, /^Full working rules\./);
-    await mcp('cora', 'archive', { type: 'rules', id: set.id, restore: true });
+    // The owner's Rules page learns that the short version is archived (it then offers no new one to write),
+    // and the owner can bring it back; archiving a rules set stays an MCP action.
+    const page = await owner.json<{ short: { id: string; archived: boolean } | null; sets: { slug: string }[] }>('/api/owner/entity/rules');
+    assert.deepEqual(page.short, { id: set.id, archived: true });
+    assert.ok(!page.sets.some((s) => s.slug === 'short'), 'the index of active sets leaves it out');
+    await assert.rejects(owner.json('/api/owner/archive', { json: { type: 'rules', id: page.sets[0]!.slug } }), /unknown type/);
+    await owner.json('/api/owner/archive', { json: { type: 'rules', id: set.id, restore: true } });
+    assert.deepEqual((await owner.json<{ short: unknown }>('/api/owner/entity/rules')).short, { id: set.id, archived: false });
+    got = await read(t.id);
+    assert.equal(got.instructions.rules, 'Small changes. Tests first. Close with a result.', 'restored, it is delivered again');
     const restored = await owner.json<{ rev: number }>(`/api/owner/entity/rules/${set.id}`);
     await owner.json('/api/owner/rules', { json: { id: set.id, rev: restored.rev, text: '   ' } });
     got = await read(t.id);
     assert.equal(got.instructions.rules_short, undefined);
+  });
+
+  it('keeps the instructions within the limit and the rules present when the attached documents are many and long', async () => {
+    // Every other part at its largest: a work type over its cap, a full agent description, ten long repository
+    // names, long full rules, and twenty attached documents with long titles.
+    await owner.json('/api/owner/rules', { json: { text: 'Rule. '.repeat(600).trim(), rev: (await owner.json<{ rev: number }>('/api/owner/entity/rules')).rev } });
+    await owner.json('/api/owner/roles', { json: { name: 'Heavy', instruction: 'Work type text. '.repeat(200) } });
+    await owner.json('/api/owner/projects', { json: { name: 'Wide', repos: Array.from({ length: 10 }, (_, i) => `example/${'repository-name-'.repeat(5)}${i}`) } });
+    const { connections } = await owner.json<{ connections: { client_id: string }[] }>('/api/owner/connections');
+    await mcp('cora', 'save_agent', { name: 'Wren', platform: connections[0]!.client_id, description: 'Duty. '.repeat(166).trim(), idempotency_key: 'wren-1' });
+    const many: string[] = [];
+    for (let i = 0; i < TASK_DOCUMENTS_MAX; i++) {
+      many.push((await owner.json<{ id: string }>('/api/owner/documents', { json: { title: `${'A long document title '.repeat(6)}${i}`, body: 'Body.' } })).id);
+    }
+    const t = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Heavy task', role: 'heavy', project: 'wide', for_agent: 'wren', documents: many } });
+    const got = await read(t.id, 'wren');
+    assert.ok(instructionsLength(got.instructions as never) <= TASK_INSTRUCTIONS_MAX, `length ${instructionsLength(got.instructions as never)}`);
+    assert.ok(got.instructions.rules.startsWith('Rule. Rule.'), 'the rules keep their share');
+    assert.ok(got.instructions.rules.length >= 300, `rules length ${got.instructions.rules.length}`);
+    const listed = got.instructions.documents?.items ?? [];
+    assert.ok(listed.length > 0 && listed.length < TASK_DOCUMENTS_MAX, `listed ${listed.length}`);
+    assert.deepEqual(listed.map((d) => d.id), many.slice(0, listed.length), 'the first attached documents, in order');
+    const left = TASK_DOCUMENTS_MAX - listed.length;
+    assert.ok(got.instructions.shortened?.some((n) => n.startsWith(`${left} more attached documents are not listed here`)), JSON.stringify(got.instructions.shortened));
+    assert.equal(got.documents.filter((d) => d.attached).length, TASK_DOCUMENTS_MAX, 'the task itself lists them all');
   });
 });
