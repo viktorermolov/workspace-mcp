@@ -564,7 +564,8 @@ export function createOwnerApi(deps: OwnerApiDeps) {
   api.get('/roles/:id/setup-notes-history', (c) => c.json({ history: listSetupNotesHistory(db, actor(c).memberId, c.req.param('id')), starts_at_upgrade: true }));
   api.post('/archive', async (c) => {
     const b = await body<{ type: ArchivableType; id: string; restore?: boolean }>(c);
-    // A rules set is archived only through MCP; the dashboard can bring one back (an archived short set, #565).
+    // A rules set is archived only through MCP; the dashboard can bring any archived rules set back (the Rules page
+    // offers it for the short version, #565). Archiving one from the dashboard stays refused.
     const restoresRules = b.type === 'rules' && b.restore === true;
     if (!ARCHIVABLE.includes(b.type) && !restoresRules) throw new DomainError('invalid', 'unknown type');
     return c.json(setArchived(db, actor(c), b.type, String(b.id), !b.restore));

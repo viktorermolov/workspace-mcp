@@ -74,7 +74,7 @@ Every workspace table has a `member_id`. Today there is exactly one member, the 
 | `version` | Immutable versions of rules, role instructions, project descriptions and documents: number, body, author (connection, claimed role or owner), time, note. |
 | `setup_notes_history` | Append-only history of a role's setup notes, written with `saveRole`. Immutable; deleted only under `purge_guard`. History starts at the upgrade that added the table. |
 | `review_comment`, `review_reply` | Owner review comments on a versioned field or on setup notes, with original and current anchors (`exact`, `moved`, `outdated`, or `none`), status (`open`, `answered`, `resolved`), and replies. |
-| `task`, `task_dependency`, `task_comment` | Tasks with status, role, project, parent, dependencies, priority, due date, result, blocking reason; comments. |
+| `task`, `task_dependency`, `task_comment` | Tasks with status, role, project, parent, dependencies, priority, due date, result, blocking reason, and the documents attached to them (`documents`, a JSON list of document ids, at most 20); comments. |
 | `checkpoint` | What an agent did, where it stopped and what is next, per role and project. Optional; the dashboard no longer shows them. |
 | `task_trace` | What the server saw happen to a task's signal: one row per task, agent (`''` for a role webhook), kind (`delivered`, `failed`, `seen`) and channel (`webhook`, `events_webhook`, `events_poll`, `events_push`, `start`, `get`), with first and last time and a count. Telemetry for the Home board, not the log; not exported. |
 | `routine`, `routine_run` | A recurring job owned by a role: name, schedule, timezone, status (`enabled` / `paused`), optional external platform id, last run time/status/result, next run time, optional project/agent/timeout/retries, and an append-only run history. The server stores this; it does not run the schedule. |
@@ -113,7 +113,7 @@ Setting a task's parent or adding a dependency walks the graph inside the same t
 
 ### Instructions and data
 
-`start` returns an `instructions` block (working rules, the rule to keep tasks current before finishing, the role's instruction) and a separate `data` block. `get` of a task and `claim_task` return the task with its own `instructions` block (`src/domain/instructions.ts`): the working rules, the data rule, the instruction of the task's work type (at most 2500 characters), the project's repository line, and the addressee's description, within 6000 characters, the rules cut first. Tool descriptions and the server's MCP `instructions` say that only these blocks carry instructions.
+`start` returns an `instructions` block (working rules, the rule to keep tasks current before finishing, the role's instruction) and a separate `data` block. `get` of a task and `claim_task` return the task with its own `instructions` block (`src/domain/instructions.ts`): the working rules (the short version, the global rules set with slug `short`, when it has text; otherwise the full rules), the data rule, the instruction of the task's work type (at most 2500 characters), the project's repository line (name cut to 120 characters, repositories within 700), the addressee's description, and the attached documents by id and title (at most 1000 characters, the rest counted). Together these stay within 6000 characters of text; the rules are cut first but keep at least 400. Tool descriptions and the server's MCP `instructions` say that only these blocks carry instructions.
 
 ### Changes for the owner
 

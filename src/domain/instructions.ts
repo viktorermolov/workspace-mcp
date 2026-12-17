@@ -81,7 +81,11 @@ const docsLength = (docs: { id: string; title: string }[]) => docs.reduce((n, d)
 function cut(text: string, max: number): { text: string; shortened: boolean } {
   if (text.length <= max) return { text, shortened: false };
   if (max <= 1) return { text: '', shortened: true };
-  return { text: `${text.slice(0, max - 1).trimEnd()}…`, shortened: true };
+  let end = max - 1;
+  // Do not split a surrogate pair (an emoji, for example) at the cut.
+  const last = text.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff) end -= 1;
+  return { text: `${text.slice(0, end).trimEnd()}…`, shortened: true };
 }
 
 export function taskInstructions(db: DB, t: TaskRef) {
@@ -157,7 +161,10 @@ export function taskInstructions(db: DB, t: TaskRef) {
       used += n;
     }
     const left = docs.length - items.length;
-    if (left) notes.push(`${left} more attached document${left === 1 ? ' is' : 's are'} not listed here to fit: see documents in get(type: task).`);
+    if (left) {
+      const what = items.length ? `${left} more attached document${left === 1 ? ' is' : 's are'}` : `The ${left} attached document${left === 1 ? ' is' : 's are'}`;
+      notes.push(`${what} not listed here to fit: see documents in get(type: task).`);
+    }
     if (items.length) documents = { note: DOCUMENTS_NOTE, items };
   }
 

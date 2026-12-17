@@ -253,5 +253,17 @@ describe('documents attached to a task and the short working rules (0014)', () =
     assert.deepEqual(got.instructions.project!.repos, repos.slice(0, got.instructions.project!.repos.length), 'the first repositories, whole');
     assert.ok(got.instructions.shortened!.some((n) => /more repositories are not listed here to fit: see repos in get\(type: project, id: "maximal"\)/.test(n)));
     assert.equal(got.instructions.addressee!.description.length, 1000);
+    const listedHere = got.instructions.documents?.items.length ?? 0;
+    const note = got.instructions.shortened!.find((n) => n.includes('not listed here to fit: see documents'));
+    assert.equal(note?.startsWith(listedHere ? `${TASK_DOCUMENTS_MAX - listedHere} more attached` : `The ${TASK_DOCUMENTS_MAX} attached documents are`), true, note ?? "no documents note");
+  });
+
+  it('cuts a long text without splitting a character made of two code units', async () => {
+    await owner.json('/api/owner/roles', { json: { name: 'Emoji', instruction: 'a'.repeat(2498) + '\u{1F600}' + 'b'.repeat(100) } });
+    const t = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Emoji task', role: 'emoji', for_agent: 'remy' } });
+    const text = (await mcp<{ instructions: { work_type: { instruction: string } } }>('remy', 'get', { type: 'task', id: t.id })).instructions.work_type.instruction;
+    assert.ok(text.endsWith('…'));
+    assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(text), 'no lone high surrogate');
+    assert.ok(text.isWellFormed());
   });
 });
