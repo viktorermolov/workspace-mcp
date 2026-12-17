@@ -3,6 +3,7 @@ import { after, before, describe, it } from 'node:test';
 import { all, get, openDatabase, run, type DB } from '../src/db/db.ts';
 import { migrations } from '../src/db/schema.ts';
 import { getRules } from '../src/domain/entities.ts';
+import { assignmentStartId } from '../src/domain/tracking.ts';
 import { call, connectAgent, registerOwner, startService, type Browser, type TestEnv } from './helpers/harness.ts';
 
 /**
@@ -369,6 +370,16 @@ describe('migration 46 fills the assignment and closing facts from the log', () 
     event(db, t(70), 'readdressed', 'task.updated', { changes: { title: { from: 'a', to: 'b' } } });
     trace(db, 'readdressed', '', 'delivered', t(10), t(10), 1);
     trace(db, 'readdressed', 'ag_1', 'seen', t(20), t(65), 2);
+    // 0.23.0 wrote task.assigned a moment after the change of work type (or creation) that made it, in the same save.
+    const ms = (minutes: number, plus: number) => new Date(Date.parse(t(minutes)) + plus).toISOString();
+    task(db, 'reroled', { agent: 'ag_1', role: 'role_1' });
+    event(db, t(0), 'reroled', 'task.created', { role_id: 'role_1' });
+    event(db, ms(0, 1), 'reroled', 'task.assigned', {});
+    const reroledAt = Number(event(db, t(80), 'reroled', 'task.updated', { changes: { role_id: { from: 'role_0', to: 'role_1' } } }).lastInsertRowid);
+    event(db, ms(80, 1), 'reroled', 'task.assigned', {});
+    task(db, 'created-assigned', { role: 'role_1' });
+    event(db, t(5), 'created-assigned', 'task.created', { role_id: 'role_1' });
+    event(db, ms(5, 2), 'created-assigned', 'task.assigned', {});
     task(db, 'roled', { role: 'role_1' });
     task(db, 'loose', {});
     task(db, 'closed', { status: 'done' });
@@ -392,6 +403,8 @@ describe('migration 46 fills the assignment and closing facts from the log', () 
       .map((r) => [r.id, [r.assigned_at, r.closed_at, r.closed_by]]));
     assert.deepEqual(rows, {
       reassigned: [t(30), null, null],
+      reroled: [t(80), null, null],
+      'created-assigned': [t(5), null, null],
       readdressed: [t(60), null, null],
       roled: [AT, null, null],
       loose: [null, null, null],
@@ -400,6 +413,7 @@ describe('migration 46 fills the assignment and closing facts from the log', () 
       'no-log': [null, null, null],
       'closed-before-rename': [null, t(4), 'remy'],
     });
+    assert.equal(assignmentStartId(db, 'reroled'), reroledAt, 'the assignment starts at the change of work type, so a signal for it counts');
     const traces = all<{ kind: string; first_at: string; last_at: string; count: number }>(db, "SELECT kind, first_at, last_at, count FROM task_trace WHERE task_id = 'reassigned'").map((r) => ({ ...r }));
     assert.deepEqual(traces, [{ kind: 'delivered', first_at: t(40), last_at: t(40), count: 1 }], 'the read before the assignment is gone; the delivery keeps only its moment after it');
     const readdressed = all<{ agent_id: string; kind: string; first_at: string; last_at: string; count: number }>(db, "SELECT agent_id, kind, first_at, last_at, count FROM task_trace WHERE task_id = 'readdressed'").map((r) => ({ ...r }));

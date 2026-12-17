@@ -42,7 +42,7 @@ export const ASSIGNMENT_START_SQL = `(e.action = 'task.created'
  * that change.
  *
  * The owner may have archived the entry that began it (`audit-prune` keeps creations and agents' entries, but
- * archives the owner's own changes). An entry older than `assigned_at` then cannot be the start, and an older one
+ * archives entries made with no agent or connection, such as the owner's own changes). An entry older than `assigned_at` then cannot be the start, and an older one
  * still kept would wrongly count again; so the start is the first kept entry about the task written at or after
  * `assigned_at`, or, with none, past every entry in the log.
  */
