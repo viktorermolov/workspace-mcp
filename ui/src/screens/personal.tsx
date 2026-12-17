@@ -1,11 +1,11 @@
 import './personal.css';
-import { useMemo, useState } from 'preact/hooks';
-import { api, enc, post } from '../api.ts';
+import { useEffect, useMemo } from 'preact/hooks';
+import { api, enc } from '../api.ts';
 import { agentLabel } from '../agent-label.ts';
 import { ListRow, Section } from '../components.tsx';
 import { dueGroups, newPersonalTaskHref, withoutOwnerRole, type PersonalData } from '../personal.ts';
-import { replaceUrl } from '../router.ts';
-import { Alert, Button, Empty, Field, Loading, Page, StatusPill, Time, useAction, useData, useUnsavedGuard } from '../ui.tsx';
+import { navigate } from '../router.ts';
+import { Empty, Loading, Page, StatusPill, Time, useData } from '../ui.tsx';
 import { TaskRow, type Dep } from './tasks.tsx';
 
 /**
@@ -17,14 +17,18 @@ import { TaskRow, type Dep } from './tasks.tsx';
 export function PersonalScreen() {
   const view = useData(() => api<PersonalData>('/personal'));
   const d = view.data;
+  // Legacy bookmarks still work for existing projects. Do not redirect during a request or on failure.
+  const empty = !view.loading && !view.error && d?.projects.length === 0;
+  useEffect(() => {
+    if (empty) navigate('/tasks', true);
+  }, [empty]);
+  if (empty) return null;
   const newTask = d ? newPersonalTaskHref(d) : null;
   return (
     <Page title="Personal" header="personal"
       actions={newTask ? <a class="btn btn-primary" href={newTask}>New personal task</a> : undefined}>
       <Loading error={view.error} loading={view.loading}>
-        {d && (d.projects.length === 0
-          ? <NotSetUp onCreated={() => void view.reload()} />
-          : <PersonalPage d={d} />)}
+        {d && d.projects.length > 0 && <PersonalPage d={d} />}
       </Loading>
     </Page>
   );
@@ -136,65 +140,5 @@ function Assistant({ d }: { d: PersonalData }) {
         </p>
       )}
     </Section>
-  );
-}
-
-/**
- * Personal is not set up (spec 3.12): one question, which role handles personal matters. Create makes a project
- * "Personal" with that owner role. `?setup=1` (Home's "Set up Personal") opens the form at once.
- */
-function NotSetUp({ onCreated }: { onCreated: () => void }) {
-  const [open, setOpen] = useState(() => new URLSearchParams(location.search).has('setup'));
-  const close = () => {
-    setOpen(false);
-    if (new URLSearchParams(location.search).has('setup')) replaceUrl('/personal');
-  };
-  return (
-    <div class="personal-setup">
-      <Empty>Personal isn't set up yet. Ask your assistant to create it, or set it up here.</Empty>
-      {open
-        ? <SetupForm onCancel={close} onCreated={() => { close(); onCreated(); }} />
-        : <Button kind="primary" onClick={() => setOpen(true)}>Set up Personal</Button>}
-    </div>
-  );
-}
-
-function SetupForm({ onCancel, onCreated }: { onCancel: () => void; onCreated: () => void }) {
-  const choices = useData(() => api<{ roles: { slug: string; name: string }[] }>('/choices'));
-  const [role, setRole] = useState('');
-  const act = useAction();
-  const release = useUnsavedGuard(role !== '');
-  const roles = choices.data?.roles ?? [];
-  const create = (e: Event) => {
-    e.preventDefault();
-    void act.run(async () => {
-      await post('/projects', { name: 'Personal', kind: 'personal', owner_role: role });
-      release();
-      onCreated();
-    });
-  };
-  if (choices.data && roles.length === 0) {
-    return (
-      <div class="personal-setup-form">
-        <p>No roles yet. Add the role that handles personal matters on <a href="/team">Team</a>, then come back.</p>
-        <Button onClick={onCancel}>Cancel</Button>
-      </div>
-    );
-  }
-  return (
-    <form class="stack personal-setup-form" onSubmit={create}>
-      <Field label="Which role handles personal matters?" hint="Agents with this role are your assistant here.">
-        <select value={role} onChange={(e) => setRole((e.currentTarget as HTMLSelectElement).value)} required disabled={!choices.data}>
-          <option value="">Choose a role</option>
-          {roles.map((r) => <option key={r.slug} value={r.slug}>{r.name}</option>)}
-        </select>
-      </Field>
-      {choices.error && <Alert>{choices.error}</Alert>}
-      {act.error && <Alert>{act.error}</Alert>}
-      <div class="row">
-        <Button kind="primary" type="submit" busy={act.busy}>Create</Button>
-        <Button onClick={() => { release(); onCancel(); }}>Cancel</Button>
-      </div>
-    </form>
   );
 }
