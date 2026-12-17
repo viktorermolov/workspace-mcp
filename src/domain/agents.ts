@@ -1,6 +1,7 @@
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
 import { addWarning, assertCanManageAgents, assertMayChangeSoleAgent, roleByRef, soleAgent, syncPlatformRoles } from './access.ts';
 import { checkLen, checkRev, currentBody, currentSlug, DomainError, idempotent, invalid, LIMITS, newId, notFound, recordEvent, slugify, type Actor } from './core.ts';
+import { RESERVED_AGENT_SLUGS } from '../db/task-assignment-facts.ts';
 import { documentView, findRules, type DocumentRow, type RoleRow } from './entities.ts';
 
 /**
@@ -294,7 +295,11 @@ function slugHasHistory(db: DB, memberId: string, slug: string): boolean {
   return !!get(db, 'SELECT 1 FROM agent_slug_history WHERE member_id = ? AND slug = ? LIMIT 1', memberId, slug);
 }
 
-const slugTaken = (db: DB, memberId: string, slug: string) => !!findAgent(db, memberId, slug) || slugHasHistory(db, memberId, slug);
+// RESERVED_AGENT_SLUGS: the short names the workspace uses for whoever is not a named agent (the owner, the server
+// itself, an agent that named none) when it shows who created or closed a task. An agent may not take one (#565).
+const reservedSlug = (slug: string) => invalid(`the slug "${slug}" is reserved: the workspace uses it for ${slug === 'owner' ? 'the owner' : slug === 'system' ? 'the server itself' : 'an agent that named none'}; choose another slug`);
+
+const slugTaken = (db: DB, memberId: string, slug: string) => RESERVED_AGENT_SLUGS.has(slug) || !!findAgent(db, memberId, slug) || slugHasHistory(db, memberId, slug);
 
 /** Slugs with recorded history whose agent was deleted: the owner can give one back to a new agent (#453). */
 export function removedAgentSlugs(db: DB, memberId: string): string[] {
@@ -327,6 +332,7 @@ function freeSlug(db: DB, memberId: string, name: string): string {
  * own former short names may be taken again.
  */
 function assertMayRename(db: DB, actor: Actor, a: AgentRow, slug: string, reuseSlug: boolean): void {
+  if (RESERVED_AGENT_SLUGS.has(slug) && slug !== a.slug) throw reservedSlug(slug);
   const other = findAgent(db, actor.memberId, slug);
   if (other && other.id !== a.id) {
     if (other.archived_at) throw new DomainError('conflict', `the archived agent "${other.name}" has the slug "${slug}"; restore it, or choose another slug`, { agent_id: other.id, archived: true });
@@ -357,6 +363,9 @@ function renameRecordedSlug(db: DB, a: AgentRow, from: string, to: string, at: s
   ] as const) {
     run(db, `UPDATE ${table} SET ${column} = ? WHERE member_id = ? AND ${column} = ?`, to, a.member_id, from);
   }
+  // closed_by also holds 'owner', 'system' and 'agent' for closers that are not a named agent; an agent from before
+  // those were reserved may still have one of them as its slug, and must not take over the owner's closings.
+  if (!RESERVED_AGENT_SLUGS.has(from)) run(db, 'UPDATE task SET closed_by = ? WHERE member_id = ? AND closed_by = ?', to, a.member_id, from);
   run(db, 'UPDATE document SET synced_by = ? WHERE member_id = ? AND synced_by = ?', `agent:${to}`, a.member_id, `agent:${from}`);
   run(db, 'UPDATE project SET stage_updated_by = ? WHERE member_id = ? AND stage_updated_by = ?', `agent:${to}`, a.member_id, `agent:${from}`);
   run(db, 'UPDATE project SET version_updated_by = ? WHERE member_id = ? AND version_updated_by = ?', `agent:${to}`, a.member_id, `agent:${from}`);
@@ -377,6 +386,7 @@ export function saveAgent(db: DB, actor: Actor, input: SaveAgentInput, audit?: {
         const platform = requirePlatform(db, actor.memberId, input.platform);
         if (input.reuse_slug && !input.slug) throw invalid('reuse_slug needs slug: the short name of the deleted agent to give back');
         if (input.reuse_slug && actor.kind !== 'owner') throw new DomainError('forbidden', 'only the owner can give a deleted agent\'s short name to a new agent, in the dashboard');
+        if (input.slug !== undefined && RESERVED_AGENT_SLUGS.has(input.slug)) throw reservedSlug(input.slug);
         const slug = input.slug ?? freeSlug(db, actor.memberId, input.name);
         const existing = findAgent(db, actor.memberId, slug);
         if (existing?.archived_at) {

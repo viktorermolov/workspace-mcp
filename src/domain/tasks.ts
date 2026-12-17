@@ -679,9 +679,8 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
     }
     const newStatus = input.status ?? t.status;
     if (newStatus === 'blocked' && !(input.blocking_reason ?? t.blocking_reason)) throw invalid('blocking_reason is required when status is blocked');
-    // A task is done when it says what came of it: closing as done, or clearing the result of a done task, needs
-    // one. An undo from the log restores an earlier state and is not held to it.
-    if (newStatus === 'done' && (newStatus !== t.status || input.result !== undefined) && !(input.result ?? t.result).trim() && !audit) {
+    // A task is done when it says what came of it: closing as done, or clearing the result of a done task, needs one.
+    if (newStatus === 'done' && (newStatus !== t.status || input.result !== undefined) && !(input.result ?? t.result).trim()) {
       throw invalid(RESULT_REQUIRED);
     }
     const at = now();

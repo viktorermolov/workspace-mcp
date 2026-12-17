@@ -3,7 +3,8 @@ import type { DatabaseSync } from 'node:sqlite';
 /**
  * Fills the facts migration 46 added to tasks from the log, for tasks that do not have them yet:
  *
- * - assigned_at: when the task's current assignment began (its latest `task.assigned` event, else its creation).
+ * - assigned_at: when the task's current assignment began: its latest `task.assigned` event or change of addressee
+ *   or work type (0.23.0 logged a new addressee alone only as a `task.updated` change of `agent_id`), else its creation.
  *   Delivery, reads and the "not taken in time" flag are counted from this moment, not from older events of the
  *   same agent.
  * - closed_at, closed_by: for a done or cancelled task, when it was closed and by whom ('owner', an agent's slug,
@@ -20,7 +21,10 @@ export function backfillTaskAssignmentFacts(db: DatabaseSync, memberId?: string)
   db.prepare(
     `UPDATE task SET assigned_at = coalesce(
        (SELECT e.at FROM event e
-         WHERE e.member_id = task.member_id AND e.entity_type = 'task' AND e.entity_id = task.id AND e.action = 'task.assigned'
+         WHERE e.member_id = task.member_id AND e.entity_type = 'task' AND e.entity_id = task.id
+           AND (e.action = 'task.assigned'
+             OR (e.action = 'task.updated' AND (json_type(e.data, '$.changes.agent_id') IS NOT NULL
+               OR json_type(e.data, '$.changes.role_id') IS NOT NULL)))
          ORDER BY e.id DESC LIMIT 1),
        created_at)
      WHERE assigned_at IS NULL AND (agent_id IS NOT NULL OR role_id IS NOT NULL) ${scope}`,
@@ -55,9 +59,16 @@ export function backfillTaskAssignmentFacts(db: DatabaseSync, memberId?: string)
   ).run(...args);
 }
 
-/** Who closed a task, as the board shows it: the owner, an agent's slug, an unnamed agent, or the server itself. */
+/** Words closed_by keeps for closers that are not a named agent; agents may not take them as slugs (#565). */
+export const RESERVED_AGENT_SLUGS: ReadonlySet<string> = new Set(['owner', 'system', 'agent']);
+
+/**
+ * Who closed a task, as the board shows it: the owner, an agent's slug, an unnamed agent, or the server itself.
+ * An agent from before those words were reserved that still has one as its slug is recorded as an unnamed agent,
+ * so it is never shown as the owner or the server.
+ */
 export function closedByOf(kind: string, agent: string | null | undefined): string {
   if (kind === 'owner') return 'owner';
   if (kind === 'system') return 'system';
-  return agent || 'agent';
+  return agent && !RESERVED_AGENT_SLUGS.has(agent) ? agent : 'agent';
 }

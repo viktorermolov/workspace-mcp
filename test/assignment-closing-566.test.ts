@@ -191,6 +191,16 @@ describe('facts count from the current assignment, and closing is recorded (#565
       assert.ok(r.closed_at);
     });
 
+    it('renaming the agent that closed a task moves its closings to the new short name', async () => {
+      const ag = await owner.json<{ id: string; slug: string; rev: number }>('/api/owner/agents', { json: { name: 'Nell', platform: (await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections')).connections.find((c) => c.name === 'Alpha')!.client_id } });
+      const t = await call<{ id: string }>(alpha, 'save_task', { title: 'Closed by Nell', status: 'done', result: 'Done by Nell.', agent: 'nell' });
+      assert.equal(row(t.id).closed_by, 'nell');
+      const current = await owner.json<{ rev: number }>(`/api/owner/agents/${ag.id}`);
+      await owner.json('/api/owner/agents', { json: { id: ag.id, rev: current.rev, slug: 'nell-2' } });
+      assert.equal(row(t.id).closed_by, 'nell-2');
+      assert.equal((await call<{ closed: { by: string } }>(alpha, 'get', { type: 'task', id: t.id, ...cora })).closed.by, 'nell-2');
+    });
+
     it('done needs a result; cancelled does not', async () => {
       for (const result of [undefined, '', '   ']) {
         const e = await errorOf(call(alpha, 'save_task', { title: 'Done without result', status: 'done', ...(result === undefined ? {} : { result }), ...cora }));
@@ -274,6 +284,35 @@ describe('without an orchestrator only the owner changes rules, work types and p
   });
 });
 
+describe('agents may not take the short names the workspace uses for the owner, the server or an unnamed agent (#565)', () => {
+  let env: TestEnv;
+  let owner: Browser;
+  let alpha: Client;
+  let beta: Client;
+  before(async () => ({ env, owner, alpha, beta } = await setUp({ orchestrator: true })));
+  after(async () => {
+    await alpha?.close();
+    await beta?.close();
+    await env?.close();
+  });
+
+  it('refuses owner, system and agent as a slug on create and on rename, and steps past them when making one from a name', async () => {
+    const { connections } = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
+    const platform = connections.find((c) => c.name === 'Alpha')!.client_id;
+    for (const slug of ['owner', 'system', 'agent']) {
+      const e = await errorOf(owner.json('/api/owner/agents', { json: { name: 'Taken', platform, slug } }));
+      assert.equal(e.error, 'invalid', slug);
+      assert.match(e.message, /reserved/);
+    }
+    const made = await owner.json<{ id: string; slug: string }>('/api/owner/agents', { json: { name: 'Owner', platform } });
+    assert.equal(made.slug, 'owner-2', 'a slug made from the name skips the reserved word');
+    const current = await owner.json<{ rev: number }>(`/api/owner/agents/${made.id}`);
+    const e = await errorOf(owner.json('/api/owner/agents', { json: { id: made.id, rev: current.rev, slug: 'system' } }));
+    assert.equal(e.error, 'invalid');
+    assert.match(e.message, /reserved/);
+  });
+});
+
 describe('migration 46 fills the assignment and closing facts from the log', () => {
   const AT = '2026-12-10T00:00:00.000Z';
   const t = (minutes: number) => new Date(Date.parse(AT) + minutes * 60_000).toISOString();
@@ -310,6 +349,13 @@ describe('migration 46 fills the assignment and closing facts from the log', () 
     event(db, t(30), 'reassigned', 'task.assigned', {});
     trace(db, 'reassigned', 'ag_1', 'seen', t(10), t(20), 3);
     trace(db, 'reassigned', 'ag_1', 'delivered', t(10), t(40), 4);
+    // 0.23.0 logged a new addressee alone (no change of work type) only as a task.updated change of agent_id.
+    task(db, 'readdressed', { agent: 'ag_1' });
+    event(db, t(0), 'readdressed', 'task.assigned', {});
+    event(db, t(60), 'readdressed', 'task.updated', { changes: { agent_id: { from: null, to: 'ag_1' } } });
+    event(db, t(70), 'readdressed', 'task.updated', { changes: { title: { from: 'a', to: 'b' } } });
+    trace(db, 'readdressed', '', 'delivered', t(10), t(10), 1);
+    trace(db, 'readdressed', 'ag_1', 'seen', t(20), t(65), 2);
     task(db, 'roled', { role: 'role_1' });
     task(db, 'loose', {});
     task(db, 'closed', { status: 'done' });
@@ -326,6 +372,7 @@ describe('migration 46 fills the assignment and closing facts from the log', () 
       .map((r) => [r.id, [r.assigned_at, r.closed_at, r.closed_by]]));
     assert.deepEqual(rows, {
       reassigned: [t(30), null, null],
+      readdressed: [t(60), null, null],
       roled: [AT, null, null],
       loose: [null, null, null],
       closed: [null, t(3), 'remy'],
@@ -334,7 +381,9 @@ describe('migration 46 fills the assignment and closing facts from the log', () 
     });
     const traces = all<{ kind: string; first_at: string; last_at: string; count: number }>(db, "SELECT kind, first_at, last_at, count FROM task_trace WHERE task_id = 'reassigned'").map((r) => ({ ...r }));
     assert.deepEqual(traces, [{ kind: 'delivered', first_at: t(40), last_at: t(40), count: 1 }], 'the read before the assignment is gone; the delivery keeps only its moment after it');
+    const readdressed = all<{ agent_id: string; kind: string; first_at: string; last_at: string; count: number }>(db, "SELECT agent_id, kind, first_at, last_at, count FROM task_trace WHERE task_id = 'readdressed'").map((r) => ({ ...r }));
+    assert.deepEqual(readdressed, [{ agent_id: 'ag_1', kind: 'seen', first_at: t(65), last_at: t(65), count: 1 }], 'a delivery before the new addressee was set does not count for it');
     m46.run!(db);
-    assert.deepEqual(all(db, 'SELECT id, assigned_at, closed_at, closed_by FROM task ORDER BY id').length, 6, 'running it again changes nothing');
+    assert.deepEqual(all(db, 'SELECT id, assigned_at, closed_at, closed_by FROM task ORDER BY id').length, 7, 'running it again changes nothing');
   });
 });
