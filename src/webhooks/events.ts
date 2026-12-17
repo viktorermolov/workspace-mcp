@@ -1,4 +1,4 @@
-import { recordTrace, touchAgentContact } from '../domain/tracking.ts';
+import { recordSignal, touchAgentContact } from '../domain/tracking.ts';
 import { randomBytes } from 'node:crypto';
 import type { Config } from '../config.ts';
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
@@ -310,10 +310,14 @@ export class EventSubscriptions {
     touchAgentContact(this.db, agentId, t);
   }
 
-  /** The signal about each task among these events reached the reading agent. */
+  /**
+   * The signal of each of these events about a task reached the reading agent now. Each entry is judged on its own:
+   * one from before the task's current assignment, or about a task addressed to another agent, is not a delivery.
+   */
   private traceRead(agentId: string, events: EventRecord[], channel: 'events_poll' | 'events_push'): void {
-    for (const id of new Set(events.filter((e) => e.entity_type === 'task' && e.entity_id).map((e) => e.entity_id!))) {
-      if (get(this.db, 'SELECT 1 FROM task WHERE id = ?', id)) recordTrace(this.db, id, agentId, 'delivered', channel);
+    const at = now();
+    for (const e of events) {
+      if (e.entity_type === 'task' && e.entity_id) recordSignal(this.db, e.entity_id, e.id, agentId, 'delivered', channel, at);
     }
   }
 

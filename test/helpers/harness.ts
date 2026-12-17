@@ -243,8 +243,8 @@ export async function connectAgent(env: TestEnv, owner: Browser, name: string, p
 
 /**
  * Makes the platform the owner approved under `platform` run one named agent, ticked as the orchestrator, so its
- * unnamed calls speak for that agent. Only the owner or the orchestrator change rules, work types and projects
- * (#565), so a test whose agent sets the workspace up uses this first. Returns the agent's slug.
+ * unnamed calls speak for that agent. Only the owner or the orchestrator change rules, work types and existing
+ * projects (#565), so a test whose agent sets the workspace up uses this first. Returns the agent's slug.
  */
 export async function makeOrchestrator(owner: Browser, platform: string, name = `${platform} orchestrator`): Promise<string> {
   const { connections } = await owner.json<{ connections: { client_id: string; name: string; active: boolean }[] }>('/api/owner/connections');

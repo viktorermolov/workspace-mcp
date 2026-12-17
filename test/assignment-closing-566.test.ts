@@ -9,7 +9,8 @@ import { call, connectAgent, registerOwner, startService, type Browser, type Tes
  * Three pre-release fixes on top of decision 0014 (#565):
  * 1. Delivery, reads, the claim and the "not taken in time" flag count from the current assignment only.
  * 2. Who closed a task and when are facts recorded at the status change; done needs a result.
- * 3. While no orchestrator is in place, only the owner changes the working rules, work types and projects.
+ * 3. While no orchestrator is in place, only the owner changes the working rules, work types and existing projects;
+ *    any agent may still create a plain project.
  * Example values only.
  */
 
@@ -237,7 +238,7 @@ describe('facts count from the current assignment, and closing is recorded (#565
   });
 });
 
-describe('without an orchestrator only the owner changes rules, work types and projects (#565)', () => {
+describe('without an orchestrator only the owner changes rules, work types and existing projects (#565)', () => {
   let env: TestEnv;
   let owner: Browser;
   let alpha: Client;

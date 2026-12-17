@@ -1,4 +1,4 @@
-import { recordTrace } from '../domain/tracking.ts';
+import { recordSignal } from '../domain/tracking.ts';
 import type { Config } from '../config.ts';
 import { all, get, now, run, tx, type DB } from '../db/db.ts';
 import { agentMayTake } from '../domain/access.ts';
@@ -475,17 +475,22 @@ export class WebhookDispatcher {
     this.settle(d, h, attempt, status, error, { max: EVENT_MAX_ATTEMPTS, backoff: EVENT_BACKOFF_MS, final: status !== null && NON_RETRYABLE_STATUSES.includes(status) });
   }
 
-  /** Records, per task the delivery was about, that its signal reached (or failed to reach) the webhook's agent or role. */
+  /**
+   * Records, per event about a task in the delivery, that its signal reached (or failed to reach) the webhook's agent
+   * or role, at the moment the outcome is known. Each event is judged on its own: an outcome that settles after the
+   * task was reassigned, for an event of the earlier assignment, says nothing about the current one (see recordSignal).
+   */
   private traceDelivery(d: { events: string }, h: WebhookRow, kind: 'delivered' | 'failed'): void {
     const ids = [...new Set((JSON.parse(d.events) as { id: number }[]).map((e) => e.id).filter((id) => id > 0))];
     if (!ids.length) return;
-    const tasks = all<{ entity_id: string }>(
+    const rows = all<{ id: number; entity_id: string }>(
       this.db,
-      `SELECT DISTINCT e.entity_id FROM event e JOIN task t ON t.id = e.entity_id WHERE e.entity_type = 'task' AND e.id IN (${ids.map(() => '?').join(',')})`,
+      `SELECT e.id, e.entity_id FROM event e JOIN task t ON t.id = e.entity_id WHERE e.entity_type = 'task' AND e.id IN (${ids.map(() => '?').join(',')})`,
       ...ids,
     );
     const channel = subscriptionOf(this.db, h.id) ? 'events_webhook' : 'webhook';
-    for (const t of tasks) recordTrace(this.db, t.entity_id, h.agent_id ?? '', kind, channel);
+    const at = now();
+    for (const r of rows) recordSignal(this.db, r.entity_id, r.id, h.agent_id ?? '', kind, channel, at);
   }
 
   private auditDelivery(d: { id: string; webhook_id: string; member_id: string; attempts: number }, status: 'pending' | 'failed' | 'delivered', attempt: number, httpStatus: number | null) {

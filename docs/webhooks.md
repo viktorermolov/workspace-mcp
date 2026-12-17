@@ -70,7 +70,7 @@ For a role webhook, "this role" below is the webhook's role. For an agent webhoo
 - Failed attempts are retried after 30 seconds, 2 minutes, 10 minutes, 30 minutes and 2 hours: **6 attempts** in total. After that the delivery is marked failed.
 - Redirects are not followed.
 - The delivery is queued in the same database transaction as the change, so a restart does not lose it.
-- For each task a delivery is about, the server records each attempt that reached the webhook's agent (or role) and each that failed, including one that will be retried. The owner's Home board uses this, with the reads by `start`, `get` and MCP Events, to show tasks that never reached their agent: a task whose attempt failed and that nothing has reached yet is flagged as not delivered at once, and the flag goes when a retry or a read reaches it. A delivery to a role webhook counts as reaching the task's addressee.
+- For each task a delivery is about, the server records each attempt that reached the webhook's agent (or role) and each that failed, including one that will be retried. The owner's Home board uses this, with the reads by `start`, `get` and MCP Events, to show tasks that never reached their agent: a task whose attempt failed and that nothing has reached yet is flagged as not delivered at once, and the flag goes when a retry or a read reaches it. Only the current assignment counts: an attempt about an event from before the task was last reassigned, even one that succeeds or fails after the reassignment, is not recorded for it. A task addressed to one agent is reached only by that agent (or the agent that claimed it); a role webhook's delivery counts only for a task with no addressee.
 
 ## Request
 

@@ -19,7 +19,7 @@ The orchestrator is one agent you mark. It may change the working rules, work ty
 
 To set it, open **Settings › Agents** and tick **Orchestrator** next to the agent. Ticking another agent moves the mark; at most one agent has it. No agent can set it over MCP. Archiving the orchestrator clears the mark, and you tick one again.
 
-Until you tick one, only you change the working rules, work types and projects: an agent's change is refused (`forbidden`, marked `no_orchestrator`), so no ordinary agent gets the orchestrator's rights while the place is empty, for example after an upgrade that could not tell which agent was the orchestrator, or after the orchestrator's platform was disconnected. Agents may still create projects and do everything else. Managing agents and platforms over MCP is refused until an orchestrator is set.
+Until you tick one, only you change the working rules and work types, change existing projects and give a project an owning work type: an agent's change is refused (`forbidden`, marked `no_orchestrator`), so no ordinary agent gets the orchestrator's rights while the place is empty, for example after an upgrade that could not tell which agent was the orchestrator, or after the orchestrator's platform was disconnected. Agents may still create plain projects (without an owning work type) and do everything else. Managing agents and platforms over MCP is refused until an orchestrator is set.
 
 ## Starter work types
 

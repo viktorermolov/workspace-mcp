@@ -29,6 +29,46 @@ export function recordTrace(db: DB, taskId: string, agentId: string | null, kind
   );
 }
 
+/**
+ * The id of the log entry that began the task's current assignment: its latest `task.assigned` entry or change of
+ * addressee or work type, else its creation. 0 when the log no longer has it: every entry still kept is then newer.
+ * Unlike `assigned_at`, an id orders entries written in the same millisecond.
+ */
+export function assignmentStartId(db: DB, taskId: string): number {
+  return get<{ id: number | null }>(
+    db,
+    `SELECT max(id) AS id FROM event WHERE entity_type = 'task' AND entity_id = ?
+       AND (action IN ('task.created', 'task.assigned')
+         OR (action = 'task.updated' AND CASE WHEN json_valid(data)
+           THEN json_type(data, '$.changes.agent_id') IS NOT NULL OR json_type(data, '$.changes.role_id') IS NOT NULL END))`,
+    taskId,
+  )?.id ?? 0;
+}
+
+/**
+ * Records that the signal of one log entry about a task reached (or failed to reach) an agent, or a role webhook
+ * when `agentId` is ''. It counts only for the task's current assignment and its recipient:
+ *
+ * - an entry from before the current assignment (a page of events read after the task moved on, or a webhook
+ *   outcome that arrives after a reassignment) says nothing about it, whenever it is read or settled;
+ * - a task addressed to one agent is reached only by that agent, or the agent that claimed it; a role webhook or
+ *   another agent being told about it is not a delivery to the addressee. A task with no addressee is reached by
+ *   anyone it wakes.
+ *
+ * The time recorded is when the signal actually reached the agent (`at`), which starts the "not taken in time" count.
+ */
+export function recordSignal(db: DB, taskId: string, eventId: number, agentId: string, kind: 'delivered' | 'failed', channel: string, at = now()): boolean {
+  const t = get<{ agent_id: string | null; claimed_agent: string | null; member_id: string }>(db, 'SELECT agent_id, claimed_agent, member_id FROM task WHERE id = ?', taskId);
+  if (!t) return false;
+  if (eventId < assignmentStartId(db, taskId)) return false;
+  if (t.agent_id && agentId !== t.agent_id) {
+    const handler = t.claimed_agent ? get<{ id: string }>(db, 'SELECT id FROM agent WHERE member_id = ? AND slug = ?', t.member_id, t.claimed_agent)?.id : undefined;
+    if (!agentId || agentId !== handler) return false;
+  }
+  recordTrace(db, taskId, agentId, kind, channel, at);
+  return true;
+}
+
 /** Agents' last contact is written at most once a minute, so busy agents do not write on every call. */
 const CONTACT_RESOLUTION_MS = 60_000;
 
@@ -113,7 +153,7 @@ export interface TaskFactsInput {
 }
 
 export interface TaskFacts {
-  /** The first time the signal reached the addressee (or a role webhook), and how. */
+  /** The first time the signal of the current assignment reached the addressee (or, for a task with no addressee, anyone), and how. */
   delivered: { at: string; channel: string } | null;
   /** The last failed webhook delivery, when none has succeeded. */
   delivery_failed_at: string | null;
@@ -145,8 +185,9 @@ export function taskFacts(db: DB, memberId: string, t: TaskFactsInput, threshold
     t.id,
     since,
   );
-  // A delivery counts when it reached the addressee, a role webhook, or (for a task with no addressee) anyone.
-  const reached = (a: string) => !t.agent_id || a === t.agent_id || a === '' || a === handlerId;
+  // A delivery counts when it reached the addressee or the agent that claimed it, or (for a task with no addressee)
+  // anyone, a role webhook included. A role webhook does not speak for a named addressee.
+  const reached = (a: string) => !t.agent_id || a === t.agent_id || a === handlerId;
   const delivered = traces
     .filter((r) => r.kind === 'delivered' && reached(r.agent_id))
     .sort((a, b) => a.first_at.localeCompare(b.first_at))[0];
