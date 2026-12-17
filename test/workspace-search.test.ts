@@ -4,7 +4,7 @@ import { run } from '../src/db/db.ts';
 import { call, connectAgent, registerOwner, startService } from './helpers/harness.ts';
 import { SEARCH_CATEGORIES } from '../ui/src/search.ts';
 
-test('workspace-wide search is owner-only and searches the six record kinds without archived results', async (t) => {
+test('workspace-wide search is owner-only and searches five record kinds without archived results; routines stay in MCP search only (0014)', async (t) => {
   const env = await startService({ adminChannel: false });
   t.after(() => env.close());
   const endpoint = '/api/owner/workspace-search';
@@ -33,14 +33,14 @@ test('workspace-wide search is owner-only and searches the six record kinds with
   assert.equal(response.headers.get('cache-control'), 'no-store');
   const { groups } = await response.json() as { groups: { type: string; results: { id: string; snippet?: string; title_parts: { text: string; match: boolean }[]; snippet_parts?: { text: string; match: boolean }[] }[] }[] };
   // Groups come in the order the Search page shows them (redesign spec 3.14): Tasks, Projects, Documents,
-  // Roles, Agents, Routines.
+  // Roles, Agents. Routines are not shown in the dashboard (0014), so the owner's Search has no Routines group.
   assert.deepEqual(groups.map((group) => [group.type, group.results.map((hit) => hit.id)]), [
     ['task', [task.id]], ['project', [project.id]], ['document', [document.id]], ['role', [role.id]],
-    ['agent', [agent.id]], ['routine', [routine.id]],
+    ['agent', [agent.id]],
   ]);
   assert.deepEqual(groups.map((group) => group.type), SEARCH_CATEGORIES.map((category) => category.type), 'the page and the API agree on the order');
   for (const [type, id, active] of [
-    ['agent', retired.id, agent.id], ['task', archived.id, task.id], ['routine', removedRoutine.id, routine.id],
+    ['agent', retired.id, agent.id], ['task', archived.id, task.id],
   ]) {
     const [group] = (await owner.json(endpoint + '?q=atlas&archived=1&type=' + type)).groups;
     assert.deepEqual(group.results.map(({ id, archived }: { id: string; archived: boolean }) => [id, archived]).sort(),
@@ -60,6 +60,11 @@ test('workspace-wide search is owner-only and searches the six record kinds with
   assert.equal(mcpDoc?.snippet, 'The [[Atlas]] rollout is due [Friday]. <b>Literal</b>.', 'MCP keeps the original bracketed format');
   assert.ok(!('snippet_parts' in mcpDoc) && !('archived' in mcpDoc), 'MCP keeps the original result fields');
   assert.ok(!search.results.some((hit: { type: string }) => hit.type === 'agent'), 'do not add owner agent data to MCP search');
+  // MCP search keeps finding routines for saved prompts; the archived one only when asked.
+  assert.ok(search.results.some((hit: { type: string; id: string }) => hit.type === 'routine' && hit.id === routine.id), 'MCP search still finds a routine');
+  assert.ok(!search.results.some((hit: { id: string }) => hit.id === removedRoutine.id));
+  const withArchived = await call<any>(client, 'search', { query: 'atlas', types: ['routine'], include_archived: true });
+  assert.deepEqual(withArchived.results.map((hit: { id: string }) => hit.id).sort(), [routine.id, removedRoutine.id].sort());
 
   const seeded = await create('documents', { title: 'Sentinel test', body: 'Original literal passage' });
   // Seed the index directly: normal document input sanitizes control characters.
@@ -73,6 +78,7 @@ test('workspace-wide search is owner-only and searches the six record kinds with
   assert.equal((await owner.fetch(endpoint + '?q=!!!')).status, 400);
   assert.equal((await owner.fetch(endpoint + '?q=' + 'q'.repeat(201))).status, 400);
   assert.equal((await owner.fetch(endpoint + '?q=atlas&type=unknown')).status, 400);
+  assert.equal((await owner.fetch(endpoint + '?q=atlas&type=routine')).status, 400, 'no Routines group in the dashboard');
   assert.equal((await owner.fetch(endpoint + '?q=atlas&cursor=12')).status, 400);
   assert.equal((await owner.fetch(endpoint + '?q=atlas&type=agent&cursor=-2')).status, 400);
 });

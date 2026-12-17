@@ -6,7 +6,7 @@ import { currentBody, DomainError, indexEntity, invalid, slugify } from '../doma
 import { indexDocument, indexProject, indexRole, type DocumentRow, type ProjectRow, type RoleRow, type RulesRow } from '../domain/entities.ts';
 import { parseFileLinks } from '../domain/files.ts';
 import { indexRoutine, type RoutineRow } from '../domain/routines.ts';
-import { indexTask, type TaskRow } from '../domain/tasks.ts';
+import { attachedDocumentIds, indexTask, type TaskRow } from '../domain/tasks.ts';
 import { VERSION } from '../version.ts';
 import { applyImportedParentLinks, omitParentColumn, parentSpecFor } from './parent-import.ts';
 
@@ -234,6 +234,7 @@ export function buildExport(db: DB, memberId: string): { zip: Uint8Array; manife
         parent: t.parent_id,
         depends_on: deps.filter((d) => d.task_id === t.id).map((d) => d.depends_on_id),
         files: fileLinksOrNothing(t.files),
+        documents: attachedDocumentIds(t).length ? attachedDocumentIds(t) : undefined,
         due_date: t.due_date,
         archived_at: t.archived_at,
         created_at: t.created_at,

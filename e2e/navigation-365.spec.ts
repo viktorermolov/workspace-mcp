@@ -14,7 +14,7 @@ const SHOTS = process.env.SCREENSHOT_DIR;
 const PHONE = { width: 375, height: 812 };
 const DESKTOP = { width: 1280, height: 800 };
 
-// Decision 0014: Team, Routines, Projects and Personal left the navigation; Agents and Projects are under Settings.
+// Decision 0014: Team, Routines, Projects and Personal left the navigation (routine pages now open Home); Agents and Projects are under Settings.
 const TABS = [['Home', '/'], ['Inbox', '/inbox'], ['Tasks', '/tasks'], ['More', '/more']] as const;
 const MORE = [['Documents', '/documents'], ['Activity', '/activity'], ['Settings', '/settings']] as const;
 const SIDEBAR = [
@@ -25,7 +25,7 @@ const SETTINGS = [
   ['GitHub', '/settings/github'], ['Webhooks', '/settings/webhooks'], ['Export and backups', '/settings/data'], ['Passkeys', '/settings/passkeys'],
 ] as const;
 /** Pages that left the navigation in 0014 and still open by their address. */
-const OFF_NAV = [['/team', 'Team'], ['/routines', 'Routines'], ['/personal', 'Personal'], ['/projects', 'Projects']] as const;
+const OFF_NAV = [['/team', 'Team'], ['/personal', 'Personal'], ['/projects', 'Projects']] as const;
 
 /** Viewport-only captures of the current screen in both themes, named by screen and viewport. */
 async function capture(page: Page, name: string) {
@@ -191,9 +191,14 @@ test('each destination opens a page whose title is its label, on the phone and t
       await expect(title(page, label)).toBeVisible();
       expect(await overflow(page)).toBeLessThanOrEqual(1);
     }
+    // Routines are hidden from the dashboard (0014): their old address opens Home, and no menu names them.
+    await expect(menu.getByRole('link', { name: 'Routines', exact: true })).toHaveCount(0);
+    await page.goto(env.base + '/routines');
+    await expect(page).toHaveURL(env.base + '/');
+    await expect(title(page, 'Home')).toBeVisible();
     if (phone) {
       await page.goto(env.base + '/more');
-      for (const [, label] of OFF_NAV) {
+      for (const [, label] of [...OFF_NAV, ['', 'Routines']] as const) {
         await expect(page.getByRole('list', { name: 'More', exact: true }).getByRole('link', { name: new RegExp(`^${label}`) })).toHaveCount(0);
       }
     }

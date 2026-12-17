@@ -186,7 +186,7 @@ describe('agents, work types and one orchestrator (decision 0014)', () => {
     }
     const one = await call<{ id: string }>(alpha, 'save_task', { title: 'Read one brief', for_agent: 'remy', description: `See ${docs[0]} first.`, ...cora });
     const got = await call<{ documents: { id: string; title: string; archived: boolean }[] }>(alpha, 'get', { type: 'task', id: one.id, ...remy });
-    assert.deepEqual(got.documents, [{ id: docs[0], title: 'Brief 00', archived: false }]);
+    assert.deepEqual(got.documents, [{ id: docs[0], title: 'Brief 00', archived: false, attached: false }]);
     const many = await call<{ id: string }>(alpha, 'save_task', { title: 'Read all briefs', for_agent: 'remy', description: docs.join(' '), ...cora });
     const all20 = await call<{ documents: { id: string }[] }>(alpha, 'get', { type: 'task', id: many.id, ...remy });
     assert.equal(all20.documents.length, TASK_DOCUMENTS_MAX);

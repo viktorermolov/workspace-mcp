@@ -91,6 +91,7 @@ describe('role checks on writes', () => {
         [42, 'mcp-events-subscriptions'],
         [43, 'project-version-updated'],
         [44, 'agent-work-type-model'],
+        [45, 'task-attached-documents'],
       ],
     );
   });

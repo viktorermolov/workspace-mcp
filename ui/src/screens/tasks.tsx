@@ -442,6 +442,8 @@ export function TasksScreen() {
 
 
 type TaskRelation = { id: string; title: string; status: string };
+/** A document handed over with a task: attached to it, or named by id in its text (decision 0014). */
+type TaskDocument = { id: string; title: string; archived: boolean; attached: boolean };
 
 interface TaskFull extends TaskSummary {
   /** The request between agents this task is (#444), or null when it is not one. Owner API only. */
@@ -450,6 +452,7 @@ interface TaskFull extends TaskSummary {
   result: string;
   blocking_reason: string;
   files?: FileLink[];
+  documents?: TaskDocument[];
   claimed_by: { role?: string | null; connection?: string | null; agent?: string | null } | null;
   created_by: 'owner' | { role?: string | null } | null;
   parent_task?: { id: string; title: string } | null;
@@ -503,6 +506,8 @@ export function TaskScreen({ id }: { id: string }) {
   };
   // The form's parent and dependency pickers need the task list; load it only while the form is open.
   const all = useData(() => (isNew || editing ? api<Tree>('/tasks?archived=0') : Promise.resolve(undefined)), [isNew, editing]);
+  // The documents picker, likewise only while the form is open.
+  const docs = useData(() => (isNew || editing ? api<{ items: { id: string; title: string }[] }>('/documents?type=documents') : Promise.resolve(undefined)), [isNew, editing]);
   const agents = choices.data?.agents ?? [];
   const stopEditing = () => {
     setEditing(false);
@@ -517,6 +522,7 @@ export function TaskScreen({ id }: { id: string }) {
       projects={choices.data?.projects ?? []}
       agents={agents}
       others={(all.data?.tasks ?? []).filter((x) => x.id !== id)}
+      documents={(docs.data?.items ?? []).map((d) => ({ id: d.id, title: d.title }))}
       onSaved={(saved) => {
         if (isNew) return navigate(`/tasks/${enc(saved.id)}`, true);
         stopEditing();
@@ -600,6 +606,7 @@ function TaskForm({
   projects,
   agents,
   others,
+  documents,
   onSaved,
   onCancel,
   takeFocus,
@@ -611,6 +618,8 @@ function TaskForm({
   projects: { slug: string; name: string }[];
   agents: AgentChoice[];
   others: TaskSummary[];
+  /** Live documents the owner can attach. */
+  documents: { id: string; title: string }[];
   onSaved: (t: { id: string }) => void;
   onCancel: () => void;
   /** The field to focus when the form opens from a button that the form replaces; asked once. */
@@ -638,7 +647,13 @@ function TaskForm({
     result: task?.result ?? '',
     blocking_reason: task?.blocking_reason ?? '',
     depends_on: depIds,
+    documents: (task?.documents ?? []).filter((d) => d.attached).map((d) => d.id),
   });
+  // Attached documents stay choosable even when archived since, so saving the form does not drop them.
+  const docChoices = [
+    ...documents,
+    ...(task?.documents ?? []).filter((d) => d.attached && !documents.some((o) => o.id === d.id)).map((d) => ({ id: d.id, title: `${d.title} (archived)` })),
+  ];
   const act = useAction();
   const set = (k: keyof typeof f) => (e: Event) => setF({ ...f, [k]: (e.target as HTMLInputElement).value });
   const save = (e: Event) => {
@@ -660,6 +675,7 @@ function TaskForm({
         result: f.result,
         blocking_reason: f.blocking_reason,
         depends_on: f.depends_on,
+        documents: f.documents,
       });
       onSaved(saved);
     });
@@ -774,6 +790,22 @@ function TaskForm({
           ))}
         </select>
       </Field>
+      {(docChoices.length > 0 || f.documents.length > 0) && (
+        <Field label="Documents" hint="The agent gets these with the task and in its instructions.">
+          <select
+            multiple
+            size={Math.min(6, Math.max(3, docChoices.length))}
+            value={f.documents as unknown as string}
+            onChange={(e) => setF({ ...f, documents: [...(e.target as HTMLSelectElement).selectedOptions].map((o) => o.value) })}
+          >
+            {docChoices.map((o) => (
+              <option key={o.id} value={o.id} selected={f.documents.includes(o.id)}>
+                {o.title}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
       {(task || f.status === 'done') && (
         <Field label="Result">
           <textarea value={f.result} onInput={set('result')} rows={3} />
@@ -1020,6 +1052,17 @@ function TaskPage({ task: t, agents, projectName, form, onEdit, onChange }: {
           </Section>
           {t.result && <Section title="Result"><Markdown text={t.result} /></Section>}
           {!!t.files?.length && <Section title="Files"><FileLinks files={t.files} label={null} /></Section>}
+          {!!t.documents?.length && <Section title="Documents" count={t.documents.length}>
+            <ul class="task-documents">
+              {t.documents.map((d) => (
+                <li key={d.id}>
+                  <a href={`/documents/${enc(d.id)}`}>{d.title}</a>
+                  {d.archived && <span class="muted small"> · archived</span>}
+                  {!d.attached && <span class="muted small"> · named in the text</span>}
+                </li>
+              ))}
+            </ul>
+          </Section>}
         </>}
         {form && <TaskComments key={`${t.id}-${t.comments_total}`} task={t} agents={agents} onChange={onChange} />}
       </div>

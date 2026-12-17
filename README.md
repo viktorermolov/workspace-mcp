@@ -58,11 +58,11 @@ Phone first, with light and dark themes that follow the system unless Settings �
 - **Inbox**: everything waiting for you (tasks for you, replies), blocked tasks, what agents still have to answer and other changes since your last visit; resolved threads are kept on their own page.
 - **Tasks**: one list grouped by status, with plain filters (status, project, assigned to, role, created by, archived) and the mirrored issues. A task is one page: its facts with the status changed in place, checklist, dependencies, result and its conversation.
 - **Documents** (on a phone, under More): working rules, work type instructions and documents in one list, filtered by type and project. Each text is read on its own page, rendered, with paragraph comments; **Edit** turns that page into the editor, and **Version history** compares and restores versions.
-- **Search** (the search field in the top bar on a computer, the search button on a phone, or `Ctrl K` / `⌘K`): one query across tasks, projects, documents, roles, agents and routines. **Show archived** adds archived items.
+- **Search** (the search field in the top bar on a computer, the search button on a phone, or `Ctrl K` / `⌘K`): one query across tasks, projects, documents, roles and agents. **Show archived** adds archived items.
 - **Activity** (the log).
 - **Settings**: **Agents** (every agent by platform, its description, last contact and the orchestrator tick), **Stuck tasks** (when Home flags a task), **Projects**, **Platforms** (connections, their agents and diagnostics), **GitHub** (a read-only token, repositories mapped to projects), **Webhooks** with their delivery log, **Export and backups**, **Passkeys** and appearance.
 
-Routines, checkpoints, project stage and versions, workload, role permission settings and document sync status are no longer shown. The Team, Routines and Personal pages still open by their address.
+Routines, checkpoints, project stage and versions, workload, role permission settings and document sync status are no longer shown. The Team and Personal pages still open by their address; a routine's address opens Home.
 
 ## Quick start
 

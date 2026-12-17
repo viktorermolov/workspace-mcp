@@ -206,7 +206,8 @@ describe('Personal projects and the dashboard scope rule (#442)', () => {
     const hits = async (q: string) => (await owner.json<Hits>(`/api/owner/workspace-search?q=${q}`)).groups.flatMap((g) => g.results);
     assert.equal((await hits('passport')).find((h) => h.id === ids.later)?.personal, true);
     assert.equal((await hits('packing')).find((h) => h.id === ids.personalDoc)?.personal, true);
-    assert.equal((await hits('plants')).find((h) => h.id === ids.personalRoutine)?.personal, true);
+    // Routines are not shown in the dashboard (0014): the owner's Search has no Routines group.
+    assert.equal((await hits('plants')).find((h) => h.id === ids.personalRoutine), undefined);
     assert.equal((await hits('home')).find((h) => h.id === personal.id)?.personal, true);
     const atlas = await hits('atlas');
     assert.ok(atlas.length > 0 && atlas.every((h) => h.personal === false), 'work results carry no tag');

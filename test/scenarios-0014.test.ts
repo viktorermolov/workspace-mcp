@@ -281,7 +281,7 @@ describe('acceptance scenarios of the agent model (decision 0014)', () => {
     assert.deepEqual(by, { remy: ['task.assigned'] }, 'the addressee on another platform is woken, the creator is not');
     assert.deepEqual(await tasksIn('remy'), [content.id]);
     const read = await mcp<TaskRead>('remy', 'get', { type: 'task', id: content.id });
-    assert.deepEqual(read.documents, [{ id: doc.id, title: 'Launch post draft', archived: false }]);
+    assert.deepEqual(read.documents, [{ id: doc.id, title: 'Launch post draft', archived: false, attached: false }]);
     assert.equal(read.instructions.work_type!.role, 'content');
     assert.deepEqual(read.instructions.addressee, { agent: 'remy', description: DESCRIPTIONS.remy });
     const body = await mcp<{ body: string }>('remy', 'get', { type: 'document', id: doc.id });

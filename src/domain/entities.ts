@@ -118,6 +118,13 @@ export function listRules(db: DB, memberId: string, opts: { projectId?: string; 
   return all<RulesRow>(db, `SELECT * FROM rules WHERE member_id = ? ${arch} ORDER BY is_default DESC, slug`, memberId);
 }
 
+/**
+ * The rules set with this slug is the short version of the working rules: task instructions carry it in place
+ * of the full rules (decision 0014). It stays global, like the default set.
+ */
+export const SHORT_RULES_SLUG = 'short';
+const SHORT_RULES_GLOBAL = `the short working rules (slug "${SHORT_RULES_SLUG}") stay global; they cannot be attached to a project`;
+
 function checkRulesSlug(slug: string): void {
   if (!/^[a-z0-9][a-z0-9-]{0,59}$/.test(slug)) throw invalid('slug must be lowercase letters, digits and dashes (max 60)');
 }
@@ -147,6 +154,7 @@ export function updateRules(
       if (input.text === undefined) throw invalid('text is required to create a rules set');
       const title = (input.title ?? '').trim() || input.slug;
       const projectId = input.project ? requireProject(db, actor.memberId, input.project).id : null;
+      if (input.slug === SHORT_RULES_SLUG && projectId) throw invalid(SHORT_RULES_GLOBAL);
       const id = newId('rul');
       const at = now();
       run(
@@ -177,6 +185,7 @@ export function updateRules(
       }
       projectId = input.project ? requireProject(db, actor.memberId, input.project).id : null;
     }
+    if (slugNext === SHORT_RULES_SLUG && projectId) throw invalid(SHORT_RULES_GLOBAL);
     const metaChanging = titleNext !== existing.title || slugNext !== existing.slug || projectId !== existing.project_id;
 
     if (current.version > 0 || input.rev !== undefined) {

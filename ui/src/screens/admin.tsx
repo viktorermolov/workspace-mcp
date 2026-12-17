@@ -1060,7 +1060,7 @@ function LogEventRow({
 }
 
 const ACTIVITY_WHAT = [
-  ['tasks', 'Tasks'], ['projects', 'Projects'], ['documents', 'Documents'], ['roles', 'Roles'], ['routines', 'Routines'], ['settings', 'Settings'],
+  ['tasks', 'Tasks'], ['projects', 'Projects'], ['documents', 'Documents'], ['roles', 'Roles'], ['settings', 'Settings'],
 ] as const;
 
 export function LogScreen() {

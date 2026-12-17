@@ -59,8 +59,9 @@ const who = (a: ReviewAuthor) => reviewAuthorLabel(a);
  * The page where a commented text is read (#443: the text's own page, no separate reader). `version` opens
  * that version of the text on the same page (`?v=`).
  */
-export function readHref(type: ReviewComment['target_type'], id: string, version?: number | null): string {
-  if (type === 'routine') return `/routines/${enc(id)}`;
+export function readHref(type: ReviewComment['target_type'], id: string, version?: number | null): string | null {
+  // Routines are not shown in the dashboard (0014): a comment on one names it without a link.
+  if (type === 'routine') return null;
   const base = type === 'rules' ? (id ? `/rules/${enc(id)}` : '/rules')
     : type === 'role' ? `/roles/${enc(id)}`
       : type === 'project' ? `/projects/${enc(id)}`
@@ -130,11 +131,13 @@ export function CommentCard({
   };
   const lines = c.anchor_line_start && c.anchor_line_end ? `${c.anchor_line_start}–${c.anchor_line_end}` : c.line_start && c.line_end ? `${c.line_start}–${c.line_end}` : null;
   const ver = c.version;
+  const target = readHref(c.target_type, c.target_id, c.anchor_version && c.anchor_version !== ver ? c.anchor_version : undefined);
+  const atVersion = ver ? readHref(c.target_type, c.target_id, ver) : null;
   return (
     <article class={`review-card status-${c.status}${compact ? ' review-compact' : ''}`} id={c.id}>
-      {compact && <a class="review-target" href={readHref(c.target_type, c.target_id, c.anchor_version && c.anchor_version !== ver ? c.anchor_version : undefined)}>
+      {compact && (target ? <a class="review-target" href={target}>
         {c.target_title || `Open ${c.target_type}`}
-      </a>}
+      </a> : <span class="review-target">{c.target_title || c.target_type}</span>)}
       <header>
         <Badge tone={statusTone[c.status]}>{c.status}</Badge>
         {c.anchor_state === 'outdated' && <Badge tone="danger">outdated</Badge>}
@@ -146,11 +149,13 @@ export function CommentCard({
       </header>
       {c.quote && (!compact || expanded) && <blockquote class="review-quote">{c.quote}</blockquote>}
       {!compact && <p>
-        {ver ? (
-          <a href={readHref(c.target_type, c.target_id, ver)}>
+        {ver && atVersion ? (
+          <a href={atVersion}>
             v{ver}
             {lines ? `, lines ${lines}` : ''}
           </a>
+        ) : ver ? (
+          <span class="muted small">v{ver}{lines ? `, lines ${lines}` : ''}</span>
         ) : lines ? (
           <span class="muted small">lines {lines}</span>
         ) : c.setup_notes_id ? (
@@ -158,15 +163,15 @@ export function CommentCard({
         ) : (
           <span class="muted small">whole {c.field}</span>
         )}
-        {' · '}
-        <a href={readHref(c.target_type, c.target_id, c.anchor_version && c.anchor_version !== ver ? c.anchor_version : undefined)}>
-          Open {c.target_type}
-        </a>
+        {target && <>
+          {' · '}
+          <a href={target}>Open {c.target_type}</a>
+        </>}
       </p>}
       <p ref={panel} id={`review-body-${c.id}`} class={`review-body${compact && !expanded ? ' review-truncated' : ''}`}>{c.body}</p>
       {compact && (clipped || c.quote || expanded) && <Button kind="quiet" class="review-show" type="button"
         aria-controls={`review-body-${c.id}`} aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>{expanded ? 'Show less' : 'Show more'}</Button>}
-      {compact && expanded && ver && <a href={readHref(c.target_type, c.target_id, ver)}>Version {ver}{lines ? `, lines ${lines}` : ''}</a>}
+      {compact && expanded && ver && atVersion && <a href={atVersion}>Version {ver}{lines ? `, lines ${lines}` : ''}</a>}
       {c.replies?.map((r) => (
         <div key={r.id} class="review-reply">
           <span class="muted small">

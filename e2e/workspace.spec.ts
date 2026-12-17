@@ -161,7 +161,7 @@ test('owner creates roles, a project and a task', async () => {
   await expect(page.getByText('Draft the intro')).toBeVisible();
 });
 
-/** The routine made for Writer below; its owner comments live on its own page since decision 0014. */
+/** The routine made for Writer below. Routines are not shown in the dashboard since decision 0014. */
 let morningCheckId = '';
 
 test('Team lists roles by name with no reporting line, including at 390×844 (0014)', async () => {
@@ -216,7 +216,7 @@ test('Team lists roles by name with no reporting line, including at 390×844 (00
   if (prev) await page.setViewportSize(prev);
 });
 
-test('the role page reads first: instruction and tasks, the form behind Edit; routine comments are on the routine page', async () => {
+test('the role page reads first: instruction and tasks, the form behind Edit; a routine\'s old address opens Home', async () => {
   await page.goto('/roles/writer');
   await expect(page.getByRole('heading', { name: /^Instruction/ })).toBeVisible();
   // The read view has the Instruction section (a region named by its heading) and no instruction field.
@@ -229,17 +229,11 @@ test('the role page reads first: instruction and tasks, the form behind Edit; ro
   await page.getByRole('button', { name: 'Edit' }).click();
   await expect(page.getByRole('textbox', { name: /^Instruction/ })).toBeVisible();
 
-  // The owner's comments on a routine stay, on the routine's own page, which opens by its address.
+  // Routines are not shown in the dashboard (0014): a routine's old address opens Home.
   await page.goto(`/routines/${morningCheckId}`);
-  // The routine's panel is named by the routine; its comment box inside does not repeat the name (#523).
-  const routine = page.getByRole('region', { name: 'Morning check', exact: true }).locator('.routine-item');
-  await expect(routine).toBeVisible();
-  await routine.getByRole('button', { name: 'Comment' }).click();
-  await routine.getByLabel(/Comment on/).fill('Run this an hour later.');
-  await routine.getByRole('button', { name: 'Send comment' }).click();
-  await expect(routine.getByText('Run this an hour later.')).toBeVisible();
-  await routine.getByRole('button', { name: 'Resolve' }).click();
-  await expect(routine.getByText('Run this an hour later.')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('heading', { name: 'Home', exact: true, level: 1 })).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('Morning check');
 });
 
 /** Picks a Tasks list filter: in the row on a computer, in the "Filters" sheet on a phone (#368). */

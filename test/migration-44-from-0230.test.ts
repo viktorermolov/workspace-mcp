@@ -154,20 +154,21 @@ function workspace(db: DB) {
   return e;
 }
 
-describe('migration 44 on a 0.23.0 database (migration 43)', () => {
+describe('migrations 44 and 45 on a 0.23.0 database (migration 43)', () => {
   it('backfills the orchestrator, last contact and delivery traces, and leaves every existing row as it was', () => {
     const db = at43();
     try {
       workspace(db);
       const before = snapshot(db);
-      assert.equal(runAppMigrations(db), 1, 'only migration 44 is pending on a 0.23.0 database');
+      assert.equal(runAppMigrations(db), 2, 'migrations 44 and 45 are pending on a 0.23.0 database');
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 44')!.name, 'agent-work-type-model');
+      assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 45')!.name, 'task-attached-documents');
 
       // Nothing that existed changes: every pre-existing table, row and column is identical.
       for (const [name, cols] of Object.entries(before.cols)) {
         const rows = rowsOf(db, name, cols);
         const expected = name === 'app_migration' ? before.rows[name]!.concat() : before.rows[name];
-        assert.deepEqual(name === 'app_migration' ? rows.filter((r) => (r as { id: number }).id !== 44) : rows, expected, `table ${name}`);
+        assert.deepEqual(name === 'app_migration' ? rows.filter((r) => (r as { id: number }).id < 44) : rows, expected, `table ${name}`);
       }
       assert.deepEqual(tables(db).filter((n) => !(n in before.cols)), ['task_trace'], 'the only new table');
       assert.deepEqual(all(db, 'PRAGMA foreign_key_check'), []);
@@ -192,6 +193,7 @@ describe('migration 44 on a 0.23.0 database (migration 43)', () => {
       // New columns start at their defaults.
       assert.deepEqual(all(db, 'SELECT DISTINCT description FROM agent').map((r) => ({ ...r })), [{ description: '' }]);
       assert.deepEqual({ ...get(db, 'SELECT stale_unclaimed_hours AS h, stale_untouched_days AS d FROM member')! }, { h: 4, d: 3 });
+      assert.deepEqual(all(db, 'SELECT DISTINCT documents FROM task').map((r) => ({ ...r })), [{ documents: '[]' }], 'existing tasks have no attached documents');
 
       // Run again: nothing is pending and nothing changes.
       const after = snapshot(db);

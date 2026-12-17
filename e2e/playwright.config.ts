@@ -8,7 +8,7 @@ import { defineConfig, devices } from '@playwright/test';
 const PHONE_SPECS = [
   'approvals', 'board-0014', 'dashboard-polish', 'documents-443', 'home-448', 'home-leftovers-509', 'home-refresh-557', 'inbox-370',
   'log-timeline', 'mcp-events-544', 'mobile-layout-320', 'navigation-365', 'overview', 'personal-442', 'project-version-555', 'projects-355-441',
-  'requests-444', 'routines', 'routines-activity-449', 'task-fields-294', 'task-views', 'tasks-368',
+  'requests-444', 'activity-routines-hidden', 'task-documents-short-rules', 'task-fields-294', 'task-views', 'tasks-368',
   'team-478', 'ux-check-440', 'visual-tokens-447', 'workspace', 'workspace-search',
 ];
 for (const name of PHONE_SPECS) {

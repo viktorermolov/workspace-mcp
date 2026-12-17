@@ -16,7 +16,6 @@ import {
   PERSONAL,
   PROJECTS,
   redirectFor,
-  ROUTINES,
   SETTINGS,
   SETTINGS_AGENTS,
   SETTINGS_PAGES,
@@ -90,7 +89,7 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3, decision 00
     // Pages that left the navigation still open by address, under More on a phone.
     for (const path of [
       '/more', '/projects', '/projects/p1', '/history/project/p1', '/team', '/agents/ada', '/roles/writer', '/history/role/r1',
-      '/personal', '/routines', '/routines/r1', '/documents', '/documents/d1', '/rules', '/rules/x1', '/history/document/d1',
+      '/personal', '/documents', '/documents/d1', '/rules', '/rules/x1', '/history/document/d1',
       '/history/rules', '/activity', '/settings', '/settings/agents', '/settings/stuck', '/settings/passkeys',
     ]) {
       assert.deepEqual(activeTabs(path), ['More'], path);
@@ -113,8 +112,7 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3, decision 00
     assert.deepEqual(active('/history/project/p1'), ['Settings']);
     assert.deepEqual(active('/roles/writer'), ['Documents']);
     assert.deepEqual(active('/history/role/r1'), ['Documents']);
-    // Routines and Personal are not linked: their pages open by address with no sidebar item active.
-    assert.deepEqual(active('/routines/r1'), []);
+    // Personal is not linked: its page opens by address with no sidebar item active.
     assert.deepEqual(active('/personal'), []);
     assert.deepEqual(active('/history/document/d1'), ['Documents']);
     assert.deepEqual(active('/history/rules'), ['Documents']);
@@ -122,7 +120,6 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3, decision 00
     assert.deepEqual(active('/history/task/t1'), ['Tasks']);
     assert.deepEqual(active('/more'), []);
     assert.equal(isNavActive('/documents', PROJECTS), false);
-    assert.equal(isNavActive('/routines', ROUTINES), true);
     assert.equal(isNavActive('/personal', PERSONAL), true);
     assert.equal(withinPath('/map', '/more'), false);
     assert.equal(withinPath('/settings-old', '/settings'), false);
@@ -224,8 +221,20 @@ describe('redirects of old paths (redesign spec 2.1)', () => {
   });
 
   it('leaves current paths alone', () => {
-    for (const path of ['/', '/activity', '/documents', '/rules', '/rules/x1', '/roles/r1', '/documents/d1', '/more', '/tasks', '/inbox', '/team', '/settings', '/settings/agents', '/settings/stuck', '/projects', '/routines', '/personal']) {
+    for (const path of ['/', '/activity', '/documents', '/rules', '/rules/x1', '/roles/r1', '/documents/d1', '/more', '/tasks', '/inbox', '/team', '/settings', '/settings/agents', '/settings/stuck', '/projects', '/personal']) {
       assert.equal(redirectFor(path, '?x=1', '#y'), null, path);
+    }
+  });
+
+  it('opens Home for a routine\'s old pages: routines are not shown in the dashboard (0014)', () => {
+    for (const path of ['/routines', '/routines/rtn_1', '/routines/rtn_1/edit', '/history/routine', '/history/routine/rtn_1']) {
+      assert.equal(redirectFor(path, '?errors=1', '#x'), '/', path);
+    }
+    // Only a routine's own paths: a look-alike path is left alone.
+    assert.equal(redirectFor('/routines-old', '', ''), null);
+    assert.equal(redirectFor('/history/routines', '', ''), null);
+    for (const item of [...DESKTOP_NAV, ...DESKTOP_NAV_SECONDARY, ...MOBILE_TABS, ...MORE_ROWS, ...SETTINGS_PAGES]) {
+      assert.ok(!item.href.startsWith('/routines') && !(item.also ?? []).some((href) => href.includes('routine')), item.label);
     }
   });
 
@@ -259,7 +268,6 @@ describe('back link labels', () => {
     assert.equal(backLabelFor('/documents/d1'), 'Documents');
     assert.equal(backLabelFor('/rules/x1'), 'Documents');
     assert.equal(backLabelFor('/tasks/t1'), 'Tasks');
-    assert.equal(backLabelFor('/routines/r1'), 'Routines');
     assert.equal(backLabelFor('/history/role/r1'), 'Documents');
     assert.equal(backLabelFor('/history/task/t1'), 'Tasks');
     assert.equal(backLabelFor('/settings/webhooks'), 'Webhooks');
@@ -271,7 +279,7 @@ describe('back link labels', () => {
     for (const path of [
       '/', '/inbox', '/search', '/tasks', '/tasks/t1', '/projects', '/projects/p1', '/projects/p1/documents', '/documents',
       '/documents/d1', '/team', '/roles/r1', '/agents/a1', '/agents/a1/tasks', '/agents/a1/activity', '/rules', '/rules/x1',
-      '/routines', '/routines/r1', '/history/rules',
+      '/history/rules',
       '/history/project/p1', '/history/role/r1', '/history/document/d1', '/activity', '/settings', '/settings/platforms', '/settings/agents', '/settings/stuck',
       '/settings/github', '/settings/webhooks', '/settings/data', '/settings/passkeys', '/more',
     ]) {

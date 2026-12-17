@@ -23,17 +23,17 @@ export const TASKS: WorkspaceDestination = {
   // A task's version history, opened from the task page (#368).
   also: ['/history/task'],
 };
-/** Team, Routines and Projects left the navigation in 0014. Their pages still open by address; Team and Projects from Settings. */
+/**
+ * Team and Projects left the navigation in 0014; their pages still open by address and from Settings. Routines are
+ * not shown in the dashboard at all (0014): their old addresses open Home (`redirectFor`), and the MCP tools keep
+ * answering for saved prompts.
+ */
 export const TEAM: WorkspaceDestination = {
   href: '/team',
   label: 'Team',
   icon: WORKSPACE_NAV_ICONS.team,
   // Agent and role pages with a role's version history.
   also: ['/agents', '/roles', '/history/role'],
-};
-export const ROUTINES: WorkspaceDestination = {
-  href: '/routines', label: 'Routines', icon: WORKSPACE_NAV_ICONS.routines, description: 'Scheduled work and its last runs',
-  also: ['/history/routine'],
 };
 export const DOCUMENTS: WorkspaceDestination = {
   href: '/documents',
@@ -79,13 +79,13 @@ export const SETTINGS: WorkspaceDestination = {
   also: SETTINGS_PAGES.flatMap((page) => [page.href, ...(page.also ?? [])]),
 };
 
-/** Phone only: the rows of More, and the pages under it for the active tab. Routines and Personal open by address only. */
+/** Phone only: the rows of More, and the pages under it for the active tab. Personal opens by address only. */
 export const MORE_ROWS: WorkspaceDestination[] = [DOCUMENTS, ACTIVITY, SETTINGS];
 export const MORE: WorkspaceDestination = {
   href: '/more',
   label: 'More',
   icon: WORKSPACE_NAV_ICONS.more,
-  also: [...MORE_ROWS.flatMap((row) => [row.href, ...(row.also ?? [])]), ROUTINES.href, ...(ROUTINES.also ?? []), PERSONAL.href],
+  also: [...MORE_ROWS.flatMap((row) => [row.href, ...(row.also ?? [])]), PERSONAL.href],
 };
 
 /** Desktop sidebar (1280): Home, Inbox, Tasks, Documents, then Activity and Settings below a rule (0014). */
@@ -101,6 +101,11 @@ export function withinPath(path: string, href: string): boolean {
 
 export function isNavActive(path: string, destination: WorkspaceDestination): boolean {
   return withinPath(path, destination.href) || !!destination.also?.some((href) => withinPath(path, href));
+}
+
+/** A routine's old pages: the list, a routine and its history. Routines are not shown in the dashboard (0014). */
+function isRoutinePath(path: string): boolean {
+  return path === '/routines' || path.startsWith('/routines/') || path === '/history/routine' || path.startsWith('/history/routine/');
 }
 
 /** Old paths that now open a page under a new path. Only paths whose destination exists are listed. */
@@ -197,6 +202,7 @@ function tasksRedirect(path: string, query: URLSearchParams, hash: string): stri
  * hub's old filter (`documentsRedirect`) and the Roles
  * list (`/roles`, `/agents?tab=roles`, `/team?tab=roles`), which opens Team at `#roles`. Agent and role
  * pages (`/agents/:slug`, `/roles/:slug`) keep their paths. The Reading pages (`/read…`) open the text's own page.
+ * A routine's pages (`/routines…`, `/history/routine…`) open Home, since routines are not shown in the dashboard.
  */
 export function redirectFor(path: string, search: string, hash: string): string | null {
   const query = new URLSearchParams(search);
@@ -210,6 +216,7 @@ export function redirectFor(path: string, search: string, hash: string): string 
     query.delete('tab');
     return `/team${query.size ? `?${query}` : ''}#roles`;
   }
+  if (isRoutinePath(path)) return '/';
   const to = MOVED[path] ?? readRedirect(path);
   if (!to) return null;
   return `${to}${query.size ? `?${query}` : ''}${hash}`;
@@ -223,7 +230,6 @@ const BACK_LABELS: Record<string, string> = {
   '/projects': 'Projects',
   '/tasks': 'Tasks',
   '/team': 'Team',
-  '/routines': 'Routines',
   '/documents': 'Documents',
   '/personal': 'Personal',
   '/rules': 'Working rules',
@@ -235,7 +241,7 @@ const BACK_LABELS: Record<string, string> = {
 };
 
 /** Every destination, most specific first, for naming the section a page belongs to. */
-const SECTIONS: WorkspaceDestination[] = [...SETTINGS_PAGES, ...DESKTOP_NAV, ...DESKTOP_NAV_SECONDARY, TEAM, ROUTINES, PERSONAL, MORE];
+const SECTIONS: WorkspaceDestination[] = [...SETTINGS_PAGES, ...DESKTOP_NAV, ...DESKTOP_NAV_SECONDARY, TEAM, PERSONAL, MORE];
 
 /**
  * The label of a back link to `href`: the title of a known list page, or else the destination the page

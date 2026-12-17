@@ -1323,4 +1323,13 @@ CREATE INDEX task_trace_agent ON task_trace (agent_id, kind);
 `,
     run: (db) => backfillAgentModel(db),
   },
+  // Documents attached to a task (decision 0014): a JSON list of document ids, so the addressee sees them in the
+  // task and in its instructions block without anyone naming an id in the text. Additive only, like 44.
+  {
+    id: 45,
+    name: 'task-attached-documents',
+    sql: `
+ALTER TABLE task ADD COLUMN documents TEXT NOT NULL DEFAULT '[]';
+`,
+  },
 ];

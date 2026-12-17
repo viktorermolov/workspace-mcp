@@ -134,11 +134,10 @@ test.describe('Home progress and link hrefs', () => {
 
     for (const theme of ['dark', 'light']) {
       await page.evaluate((theme) => localStorage.setItem('theme', theme), theme);
-      // Projects, Routines and Team left the navigation (0014): their headers keep their own icon, with no sidebar item to match.
+      // Projects and Team left the navigation (0014): their headers keep their own icon, with no sidebar item to match.
       for (const [path, title, action, navHref] of [
         ['/', 'Home', '', '/'], ['/tasks', 'Tasks', 'New task', '/tasks'],
         ['/projects', 'Projects', 'New project', ''],
-        ['/routines', 'Routines', 'New routine', ''],
         ['/inbox', 'Inbox', '', '/inbox'], ['/team#roles', 'Team', '', ''],
         ['/team', 'Team', '', ''],
         ['/search', 'Search', '', '/search'],

@@ -45,7 +45,7 @@ async function connect(env: TestEnv, owner: Browser): Promise<Client> {
 
 /**
  * A synthetic workspace: one work project with a task and a routine, and a personal project "Home life" (owner
- * role Assistant) with five open tasks (overdue, due today, later, none, and one for the owner), a routine and a
+ * role Assistant) with five open tasks (overdue, due today, later, none, and one for the owner), a routine (not shown) and a
  * document. `today` is the browser's local date, which the page groups by.
  */
 async function seed(owner: Browser, client: Client, today: string) {
@@ -68,7 +68,7 @@ async function seed(owner: Browser, client: Client, today: string) {
   await owner.json('/api/owner/documents', { json: { title: 'Packing list', body: 'Socks and a charger.', attach_to: { type: 'project', id: home.id } } });
 }
 
-test('Personal: tasks by due date, the assistant, routines, documents and activity; personal work stays off Tasks and Projects (#442, 0014)', async ({ page, context }, info) => {
+test('Personal: tasks by due date, the assistant, documents and activity, no routines; personal work stays off Tasks and Projects (#442, 0014)', async ({ page, context }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
@@ -92,13 +92,12 @@ test('Personal: tasks by due date, the assistant, routines, documents and activi
       const main = page.locator('main');
       const tasks = page.getByRole('region', { name: 'Tasks', exact: true });
       const assistant = page.getByRole('region', { name: 'Assistant', exact: true });
-      const routines = page.getByRole('region', { name: 'Routines', exact: true });
       const documents = page.getByRole('region', { name: 'Documents', exact: true });
       const activity = page.getByRole('region', { name: 'Recent activity', exact: true });
 
       await test.step('the page loads in one request and shows its sections in the spec order', async () => {
         await expect(page.getByRole('heading', { name: 'Personal', exact: true, level: 1 })).toBeVisible();
-        await expect(main.getByRole('heading', { level: 2 })).toHaveText(['Tasks', 'Assistant', 'Routines', 'Documents', 'Recent activity']);
+        await expect(main.getByRole('heading', { level: 2 })).toHaveText(['Tasks', 'Assistant', 'Documents', 'Recent activity']);
         expect(requests.filter((p) => p === '/api/owner/personal')).toEqual(['/api/owner/personal']);
         // No per-item requests: everything comes from that one response.
         expect(requests.filter((p) => /^\/api\/owner\/(tasks|projects|agents|routines|documents|entity|team|choices)\b/.test(p))).toEqual([]);
@@ -127,8 +126,9 @@ test('Personal: tasks by due date, the assistant, routines, documents and activi
         await expect(row.getByRole('link')).toHaveAttribute('href', '/agents/hal');
       });
 
-      await test.step('Routines, Documents and Recent activity of the personal project only', async () => {
-        await expect(routines.locator('.ui-list-row strong')).toHaveText(['Water the plants']);
+      await test.step('Documents and Recent activity of the personal project only; routines are not shown (0014)', async () => {
+        await expect(page.getByRole('region', { name: 'Routines', exact: true })).toHaveCount(0);
+        await expect(main.locator('a[href^="/routines"]')).toHaveCount(0);
         await expect(documents.locator('.ui-list-row strong')).toHaveText(['Packing list']);
         await expect(activity.locator('.ui-list-row').first()).toBeVisible();
         await expect(activity).not.toContainText('Atlas');
@@ -136,15 +136,15 @@ test('Personal: tasks by due date, the assistant, routines, documents and activi
       });
 
       await test.step(phone ? 'phone: one column in the numbered order' : 'computer: Tasks on the left 8 columns, the cards on the right 4', async () => {
-        const [t, a, r, d, act] = await Promise.all([tasks, assistant, routines, documents, activity].map(box));
+        const [t, a, d, act] = await Promise.all([tasks, assistant, documents, activity].map(box));
         if (phone) {
-          for (const [before, after] of [[t, a], [a, r], [r, d], [d, act]] as const) expect(before.y + before.height).toBeLessThanOrEqual(after.y + 1);
-          for (const b of [t, a, r, d, act]) expect(b.width).toBeGreaterThan(330);
+          for (const [before, after] of [[t, a], [a, d], [d, act]] as const) expect(before.y + before.height).toBeLessThanOrEqual(after.y + 1);
+          for (const b of [t, a, d, act]) expect(b.width).toBeGreaterThan(330);
         } else {
           expect(Math.abs(t.y - a.y)).toBeLessThan(1);
           expect(t.x + t.width).toBeLessThan(a.x);
           expect(t.width).toBeGreaterThan(a.width * 1.5);
-          for (const [above, below] of [[a, r], [r, d], [d, act]] as const) {
+          for (const [above, below] of [[a, d], [d, act]] as const) {
             expect(Math.abs(above.x - below.x)).toBeLessThan(1);
             expect(above.y + above.height).toBeLessThanOrEqual(below.y + 1);
           }
@@ -176,18 +176,11 @@ test('Personal: tasks by due date, the assistant, routines, documents and activi
         await capture(page, 'home');
       });
 
-      await test.step('Inbox and Search tag personal rows; Routines leaves personal routines out (#514)', async () => {
+      await test.step('Inbox and Search tag personal rows (#442)', async () => {
         await page.goto(`${env.base}/inbox`);
         const row = page.locator('.inbox-row').filter({ hasText: 'Choose a gift' });
         await expect(row.locator('.badge')).toHaveText('Personal');
         await capture(page, 'inbox', row);
-
-        await page.goto(`${env.base}/routines`);
-        const list = page.getByRole('region', { name: 'Routine list' });
-        await expect(list.locator(':is(tr, li):visible').filter({ hasText: 'Nightly build' })).toHaveCount(1);
-        await expect(list.getByText('Water the plants')).toHaveCount(0);
-        await expect(list.locator('.badge', { hasText: 'Personal' })).toHaveCount(0);
-        await capture(page, 'routines', list);
 
         await page.goto(`${env.base}/search?q=passport`);
         const hit = main.locator('.workspace-search-list li').filter({ hasText: 'Renew the passport' });
@@ -251,7 +244,7 @@ test('Personal not set up: the empty state, then Set up Personal with a role cre
     await capture(page, 'setup');
     await page.getByRole('button', { name: 'Create', exact: true }).click();
 
-    await expect(main.getByRole('heading', { level: 2 })).toHaveText(['Tasks', 'Assistant', 'Routines', 'Documents', 'Recent activity']);
+    await expect(main.getByRole('heading', { level: 2 })).toHaveText(['Tasks', 'Assistant', 'Documents', 'Recent activity']);
     await expect(page.getByRole('region', { name: 'Tasks', exact: true }).locator('.empty')).toHaveText('No open personal tasks.');
     // No active agent takes the role yet: the card says so and points to Team.
     await expect(page.getByRole('region', { name: 'Assistant', exact: true })).toContainText('No active agent takes Assistant.');

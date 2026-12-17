@@ -20,10 +20,11 @@ async function capture(page: Page, name: string) {
   await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
 }
 
-test('Routines: one chip row and schedules in words; Activity: Who, What and Project filters (#449)', async ({ page, context }, info) => {
+test('Routines are not shown in the dashboard while the MCP tools keep answering (0014); Activity: Who, What and Project filters (#449)', async ({ page, context }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
+  let routineId = '';
   try {
     const owner = (await registerOwner(env)).browser;
     await owner.json('/api/owner/roles', { json: { name: 'Ops', slug: 'ops' } });
@@ -51,6 +52,16 @@ test('Routines: one chip row and schedules in words; Activity: Who, What and Pro
       await call(client, 'save_routine', {
         name: 'Weekly cleanup', role: 'ops', schedule: 'Fridays after lunch', timezone: 'UTC', status: 'paused', for_agent: 'bea', ...as('bea'),
       });
+      // The MCP routine tools keep answering for saved prompts: get and search still return the routine.
+      const got = await call<{ name: string; last_run_status: string }>(client, 'get', { type: 'routine', id: failing.id, ...as('ada') });
+      expect(got.name).toBe('Nightly health');
+      expect(got.last_run_status).toBe('failed');
+      const found = await call<{ results: { type: string; id: string }[] }>(client, 'search', { query: 'Nightly health', types: ['routine'], ...as('ada') });
+      expect(found.results.map((hit) => hit.id)).toContain(failing.id);
+      routineId = failing.id;
+      // An owner comment on a routine (made before 0014) that an agent answered still reaches the Inbox, named without a link.
+      const comment = await owner.json<{ id: string }>('/api/owner/reviews', { json: { target_type: 'routine', target_id: routineId, field: 'item', body: 'Run this an hour later.' } });
+      await call(client, 'reply_review_comment', { id: comment.id, body: 'Moved to 03:00.', status: 'answered', ...as('ada') });
       await call(client, 'save_task', { title: 'Bea task in Borealis', role: 'ops', for_agent: 'bea', project: 'borealis', ...as('bea') });
     } finally {
       await client.close();
@@ -58,50 +69,32 @@ test('Routines: one chip row and schedules in words; Activity: Who, What and Pro
     await owner.json('/api/owner/tasks', { json: { title: 'Owner task in Atlas', project: 'atlas', role: 'ops', for_agent: 'ada' } });
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: env.base })));
 
-    // Routines: no KPI tiles and no status switch, one chip row with counts, and the schedule in words.
-    await page.goto(env.base + '/routines');
-    const chips = page.getByRole('group', { name: 'Routine filter' });
-    await expect(chips.getByRole('button')).toHaveText(['All3', 'Failing1', 'Paused1', 'Archived']);
-    await expect(page.getByRole('navigation', { name: 'Routine totals' })).toHaveCount(0);
-    await expect(page.getByRole('group', { name: 'Status filter' })).toHaveCount(0);
-    const visible = (text: string | RegExp) => page.getByText(text).filter({ visible: true });
-    await expect(visible('Every day at 02:00, America/Los_Angeles').first()).toBeVisible();
-    await expect(visible('Weekdays at 07:30, UTC').first()).toBeVisible();
-    await expect(visible('Fridays after lunch, UTC').first()).toBeVisible();
-    await expect(page.getByRole('link', { name: /Nightly health/ })).toContainText(phone ? 'Ada · Grok platform' : 'Nightly health');
+    // A routine's old addresses open Home: the list, a routine and its history.
+    for (const path of ['/routines', `/routines/${routineId}`, '/routines?errors=1', `/history/routine/${routineId}`]) {
+      await page.goto(env.base + path);
+      await expect(page).toHaveURL(env.base + '/');
+      await expect(page.getByRole('heading', { name: 'Home', exact: true, level: 1 })).toBeVisible();
+    }
+    // Home is the board of tasks: no routine card, the failing routine included.
+    await expect(page.getByRole('region', { name: 'Routines', exact: true })).toHaveCount(0);
+    await expect(page.locator('main')).not.toContainText('Nightly health');
+    // No navigation item, row or link leads to a routine page.
+    if (phone) await page.goto(env.base + '/more');
+    await expect(page.getByRole('link', { name: 'Routines', exact: true })).toHaveCount(0);
+    await expect(page.locator('a[href^="/routines"]')).toHaveCount(0);
     await noSideScroll(page);
-    await capture(page, 'routines');
 
-    await chips.getByRole('button', { name: 'Failing', exact: true }).click();
-    await expect(page).toHaveURL(/\/routines\?errors=1$/);
-    await expect(page.getByRole('link', { name: /Nightly health/ })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Weekday digest/ })).toHaveCount(0);
-    await chips.getByRole('button', { name: 'All', exact: true }).click();
-    const agentFilter = async () => {
-      if (phone && !(await page.getByRole('group', { name: 'Routine filters' }).isVisible())) await page.getByRole('button', { name: /^Filters/ }).click();
-      return page.getByRole('combobox', { name: 'Agent' });
-    };
-    await (await agentFilter()).selectOption('bea');
-    await expect(page).toHaveURL(/agent=bea$/);
-    await expect(page.getByRole('link', { name: /Weekday digest/ })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Nightly health/ })).toHaveCount(0);
-    if (phone) await page.getByRole('button', { name: 'Done' }).click();
-    await chips.getByRole('button', { name: 'Paused', exact: true }).click();
-    await expect(page).toHaveURL(/status=paused&agent=bea$/);
-    await expect(page.getByRole('link', { name: /Weekly cleanup/ })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Weekday digest/ })).toHaveCount(0);
+    // Search has no Routines group: a routine's name finds nothing on the page.
+    await page.goto(env.base + '/search?q=Nightly');
+    await expect(page.getByRole('navigation', { name: 'Search categories' }).getByRole('link')).toHaveText(['All', 'Tasks', 'Projects', 'Documents', 'Roles', 'Agents']);
+    await expect(page.getByText('Nothing matches “Nightly”.')).toBeVisible();
 
-    await page.goto(env.base + '/routines');
-    await page.getByRole('link', { name: /Nightly health/ }).click();
-    const facts = page.locator('.routine-fields');
-    await expect(facts.getByText('Every day at 02:00, America/Los_Angeles', { exact: true })).toBeVisible();
-    await expect(facts.getByText('Failing', { exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Last runs' })).toBeVisible();
-    await page.locator('.routine-runs details summary').first().click();
-    await expect(page.locator('.routine-runs')).toContainText('Probe timed out.');
-    for (const name of ['Edit', 'Pause', 'Archive']) await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
-    await noSideScroll(page);
-    await capture(page, 'routine-detail');
+    // The Inbox lists the routine comment by the routine's name, with no link to a routine page.
+    await page.goto(env.base + '/inbox');
+    const comment = page.locator('.review-card').filter({ hasText: 'Run this an hour later.' });
+    await expect(comment).toBeVisible();
+    await expect(comment).toContainText('Nightly health');
+    await expect(comment.locator('a[href^="/routines"]')).toHaveCount(0);
 
     // Activity: the day group heading, and the filters narrow the list.
     await page.goto(env.base + '/activity');
@@ -117,17 +110,22 @@ test('Routines: one chip row and schedules in words; Activity: Who, What and Pro
 
     await openFilters();
     await expect(page.getByLabel('Who', { exact: true }).locator('option')).toHaveText(['Everyone', 'You', 'Ada', 'Bea', 'System']);
-    await expect(page.getByLabel('What', { exact: true }).locator('option')).toHaveText(['All', 'Tasks', 'Projects', 'Documents', 'Roles', 'Routines', 'Settings']);
+    // Routines are not a filter of their own (0014); their changes stay in the log under All, without a link.
+    await expect(page.getByLabel('What', { exact: true }).locator('option')).toHaveText(['All', 'Tasks', 'Projects', 'Documents', 'Roles', 'Settings']);
     await page.getByLabel('Who', { exact: true }).selectOption({ label: 'Bea' });
     await expect(rows.filter({ hasText: 'Owner task in Atlas' })).toHaveCount(0);
     await expect(rows.filter({ hasText: 'Bea task in Borealis' }).first()).toBeVisible();
     await expect(rows.first().locator('.log-meta')).toContainText('Bea');
-    await page.getByLabel('What', { exact: true }).selectOption({ label: 'Routines' });
+    const digest = rows.filter({ hasText: 'Weekday digest' }).first();
+    await expect(digest).toBeVisible();
+    await expect(digest.locator('a[href^="/routines"]')).toHaveCount(0);
+    await page.getByLabel('What', { exact: true }).selectOption({ label: 'Tasks' });
+    await expect(rows.filter({ hasText: 'Weekday digest' })).toHaveCount(0);
+    await expect(rows.filter({ hasText: 'Bea task in Borealis' }).first()).toBeVisible();
+    await page.getByLabel('Project', { exact: true }).selectOption({ label: 'Atlas' });
     await expect(rows.filter({ hasText: 'Bea task in Borealis' })).toHaveCount(0);
-    await expect(rows.filter({ hasText: 'Weekday digest' }).first()).toBeVisible();
     await page.getByLabel('Project', { exact: true }).selectOption({ label: 'Borealis' });
-    await expect(rows.filter({ hasText: 'Weekly cleanup' })).toHaveCount(0);
-    await expect(rows.filter({ hasText: 'Weekday digest' }).first()).toBeVisible();
+    await expect(rows.filter({ hasText: 'Bea task in Borealis' }).first()).toBeVisible();
     await page.getByLabel('Who', { exact: true }).selectOption({ label: 'You' });
     await expect(page.getByText('No activity matches these filters.')).toBeVisible();
     await closeFilters();

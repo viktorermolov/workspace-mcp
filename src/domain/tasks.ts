@@ -31,6 +31,8 @@ export interface TaskRow {
   github_issue_url: string | null;
   /** JSON list of { title, url } Google Drive file links (#455). */
   files: string;
+  /** JSON list of the ids of documents attached to the task (decision 0014). */
+  documents: string;
   claimed_by: string | null;
   claimed_role: string | null;
   /** The one agent this task is addressed to, besides its role (null: any agent with the role). */
@@ -190,6 +192,7 @@ export function taskVersionText(db: DB, t: TaskRow): string {
   const link = taskIssueLink(t);
   const issue = link ? [link.repo ?? '', link.number == null ? '' : String(link.number), link.url ?? ''].filter((part) => part !== '').join(' ') : '';
   const files = parseFileLinks(t.files);
+  const docs = attachedDocumentIds(t);
   const line = (name: string, value: string) => `${name}: ${value}`;
   return [
     line('title', t.title),
@@ -208,6 +211,8 @@ export function taskVersionText(db: DB, t: TaskRow): string {
     ...t.result.split('\n'),
     // Only tasks with file links get this section, so the text of every other task stays as before (#455).
     ...(files.length ? ['files:', ...fileLinksText(files).split('\n')] : []),
+    // Likewise attached documents: by id, so renaming a document does not change the task's text.
+    ...(docs.length ? ['documents:', ...docs.map((d) => `- ${d}`)] : []),
   ].join('\n');
 }
 
@@ -261,30 +266,77 @@ export function taskView(db: DB, t: TaskRow, opts: { comments?: boolean; comment
     out.comments = shown.map(({ rowid: _r, files, ...c }) => ({ ...c, files: parseFileLinks(files) }));
     out.comments_total = get<{ n: number }>(db, 'SELECT count(*) AS n FROM task_comment WHERE task_id = ?', t.id)!.n;
     out.comments_cursor = more ? `c${shown[0]!.rowid}` : null;
-    const docs = taskDocuments(db, t);
-    if (docs.length) out.documents = docs;
   }
+  // Attached documents always; with the comments also those the task's text names by id.
+  const docs = taskDocuments(db, t, { mentions: !!opts.comments });
+  if (docs.length) out.documents = docs;
   return out;
 }
 
 const DOC_ID = /\bdoc_[0-9a-z]{12}\b/g;
-/** At most this many documents are listed with a task. */
+/** At most this many documents are attached to a task, and at most this many are listed with it. */
 export const TASK_DOCUMENTS_MAX = 20;
 
+/** The ids of the documents attached to a task, in the order they were attached. */
+export function attachedDocumentIds(t: Pick<TaskRow, 'documents'>): string[] {
+  try {
+    const v = JSON.parse(t.documents ?? '[]') as unknown;
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export interface TaskDocument { id: string; title: string; archived: boolean; attached: boolean }
+
 /**
- * Documents handed over with a task: those its description, result or comments name by id. The addressee
- * sees them in the task itself (title and id; the body is one get away, which also counts the read).
+ * Documents handed over with a task: first those attached to it (`documents` of save_task), then, with
+ * `mentions`, those its description, result or comments name by id. The addressee sees them in the task
+ * itself (title and id; the body is one get away, which also counts the read). A document deleted for good
+ * drops out of the list; one archived later stays, marked archived.
  */
-export function taskDocuments(db: DB, t: TaskRow): { id: string; title: string; archived: boolean }[] {
-  const texts = [t.description, t.result, ...all<{ body: string }>(db, 'SELECT body FROM task_comment WHERE task_id = ? ORDER BY rowid DESC LIMIT 200', t.id).map((c) => c.body)];
-  const ids = [...new Set(texts.flatMap((x) => (x ?? '').match(DOC_ID) ?? []))].slice(0, 100);
-  if (!ids.length) return [];
-  return all<{ id: string; title: string; archived_at: string | null }>(
-    db,
-    `SELECT id, title, archived_at FROM document WHERE member_id = ? AND id IN (${ids.map(() => '?').join(',')}) ORDER BY title LIMIT ${TASK_DOCUMENTS_MAX}`,
-    t.member_id,
-    ...ids,
-  ).map((d) => ({ id: d.id, title: d.title, archived: !!d.archived_at }));
+export function taskDocuments(db: DB, t: TaskRow, opts: { mentions?: boolean } = { mentions: true }): TaskDocument[] {
+  const attached = attachedDocumentIds(t);
+  const byId = (ids: string[]) => ids.length
+    ? new Map(all<{ id: string; title: string; archived_at: string | null }>(
+        db,
+        `SELECT id, title, archived_at FROM document WHERE member_id = ? AND id IN (${ids.map(() => '?').join(',')})`,
+        t.member_id,
+        ...ids,
+      ).map((d) => [d.id, d]))
+    : new Map<string, { id: string; title: string; archived_at: string | null }>();
+  const found = byId(attached);
+  const out: TaskDocument[] = attached.flatMap((id) => {
+    const d = found.get(id);
+    return d ? [{ id: d.id, title: d.title, archived: !!d.archived_at, attached: true }] : [];
+  });
+  if (opts.mentions && out.length < TASK_DOCUMENTS_MAX) {
+    const texts = [t.description, t.result, ...all<{ body: string }>(db, 'SELECT body FROM task_comment WHERE task_id = ? ORDER BY rowid DESC LIMIT 200', t.id).map((c) => c.body)];
+    const ids = [...new Set(texts.flatMap((x) => (x ?? '').match(DOC_ID) ?? []))].filter((id) => !found.has(id)).slice(0, 100);
+    const named = [...byId(ids).values()]
+      .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id))
+      .slice(0, TASK_DOCUMENTS_MAX - out.length);
+    out.push(...named.map((d) => ({ id: d.id, title: d.title, archived: !!d.archived_at, attached: false })));
+  }
+  return out;
+}
+
+/**
+ * Checks the documents to attach: ids of this member's documents, at most TASK_DOCUMENTS_MAX, no duplicates.
+ * A document that is newly attached must not be archived; one already attached may stay after it was archived.
+ */
+function normalizeTaskDocuments(db: DB, memberId: string, input: string[] | null | undefined, current: string[]): string[] | undefined {
+  if (input === undefined) return undefined;
+  if (input === null) return [];
+  if (!Array.isArray(input)) throw invalid('documents must be a list of document ids');
+  const ids = [...new Set(input.map((x) => String(x).trim()).filter(Boolean))];
+  if (ids.length > TASK_DOCUMENTS_MAX) throw invalid(`at most ${TASK_DOCUMENTS_MAX} documents can be attached to a task`);
+  for (const id of ids) {
+    const d = get<{ archived_at: string | null }>(db, 'SELECT archived_at FROM document WHERE member_id = ? AND id = ?', memberId, id);
+    if (!d) throw notFound('document', id);
+    if (d.archived_at && !current.includes(id)) throw invalid(`document ${id} is archived; restore it before attaching it`);
+  }
+  return ids;
 }
 
 /** Reverse edges use the requested task's archive context and the same member scope. */
@@ -385,6 +437,8 @@ export interface SaveTaskInput {
   github_issue?: { repo?: string | null; number?: number | null; url?: string | null } | null;
   /** Replaces the Google Drive file links (#455). Null or [] clears them. Omitted leaves them unchanged. */
   files?: FileLinkInput[] | null;
+  /** Replaces the attached documents (ids). Null or [] clears them. Omitted leaves them unchanged. */
+  documents?: string[] | null;
   idempotency_key?: string;
 }
 
@@ -479,15 +533,16 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
         if (!agentId && !anyAgent) agentId = soleCandidate(db, roleId ?? null, 'created');
         const status = input.status ?? 'open';
         if (status === 'blocked' && !input.blocking_reason) throw invalid('blocking_reason is required when status is blocked');
+        const newDocs = normalizeTaskDocuments(db, actor.memberId, input.documents, []);
         const id = newId('task');
         const at = now();
         const number = projectId ? allocateTaskNumber(db, projectId) : null;
         run(
           db,
           `INSERT INTO task (id, member_id, title, description, status, role_id, project_id, number, agent_id, parent_id, priority, due_date, result, blocking_reason,
-             github_issue_repo, github_issue_number, github_issue_url, files, reviewer_role_id, for_owner,
+             github_issue_repo, github_issue_number, github_issue_url, files, documents, reviewer_role_id, for_owner,
              created_by_kind, created_by_connection, created_by_role, blocked_at, rev, created_at, updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
           id,
           actor.memberId,
           input.title.trim(),
@@ -506,6 +561,7 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
           issue?.number ?? null,
           issue?.url ?? null,
           storeFileLinks(files ?? []),
+          JSON.stringify(newDocs ?? []),
           reviewerRoleId ?? null,
           forOwner ?? 0,
           actor.kind,
@@ -590,6 +646,13 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
       setField('github_issue_repo', issue.repo);
       setField('github_issue_number', issue.number);
       setField('github_issue_url', issue.url);
+    }
+    const docsBefore = attachedDocumentIds(t);
+    const docsNext = normalizeTaskDocuments(db, actor.memberId, input.documents, docsBefore);
+    if (docsNext && JSON.stringify(docsNext) !== JSON.stringify(docsBefore)) {
+      changes.documents = { from: docsBefore, to: docsNext };
+      sets.push('documents = ?');
+      vals.push(JSON.stringify(docsNext));
     }
     if (files) {
       const next = storeFileLinks(files);

@@ -4,7 +4,8 @@ import { search, type SearchPart } from '../domain/views.ts';
 import { personalProjectIds } from './personal.ts';
 
 // The result groups in the order the Search page shows them (redesign spec 3.14, #290).
-const kinds = ['task', 'project', 'document', 'role', 'agent', 'routine'] as const;
+// Routines are not shown in the dashboard (0014), so the owner's Search has no Routines group; MCP `search` still finds them.
+const kinds = ['task', 'project', 'document', 'role', 'agent'] as const;
 type Kind = (typeof kinds)[number];
 const pageSize = 12;
 const maxQueryLength = 200;
@@ -54,13 +55,12 @@ function searchAgents(db: DB, memberId: string, tokens: string[], includeArchive
 }
 
 /**
- * True when a hit belongs to a personal project (#442): a personal project itself, or a task, routine or
- * document of one. Its row carries a "Personal" tag; search still finds it (Personal scope rule).
+ * True when a hit belongs to a personal project (#442): a personal project itself, or a task or document of one. Its row carries a "Personal" tag; search still finds it (Personal scope rule).
  */
 function inPersonalProject(db: DB, personal: Set<string>, type: string, id: string): boolean {
   if (!personal.size) return false;
   if (type === 'project') return personal.has(id);
-  const table = type === 'task' ? 'task' : type === 'routine' ? 'routine' : type === 'document' ? 'document' : null;
+  const table = type === 'task' ? 'task' : type === 'document' ? 'document' : null;
   if (!table) return false;
   const row = table === 'document'
     ? get<{ project_id: string | null }>(db, "SELECT CASE WHEN scope_type = 'project' THEN scope_id END AS project_id FROM document WHERE id = ?", id)

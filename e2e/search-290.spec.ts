@@ -21,7 +21,7 @@ async function capture(page: Page, name: string, scrollTo?: Locator) {
   await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
 }
 
-test('Search: six groups in order, Projects and Routines, "Show archived" with Archived and Personal tags (#290)', async ({ page, context }, info) => {
+test('Search: five groups in order, Projects as a group, no Routines (0014), "Show archived" with Archived and Personal tags (#290)', async ({ page, context }, info) => {
   const phone = info.project.name === 'phone';
   await page.setViewportSize(phone ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   const env = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
@@ -40,7 +40,8 @@ test('Search: six groups in order, Projects and Routines, "Show archived" with A
     const errand = await create('tasks', { title: 'Orbit errand', project: home.id });
     await create('documents', { title: 'Orbit notes', body: 'Orbit plan.', attach_to: { type: 'project', id: work.id } });
     const draft = await create('documents', { title: 'Orbit draft', body: 'Orbit first draft.', attach_to: { type: 'project', id: home.id } });
-    const routine = await create('routines', { name: 'Orbit check', role: role.id, schedule: 'Daily' });
+    // Routines are hidden from the dashboard since 0014, so Search leaves them out even when they match.
+    await create('routines', { name: 'Orbit check', role: role.id, schedule: 'Daily' });
     const oldRoutine = await create('routines', { name: 'Orbit weekly sweep', role: role.id, schedule: 'Weekends' });
     for (const [type, id] of [['role', oldRole.id], ['project', oldProject.id], ['document', draft.id], ['routine', oldRoutine.id]]) {
       await archive(type!, id!);
@@ -65,24 +66,24 @@ test('Search: six groups in order, Projects and Routines, "Show archived" with A
       await expect(main.getByText('Include archived')).toHaveCount(0);
       // The category links follow the same order as the groups.
       await expect(main.getByRole('navigation', { name: 'Search categories' }).getByRole('link'))
-        .toHaveText(['All', 'Tasks', 'Projects', 'Documents', 'Roles', 'Agents', 'Routines']);
+        .toHaveText(['All', 'Tasks', 'Projects', 'Documents', 'Roles', 'Agents']);
       await noSideScroll(page);
       await capture(page, 'empty');
     });
 
-    await test.step('results come in six groups in the spec order, personal items tagged', async () => {
+    await test.step('results come in five groups in the spec order, personal items tagged', async () => {
       await search.fill('orbit');
       await search.press('Enter');
       await expect(page).toHaveURL(/\/search\?q=orbit$/);
-      await expect(main.locator('.workspace-search-group h3')).toHaveText(['Tasks', 'Projects', 'Documents', 'Roles', 'Agents', 'Routines']);
+      await expect(main.locator('.workspace-search-group h3')).toHaveText(['Tasks', 'Projects', 'Documents', 'Roles', 'Agents']);
       await expect(group('Tasks').locator('.ui-section-count')).toHaveText('2');
       await expect(group('Projects').locator('.ui-section-count')).toHaveText('2');
-      await expect(group('Routines').locator('.ui-section-count')).toHaveText('1');
+      await expect(group('Routines')).toHaveCount(0);
+      await expect(main.getByText('Orbit check')).toHaveCount(0);
 
-      // Each row opens its own page; Projects and Routines are groups of their own.
+      // Each row opens its own page; Projects is a group of its own.
       await expect(row('Projects', 'Orbit Launch').getByRole('link')).toHaveAttribute('href', '/projects/' + work.id);
       await expect(row('Projects', 'Orbit Home').getByRole('link')).toHaveAttribute('href', '/projects/' + home.id);
-      await expect(row('Routines', 'Orbit check').getByRole('link')).toHaveAttribute('href', '/routines/' + routine.id);
       await expect(row('Agents', 'Orbit Runner').getByRole('link')).toHaveAttribute('href', '/agents/' + agent.id);
       await expect(row('Tasks', 'Fix the orbit page').getByRole('link')).toHaveAttribute('href', '/tasks/' + workTask.id);
 
@@ -99,10 +100,9 @@ test('Search: six groups in order, Projects and Routines, "Show archived" with A
       }
       await noSideScroll(page);
       await capture(page, 'results');
-      await capture(page, 'results-routines', group('Routines'));
     });
 
-    await test.step('"Show archived" adds archived projects, documents, roles and routines, tagged', async () => {
+    await test.step('"Show archived" adds archived projects, documents and roles, tagged; never routines', async () => {
       await showArchived.check();
       await expect(page).toHaveURL(/\/search\?q=orbit&archived=1$/);
       await expect(showArchived).toBeChecked();
@@ -110,7 +110,7 @@ test('Search: six groups in order, Projects and Routines, "Show archived" with A
       await expect(row('Projects', 'Orbit Old Project').locator('.badge')).toHaveText(['Archived']);
       await expect(row('Projects', 'Orbit Old Project').getByRole('link')).toHaveAttribute('href', '/projects/' + oldProject.id);
       await expect(row('Roles', 'Orbit Retired Role').locator('.badge')).toHaveText(['Archived']);
-      await expect(row('Routines', 'Orbit weekly sweep').locator('.badge')).toHaveText(['Archived']);
+      await expect(main.getByText('Orbit weekly sweep')).toHaveCount(0);
       // An archived document of a personal project carries both tags, Personal first.
       await expect(row('Documents', 'Orbit draft').locator('.badge')).toHaveText(['Personal', 'Archived']);
       await expect(row('Projects', 'Orbit Launch').locator('.badge')).toHaveCount(0);
@@ -118,11 +118,11 @@ test('Search: six groups in order, Projects and Routines, "Show archived" with A
       await capture(page, 'archived', group('Documents'));
 
       // The box keeps its state in a single group and back again.
-      await main.getByRole('navigation', { name: 'Search categories' }).getByRole('link', { name: 'Routines', exact: true }).click();
-      await expect(page).toHaveURL(/type=routine&archived=1$/);
+      await main.getByRole('navigation', { name: 'Search categories' }).getByRole('link', { name: 'Roles', exact: true }).click();
+      await expect(page).toHaveURL(/type=role&archived=1$/);
       await expect(showArchived).toBeChecked();
-      await expect(main.locator('.workspace-search-group h3')).toHaveText(['Routines']);
-      await expect(group('Routines').locator('.ui-list-row')).toHaveCount(2);
+      await expect(main.locator('.workspace-search-group h3')).toHaveText(['Roles']);
+      await expect(group('Roles').locator('.ui-list-row')).toHaveCount(2);
       await page.goBack();
       await expect(showArchived).toBeChecked();
       await showArchived.uncheck();
@@ -144,7 +144,7 @@ test('Search: six groups in order, Projects and Routines, "Show archived" with A
       await expect(main.getByRole('alert')).toContainText("Couldn't load search results. Temporary search error");
       await page.unroute('**/api/owner/workspace-search?*', fail);
       await main.getByRole('button', { name: 'Try again' }).click();
-      await expect(main.locator('.workspace-search-group h3')).toHaveText(['Tasks', 'Projects', 'Documents', 'Roles', 'Agents', 'Routines']);
+      await expect(main.locator('.workspace-search-group h3')).toHaveText(['Tasks', 'Projects', 'Documents', 'Roles', 'Agents']);
       await expect(row('Tasks', 'Orbit errand').getByRole('link')).toHaveAttribute('href', '/tasks/' + errand.id);
     });
   } finally {

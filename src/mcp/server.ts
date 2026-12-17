@@ -543,7 +543,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     {
       title: 'Update or create a rules set',
       description:
-        'Replace the text of a rules set, or create an additional titled set. Omit id and slug to update the default working rules (same as before). Pass the slug of a new set (and text) to create it; title and optional project apply to that set. Project rules supplement the global working rules; there is no separate active test set — attach a set to a [TEST] project instead. The default set stays global and cannot be attached to a project. Pass working_rules_rev from start, or rev from get(rules) — not working_rules_version / version. The first text of a new set needs no rev.',
+        'Replace the text of a rules set, or create an additional titled set. Omit id and slug to update the default working rules (same as before). Pass the slug of a new set (and text) to create it; title and optional project apply to that set. Project rules supplement the global working rules; there is no separate active test set — attach a set to a [TEST] project instead. The default set stays global and cannot be attached to a project. Pass working_rules_rev from start, or rev from get(rules) — not working_rules_version / version. The first text of a new set needs no rev. The set with slug "short" is the short version of the working rules: task instructions (get of a task, claim_task) carry it in place of the full rules; it stays global. The owner or the orchestrator writes it.',
       inputSchema: z.object({
         text: z.string().max(LIMITS.instruction).optional(),
         rev: rev.optional(),
@@ -563,7 +563,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     'save_task',
     {
       title: 'Create or update a task',
-      description: 'Create (omit id) or update (id + rev) a task: status, role, project, parent, dependencies, priority, due date, result, blocking reason, reviewer, for_owner (shown in the owner\'s Inbox), an optional GitHub issue link, and Google Drive file links (files; the server stores only the links). Tasks in a project get a short number (#KEY-N). Progress is computed from subtask statuses (checklist = subtasks). The link is not copied from the description. Use claim_task to take an open task. This does not write to GitHub.',
+      description: 'Create (omit id) or update (id + rev) a task: status, role, project, parent, dependencies, priority, due date, result, blocking reason, reviewer, for_owner (shown in the owner\'s Inbox), an optional GitHub issue link, Google Drive file links (files; the server stores only the links) and attached workspace documents (documents: ids; the addressee gets them in the task and in its instructions block). Tasks in a project get a short number (#KEY-N). Progress is computed from subtask statuses (checklist = subtasks). The link is not copied from the description. Use claim_task to take an open task. This does not write to GitHub.',
       inputSchema: z.object({
         id: id.optional(),
         rev: rev.optional(),
@@ -587,6 +587,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
           url: z.string().max(LIMITS.shortText).nullable().optional().describe('Issue URL the agent sets. A github.com /issues/N URL also supplies repo and number.'),
         }).strict().nullable().optional().describe('Structured GitHub issue link. Null clears it. Omitted leaves it unchanged. Not inferred from description, and nothing is written to GitHub.'),
         files: fileLinks.nullable().optional().describe('Google Drive file links to hand over with the task. Replaces the whole list; null or [] clears it; omitted leaves it unchanged.'),
+        documents: z.array(id).max(20).nullable().optional().describe('Ids of workspace documents to attach to the task (at most 20). Replaces the whole list; null or [] clears it; omitted leaves it unchanged.'),
         claimed_role: z.string().max(200).optional(), agent: agentArg,
         idempotency_key: idem.optional(),
       }),
@@ -599,7 +600,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     'claim_task',
     {
       title: 'Claim a task',
-      description: 'Atomically take an open, unclaimed task and set it in_progress. The answer carries the task and its instructions block (working rules, work-type instruction, project repository line, your description). A task addressed to an agent may be claimed only by that agent. Fails with a conflict if someone else got it first, or if you already hold it (then it is already in progress: do not start it twice).',
+      description: 'Atomically take an open, unclaimed task and set it in_progress. The answer carries the task and its instructions block (the short working rules when there are some, else the working rules; work-type instruction, project repository line, your description, attached documents). A task addressed to an agent may be claimed only by that agent. Fails with a conflict if someone else got it first, or if you already hold it (then it is already in progress: do not start it twice).',
       inputSchema: z.object({
         id,
         role: z.string().max(200).optional().describe('Role the task belongs to (slug or id). Using this as the author when claimed_role is omitted is deprecated.'),

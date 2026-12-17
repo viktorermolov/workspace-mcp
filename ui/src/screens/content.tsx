@@ -12,7 +12,7 @@ import { taskStatusWord } from '../pills.ts';
 
 import { reviewAuthorLabel, type ReviewAuthor } from '../agent-label.ts';
 
-type VType = 'rules' | 'role' | 'project' | 'document' | 'task' | 'routine';
+type VType = 'rules' | 'role' | 'project' | 'document' | 'task';
 const histHref = (type: VType, id?: string) => `/history/${type}${id ? `/${enc(id)}` : ''}`;
 
 // ---------------------------------------------------------------- rules
@@ -28,7 +28,12 @@ interface RulesPage {
   version: number;
   updated_at: string | null;
   updated_by?: Actor | null;
+  /** Every rules set; only the default-rules response carries it. */
+  sets?: { id: string; slug: string; project: string | null; is_default: boolean }[];
 }
+
+/** The reserved slug of the short working rules, which the server delivers in a task's instructions when set. */
+const SHORT_RULES_SLUG = 'short';
 
 /**
  * Working rules (`/rules`) and any other rules set (`/rules/:id`), spec 3.11: the rendered text by default with
@@ -40,6 +45,8 @@ export function RulesScreen({ id }: { id?: string }) {
   const [editing, setEditing] = useState(false);
   const r = rules.data;
   const own = r && !r.is_default ? r.id : undefined;
+  const isShort = !!r && !r.is_default && r.slug === SHORT_RULES_SLUG && !r.project;
+  const shortSet = r?.sets?.find((s) => s.slug === SHORT_RULES_SLUG && !s.project && !s.is_default);
   const title = r ? (r.is_default ? 'Working rules' : r.title) : id ? 'Rules set' : 'Working rules';
   return (
     <Page
@@ -58,7 +65,9 @@ export function RulesScreen({ id }: { id?: string }) {
             <p class="muted small">
               {r.is_default
                 ? <>Shared by every role on every platform. Agents receive them in the <code>instructions</code> of <code>start</code>.</>
-                : <>Rules set · {r.slug} · {r.project ? `Project: ${r.project}` : 'Workspace'}</>}
+                : isShort
+                  ? <>Short working rules · Agents receive this version in a task's instructions; the full working rules still apply.</>
+                  : <>Rules set · {r.slug} · {r.project ? `Project: ${r.project}` : 'Workspace'}</>}
             </p>
             <VersionLine version={r.version} by={r.updated_by} at={r.updated_at} />
             {/* The editor takes the place of the text only; nothing else on the page changes (spec 3.11). */}
@@ -72,10 +81,50 @@ export function RulesScreen({ id }: { id?: string }) {
                 versions={`/version/rules${own ? `/${enc(own)}` : ''}`} currentHref={own ? `/rules/${enc(own)}` : '/rules'}
                 empty="No working rules yet. Use Edit to write them." />
             )}
+            {r.is_default && !editing && <ShortRulesSection shortId={shortSet?.id} onCreated={(newId) => navigate(`/rules/${enc(newId)}`)} />}
           </>
         )}
       </Loading>
     </Page>
+  );
+}
+
+/**
+ * The short working rules (decision 0014): a task's instructions carry this version when it is set, and the full
+ * rules cut to the length limit when it is not. Writing it creates the reserved "short" rules set.
+ */
+function ShortRulesSection({ shortId, onCreated }: { shortId?: string; onCreated: (id: string) => void }) {
+  const [writing, setWriting] = useState(false);
+  const [text, setText] = useState('');
+  const act = useAction();
+  const release = useUnsavedGuard(writing && text.trim() !== '');
+  const save = (e: Event) => {
+    e.preventDefault();
+    void act.run(async () => {
+      const saved = await post<{ id: string }>('/rules', { slug: SHORT_RULES_SLUG, title: 'Short working rules', text });
+      release();
+      onCreated(saved.id);
+    });
+  };
+  return (
+    <Section title="Short version" class="rules-short">
+      <p class="muted small">
+        A task's instructions carry the short version when one is set; otherwise they carry these rules, shortened to fit.
+      </p>
+      {shortId ? (
+        <a class="btn btn-default" href={`/rules/${enc(shortId)}`}>Open the short version</a>
+      ) : writing ? (
+        <form class="stack" onSubmit={save}>
+          <Field label="Short working rules" hint="The few rules every task needs. The full rules still apply.">
+            <textarea class="tall mono" value={text} onInput={(e) => setText(e.currentTarget.value)} rows={8} />
+          </Field>
+          {act.error && <Alert>{act.error}</Alert>}
+          <EditorBar busy={act.busy} disabled={!text.trim()} onCancel={() => { release(); setWriting(false); setText(''); }} />
+        </form>
+      ) : (
+        <Button onClick={() => setWriting(true)}>Write a short version</Button>
+      )}
+    </Section>
   );
 }
 
@@ -156,91 +205,6 @@ interface RoleOverview {
   agents?: { slug: string; name: string; platform: string }[];
   last_checkpoint: { at: string; stopped_at: string; next: string; project: string | null } | null;
 }
-interface RoutineComment {
-  id: string;
-  body: string;
-  status: string;
-  author: ReviewAuthor;
-  created_at: string;
-  replies?: { id: string; body: string; author: ReviewAuthor; created_at: string }[];
-}
-
-/** One routine with the review comments on it (the owner's or the orchestrator's) and a box to add one. */
-export function RoutineItem({ routine, link = true }: { routine: Omit<NonNullable<RoleOverview['routines']>[number], 'last_run'>; link?: boolean }) {
-  const comments = useData(() => api<{ comments: RoutineComment[] }>(`/reviews?target_type=routine&target_id=${enc(routine.id)}&status=all`), [routine.id]);
-  const [open, setOpen] = useState(false);
-  const [body, setBody] = useState('');
-  const act = useAction();
-  const send = (e: Event) => {
-    e.preventDefault();
-    if (!body.trim()) return;
-    void act.run(async () => {
-      await post('/reviews', { target_type: 'routine', target_id: routine.id, field: 'item', body });
-      setBody('');
-      setOpen(false);
-      comments.reload();
-    });
-  };
-  const resolve = (c: RoutineComment) =>
-    act.run(async () => {
-      await post(`/reviews/${enc(c.id)}/status`, { status: 'resolved' });
-      comments.reload();
-    });
-  const shown = (comments.data?.comments ?? []).filter((c) => c.status !== 'resolved');
-  return (
-    <li class="routine-item">
-      <div class="version-row">
-        {/* In the routine's own panel the name, status and schedule are already shown above (#523). */}
-        {link && <div>
-          <strong><a href={`/routines/${enc(routine.id)}`}>{routine.name}</a></strong>
-          {routine.status === 'paused' && <Badge tone="warn">paused</Badge>}
-          <div class="small muted">{routine.schedule}</div>
-        </div>}
-        {!open && (
-          <Button kind="quiet" onClick={() => setOpen(true)}>
-            Comment
-          </Button>
-        )}
-      </div>
-      {act.error && <Alert>{act.error}</Alert>}
-      {shown.map((c) => (
-        <div key={c.id} class="routine-comment">
-          <div class="small muted">
-            {reviewAuthorLabel(c.author, { start: true })} · <Time at={c.created_at} /> · {c.status}
-          </div>
-          <Markdown text={c.body} />
-          {(c.replies ?? []).map((r) => (
-            <div key={r.id} class="routine-reply">
-              <div class="small muted">
-                {reviewAuthorLabel(r.author, { start: true })} · <Time at={r.created_at} />
-              </div>
-              <Markdown text={r.body} />
-            </div>
-          ))}
-          <Button kind="quiet" onClick={() => resolve(c)} busy={act.busy}>
-            Resolve
-          </Button>
-        </div>
-      ))}
-      {open && (
-        <form onSubmit={send}>
-          <Field label={`Comment on "${routine.name}"`} hint="The role sees it the next time it starts, and can answer.">
-            <textarea value={body} onInput={(e) => setBody((e.target as HTMLTextAreaElement).value)} rows={3} required />
-          </Field>
-          <div class="row">
-            <Button kind="primary" type="submit" busy={act.busy}>
-              Send comment
-            </Button>
-            <Button kind="quiet" type="button" onClick={() => setOpen(false)}>
-              Cancel
-            </Button>
-          </div>
-        </form>
-      )}
-    </li>
-  );
-}
-
 /** One attached document on the role page: title, kind and version; the rendered text when open. Sync lines are not shown since 0014. */
 function RoleDocumentBlock({ doc }: { doc: RoleDocument }) {
   return (
@@ -719,7 +683,7 @@ export function HistoryScreen({ type, id }: { type: VType; id?: string }) {
     });
   };
   const back = type === 'rules' ? (id ? `/rules/${enc(id)}` : '/rules') : type === 'role' ? `/roles/${enc(id!)}`
-    : type === 'project' ? `/projects/${enc(id!)}` : type === 'task' ? `/tasks/${enc(id!)}` : type === 'routine' ? `/routines/${enc(id!)}` : `/documents/${enc(id!)}`;
+    : type === 'project' ? `/projects/${enc(id!)}` : type === 'task' ? `/tasks/${enc(id!)}` : `/documents/${enc(id!)}`;
   // A task's versions are read-only: the server refuses to roll a task back (its status and fields move on).
   const restorable = type !== 'task';
   const name = type === 'rules' ? (entity.data?.title ?? 'Working rules') : (entity.data?.name ?? entity.data?.title ?? type);
@@ -810,8 +774,6 @@ export function entityHref(type: string, id: string | null): string | null {
       return `/documents/${enc(id)}`;
     case 'task':
       return `/tasks/${enc(id)}`;
-    case 'routine':
-      return `/routines/${enc(id)}`;
     case 'rules':
       return `/rules/${enc(id)}`;
     case 'connection':

@@ -142,7 +142,6 @@ const HEADER = {
   tasks: { icon: WORKSPACE_NAV_ICONS.tasks, subtitle: 'One list of tasks across projects' },
   projects: { icon: WORKSPACE_NAV_ICONS.projects, subtitle: 'Every project with its tasks and owner role' },
   documents: { icon: WORKSPACE_NAV_ICONS.documents, subtitle: 'Working rules, role instructions and documents' },
-  routines: { icon: WORKSPACE_NAV_ICONS.routines, subtitle: 'Recurring processes and automation' },
   inbox: { icon: WORKSPACE_NAV_ICONS.inbox, subtitle: 'Everything waiting for you.' },
   team: { icon: WORKSPACE_NAV_ICONS.team, subtitle: 'Browse workspace agents and roles' },
   personal: { icon: WORKSPACE_NAV_ICONS.personal, subtitle: 'Personal matters your assistant handles' },

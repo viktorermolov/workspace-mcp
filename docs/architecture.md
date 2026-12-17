@@ -55,7 +55,7 @@ Workspace MCP is a modular monolith: one Node.js process, one SQLite file, one c
 | `src/github/` | The read-only issues mirror. |
 | `src/backup/` | Consistent backups and restore (`backup.ts`), the export format and import (`export.ts`). |
 | `src/util/` | Crypto wrappers over `node:crypto`, the JSON logger, the rate limiter. |
-| `ui/` | The web interface (Preact). `ui/src/screens/` holds the screens: Home (the board), Inbox (with review threads), tasks and task views, documents, activity (the log), search, settings (agents, stuck-task thresholds, projects, platforms, GitHub, webhooks, export and backups, passkeys), agent pages, and the pages that open by address only (Team, Routines, Personal), plus sign-in, consent and setup. |
+| `ui/` | The web interface (Preact). `ui/src/screens/` holds the screens: Home (the board), Inbox (with review threads), tasks and task views, documents, activity (the log), search, settings (agents, stuck-task thresholds, projects, platforms, GitHub, webhooks, export and backups, passkeys), agent pages, and the pages that open by address only (Team, Personal; a routine's address opens Home), plus sign-in, consent and setup. |
 | `test/` | Unit and integration tests (`node:test`), including a real MCP client through OAuth. |
 | `e2e/` | Playwright tests of the main interface flows with a virtual passkey. |
 | `scripts/` | Container smoke test, a check that the tree has no secrets or personal data. |
@@ -131,7 +131,7 @@ The project page (redesign spec 3.4) reads `GET /api/owner/entity/project/:id`, 
 
 ### Personal and the scope rule
 
-A project's `kind` is `work` or `personal` (migration 37, #442). `GET /api/owner/personal` (`src/web/personal.ts`, one request) returns the non-archived personal projects with their owner role, the assistant (active agents that take one of those owner roles, with their current tasks), the open tasks of those projects sorted by due date with no due date last, their routines and documents, and the ten newest events on any of them (owner-only marks left out). The dashboard applies one scope rule in the owner API only: `GET /api/owner/projects`, `GET /api/owner/tasks` (unless its project filter names a personal project) and the task, project and Home "Failing routines" counts of `GET /api/owner/overview` leave personal projects and their tasks out, while Inbox, Routines and workspace search rows carry `personal: true`. MCP reads (`get`, `search`, `summary`, `start`) are not filtered by kind.
+A project's `kind` is `work` or `personal` (migration 37, #442). `GET /api/owner/personal` (`src/web/personal.ts`, one request) returns the non-archived personal projects with their owner role, the assistant (active agents that take one of those owner roles, with their current tasks), the open tasks of those projects sorted by due date with no due date last, their routines and documents, and the ten newest events on any of them (owner-only marks left out). The dashboard applies one scope rule in the owner API only: `GET /api/owner/projects`, `GET /api/owner/tasks` (unless its project filter names a personal project) and the task, project and Home "Failing routines" counts of `GET /api/owner/overview` leave personal projects and their tasks out, while Inbox and workspace search rows carry `personal: true` (the owner's workspace search has no routine group since decision 0014). MCP reads (`get`, `search`, `summary`, `start`) are not filtered by kind.
 
 ### Webhooks
 

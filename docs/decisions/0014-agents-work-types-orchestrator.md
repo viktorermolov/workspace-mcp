@@ -39,12 +39,12 @@ The server checks the platform (the OAuth connection) and takes the agent's name
 
 `get(type: task)` and `claim_task` return an `instructions` block, at most 6000 characters:
 
-1. `rules`: the working rules (cut to fit, with a note),
+1. `rules`: the short working rules when the owner or the orchestrator has written them (the global rules set `short`), otherwise the working rules (cut to fit, with a note),
 2. `work_type`: the instruction of the task's role (at most 2500 characters),
 3. `project`: the project's repositories and the rule that their `AGENTS.md` / `CLAUDE.md` come first,
 4. `addressee`: the description of the agent the task is addressed to.
 
-A task with no work type gets the rules and the project line. `get(type: task)` also lists the documents the task names (`doc_…` ids in its description, result or comments). `start` lists the agent's open tasks as `my_tasks`.
+The documents attached to the task (`save_task` `documents`, or the task's edit form) follow by id and title. A task with no work type gets the rules and the project line. `get(type: task)` also lists the attached documents and the documents the task names (`doc_…` ids in its description, result or comments). `start` lists the agent's open tasks as `my_tasks`.
 
 ### What the server records by itself
 
@@ -65,5 +65,5 @@ Claiming a task you already hold returns a conflict that says it is already in p
 ## Consequences
 
 - No platform has to reconfigure its connection, webhook or MCP Events subscription; tool names and fields stay.
-- Routines, checkpoints, project stage/version/focus/state, workload, role hierarchy and bindings, document sync status, archived roles and archived documents are hidden from the dashboard. Their tools keep answering for saved prompts. Nothing is deleted.
+- Routines, checkpoints, project stage/version/focus/state, workload, role hierarchy and bindings, document sync status, archived roles and archived documents are hidden from the dashboard. Routine pages are gone: a routine's address opens Home, and Search and the Activity filter have no Routines entry. Their tools and the owner API keep answering for saved prompts. Nothing is deleted.
 - Rolling back to 0.23.0 needs the pre-migration backup: 0.23.0 refuses a database with migration 44.
