@@ -62,10 +62,6 @@ Jobs:
 
 The release workflow can call the same CI workflow with `skip_image: true` when it builds its own images.
 
-### `issue-link`
-
-On open pull requests, the body must reference an existing issue in this repository with a form such as `Closes #N` (also `Fixes` / `Resolves`, and `owner/repo#N` for this repository). Dependabot pull requests with the `no-issue` label are exempt.
-
 ### `tests-changed`
 
 After the `ci` workflow completes for a pull request, an informational job may add or remove the `tests-changed` label. It is not a required status check.
