@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import { archiveOldAuditEvents } from '../src/backup/audit-retention.ts';
 import { all, get, openDatabase, run, runAppMigrations, type DB } from '../src/db/db.ts';
 import { migrations, type MigrationLog } from '../src/db/schema.ts';
-import { recordSignal } from '../src/domain/tracking.ts';
+import { recordSignal, taskFacts, type TaskFactsInput } from '../src/domain/tracking.ts';
 
 /**
  * Migration 44 (agent-work-type-model) on a database as 0.23.0 leaves it (migration 43): the backfill of the
@@ -377,6 +377,38 @@ describe('migrations 44 to 46 on a 0.23.0 database (migration 43)', () => {
       assert.deepEqual(traces, [{ agent_id: 'agt_ada', kind: 'delivered', channel: 'webhook', first_at: t(31), last_at: t(31), count: 1 }],
         'only the delivery of the present assignment\'s comment counts; the late outcome for Cleo\'s comment is neither a delivery nor a failure');
       assert.equal(recordSignal(db, 'task_e', stale, 'agt_ada', 'delivered', 'webhook', t(40)), false, 'as live, Cleo\'s comment is not a delivery to Ada');
+    } finally {
+      db.close();
+    }
+  });
+
+  it('stamps a batched delivery no earlier than the task\'s events in it, so a failure of the present assignment shows', () => {
+    const db = at43();
+    try {
+      member(db, 'mem_1');
+      connection(db, 'mem_1', 'cli_field');
+      role(db, 'mem_1', 'rol_builder', 'builder');
+      agent(db, 'mem_1', 'agt_ada', 'cli_field', 'ada');
+      webhook(db, 'mem_1', 'whk_ada', { agent: 'agt_ada' });
+      task(db, 'mem_1', 'task_f', { role: 'rol_builder', agent: 'agt_ada' });
+      run(db, "UPDATE task SET created_at = ?, updated_at = ? WHERE id = 'task_f'", t(50), t(50));
+      // 0.23.0 batched events into a pending delivery: Ada's webhook delivery was made for an earlier event, took in
+      // the new task's creation and assignment while it waited, and was given up.
+      const earlier = event(db, 'mem_1', t(40), 'role', 'rol_builder', 'role.updated');
+      const created = event(db, 'mem_1', t(50), 'task', 'task_f', 'task.created');
+      const assigned = event(db, 'mem_1', t(50), 'task', 'task_f', 'task.assigned');
+      delivery(db, 'mem_1', 'dlv_batch', 'whk_ada', 'failed', [earlier, created, assigned], t(40));
+      run(db, "UPDATE webhook_delivery SET attempts = 3 WHERE id = 'dlv_batch'");
+      migrateTo46Direct(db);
+      const row = get<TaskFactsInput>(db, "SELECT id, status, agent_id, claimed_by, claimed_agent, for_owner, assigned_at, created_at, updated_at FROM task WHERE id = 'task_f'")!;
+      assert.equal(row.assigned_at, t(50));
+      const traces = all(db, "SELECT agent_id, kind, channel, first_at, last_at, count FROM task_trace WHERE task_id = 'task_f'").map((r) => ({ ...r }));
+      assert.deepEqual(traces, [{ agent_id: 'agt_ada', kind: 'failed', channel: 'webhook', first_at: t(50), last_at: t(50), count: 3 }],
+        'the given-up delivery is stamped at its latest event about the task, not when it was made');
+      const facts = taskFacts(db, 'mem_1', row, { unclaimed_hours: 24, untouched_days: 7 } as never, Date.parse(t(60)));
+      assert.equal(facts.delivered, null);
+      assert.equal(facts.delivery_failed_at, t(50), 'the board shows the failed signal of the present assignment');
+      assert.deepEqual(facts.flags, ['undelivered']);
     } finally {
       db.close();
     }

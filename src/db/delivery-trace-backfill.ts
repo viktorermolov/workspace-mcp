@@ -16,7 +16,10 @@ import type { DatabaseSync } from 'node:sqlite';
  * - a task addressed to an agent is reached only by that agent's or its claimer's webhook, never by a role webhook.
  *
  * One row per (task, agent, kind, channel): count is how many deliveries, not events (nothing reads it); a delivery
- * that took several attempts adds one failure per failed attempt, as the live dispatcher records them.
+ * that took several attempts adds one failure per failed attempt, as the live dispatcher records them. A delivery is
+ * stamped when it settled (or, given up, when it was made), but never before the latest of its events about the task:
+ * pending deliveries took in later events, and their attempts were made after those events, so a delivery made
+ * before the current assignment began and carrying its first event still shows on the board, which counts from then.
  */
 export function backfillDeliveryTraces(db: DatabaseSync): void {
   db.exec(`
@@ -41,9 +44,9 @@ WITH latest AS (
   END AS start_id
   FROM latest l
 ), per_task AS (
-  SELECT DISTINCT d.id, b.task_id, COALESCE(w.agent_id, '') AS agent_id, d.status, d.attempts,
+  SELECT d.id, b.task_id, COALESCE(w.agent_id, '') AS agent_id, d.status, d.attempts,
     CASE WHEN s.webhook_id IS NULL THEN 'webhook' ELSE 'events_webhook' END AS channel,
-    COALESCE(d.delivered_at, d.created_at) AS at
+    max(COALESCE(d.delivered_at, d.created_at), max(e.at)) AS at
   FROM webhook_delivery d
   JOIN webhook w ON w.id = d.webhook_id
   LEFT JOIN event_subscription s ON s.webhook_id = w.id
@@ -53,6 +56,7 @@ WITH latest AS (
   WHERE d.status IN ('delivered', 'failed') AND e.entity_type = 'task' AND e.id >= b.start_id
     AND (b.agent_id IS NULL OR w.agent_id = b.agent_id
       OR w.agent_id = (SELECT a.id FROM agent a WHERE a.member_id = b.member_id AND a.slug = b.claimed_agent))
+  GROUP BY d.id, b.task_id
 ), traced AS (
   SELECT task_id, agent_id, 'delivered' AS kind, channel, at, 1 AS n FROM per_task WHERE status = 'delivered'
   UNION ALL
