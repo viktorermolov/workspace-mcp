@@ -83,8 +83,11 @@ describe('Personal projects and the dashboard scope rule (#442)', () => {
     await owner.json('/api/owner/agents', { json: { name: 'Ada', platform: id('Grok'), roles: ['lead'] } });
     await owner.json('/api/owner/agents', { json: { name: 'Hal', platform: id('Home server'), roles: ['assistant'] } });
 
-    work = await call<Project>(grok, 'save_project', { name: 'Atlas', ...ada });
+    // Only the owner or the orchestrator changes projects (#565): Hal orchestrates while it sets Home life up, then Ada.
+    await owner.json('/api/owner/agents/hal/orchestrator', { json: { orchestrator: true } });
     personal = await call<Project>(home, 'save_project', { name: 'Home life', slug: 'home-life', owner_role: 'assistant', kind: 'personal', ...hal });
+    await owner.json('/api/owner/agents/ada/orchestrator', { json: { orchestrator: true } });
+    work = await call<Project>(grok, 'save_project', { name: 'Atlas', ...ada });
     const task = (c: Client, who: Record<string, string>, json: Record<string, unknown>) => call<{ id: string }>(c, 'save_task', { ...json, ...who });
     ids.workTask = (await task(grok, ada, { title: 'Ship the atlas page', project: 'atlas', role: 'lead' })).id;
     ids.later = (await task(home, hal, { title: 'Renew the passport', project: 'home-life', role: 'assistant', due_date: '2099-01-10' })).id;

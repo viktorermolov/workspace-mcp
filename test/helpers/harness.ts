@@ -241,6 +241,21 @@ export async function connectAgent(env: TestEnv, owner: Browser, name: string, p
   return { client, provider };
 }
 
+/**
+ * Makes the platform the owner approved under `platform` run one named agent, ticked as the orchestrator, so its
+ * unnamed calls speak for that agent. Only the owner or the orchestrator change rules, work types and projects
+ * (#565), so a test whose agent sets the workspace up uses this first. Returns the agent's slug.
+ */
+export async function makeOrchestrator(owner: Browser, platform: string, name = `${platform} orchestrator`): Promise<string> {
+  const { connections } = await owner.json<{ connections: { client_id: string; name: string; active: boolean }[] }>('/api/owner/connections');
+  const conn = connections.find((c) => c.name === platform && c.active);
+  if (!conn) throw new Error(`no active platform named ${platform}`);
+  const made = await owner.json<{ id: string; slug: string }>('/api/owner/agents', { json: { name, platform: conn.client_id } });
+  await owner.json(`/api/owner/connections/${encodeURIComponent(conn.client_id)}/sole-agent`, { json: { sole_agent: true } });
+  await owner.json(`/api/owner/agents/${made.id}/orchestrator`, { json: { orchestrator: true } });
+  return made.slug;
+}
+
 /** Calls a tool and parses its JSON text result. Throws with the error text when isError is set. */
 export async function call<T = any>(client: Client, name: string, args: Record<string, unknown> = {}): Promise<T> {
   const r = (await client.callTool({ name, arguments: args })) as { content: { type: string; text: string }[]; isError?: boolean };

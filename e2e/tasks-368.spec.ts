@@ -34,7 +34,7 @@ async function seed(env: TestEnv, owner: Browser) {
     }
     const page = await create({ title: 'Publish the page', project: 'atlas', role: 'writer', status: 'blocked', blocking_reason: 'Needs the domain key' });
     const copy = await create({ title: 'Check the copy', role: 'editor', status: 'in_review', depends_on: [draft.id] });
-    await create({ title: 'Collect quotes', project: 'atlas', role: 'writer', status: 'done' });
+    await create({ title: 'Collect quotes', project: 'atlas', role: 'writer', status: 'done', result: 'Quotes are in the shared document.' });
     await create({ title: 'Print flyers', project: 'atlas', status: 'cancelled' });
     const retired = await create({ title: 'Retired plan', project: 'atlas', role: 'writer' });
     await owner.json('/api/owner/archive', { json: { type: 'task', id: retired.id } });

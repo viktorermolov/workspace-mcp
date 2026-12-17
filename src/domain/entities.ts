@@ -502,8 +502,8 @@ export function saveRole(db: DB, actor: Actor, input: SaveRoleInput, agentRef?: 
   return tx(db, () => {
     if (!input.id) {
       if (actor.kind !== 'owner') {
-        // Until the owner ticks an orchestrator, creating a work type goes through with a no_orchestrator warning,
-        // as changing one does (decision 0014).
+        // Only the owner and the orchestrator create work types; with no orchestrator in place, only the owner,
+        // as for changing one (decision 0014).
         if (hasOrchestrator(db, actor.memberId)) assertOwnerOrOrchestrator(db, actor, ROLE_CREATE_MESSAGE, agentRef);
         else assertCanEdit(db, actor, null, { what: 'role' });
       }

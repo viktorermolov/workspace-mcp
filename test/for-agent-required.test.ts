@@ -198,9 +198,9 @@ describe('for_agent is required for a role with several agents (#181)', () => {
         'conflict',
       );
     }
-    await refusedUpdate(() => call(grok, 'save_task', { id: t.id, rev: back.rev, status: 'done', claimed_role: 'designer', agent: 'dee' }), t.id, /addressed to agent "hal"/, 'conflict');
+    await refusedUpdate(() => call(grok, 'save_task', { id: t.id, rev: back.rev, status: 'done', result: 'Done.', claimed_role: 'designer', agent: 'dee' }), t.id, /addressed to agent "hal"/, 'conflict');
     // The orchestrator may change the task as well as route it.
-    const done = await asCora({ id: t.id, rev: back.rev, status: 'done' });
+    const done = await asCora({ id: t.id, rev: back.rev, status: 'done', result: 'Done.' });
     assert.deepEqual([done.status, done.for_agent], ['done', 'hal']);
   });
 

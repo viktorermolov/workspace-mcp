@@ -21,7 +21,9 @@ async function seed(env: TestEnv, owner: Browser) {
     const { connections } = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
     const platform = connections.find((c) => c.name === 'Example platform')!.client_id;
     await owner.json(`/api/owner/connections/${encodeURIComponent(platform)}/roles`, { json: { roles: ['lead'], confirm: true } });
-    await owner.json('/api/owner/agents', { json: { name: 'Ada', platform, roles: ['lead'] } });
+    const ada = await owner.json<{ id: string }>('/api/owner/agents', { json: { name: 'Ada', platform, roles: ['lead'] } });
+    // Ada creates a project with an owning work type: only the owner or the orchestrator may (#565).
+    await owner.json(`/api/owner/agents/${ada.id}/orchestrator`, { json: { orchestrator: true } });
     // Set by an agent that is still in the workspace.
     const beacon = await call<{ id: string }>(client, 'save_project', {
       name: 'Beacon', slug: 'beacon', stage: 'on_staging', live_version: '1.2.0', next_version: '1.3.0', owner_role: 'lead', ...WHO,
@@ -42,7 +44,7 @@ async function seed(env: TestEnv, owner: Browser) {
 
     const task = (json: Record<string, unknown>) => owner.json('/api/owner/tasks', { json: { role: 'lead', ...json } });
     await task({ title: 'Check the staging build', project: beacon.id });
-    for (const n of [1, 2, 3]) await task({ title: `Finished step ${n}`, project: beacon.id, status: 'done' });
+    for (const n of [1, 2, 3]) await task({ title: `Finished step ${n}`, project: beacon.id, status: 'done', result: `Step ${n} is finished.` });
     await task({ title: 'Fix the export header', project: atlas.id, status: 'blocked', blocking_reason: 'Needs the sample file' });
     await task({ title: 'Review the export copy', project: atlas.id, status: 'in_review' });
     await task({ title: 'Build the export screen', project: atlas.id, status: 'in_progress' });

@@ -45,7 +45,10 @@ async function seed(env: TestEnv, owner: Browser, client: Client) {
   await call(client, 'reply_review_comment', { id: thread.id, body: 'Added a reviewer line.', status: 'answered', ...WHO });
   await call(client, 'save_task', { title: 'Publish the page', role: 'writer', project: 'atlas', status: 'blocked', blocking_reason: 'Needs the domain key', ...ANY, ...WHO });
   await owner.json('/api/owner/tasks', { json: { title: 'Review the copy', role: 'writer', project: 'atlas', status: 'in_review', ...ANY } });
-  await owner.json('/api/owner/tasks', { json: { title: 'Ship the teaser', role: 'writer', project: 'atlas', status: 'done', ...ANY } });
+  const teaser = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Ship the teaser', role: 'writer', project: 'atlas', status: 'done', result: 'The teaser is live.', ...ANY } });
+  // #565: done now needs a result, but a task closed before the upgrade can still have none; the board
+  // must say so. Clear the result directly to stand in for such a task.
+  run(env.svc.db, `UPDATE task SET result = '' WHERE id = ?`, teaser.id);
   const press = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Write the press release', role: 'writer', project: 'atlas', for_agent: '*' } });
   await call(client, 'claim_task', { id: press.id, ...WHO });
 

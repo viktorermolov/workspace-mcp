@@ -199,37 +199,30 @@ describe('role reporting tree', () => {
     }
   });
 
-  it('with no orchestrator set, an agent cannot re-parent its own or another role without a no_orchestrator warning and an audit', async () => {
-    const intern = await roleOf('intern');
-    const own = await call<{ parent: { slug: string } | null; warnings?: Warning[] }>(agent, 'save_role', {
-      id: intern.id,
-      rev: intern.rev,
-      parent: 'lead',
-      claimed_role: 'intern',
-    });
-    assert.ok(own.warnings?.some((w) => w.code === 'no_orchestrator' && /reporting line/.test(w.message)));
-    assert.equal(own.parent?.slug, 'lead');
-    const auditOwn = get<{ outcome: string; detail: string }>(
+  it('with no orchestrator set, an agent cannot re-parent its own or another role: refused with no_orchestrator and audited (#565)', async () => {
+    const refusedNoOrchestrator = (e: unknown) => {
+      const body = err(e) as { error: string; message: string; no_orchestrator?: boolean };
+      assert.equal(body.error, 'forbidden', JSON.stringify(body));
+      assert.equal(body.no_orchestrator, true);
+      assert.match(body.message, /only be changed by the orchestrator or the owner; no orchestrator is in place/);
+      return true;
+    };
+    const lastAudit = () => get<{ outcome: string; detail: string }>(
       env.svc.db,
       "SELECT outcome, detail FROM oauth_diag WHERE step = 'role_check' ORDER BY id DESC LIMIT 1",
     )!;
-    assert.equal(auditOwn.outcome, 'warning');
-    assert.equal(JSON.parse(auditOwn.detail).reason, 'edit_parent');
+    const intern = await roleOf('intern');
+    await assert.rejects(() => call(agent, 'save_role', { id: intern.id, rev: intern.rev, parent: 'lead', claimed_role: 'intern' }), refusedNoOrchestrator);
+    assert.equal((await roleOf('intern')).parent, null, 'its own role is unchanged');
+    const auditOwn = lastAudit();
+    assert.equal(auditOwn.outcome, 'rejected');
+    assert.equal(JSON.parse(auditOwn.detail).reason, 'edit_role');
     assert.equal(JSON.parse(auditOwn.detail).no_orchestrator, true);
 
-    const internClear = await roleOf('intern');
-    await owner.json('/api/owner/roles', { json: { id: internClear.id, rev: internClear.rev, parent: null } });
     const lead = await roleOf('lead');
-    const other = await call<{ parent: { slug: string } | null; warnings?: Warning[] }>(agent, 'save_role', {
-      id: lead.id,
-      rev: lead.rev,
-      parent: 'intern',
-      claimed_role: 'intern',
-    });
-    assert.ok(other.warnings?.some((w) => w.code === 'no_orchestrator' && /reporting line/.test(w.message)));
-    assert.equal(other.parent?.slug, 'intern');
-    const lead2 = await roleOf('lead');
-    if (lead2.parent) await owner.json('/api/owner/roles', { json: { id: lead2.id, rev: lead2.rev, parent: null } });
+    await assert.rejects(() => call(agent, 'save_role', { id: lead.id, rev: lead.rev, parent: 'intern', claimed_role: 'intern' }), refusedNoOrchestrator);
+    assert.equal((await roleOf('lead')).parent, null, 'another role is unchanged');
+    assert.equal(lastAudit().outcome, 'rejected');
   });
 
   it('once an orchestrator is set, an agent that is not the orchestrator cannot set parent on its own or another role, in enforce as in warn', async () => {
@@ -273,11 +266,14 @@ describe('role reporting tree', () => {
   });
 
   it('creating a role with parent null or omitted does not run the parent permission check (#81)', async () => {
+    // Only the owner or the orchestrator creates work types (#565): the agent acts as the orchestrator here.
+    const bot = await owner.json<{ id: string }>('/api/owner/agents/lead-bot');
+    await owner.json(`/api/owner/agents/${encodeURIComponent(bot.id)}/orchestrator`, { json: { orchestrator: true } });
     await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'enforce' } });
     const created = await call<{ id: string; slug: string; parent: { slug: string } | null; warnings?: Warning[] }>(
       agent,
       'save_role',
-      { name: 'No parent on create', slug: 'no-parent-create', parent: null, claimed_role: 'intern' },
+      { name: 'No parent on create', slug: 'no-parent-create', parent: null, claimed_role: 'intern', agent: 'lead-bot' },
     );
     assert.equal(created.parent, null);
     assert.ok(!created.warnings?.some((w) => /reporting line/.test(w.message)));
@@ -285,7 +281,7 @@ describe('role reporting tree', () => {
     const omitted = await call<{ id: string; parent: { slug: string } | null; warnings?: Warning[] }>(
       agent,
       'save_role',
-      { name: 'Omitted parent', slug: 'omitted-parent', claimed_role: 'intern' },
+      { name: 'Omitted parent', slug: 'omitted-parent', claimed_role: 'intern', agent: 'lead-bot' },
     );
     assert.equal(omitted.parent, null);
 
@@ -296,11 +292,13 @@ describe('role reporting tree', () => {
       rev: intern.rev,
       parent: null,
       claimed_role: 'intern',
+      agent: 'lead-bot',
     });
     assert.equal(unchanged.parent, null);
     assert.ok(!unchanged.warnings?.some((w) => /reporting line/.test(w.message)));
     await owner.json('/api/owner/settings/role-enforcement', { json: { mode: 'warn' } });
 
+    await owner.json(`/api/owner/agents/${encodeURIComponent(bot.id)}/orchestrator`, { json: { orchestrator: false } });
     for (const id of [created.id, omitted.id]) {
       await owner.json('/api/owner/archive', { json: { type: 'role', id } });
       await owner.json('/api/owner/purge', { json: { type: 'role', id } });
@@ -358,8 +356,12 @@ describe('role reporting tree', () => {
   });
 
   it('writes role.updated with parent_from/parent_to slugs and a reports-to summary, and shows the change in the review feed', async () => {
+    // Only the owner or the orchestrator changes a work type (#565): the agent acts as the orchestrator here.
+    const bot = await owner.json<{ id: string }>('/api/owner/agents/lead-bot');
+    await owner.json(`/api/owner/agents/${encodeURIComponent(bot.id)}/orchestrator`, { json: { orchestrator: true } });
     const intern = await roleOf('intern');
-    await call(agent, 'save_role', { id: intern.id, rev: intern.rev, parent: 'lead', claimed_role: 'intern' });
+    await call(agent, 'save_role', { id: intern.id, rev: intern.rev, parent: 'lead', claimed_role: 'intern', agent: 'lead-bot' });
+    await owner.json(`/api/owner/agents/${encodeURIComponent(bot.id)}/orchestrator`, { json: { orchestrator: false } });
     const ev = get<{ action: string; summary: string; data: string; actor_kind: string }>(
       env.svc.db,
       "SELECT action, summary, data, actor_kind FROM event WHERE action = 'role.updated' AND entity_id = ? ORDER BY id DESC LIMIT 1",

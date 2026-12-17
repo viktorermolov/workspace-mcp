@@ -1,0 +1,63 @@
+import type { DatabaseSync } from 'node:sqlite';
+
+/**
+ * Fills the facts migration 46 added to tasks from the log, for tasks that do not have them yet:
+ *
+ * - assigned_at: when the task's current assignment began (its latest `task.assigned` event, else its creation).
+ *   Delivery, reads and the "not taken in time" flag are counted from this moment, not from older events of the
+ *   same agent.
+ * - closed_at, closed_by: for a done or cancelled task, when it was closed and by whom ('owner', an agent's slug,
+ *   'agent' for an agent that named none, 'system'), from the latest change that set its status. Left empty when
+ *   the log no longer has that change.
+ *
+ * Also drops task telemetry recorded before the current assignment, so an older delivery or read does not show
+ * as one for the present assignee. Used by migration 46 and by import of exports that omit these columns.
+ * When `memberId` is set, only that workspace is filled; otherwise every member. Facts already set are kept.
+ */
+export function backfillTaskAssignmentFacts(db: DatabaseSync, memberId?: string): void {
+  const scope = memberId ? 'AND task.member_id = ?' : '';
+  const args = memberId ? [memberId] : [];
+  db.prepare(
+    `UPDATE task SET assigned_at = coalesce(
+       (SELECT e.at FROM event e
+         WHERE e.member_id = task.member_id AND e.entity_type = 'task' AND e.entity_id = task.id AND e.action = 'task.assigned'
+         ORDER BY e.id DESC LIMIT 1),
+       created_at)
+     WHERE assigned_at IS NULL AND (agent_id IS NOT NULL OR role_id IS NOT NULL) ${scope}`,
+  ).run(...args);
+  const closers = db.prepare(
+    `SELECT task.id AS id,
+       (SELECT e.id FROM event e
+         WHERE e.member_id = task.member_id AND e.entity_type = 'task' AND e.entity_id = task.id
+           AND ((e.action = 'task.updated' AND json_extract(e.data, '$.changes.status.to') IN ('done','cancelled'))
+             OR (e.action = 'task.created' AND json_extract(e.data, '$.status') IN ('done','cancelled')))
+         ORDER BY e.id DESC LIMIT 1) AS event_id
+     FROM task WHERE status IN ('done','cancelled') AND closed_at IS NULL ${scope}`,
+  ).all(...args) as { id: string; event_id: number | null }[];
+  const eventOf = db.prepare('SELECT at, actor_kind, agent FROM event WHERE id = ?');
+  const setClosed = db.prepare('UPDATE task SET closed_at = ?, closed_by = ? WHERE id = ?');
+  for (const c of closers) {
+    if (c.event_id == null) continue;
+    const e = eventOf.get(c.event_id) as { at: string; actor_kind: string; agent: string | null } | undefined;
+    if (!e) continue;
+    setClosed.run(e.at, closedByOf(e.actor_kind, e.agent), c.id);
+  }
+  db.prepare(
+    `DELETE FROM task_trace WHERE rowid IN (
+       SELECT tr.rowid FROM task_trace tr JOIN task ON task.id = tr.task_id
+       WHERE task.assigned_at IS NOT NULL AND tr.last_at < task.assigned_at ${scope})`,
+  ).run(...args);
+  // A row that also saw use after the assignment keeps only its latest moment, which is known to be in it.
+  db.prepare(
+    `UPDATE task_trace SET first_at = last_at, count = 1 WHERE rowid IN (
+       SELECT tr.rowid FROM task_trace tr JOIN task ON task.id = tr.task_id
+       WHERE task.assigned_at IS NOT NULL AND tr.first_at < task.assigned_at ${scope})`,
+  ).run(...args);
+}
+
+/** Who closed a task, as the board shows it: the owner, an agent's slug, an unnamed agent, or the server itself. */
+export function closedByOf(kind: string, agent: string | null | undefined): string {
+  if (kind === 'owner') return 'owner';
+  if (kind === 'system') return 'system';
+  return agent || 'agent';
+}

@@ -80,7 +80,7 @@ test.describe('Home progress and link hrefs', () => {
     const project = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Workspace dashboard', slug: 'workspace-dashboard' } });
     const empty = await owner.json<{ id: string }>('/api/owner/projects', { json: { name: 'Empty project', slug: 'empty-project' } });
     for (const [title, status] of [['Sketch dashboard', 'done'], ['Implement dashboard', 'open'], ['Not planned', 'cancelled']]) {
-      await owner.json('/api/owner/tasks', { json: { title, status, project: project.id, role: 'operator' } });
+      await owner.json('/api/owner/tasks', { json: { title, status, project: project.id, role: 'operator', ...(status === 'done' ? { result: 'Sketch attached.' } : {}) } });
     }
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
     // Project progress left Home with the reporting sections (0014); the Projects page, opened from Settings, keeps it.

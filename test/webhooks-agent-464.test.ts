@@ -209,7 +209,7 @@ describe('agent webhooks (#464)', () => {
 
     const forHana = await call<{ id: string; rev: number }>(field, 'save_task', { title: 'Ask Hana', role: 'worker', for_agent: 'hana', ...ada });
     await wake();
-    await call(hub, 'save_task', { id: forHana.id, rev: forHana.rev, status: 'done', ...hana });
+    await call(hub, 'save_task', { id: forHana.id, rev: forHana.rev, status: 'done', result: 'Done.', ...hana });
     by = await wake();
     assert.deepEqual(by['/ada'], ['task.updated'], 'the creator hears that its task was closed');
     await call(hub, 'comment_task', { id: forHana.id, body: 'Done, see the shelf', ...hana });
@@ -220,7 +220,7 @@ describe('agent webhooks (#464)', () => {
   it('tells both the addressee and a creator with the same role about a comment on a closed task', async () => {
     const t = await call<{ id: string; rev: number }>(field, 'save_task', { title: 'Shelf for Ada', role: 'builder', for_agent: 'ada', ...bob });
     await wake();
-    await call(field, 'save_task', { id: t.id, rev: t.rev, status: 'done', ...ada });
+    await call(field, 'save_task', { id: t.id, rev: t.rev, status: 'done', result: 'Done.', ...ada });
     let by = await wake();
     assert.deepEqual(by['/bob'], ['task.updated'], 'Bob hears that his task was closed');
     await call(hub, 'comment_task', { id: t.id, body: 'One more shelf, please', ...boss });
@@ -232,7 +232,7 @@ describe('agent webhooks (#464)', () => {
   it('does not wake an agent for its own close or comment when the creator named no agent', async () => {
     const t = await call<{ id: string; rev: number }>(field, 'save_task', { title: 'Unnamed shelf', role: 'builder', for_agent: 'ada', claimed_role: 'builder' });
     await wake();
-    await call(field, 'save_task', { id: t.id, rev: t.rev, status: 'done', ...ada });
+    await call(field, 'save_task', { id: t.id, rev: t.rev, status: 'done', result: 'Done.', ...ada });
     let by = await wake();
     assert.equal(by['/ada'], undefined, 'Ada closed it herself');
     assert.deepEqual(by['/bob'], ['task.updated'], 'the other holder of the creator role hears it');

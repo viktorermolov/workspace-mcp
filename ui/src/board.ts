@@ -123,11 +123,12 @@ export interface AgentName {
   platform: string | null;
 }
 
-/** "Ada · Grok" for a known agent, "you" for the owner, the slug for an agent the board does not list (archived or removed). */
+/** "Ada · Grok" for a known agent, "you" for the owner, "the server" for the server itself, the slug for an agent the board does not list (archived or removed). */
 export function whoWords(slug: string | null, agents: AgentName[]): string {
   if (!slug) return 'nobody';
   if (slug === 'owner') return 'you';
   if (slug === 'agent') return 'an agent';
+  if (slug === 'system') return 'the server';
   const a = agents.find((x) => x.slug === slug);
   if (!a) return `@${slug}`;
   return a.platform ? `${a.name} · ${a.platform}` : a.name;

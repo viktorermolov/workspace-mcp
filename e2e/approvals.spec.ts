@@ -4,7 +4,7 @@ import { tx } from '../src/db/db.ts';
 import { recordEvent } from '../src/domain/core.ts';
 import { saveProject, saveRole, updateRules } from '../src/domain/entities.ts';
 import { createReviewComment, replyReviewComment } from '../src/domain/reviews.ts';
-import { registerOwner, startService } from '../test/helpers/harness.ts';
+import { call, connectAgent, makeOrchestrator, registerOwner, startService } from '../test/helpers/harness.ts';
 
 test('Inbox keeps review threads, their drafts, legacy links and change links on one page (#370)', async ({ context, page }, info) => {
   const phone = info.project.name === 'phone';
@@ -142,8 +142,10 @@ test('Inbox keeps review threads, their drafts, legacy links and change links on
     // Keep this in the same owner session: link testing does not register another passkey.
     saveProject(env.svc.db, actor, { name: 'Atlas' });
     const named = updateRules(env.svc.db, actor, { title: 'Atlas checklist', slug: 'atlas-checklist', project: 'atlas', text: 'Before the launch.' });
-    const writer = { kind: 'agent' as const, memberId, role: 'writer' };
-    updateRules(env.svc.db, writer, { id: named.id, rev: named.rev, text: 'Verify the launch checklist.' });
+    // Only the owner or the orchestrator changes rules; without an orchestrator an agent is refused (#565).
+    const { client } = await connectAgent(env, browser, 'Example platform');
+    const writer = await makeOrchestrator(browser, 'Example platform', 'Wren');
+    await call(client, 'update_rules', { id: named.id, rev: named.rev, text: 'Verify the launch checklist.', claimed_role: 'writer', agent: writer });
     const summary = 'Atlas checklist updated to version 2';
     // The Inbox no longer lists changes to rules and instructions (#503); Activity still does.
     await page.goto(env.base + '/inbox');

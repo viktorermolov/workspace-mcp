@@ -154,15 +154,16 @@ function workspace(db: DB) {
   return e;
 }
 
-describe('migrations 44 and 45 on a 0.23.0 database (migration 43)', () => {
+describe('migrations 44 to 46 on a 0.23.0 database (migration 43)', () => {
   it('backfills the orchestrator, last contact and delivery traces, and leaves every existing row as it was', () => {
     const db = at43();
     try {
       workspace(db);
       const before = snapshot(db);
-      assert.equal(runAppMigrations(db), 2, 'migrations 44 and 45 are pending on a 0.23.0 database');
+      assert.equal(runAppMigrations(db), 3, 'migrations 44, 45 and 46 are pending on a 0.23.0 database');
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 44')!.name, 'agent-work-type-model');
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 45')!.name, 'task-attached-documents');
+      assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 46')!.name, 'task-assignment-and-closing');
 
       // Nothing that existed changes: every pre-existing table, row and column is identical.
       for (const [name, cols] of Object.entries(before.cols)) {

@@ -61,8 +61,8 @@ describe('webhook deliveries', () => {
 
   it('wakes a role with a signed signal that carries no content', async () => {
     const a = (await connectAgent(env, owner, 'Lead platform')).client;
-    await call(a, 'save_role', { name: 'Lead', slug: 'lead' });
-    await call(a, 'save_role', { name: 'Builder', slug: 'builder' });
+    await owner.json('/api/owner/roles', { json: { name: 'Lead', slug: 'lead' } });
+    await owner.json('/api/owner/roles', { json: { name: 'Builder', slug: 'builder' } });
     const hook = await owner.json('/api/owner/webhooks', {
       json: { role: 'builder', url: `http://127.0.0.1:${port}/wake`, authorization: 'Bearer test-receiver-key', events: ['task.assigned', 'task.commented'] },
     });

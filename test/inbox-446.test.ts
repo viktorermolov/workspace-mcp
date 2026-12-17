@@ -44,7 +44,9 @@ describe('task origin, read state and the Inbox count (#446)', () => {
     const id = (n: string) => list.connections.find((c) => c.name === n)!.client_id;
     await owner.json(`/api/owner/connections/${encodeURIComponent(id('Grok'))}/roles`, { json: { roles: ['lead'], confirm: true } });
     await owner.json(`/api/owner/connections/${encodeURIComponent(id('Home server'))}/roles`, { json: { roles: ['builder'], confirm: true } });
-    await owner.json('/api/owner/agents', { json: { name: 'Ada', platform: id('Grok'), roles: ['lead'] } });
+    const adaAgent = await owner.json<{ id: string }>('/api/owner/agents', { json: { name: 'Ada', platform: id('Grok'), roles: ['lead'] } });
+    // Agents change work types and rules only as the orchestrator (or before one is set, not at all: #565).
+    await owner.json(`/api/owner/agents/${adaAgent.id}/orchestrator`, { json: { orchestrator: true } });
     await owner.json('/api/owner/agents', { json: { name: 'Ben', platform: id('Grok'), roles: ['lead'] } });
     await owner.json('/api/owner/agents', { json: { name: 'Hal', platform: id('Home server'), roles: ['builder'] } });
   });

@@ -24,7 +24,9 @@ describe('Inbox badge, blocked order and project export (#473)', () => {
     const list = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
     const id = list.connections.find((c) => c.name === 'Grok')!.client_id;
     await owner.json(`/api/owner/connections/${encodeURIComponent(id)}/roles`, { json: { roles: ['lead'], confirm: true } });
-    await owner.json('/api/owner/agents', { json: { name: 'Ada', platform: id, roles: ['lead'] } });
+    const adaAgent = await owner.json<{ id: string }>('/api/owner/agents', { json: { name: 'Ada', platform: id, roles: ['lead'] } });
+    // Agents change work types and rules only as the orchestrator (or before one is set, not at all: #565).
+    await owner.json(`/api/owner/agents/${adaAgent.id}/orchestrator`, { json: { orchestrator: true } });
   });
   after(() => env.close());
 
@@ -96,7 +98,7 @@ test('migration 40 dates existing blocked tasks from the log, else their last ch
       member, at, action, JSON.stringify(data));
     event('2026-02-01T00:00:00.000Z', 'task.updated', { changes: { status: { from: 'open', to: 'blocked' } } });
     event('2026-03-01T00:00:00.000Z', 'task.updated', { changes: { description: { from: 'a', to: 'b' } } });
-    assert.equal(runAppMigrations(db), 6); // 40, then 41 (#535), 42 (#544), 43 (#555), 44 (agent/work-type model) and 45 (task attached documents)
+    assert.equal(runAppMigrations(db), 7); // 40, then 41 (#535), 42 (#544), 43 (#555), 44 (agent/work-type model), 45 (task attached documents) and 46 (task assignment and closing facts)
     const at = (id: string) => get<{ blocked_at: string | null }>(db, 'SELECT blocked_at FROM task WHERE id = ?', id)!.blocked_at;
     assert.equal(at('task_logged'), '2026-02-01T00:00:00.000Z');
     assert.equal(at('task_unlogged'), '2026-04-01T00:00:00.000Z');

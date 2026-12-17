@@ -16,8 +16,11 @@ test('MCP versions lists role setup notes with owner parity, scoped fields and t
   await browser.json(`/api/owner/connections/${encodeURIComponent(connections[0].client_id)}/roles`, {
     json: { roles: [role.id], confirm: true },
   });
+  // Only the owner or the orchestrator changes a work type (#565), so the writing agent is the orchestrator here.
+  const writer = await browser.json('/api/owner/agents', { json: { name: 'Wren', platform: connections[0].client_id, roles: ['writer'] } });
+  await browser.json(`/api/owner/agents/${writer.id}/orchestrator`, { json: { orchestrator: true } });
   const edit = async (setup_notes: string) => {
-    role = await call(client, 'save_role', { id: role.id, rev: role.rev, claimed_role: 'writer', setup_notes });
+    role = await call(client, 'save_role', { id: role.id, rev: role.rev, claimed_role: 'writer', agent: 'wren', setup_notes });
   };
   await edit('Second setup.');
   await edit('Current setup.');

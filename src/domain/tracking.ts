@@ -106,6 +106,8 @@ export interface TaskFactsInput {
   claimed_by: string | null;
   claimed_agent: string | null;
   for_owner: number;
+  /** When the current assignment began; facts before it belong to an earlier assignment and are not shown. */
+  assigned_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -133,10 +135,15 @@ const HOUR = 3_600_000;
 export function taskFacts(db: DB, memberId: string, t: TaskFactsInput, thresholds: StaleThresholds, nowMs = Date.now()): TaskFacts {
   const handlerSlug = t.claimed_agent ?? (t.agent_id ? get<{ slug: string }>(db, 'SELECT slug FROM agent WHERE id = ?', t.agent_id)?.slug ?? null : null);
   const handlerId = t.claimed_agent ? (get<{ id: string }>(db, 'SELECT id FROM agent WHERE member_id = ? AND slug = ?', memberId, t.claimed_agent)?.id ?? t.agent_id) : t.agent_id;
+  // Everything is counted from the current assignment: an earlier delivery to, or read by, the same agent is not
+  // a signal about this one (the rows are cleared on reassignment; this also guards rows written meanwhile).
+  const since = t.assigned_at ?? t.created_at;
   const traces = all<{ agent_id: string; kind: TraceKind; channel: string; first_at: string; last_at: string }>(
     db,
-    'SELECT agent_id, kind, channel, first_at, last_at FROM task_trace WHERE task_id = ?',
+    'SELECT agent_id, kind, channel, max(first_at, ?) AS first_at, last_at FROM task_trace WHERE task_id = ? AND last_at >= ?',
+    since,
     t.id,
+    since,
   );
   // A delivery counts when it reached the addressee, a role webhook, or (for a task with no addressee) anyone.
   const reached = (a: string) => !t.agent_id || a === t.agent_id || a === '' || a === handlerId;
@@ -146,16 +153,16 @@ export function taskFacts(db: DB, memberId: string, t: TaskFactsInput, threshold
   const failed = traces.filter((r) => r.kind === 'failed' && reached(r.agent_id)).map((r) => r.last_at).sort().at(-1) ?? null;
   const seen = traces.filter((r) => r.kind === 'seen' && (r.agent_id === t.agent_id || r.agent_id === handlerId)).map((r) => r.last_at).sort().at(-1) ?? null;
   const claimedAt = t.claimed_by
-    ? (get<{ at: string }>(db, `SELECT at FROM event WHERE entity_type = 'task' AND entity_id = ? AND action = 'task.claimed' ORDER BY id DESC LIMIT 1`, t.id)?.at ?? null)
+    ? (get<{ at: string }>(db, `SELECT at FROM event WHERE entity_type = 'task' AND entity_id = ? AND action = 'task.claimed' AND at >= ? ORDER BY id DESC LIMIT 1`, t.id, since)?.at ?? null)
     : null;
   const touched = handlerSlug
     ? (get<{ at: string | null }>(
         db,
         `SELECT max(at) AS at FROM (
-           SELECT at FROM event WHERE entity_type = 'task' AND entity_id = ? AND agent = ? AND action NOT IN ('task.claimed')
-           UNION ALL SELECT created_at AS at FROM task_comment WHERE task_id = ? AND agent = ?
+           SELECT at FROM event WHERE entity_type = 'task' AND entity_id = ? AND agent = ? AND action NOT IN ('task.claimed') AND at >= ?
+           UNION ALL SELECT created_at AS at FROM task_comment WHERE task_id = ? AND agent = ? AND created_at >= ?
          )`,
-        t.id, handlerSlug, t.id, handlerSlug,
+        t.id, handlerSlug, since, t.id, handlerSlug, since,
       )?.at ?? null)
     : null;
   const flags: StuckFlag[] = [];
@@ -163,7 +170,7 @@ export function taskFacts(db: DB, memberId: string, t: TaskFactsInput, threshold
   if (t.agent_id && !ownerHasIt && !t.for_owner) {
     if (t.status === 'open' && !t.claimed_by) {
       if (!delivered) {
-        if (failed || nowMs - Date.parse(t.created_at) > thresholds.unclaimed_hours * HOUR) flags.push('undelivered');
+        if (failed || nowMs - Date.parse(since) > thresholds.unclaimed_hours * HOUR) flags.push('undelivered');
       } else if (nowMs - Date.parse(delivered.first_at) > thresholds.unclaimed_hours * HOUR) {
         flags.push('not_claimed');
       }

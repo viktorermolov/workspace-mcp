@@ -59,7 +59,8 @@ test('dashboard polish: no routine card on Home, routine pages open Home and sin
       ['Check the sample export', 'blocked'], ['Review dashboard copy', 'in_review'], ['Publish build notes', 'done'],
       ['Remove duplicate draft', 'cancelled']] as const) {
       await owner.json('/api/owner/tasks', { json: { title: name, project: 'atlas', role: 'operator', status,
-        ...(status === 'blocked' ? { blocking_reason: 'Waiting for the test export', priority: 'high' } : {}) } });
+        ...(status === 'blocked' ? { blocking_reason: 'Waiting for the test export', priority: 'high' } : {}),
+        ...(status === 'done' ? { result: 'Build notes are on the release page.' } : {}) } });
     }
     const actor = { kind: 'owner' as const, memberId };
     createReviewComment(server.svc.db, actor, { target_type: 'role', target_id: roleId, field: 'instruction', body: 'Confirm the release checklist.' });

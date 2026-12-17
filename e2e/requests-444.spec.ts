@@ -53,7 +53,7 @@ test('requests between agents on Team, Task, Project, Agent and the Home board (
       await ask('answered', { title: 'Answer the question', for_agent: 'ada' });
       for (const [key, status] of [['fix', 'in_review'], ['answered', 'done']] as const) {
         const { rev } = await browser.json<{ rev: number }>(`/api/owner/entity/task/${ids[key]}`);
-        await create('tasks', { id: ids[key], rev, status });
+        await create('tasks', { id: ids[key], rev, status, ...(status === 'done' ? { result: 'Answered in the task.' } : {}) });
       }
     } finally {
       await client.close();

@@ -311,7 +311,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     'save_role',
     {
       title: 'Create or update a role',
-      description: 'Create a work type (a role: a name and a short instruction for this kind of work; omit id) or update one (id + rev). The instruction is versioned; keep it under 2500 characters, which is what a task carries (a longer one is cut there, with a note). links replace all links of the role. Only the owner or the orchestrator may create or change a role; while no orchestrator is set, any agent may, with a warning. parent, project and bound_agent are older fields kept for older agents: they grant and route nothing.',
+      description: 'Create a work type (a role: a name and a short instruction for this kind of work; omit id) or update one (id + rev). The instruction is versioned; keep it under 2500 characters, which is what a task carries (a longer one is cut there, with a note). links replace all links of the role. Only the owner or the orchestrator may create or change a role; while no orchestrator is set, only the owner. parent, project and bound_agent are older fields kept for older agents: they grant and route nothing.',
       inputSchema: z.object({
         id: id.optional(),
         rev: rev.optional(),
@@ -563,7 +563,7 @@ export function buildMcpServer(db: DB, actorOf: () => Actor, version: string, so
     'save_task',
     {
       title: 'Create or update a task',
-      description: 'Create (omit id) or update (id + rev) a task: status, role, project, parent, dependencies, priority, due date, result, blocking reason, reviewer, for_owner (shown in the owner\'s Inbox), an optional GitHub issue link, Google Drive file links (files; the server stores only the links) and attached workspace documents (documents: ids; the addressee gets them in the task and in its instructions block). Tasks in a project get a short number (#KEY-N). Progress is computed from subtask statuses (checklist = subtasks). The link is not copied from the description. Use claim_task to take an open task. This does not write to GitHub.',
+      description: 'Create (omit id) or update (id + rev) a task: status, role, project, parent, dependencies, priority, due date, result, blocking reason, reviewer, for_owner (shown in the owner\'s Inbox), an optional GitHub issue link, Google Drive file links (files; the server stores only the links) and attached workspace documents (documents: ids; the addressee gets them in the task and in its instructions block). Tasks in a project get a short number (#KEY-N). Status done needs a non-empty result (what came of the task); use cancelled for dropped work. The server records when and by whom the task was closed (closed). Progress is computed from subtask statuses (checklist = subtasks). The link is not copied from the description. Use claim_task to take an open task. This does not write to GitHub.',
       inputSchema: z.object({
         id: id.optional(),
         rev: rev.optional(),

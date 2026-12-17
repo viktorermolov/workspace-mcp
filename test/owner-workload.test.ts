@@ -31,7 +31,7 @@ test('owner workload counts exact status and actual task ownership, independentl
   await task('Assigned to Ada without a claimant', ops.id, ada.slug, 'in_progress');
   await task('Still available to anyone', dev.id, '*');
   for (const status of ['blocked', 'in_review', 'done', 'cancelled']) {
-    await create('tasks', { title: status, role: dev.id, for_agent: ada.slug, status, ...(status === 'blocked' ? { blocking_reason: 'Waiting' } : {}) });
+    await create('tasks', { title: status, role: dev.id, for_agent: ada.slug, status, ...(status === 'blocked' ? { blocking_reason: 'Waiting' } : {}), ...(status === 'done' ? { result: 'Done.' } : {}) });
   }
   const archived = await task('Archived open work', dev.id, ada.slug);
   await create('archive', { type: 'task', id: archived.id });

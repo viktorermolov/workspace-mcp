@@ -101,9 +101,13 @@ export function boardView(db: DB, memberId: string, nowMs = Date.now()) {
   const unaddressed: BoardTask[] = [];
   const forOwner: BoardTask[] = [];
   for (const t of open) {
-    // A task is with the agent that claimed it, else with the agent it is addressed to.
-    const holder = (t.claimed_agent && bySlug.get(t.claimed_agent)) || (t.agent_id && byId.get(t.agent_id)) || undefined;
-    if (holder) {
+    // A task the owner took is with the owner, whoever it was addressed to. Otherwise it is with the agent that
+    // claimed it, else with the agent it is addressed to.
+    const ownerTookIt = t.claimed_by === 'owner' && !t.claimed_agent;
+    const holder = ownerTookIt ? undefined : (t.claimed_agent && bySlug.get(t.claimed_agent)) || (t.agent_id && byId.get(t.agent_id)) || undefined;
+    if (ownerTookIt) {
+      forOwner.push(item(t));
+    } else if (holder) {
       const list = grouped.get(holder.id) ?? [];
       list.push(item(t));
       grouped.set(holder.id, list);
@@ -131,8 +135,8 @@ export function boardView(db: DB, memberId: string, nowMs = Date.now()) {
   const since = new Date(nowMs - 7 * 24 * 3_600_000).toISOString();
   const closed = all<TaskRow>(
     db,
-    `SELECT * FROM task WHERE member_id = ? AND archived_at IS NULL AND status IN ('done','cancelled') AND updated_at >= ?
-     ORDER BY updated_at DESC LIMIT ?`,
+    `SELECT * FROM task WHERE member_id = ? AND archived_at IS NULL AND status IN ('done','cancelled') AND closed_at >= ?
+     ORDER BY closed_at DESC, id LIMIT ?`,
     memberId,
     since,
     BOARD_CLOSED_MAX,
@@ -143,10 +147,11 @@ export function boardView(db: DB, memberId: string, nowMs = Date.now()) {
     status: t.status,
     role: t.role_id ? (roles.get(t.role_id) ?? null) : null,
     role_name: t.role_id ? (roleNames.get(t.role_id) ?? null) : null,
-    by: t.claimed_agent ?? (t.agent_id ? (agentSlugs.get(t.agent_id) ?? null) : null),
+    // Who closed it and when, as recorded at the change of status (not the last edit, not the addressee).
+    by: t.closed_by,
     from: t.creator_agent ?? (t.created_by_kind === 'owner' ? 'owner' : 'agent'),
     result: preview(t.result, 300),
-    closed_at: t.updated_at,
+    closed_at: t.closed_at!,
   }));
   const orchestrator = agentRows.find((a) => a.orchestrator === 1);
   return {

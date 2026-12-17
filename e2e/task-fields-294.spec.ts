@@ -29,7 +29,7 @@ test('task short number, reviewer, progress, checklist, and the old Mine address
       },
     });
     expect(parent.short_id).toBe('#CS-1');
-    await owner.json('/api/owner/tasks', { json: { title: 'Write stylesheet', parent_id: parent.id, status: 'done', role: 'builder' } });
+    await owner.json('/api/owner/tasks', { json: { title: 'Write stylesheet', parent_id: parent.id, status: 'done', result: 'Stylesheet merged.', role: 'builder' } });
     await owner.json('/api/owner/tasks', { json: { title: 'Wire export button', parent_id: parent.id, status: 'open', role: 'builder' } });
     await owner.json('/api/owner/tasks', { json: { title: 'Agent-only task', project: 'clipstay', role: 'builder' } });
     const { client } = await connectAgent(server, owner, 'Grok platform');

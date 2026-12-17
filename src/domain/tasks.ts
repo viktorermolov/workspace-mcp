@@ -4,6 +4,7 @@ import { assertCanChangeTask, roleCandidateAgents, taskHandlerConflict, withOwne
 import { findRole, requireProject, requireRole } from './entities.ts';
 import { fileLinksText, normalizeFileLinks, parseFileLinks, storeFileLinks, type FileLinkInput } from './files.ts';
 import { closedCommentData, noticeTaskClosed } from './task-notices.ts';
+import { closedByOf } from '../db/task-assignment-facts.ts';
 
 export const TASK_STATUSES = ['open', 'in_progress', 'blocked', 'in_review', 'done', 'cancelled'] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
@@ -52,6 +53,13 @@ export interface TaskRow {
   owner_read_comment_id: string | null;
   /** When the task last became blocked; null while it is not blocked (#473). Owner-only; not in MCP views. */
   blocked_at: string | null;
+  /** When the current assignment began: creation, or the last change of addressee or work type. Delivery, reads
+   * and the stuck flags count from it. Null for a task never addressed to anyone. */
+  assigned_at: string | null;
+  /** When the task was last closed (done or cancelled), and by whom: 'owner', an agent's slug, 'agent' for an agent
+   * that named none, or 'system'. Recorded at the change of status; cleared when the task is reopened. */
+  closed_at: string | null;
+  closed_by: string | null;
   rev: number;
   archived_at: string | null;
   created_at: string;
@@ -252,6 +260,8 @@ export function taskView(db: DB, t: TaskRow, opts: { comments?: boolean; comment
     ...(childCount > 100 ? { more_subtasks: childCount - 100 } : {}),
     archived: !!t.archived_at,
     created_at: t.created_at,
+    // When and by whom a done or cancelled task was closed, as recorded at the change of status.
+    ...(t.closed_at && FINISHED.includes(t.status) ? { closed: { at: t.closed_at, by: t.closed_by } } : {}),
   };
   if (opts.comments) {
     // The newest page of comments, oldest first within the page; `comments_cursor` pages back.
@@ -533,6 +543,7 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
         if (!agentId && !anyAgent) agentId = soleCandidate(db, roleId ?? null, 'created');
         const status = input.status ?? 'open';
         if (status === 'blocked' && !input.blocking_reason) throw invalid('blocking_reason is required when status is blocked');
+        if (status === 'done' && !input.result?.trim()) throw invalid(RESULT_REQUIRED);
         const newDocs = normalizeTaskDocuments(db, actor.memberId, input.documents, []);
         const id = newId('task');
         const at = now();
@@ -541,8 +552,8 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
           db,
           `INSERT INTO task (id, member_id, title, description, status, role_id, project_id, number, agent_id, parent_id, priority, due_date, result, blocking_reason,
              github_issue_repo, github_issue_number, github_issue_url, files, documents, reviewer_role_id, for_owner,
-             created_by_kind, created_by_connection, created_by_role, blocked_at, rev, created_at, updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
+             created_by_kind, created_by_connection, created_by_role, blocked_at, assigned_at, closed_at, closed_by, rev, created_at, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
           id,
           actor.memberId,
           input.title.trim(),
@@ -568,6 +579,9 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
           actor.connectionId ?? null,
           actor.role ?? null,
           status === 'blocked' ? at : null,
+          agentId || roleId ? at : null,
+          FINISHED.includes(status) ? at : null,
+          FINISHED.includes(status) ? closedByOf(actor.kind, actor.agent) : null,
           at,
           at,
         );
@@ -665,9 +679,30 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
     }
     const newStatus = input.status ?? t.status;
     if (newStatus === 'blocked' && !(input.blocking_reason ?? t.blocking_reason)) throw invalid('blocking_reason is required when status is blocked');
+    // A task is done when it says what came of it: closing as done, or clearing the result of a done task, needs
+    // one. An undo from the log restores an earlier state and is not held to it.
+    if (newStatus === 'done' && (newStatus !== t.status || input.result !== undefined) && !(input.result ?? t.result).trim() && !audit) {
+      throw invalid(RESULT_REQUIRED);
+    }
+    const at = now();
     // Blocked-since moves only when the task enters or leaves Blocked, not on an edit of a blocked task (#473).
-    if (newStatus !== t.status) sets.push('blocked_at = ?'), vals.push(newStatus === 'blocked' ? now() : null);
+    if (newStatus !== t.status) sets.push('blocked_at = ?'), vals.push(newStatus === 'blocked' ? at : null);
+    // Who closed the task and when are recorded as they happen, not inferred later from the last edit.
+    if (newStatus !== t.status && (FINISHED.includes(newStatus) || FINISHED.includes(t.status))) {
+      const closing = FINISHED.includes(newStatus);
+      sets.push('closed_at = ?', 'closed_by = ?');
+      vals.push(closing ? at : null, closing ? closedByOf(actor.kind, actor.agent) : null);
+    }
     const addressChanged = agentId !== undefined && agentId !== t.agent_id;
+    // A new addressee or work type is a new assignment: what the server saw happen to the task before it (an
+    // earlier delivery, read or claim by the same agent) says nothing about this one.
+    if (addressChanged || roleChanging) {
+      const nextAgent = agentId === undefined ? t.agent_id : agentId;
+      const nextRole = roleId === undefined ? t.role_id : roleId;
+      sets.push('assigned_at = ?');
+      vals.push(nextAgent || nextRole ? at : null);
+      run(db, 'DELETE FROM task_trace WHERE task_id = ?', t.id);
+    }
     const resetClaimOnReaddress = addressChanged && !!(t.claimed_by || t.claimed_agent);
     if (resetClaimOnReaddress && t.status === 'in_progress' && input.status === undefined) {
       setField('status', 'open');
@@ -691,7 +726,7 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
     }
     if (sets.length === 0 && !depsChanged) return { ...taskView(db, t), unchanged: true };
     sets.push('rev = rev + 1', 'updated_at = ?');
-    vals.push(now(), t.id);
+    vals.push(at, t.id);
     run(db, `UPDATE task SET ${sets.join(', ')} WHERE id = ?`, ...vals);
     const u = requireTask(db, actor.memberId, t.id);
     indexTask(db, u);
@@ -722,6 +757,9 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
     return taskView(db, u);
   });
 }
+
+/** The refusal for a task closed as done without saying what came of it. */
+export const RESULT_REQUIRED = 'result is required when status is done: say what came of the task (what was done, where it is, what is left); use cancelled for a task that was dropped';
 
 /** The one explicit value for "any agent with the task's role" (#181). */
 export const ANY_AGENT = '*';

@@ -30,8 +30,10 @@ async function team(env: TestEnv, owner: Browser) {
 }
 
 /** Moves a task's creation time into the past, as if that long had passed with no signal delivered. */
+// Moves a task's creation, last change and current assignment back: stuck flags count from the assignment (#565).
 function age(env: TestEnv, taskId: string, ms: number) {
-  run(env.svc.db, 'UPDATE task SET created_at = ?, updated_at = ? WHERE id = ?', new Date(Date.now() - ms).toISOString(), new Date(Date.now() - ms).toISOString(), taskId);
+  const at = new Date(Date.now() - ms).toISOString();
+  run(env.svc.db, 'UPDATE task SET created_at = ?, updated_at = ?, assigned_at = CASE WHEN assigned_at IS NULL THEN NULL ELSE ? END WHERE id = ?', at, at, at, taskId);
 }
 
 const agents = (owner: Browser) => owner.json<{ agents: AgentRow[] }>('/api/owner/agents').then((r) => r.agents);

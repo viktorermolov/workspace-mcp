@@ -35,7 +35,9 @@ describe('the Inbox page in one request (#370)', () => {
     const list = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
     const id = list.connections.find((c) => c.name === 'Grok')!.client_id;
     await owner.json(`/api/owner/connections/${encodeURIComponent(id)}/roles`, { json: { roles: ['lead'], confirm: true } });
-    await owner.json('/api/owner/agents', { json: { name: 'Ada', platform: id, roles: ['lead'] } });
+    const adaAgent = await owner.json<{ id: string }>('/api/owner/agents', { json: { name: 'Ada', platform: id, roles: ['lead'] } });
+    // Agents change work types and rules only as the orchestrator (or before one is set, not at all: #565).
+    await owner.json(`/api/owner/agents/${adaAgent.id}/orchestrator`, { json: { orchestrator: true } });
   });
   after(async () => {
     await grok.close();

@@ -30,7 +30,7 @@ const errorOf = async (p: Promise<unknown>) => {
   try {
     await p;
   } catch (e) {
-    return JSON.parse((e as Error).message) as { error: string; message: string; claimed_by_you?: boolean; claimed_at?: string };
+    return JSON.parse((e as Error).message) as { error: string; message: string; claimed_by_you?: boolean; claimed_at?: string; no_orchestrator?: boolean };
   }
   throw new Error('expected an error');
 };
@@ -65,7 +65,7 @@ describe('agents, work types and one orchestrator (decision 0014)', () => {
     } finally {
       db.exec("CREATE TRIGGER event_immutable_update BEFORE UPDATE ON event BEGIN SELECT RAISE(ABORT, 'the log is append-only'); END;");
     }
-    run(db, `UPDATE task SET created_at = ${s('created_at')}, updated_at = ${s('updated_at')} WHERE id = ?`, taskId);
+    run(db, `UPDATE task SET created_at = ${s('created_at')}, updated_at = ${s('updated_at')}, assigned_at = ${s('assigned_at')}, closed_at = ${s('closed_at')} WHERE id = ?`, taskId);
     run(db, `UPDATE task_comment SET created_at = ${s('created_at')} WHERE task_id = ?`, taskId);
     run(db, `UPDATE task_trace SET first_at = ${s('first_at')}, last_at = ${s('last_at')} WHERE task_id = ?`, taskId);
   };
@@ -426,7 +426,7 @@ describe('agents, work types and one orchestrator (decision 0014)', () => {
     assert.equal(owned.slug, 'owned');
   });
 
-  it('an orchestrator on a revoked platform counts as none: the others may set the workspace up again, with a warning', async () => {
+  it('an orchestrator on a revoked platform counts as none: then only the owner changes the rules, not another agent', async () => {
     const delta = (await connectAgent(env, owner, 'Delta')).client;
     const { connections } = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
     const deltaId = connections.find((c) => c.name === 'Delta')!.client_id;
@@ -437,8 +437,11 @@ describe('agents, work types and one orchestrator (decision 0014)', () => {
     const refused = await errorOf(call(alpha, 'update_rules', { text: 'Work in small steps. Close each task with its result.', rev: rulesRev(), ...remy }));
     assert.equal(refused.error, 'forbidden');
     await owner.json(`/api/owner/connections/${encodeURIComponent(deltaId)}/revoke`, { json: {} });
-    const out = await call<{ warnings?: { code: string }[] }>(alpha, 'update_rules', { text: 'Work in small steps. Close each task with its result. Name the agent who closes it.', rev: rulesRev(), ...remy });
-    assert.ok(out.warnings?.some((w) => w.code === 'no_orchestrator'));
+    const none = await errorOf(call(alpha, 'update_rules', { text: 'Work in small steps. Close each task with its result. Name the agent who closes it.', rev: rulesRev(), ...remy }));
+    assert.equal(none.error, 'forbidden', 'with no orchestrator in place an ordinary agent does not get its rights');
+    assert.equal(none.no_orchestrator, true);
+    assert.match(none.message, /only the owner can make this change/);
+    await owner.json('/api/owner/rules', { json: { text: 'Work in small steps. Close each task with its result. Name the agent who closes it.', rev: rulesRev() } });
     await owner.json(`/api/owner/agents/${agentIds.cora}/orchestrator`, { json: { orchestrator: true } });
   });
 

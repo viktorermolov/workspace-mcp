@@ -80,9 +80,16 @@ describe('orchestrator powers (#439)', () => {
     await env?.close();
   });
 
-  it('lets any agent create roles until the owner marks an orchestrator, then only the owner and the orchestrator', async () => {
-    // Bootstrap: no agent is marked yet, so there is no orchestrator and any agent may create roles, with a warning.
-    const early = await call<{ slug: string; warnings?: { code: string }[] }>(field, 'save_role', { name: 'Scout', ...worker });
+  it('lets only the owner create roles until the owner marks an orchestrator, then only the owner and the orchestrator', async () => {
+    // Bootstrap: no agent is marked yet, so there is no orchestrator and only the owner creates roles (#565); an agent is
+    // refused with no_orchestrator, and nothing is written.
+    const roles0 = get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM role')!.n;
+    await assert.rejects(call(field, 'save_role', { name: 'Scout', ...worker }), (e) => {
+      const body = error(e) as { error: string; message: string; no_orchestrator?: boolean };
+      return body.error === 'forbidden' && body.no_orchestrator === true && /no orchestrator is in place/.test(body.message);
+    });
+    assert.equal(get<{ n: number }>(env.svc.db, 'SELECT count(*) AS n FROM role')!.n, roles0, 'a refused create writes nothing');
+    const early = await owner.json<{ slug: string }>('/api/owner/roles', { json: { name: 'Scout' } });
     assert.equal(early.slug, 'scout');
     const chief = await owner.json<{ id: string }>('/api/owner/entity/role/chief');
     await owner.json(`/api/owner/roles/${encodeURIComponent(chief.id)}/edit-any`, { json: { edit_any: true } });
@@ -106,8 +113,6 @@ describe('orchestrator powers (#439)', () => {
     const writer = await owner.json<{ id: string; rev: number }>('/api/owner/entity/role/writer');
     await assert.rejects(call(hub, 'save_role', { id: writer.id, rev: writer.rev, edit_any: true, ...boss }), (e) => error(e).error === 'invalid');
     await assert.rejects(call(hub, 'archive', { type: 'role', id: 'chief', ...boss }), forbidden(/only the owner can archive or restore an edit_any role/));
-    // Decision 0014: before an orchestrator is set, a change to work types is allowed with a no_orchestrator warning.
-    assert.ok(early.warnings?.some((w) => w.code === 'no_orchestrator'), 'the early create says no orchestrator is set');
   });
 
   it('lets the orchestrator set role bindings, except on a role with edit_any', async () => {

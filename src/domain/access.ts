@@ -396,12 +396,11 @@ export function assertCanEdit(
   const message = ORCHESTRATOR_ITEMS[what];
   if (!message) return;
   if (isOrchestrator(db, actor)) return;
-  // Until the owner ticks an orchestrator, nobody is locked out of setting the workspace up: the change goes
-  // through with a warning that says what to do.
+  // With no orchestrator in place (none ticked, an ambiguous upgrade left none, or the ticked agent's platform was
+  // revoked) the shared items are the owner's alone: no ordinary agent gains the orchestrator's rights meanwhile.
   if (!hasOrchestrator(db, actor.memberId)) {
-    addWarning({ code: 'no_orchestrator', message: `${message}; no orchestrator is in place (none is ticked, or the ticked agent's platform was revoked), so this change was accepted. The owner ticks an active agent on a live platform as the orchestrator on the dashboard.` });
-    auditRoleCheck(db, actor, 'warning', { reason: `edit_${what}`, agent: actor.agent ?? null, no_orchestrator: true });
-    return;
+    auditRoleCheck(db, actor, 'rejected', { reason: `edit_${what}`, agent: actor.agent ?? null, no_orchestrator: true });
+    throw new DomainError('forbidden', `${message}; no orchestrator is in place (none is ticked, or the ticked agent's platform was revoked), so only the owner can make this change until the owner ticks an active agent on a live platform as the orchestrator on the dashboard (Settings, Agents). Ask the owner, or put the proposed change in a task for the owner (for_owner).`, { no_orchestrator: true });
   }
   auditRoleCheck(db, actor, 'rejected', { reason: `edit_${what}`, agent: actor.agent ?? null, claimed_role: actor.role ?? null });
   throw new DomainError('forbidden', message);

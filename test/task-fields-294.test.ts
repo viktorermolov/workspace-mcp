@@ -118,7 +118,7 @@ describe('task short number, reviewer, progress, checklist-as-subtasks, and Mine
     const childDone = await call<Task>(agent, 'save_task', {
       title: 'Write stylesheet',
       parent_id: parent.id,
-      status: 'done',
+      status: 'done', result: 'Done.',
       role: 'builder',
       claimed_role: 'builder',
       agent: 'ada',
@@ -403,7 +403,7 @@ describe('migration 27 and export/import for task short numbers (#294)', () => {
         'SELECT id, rev, updated_at FROM task ORDER BY id',
       );
 
-      assert.equal(runAppMigrations(db), 19); // task attached documents added migration 45, the agent/work-type model added migration 44, #555 added migration 43, #544 added migration 42, #475 added migration 35, #443 added 36, #442 added 37, #456 added 38, #457 added 39, #473 added 40, #535 added 41
+      assert.equal(runAppMigrations(db), 20); // task assignment and closing facts added migration 46, task attached documents added migration 45, the agent/work-type model added migration 44, #555 added migration 43, #544 added migration 42, #475 added migration 35, #443 added 36, #442 added 37, #456 added 38, #457 added 39, #473 added 40, #535 added 41
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 27')!.name, 'task-short-number-reviewer-owner');
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 28')!.name, 'routine-run-fields');
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 29')!.name, 'agent-capacity');

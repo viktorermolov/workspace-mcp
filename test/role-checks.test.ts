@@ -92,6 +92,7 @@ describe('role checks on writes', () => {
         [43, 'project-version-updated'],
         [44, 'agent-work-type-model'],
         [45, 'task-attached-documents'],
+        [46, 'task-assignment-and-closing'],
       ],
     );
   });
@@ -300,18 +301,31 @@ describe('role checks on writes', () => {
     assert.equal(JSON.parse(ev.data).owner_role, 'intern');
   });
 
-  it('lets only the orchestrator (or the owner) change a rules set; until one is set, a change is accepted with a no_orchestrator warning', async () => {
+  it('lets only the orchestrator (or the owner) change a rules set; until one is set, only the owner, and an agent is refused with no_orchestrator (#565)', async () => {
     await owner.json(`/api/owner/connections/${encodeURIComponent(clientId)}/roles`, { json: { roles: ['lead', 'intern'], confirm: true } });
-    // No orchestrator yet: nobody is locked out of setting the workspace up, and the change says so.
-    const early = await call<{ text: string; warnings?: Warning[] }>(agent, 'update_rules', { text: 'Set up before an orchestrator.', claimed_role: 'intern' });
-    assert.match(early.text, /Set up before an orchestrator/);
-    assert.ok(early.warnings?.some((w) => w.code === 'no_orchestrator'), 'expected a no_orchestrator warning');
-    const warned = get<{ detail: string }>(
-      env.svc.db,
-      "SELECT detail FROM oauth_diag WHERE step = 'role_check' AND outcome = 'warning' AND detail LIKE '%edit_rules%' ORDER BY id DESC LIMIT 1",
+    // No orchestrator yet: no ordinary agent gains the orchestrator's rights meanwhile, and the refusal says why.
+    const textBefore = (await call<{ text: string }>(agent, 'get', { type: 'rules' })).text;
+    await assert.rejects(
+      () => call(agent, 'update_rules', { text: 'Set up before an orchestrator.', claimed_role: 'intern' }),
+      (e: unknown) => {
+        const body = err(e) as { error: string; message: string; no_orchestrator?: boolean };
+        assert.equal(body.error, 'forbidden');
+        assert.equal(body.no_orchestrator, true);
+        assert.match(body.message, /only the owner can make this change/);
+        return true;
+      },
     );
-    assert.ok(warned, 'expected a warning audit for edit_rules');
-    assert.equal(JSON.parse(warned.detail).no_orchestrator, true);
+    assert.equal((await call<{ text: string }>(agent, 'get', { type: 'rules' })).text, textBefore, 'the rules are unchanged');
+    const refused = get<{ detail: string }>(
+      env.svc.db,
+      "SELECT detail FROM oauth_diag WHERE step = 'role_check' AND outcome = 'rejected' AND detail LIKE '%edit_rules%' ORDER BY id DESC LIMIT 1",
+    );
+    assert.ok(refused, 'expected a rejected audit for edit_rules');
+    assert.equal(JSON.parse(refused.detail).no_orchestrator, true);
+    // The owner still changes them.
+    const ownerRules = await call<{ rev: number }>(agent, 'get', { type: 'rules' });
+    await owner.json('/api/owner/rules', { json: { text: 'Set up by the owner before an orchestrator.', rev: ownerRules.rev } });
+    assert.match((await call<{ text: string }>(agent, 'get', { type: 'rules' })).text, /Set up by the owner/);
 
     // The old setup (lead marked edit_any, from the previous test) stays, and the owner also ticks the lead agent as the orchestrator.
     assert.equal(get<{ edit_any: number }>(env.svc.db, 'SELECT edit_any FROM role WHERE id = ?', leadId)!.edit_any, 1);

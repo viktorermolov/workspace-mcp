@@ -182,9 +182,9 @@ describe('start by agent name alone', () => {
     env = await startService();
     owner = (await registerOwner(env)).browser;
     grok = (await connectAgent(env, owner, 'Grok')).client;
-    await call(grok, 'save_role', { name: 'Coordinator', slug: 'coordinator', instruction: 'Hand work out.' });
-    await call(grok, 'save_role', { name: 'Developer', slug: 'developer', instruction: 'Write code.' });
-    await call(grok, 'save_role', { name: 'Marketer', slug: 'marketer', instruction: 'Write posts.' });
+    await owner.json('/api/owner/roles', { json: { name: 'Coordinator', slug: 'coordinator', instruction: 'Hand work out.' } });
+    await owner.json('/api/owner/roles', { json: { name: 'Developer', slug: 'developer', instruction: 'Write code.' } });
+    await owner.json('/api/owner/roles', { json: { name: 'Marketer', slug: 'marketer', instruction: 'Write posts.' } });
     const list = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
     const grokId = list.connections[0]!.client_id;
     await confirmRoles(owner, grokId, ['coordinator', 'developer', 'marketer']);
@@ -299,8 +299,8 @@ describe('start by agent name alone', () => {
   it('the first start by name alone continues from the role marker, not from the role-less one (#172)', async () => {
     const platform = (await owner.json<{ connections: { client_id: string }[] }>('/api/owner/connections')).connections[0]!.client_id;
     const seen = (s: Start) => (s.data.changes_since_previous_start?.events ?? []).map((e) => e.summary);
-    await call(grok, 'save_role', { name: 'Ops', slug: 'ops', instruction: 'Run things.' });
-    await call(grok, 'save_role', { name: 'QA', slug: 'qa', instruction: 'Test things.' });
+    await owner.json('/api/owner/roles', { json: { name: 'Ops', slug: 'ops', instruction: 'Run things.' } });
+    await owner.json('/api/owner/roles', { json: { name: 'QA', slug: 'qa', instruction: 'Test things.' } });
     await confirmRoles(owner, platform, ['coordinator', 'developer', 'marketer', 'ops', 'qa']);
 
     // One role, and the platform never started without a role... except long ago: an old role-less marker exists.
@@ -327,7 +327,7 @@ describe('start by agent name alone', () => {
 
   it('with no role marker at all, the first start by name alone uses the role-less marker', async () => {
     const platform = (await owner.json<{ connections: { client_id: string }[] }>('/api/owner/connections')).connections[0]!.client_id;
-    await call(grok, 'save_role', { name: 'Fresh', slug: 'fresh' });
+    await owner.json('/api/owner/roles', { json: { name: 'Fresh', slug: 'fresh' } });
     await confirmRoles(owner, platform, ['coordinator', 'developer', 'marketer', 'ops', 'qa', 'fresh']);
     await call(grok, 'start', {});
     await call(grok, 'save_task', { title: 'Only the overview saw the past', role: 'fresh', claimed_role: 'fresh' });
@@ -347,8 +347,8 @@ describe('a platform with one agent', () => {
     env = await startService();
     owner = (await registerOwner(env)).browser;
     pi = (await connectAgent(env, owner, 'Home server')).client;
-    await call(pi, 'save_role', { name: 'Admin', slug: 'admin', instruction: 'Keep the server running.' });
-    await call(pi, 'save_role', { name: 'Developer', slug: 'developer', instruction: 'Write code.' });
+    await owner.json('/api/owner/roles', { json: { name: 'Admin', slug: 'admin', instruction: 'Keep the server running.' } });
+    await owner.json('/api/owner/roles', { json: { name: 'Developer', slug: 'developer', instruction: 'Write code.' } });
     piId = (await owner.json<{ connections: { client_id: string }[] }>('/api/owner/connections')).connections[0]!.client_id;
     await confirmRoles(owner, piId, ['admin', 'developer']);
   });

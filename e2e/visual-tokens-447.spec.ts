@@ -67,6 +67,7 @@ test.describe('visual tokens and shared components (#447)', () => {
       const task = await owner.json<{ id: string }>('/api/owner/tasks', { json: {
         title, status, project: project.id, role: 'operator',
         ...(status === 'blocked' ? { blocking_reason: 'Waiting for the test export' } : {}),
+        ...(status === 'done' ? { result: 'Checked and closed.' } : {}),
       } });
       ids[status] = task.id;
     }

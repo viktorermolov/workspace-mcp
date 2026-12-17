@@ -39,7 +39,9 @@ async function connect(env: TestEnv, owner: Browser): Promise<Client> {
   const platform = connections.find((c) => c.name === PLATFORM)!.client_id;
   await owner.json(`/api/owner/connections/${encodeURIComponent(platform)}/roles`, { json: { roles: ['lead', 'assistant'], confirm: true } });
   await owner.json('/api/owner/agents', { json: { name: 'Ada', platform, roles: ['lead'] } });
-  await owner.json('/api/owner/agents', { json: { name: 'Hal', platform, roles: ['assistant'] } });
+  const hal = await owner.json<{ id: string }>('/api/owner/agents', { json: { name: 'Hal', platform, roles: ['assistant'] } });
+  // Hal creates a project with an owning work type below: only the owner or the orchestrator may (#565).
+  await owner.json(`/api/owner/agents/${hal.id}/orchestrator`, { json: { orchestrator: true } });
   return client;
 }
 

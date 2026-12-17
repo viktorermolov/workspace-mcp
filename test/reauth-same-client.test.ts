@@ -574,7 +574,7 @@ describe('re-auth continuation and rollback', () => {
   it('choosing New platform creates an empty platform and does not transfer rights', async () => {
     const first = await connectAgent(env, owner, 'Keep Rights');
     const orig = listConnections(env.svc.db).find((c) => c.name === 'Keep Rights')!;
-    await call(first.client, 'save_role', { name: 'Admin', slug: 'kept-admin', instruction: 'Keep this.' });
+    await owner.json('/api/owner/roles', { json: { name: 'Admin', slug: 'kept-admin', instruction: 'Keep this.' } });
     await owner.json(`/api/owner/connections/${encodeURIComponent(orig.client_id)}/roles`, { json: { roles: ['kept-admin'], confirm: true } });
     await owner.json('/api/owner/agents', { json: { name: 'Keeper', platform: orig.client_id, roles: ['kept-admin'] } });
     await owner.json(`/api/owner/connections/${encodeURIComponent(orig.client_id)}/sole-agent`, { json: { sole_agent: true } });
@@ -619,7 +619,7 @@ describe('re-auth continuation and rollback', () => {
   it('the single-agent marker works with the live client after a transfer', async () => {
     const first = await connectAgent(env, owner, 'Sole After');
     const platform = listConnections(env.svc.db).find((c) => c.name === 'Sole After')!;
-    await call(first.client, 'save_role', { name: 'Admin', slug: 'sole-admin', instruction: 'Run as the only agent.' });
+    await owner.json('/api/owner/roles', { json: { name: 'Admin', slug: 'sole-admin', instruction: 'Run as the only agent.' } });
     await owner.json(`/api/owner/connections/${encodeURIComponent(platform.client_id)}/roles`, { json: { roles: ['sole-admin'], confirm: true } });
     await owner.json('/api/owner/agents', { json: { name: 'Hermes', platform: platform.client_id, roles: ['sole-admin'] } });
     await owner.json(`/api/owner/connections/${encodeURIComponent(platform.client_id)}/sole-agent`, { json: { sole_agent: true } });

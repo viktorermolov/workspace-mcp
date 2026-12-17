@@ -23,7 +23,7 @@ The model is set out in [decision 0014](decisions/0014-agents-work-types-orchest
 - **The owner** may change everything, in the dashboard.
 - **The orchestrator** is the one agent the owner ticked on **Settings › Agents**. It may change everything an agent can reach over MCP: the working rules and other rules sets, work types (roles), projects, agents and platforms, and any task or document. Only the owner sets or clears the mark, never over MCP, and only the owner moves or archives the orchestrator agent.
 - **Any agent** may create tasks and documents, comment on any task, and create and change routines and checkpoints. It may change a task it created, that is addressed to it or that it claimed, and a document it wrote.
-- **Before the owner ticks an orchestrator**, any agent may still change the rules, work types and projects, so a fresh workspace can be filled over MCP; the change goes through with a `no_orchestrator` warning. Managing agents and platforms (`save_agent`, `archive_agent`, `restore_agent`, `save_platform`, `set_platform_roles`, `set_role_routing`) and reading the platform registry are refused until then.
+- **Before the owner ticks an orchestrator**, only the owner changes the rules, work types and projects; an agent's change is `forbidden` (its details carry `no_orchestrator: true`). Managing agents and platforms (`save_agent`, `archive_agent`, `restore_agent`, `save_platform`, `set_platform_roles`, `set_role_routing`) and reading the platform registry are refused until then.
 - A change you may not make is `forbidden`; a task that someone else holds is `conflict` with `for_agent` or `claimed_agent` naming the holder.
 - **Limits.** Lists return 25 items by default and 100 at most (`changes`: 200), with a `cursor` for the next page. A response larger than 512 KiB of JSON first has its long text fields shortened to previews and carries `response_shortened` (the stored text stays complete); only if it is still too large is it replaced by a `limit` error that asks for a narrower request. Text fields refuse NUL characters and broken Unicode (unpaired surrogates). Field limits are listed in [configuration.md](configuration.md#fixed-limits).
 - **Annotations.** Reads are marked read-only and idempotent; writes are marked non-destructive (nothing is ever deleted through MCP). Every tool is closed-world. This lets platforms skip confirmation prompts for plain reads. `start` is marked read-only but not idempotent: it changes no workspace content, only remembers for this connection and role where the previous `start` was, so the next one can report what changed.
@@ -42,7 +42,7 @@ Task statuses: `open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled
 | `get` | read | One item by id. |
 | `search` | read | Full-text search or a filtered list. |
 | `summary` | read | Exact workspace counts and task workload by role and agent. |
-| `save_role` | write | Create or update a work type (role). Owner or orchestrator; any agent, with a warning, until an orchestrator is set. |
+| `save_role` | write | Create or update a work type (role). Owner or orchestrator; until the owner ticks an orchestrator, only the owner. |
 | `save_agent` | write | Create or update an agent and its description (orchestrator or owner). |
 | `set_platform_roles` | write | Older tool: change a platform's role list, which no longer grants anything (orchestrator or owner). |
 | `set_role_routing` | write | Older tool: toggle `routes_tasks`, which no longer grants anything (orchestrator or owner). |
@@ -52,7 +52,7 @@ Task statuses: `open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled
 | `save_routine` | write | Create or update a routine (schedule, timezone, status, last run). |
 | `save_project` | write | Create or update a project. |
 | `save_document` | write | Create or update a Markdown document. |
-| `update_rules` | write, idempotent | Replace the working rules (orchestrator or owner; any agent, with a warning, until an orchestrator is set). |
+| `update_rules` | write, idempotent | Replace the working rules (orchestrator or owner; until the owner ticks an orchestrator, only the owner). |
 | `save_task` | write | Create or update a task. |
 | `claim_task` | write | Atomically take an open task; returns its instructions. |
 | `comment_task` | write | Add a comment to a task. |
@@ -163,9 +163,9 @@ Input: `id` and `rev` (for updates), `name`, `slug`, `area` (area of responsibil
 
 A role is a **work type**: a name and a short instruction for one kind of work. It grants nothing. A task of that type carries the instruction in its `instructions` block, cut at 2500 characters, so keep it shorter than that. Starter templates are in [work-types.md](work-types.md).
 
-**Who may create or change a role.** The owner and the orchestrator. Until the owner ticks an orchestrator, any agent may, so a fresh workspace can be filled over MCP; the change then carries a `no_orchestrator` warning. Once an orchestrator is set, another agent's create or change is `forbidden`. `edit_any` itself is not an MCP argument, and only the owner archives or restores a role that the owner marked `edit_any` in an earlier version.
+**Who may create or change a role.** The owner and the orchestrator. Another agent's create or change is `forbidden`; until the owner ticks an orchestrator, only the owner (the refusal carries `no_orchestrator`). `edit_any` itself is not an MCP argument, and only the owner archives or restores a role that the owner marked `edit_any` in an earlier version.
 
-`parent`, `project` and `bound_agent` are older fields kept for older agents: they grant and route nothing. `parent` (slug or id, or `null` to clear; omitted, it is left unchanged) is set and cleared by the same callers as the rest of the role; a role cannot be its own parent, and there is no `reports_to` argument (that name is a declared link type). `project` and `bound_agent` take a slug or id, or `null` to clear; only the owner or the orchestrator may change them, and until the owner ticks an orchestrator they are the owner's alone (no `no_orchestrator` leeway). The bindings of a role marked `edit_any` stay owner-only. A role still bound to a project or an agent blocks the permanent delete of that project or agent until the binding is cleared.
+`parent`, `project` and `bound_agent` are older fields kept for older agents: they grant and route nothing. `parent` (slug or id, or `null` to clear; omitted, it is left unchanged) is set and cleared by the same callers as the rest of the role; a role cannot be its own parent, and there is no `reports_to` argument (that name is a declared link type). `project` and `bound_agent` take a slug or id, or `null` to clear; only the owner or the orchestrator may change them, and until the owner ticks an orchestrator they are the owner's alone. The bindings of a role marked `edit_any` stay owner-only. A role still bound to a project or an agent blocks the permanent delete of that project or agent until the binding is cleared.
 
 
 
@@ -217,7 +217,7 @@ The server stores the routine; it does not run the schedule. The `prompt` is ver
 
 Input: `id`, `rev`, `name`, `slug`, `key` (optional 2–5 uppercase letters or digits for task short numbers; derived from the slug when omitted), `description` (versioned), `focus` (current focus), `state` (where work stopped), `repos` (repository URLs or `owner/name`), `owner_role` (optional slug or id of the owning role, or `null` to leave the project shared), `stage`, `live_version`, `next_version`, `kind`, `note`, `claimed_role`, `agent`, `idempotency_key`.
 
-Any agent may create a project. Changing one, or giving a new one an owning work type (`owner_role`), is for the owner and the orchestrator, whatever role you name; until the owner ticks an orchestrator it goes through with a `no_orchestrator` warning. A project's `repos`, together with any mirrored repository set to it, travel with every task of the project in its `instructions` block.
+Any agent may create a project. Changing one, or giving a new one an owning work type (`owner_role`), is for the owner and the orchestrator, whatever role you name; until the owner ticks an orchestrator it is the owner's alone. A project's `repos`, together with any mirrored repository set to it, travel with every task of the project in its `instructions` block.
 
 `stage` is the state of the newest version in flight: `idea`, `in_development`, `on_staging`, `released` or `paused`; `null` or `""` clears it. A live product whose next version is on staging is `on_staging`; `released` means nothing is in flight beyond the live version. `live_version` and `next_version` are version labels such as `1.3.0` (one line, at most 50 characters; `null` or `""` clears one). `on_staging` requires a `next_version`: a save that would leave a project on staging without one is refused with `invalid`, and nothing changes. Leaving a field out keeps its value. Any other stage value is refused.
 
@@ -247,7 +247,7 @@ Every save by an agent also records that the agent synced the document (#443): `
 
 ### `update_rules`
 
-Input: `text`, `rev` (`working_rules_rev` from `start`, or `rev` from `get(rules)`; not `working_rules_version` or `version`; not needed for the very first text of a set), `note`, `id`, `slug`, `title`, `project` (slug or id, or `null` to detach), `claimed_role`, `agent`. Only the owner or the orchestrator may create or change a rules set; until the owner ticks an orchestrator, any agent may, with a `no_orchestrator` warning.
+Input: `text`, `rev` (`working_rules_rev` from `start`, or `rev` from `get(rules)`; not `working_rules_version` or `version`; not needed for the very first text of a set), `note`, `id`, `slug`, `title`, `project` (slug or id, or `null` to detach), `claimed_role`, `agent`. Only the owner or the orchestrator may create or change a rules set; until the owner ticks an orchestrator, only the owner.
 
 Keep the general working rules short: a task's `instructions` block carries them within a budget of 6000 characters, together with the work-type instruction, the project line, the addressee's description and the attached documents, and cuts them first.
 

@@ -22,7 +22,7 @@ test('a task keeps an optional GitHub issue link, and start and search show the 
   try {
     const owner = (await registerOwner(env)).browser;
     const client = (await connectAgent(env, owner, 'Issue link platform')).client;
-    await call(client, 'save_role', { name: 'Developer', slug: 'dev', instruction: 'Build the board.' });
+    await owner.json('/api/owner/roles', { json: { name: 'Developer', slug: 'dev', instruction: 'Build the board.' } });
 
     const described = await call<{ id: string; github_issue: unknown }>(client, 'save_task', {
       title: 'Described only',

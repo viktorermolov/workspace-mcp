@@ -48,7 +48,7 @@ Before you finish, or when the conversation is about to end, update the tasks yo
 ## Notes
 
 - On a platform that runs exactly one agent you can tick **is the only agent on this platform** on the Platforms screen. Calls that name no agent then count as that agent, and the bot needs neither `agent` nor this distinction.
-- The first time on an empty workspace, `start` explains how to fill it. Say: *"This is my workspace. Call `start` and fill it from what you know about me."*
+- The first time on an empty workspace, `start` explains how to fill it. Tick the agent as the orchestrator on **Settings › Agents** first, since until then only you change the working rules, work types and projects. Say: *"This is my workspace. Call `start` and fill it from what you know about me."*
 - Platform-specific setup (schedules, other connectors, wake-up triggers) cannot be moved by the service. Each role can keep **setup notes** for this; `start` returns them for the role, so ask the agent to read them when you set up a new platform.
 - Changing the working rules, work types, projects and agents over MCP is for the orchestrator, the one agent you tick on **Settings › Agents**; see [decision 0014](decisions/0014-agents-work-types-orchestrator.md).
 - Tool names and arguments are listed in [tools.md](tools.md).

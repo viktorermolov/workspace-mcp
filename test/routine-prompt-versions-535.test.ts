@@ -25,7 +25,7 @@ test('migration 41 keeps every version row and lets the version table hold routi
     }
     assert.throws(() => run(db, `INSERT INTO version (member_id, entity_type, entity_id, number, body, actor_kind, created_at)
                                  VALUES (?, 'routine', 'r1', 1, 'x', 'owner', ?)`, member, at));
-    assert.equal(runAppMigrations(db), 5); // 41 (#535), 42 (#544), 43 (#555), 44 (agent/work-type model), then 45 (task attached documents)
+    assert.equal(runAppMigrations(db), 6); // 41 (#535), 42 (#544), 43 (#555), 44 (agent/work-type model), 45 (task attached documents), then 46 (task assignment and closing facts)
     assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 41')!.name, 'routine-prompt-versions-rules-archive');
     assert.deepEqual(
       db.prepare('SELECT entity_type, entity_id, number, body, note FROM version ORDER BY id').all().map((r) => ({ ...r })),
@@ -63,6 +63,18 @@ describe('routine prompts, versions and rules-set archive (#535)', () => {
     await owner.json(`/api/owner/connections/${encodeURIComponent(grok)}/roles`, { json: { roles: ['writer'], confirm: true } });
     await call(agent, 'start', { role: 'writer' });
   });
+
+  // Only the owner or the orchestrator changes rules (#565); these rules tests act as a named orchestrator agent.
+  let scribe: { claimed_role: string; agent: string } | undefined;
+  async function orchestrator() {
+    if (scribe) return scribe;
+    const { connections } = await owner.json<{ connections: { client_id: string; name: string }[] }>('/api/owner/connections');
+    const platform = connections.find((c) => c.name === 'Grok')!.client_id;
+    const made = await owner.json<{ id: string }>('/api/owner/agents', { json: { name: 'Scribe', platform, roles: ['writer'] } });
+    await owner.json(`/api/owner/agents/${made.id}/orchestrator`, { json: { orchestrator: true } });
+    scribe = { claimed_role: 'writer', agent: 'scribe' };
+    return scribe;
+  }
 
   after(async () => {
     await agent.close();
@@ -144,36 +156,38 @@ describe('routine prompts, versions and rules-set archive (#535)', () => {
   });
 
   it('archives and restores a rules set with a note, keeps it readable, and hides it from lists', async () => {
-    const set = await call<{ id: string; slug: string; rev: number }>(agent, 'update_rules', { slug: 'atlas-rules', title: 'Atlas rules', text: 'Be kind.', project: 'atlas', claimed_role: 'writer' });
+    const as = await orchestrator();
+    const set = await call<{ id: string; slug: string; rev: number }>(agent, 'update_rules', { slug: 'atlas-rules', title: 'Atlas rules', text: 'Be kind.', project: 'atlas', ...as });
     const withSet = await call<{ instructions: { project_rules?: { slug: string }[] } }>(agent, 'start', { role: 'writer', project: 'atlas' });
     assert.deepEqual(withSet.instructions.project_rules?.map((r) => r.slug), ['atlas-rules']);
 
-    const done = await call<{ archived: boolean }>(agent, 'archive', { type: 'rules', id: 'atlas-rules', note: 'Replaced by the new Atlas charter', claimed_role: 'writer' });
+    const done = await call<{ archived: boolean }>(agent, 'archive', { type: 'rules', id: 'atlas-rules', note: 'Replaced by the new Atlas charter', ...as });
     assert.equal(done.archived, true);
     const after = await call<{ instructions: { project_rules?: { slug: string }[] } }>(agent, 'start', { role: 'writer', project: 'atlas' });
     assert.deepEqual(after.instructions.project_rules ?? [], []);
     const read = await call<{ text: string; archived: boolean }>(agent, 'get', { type: 'rules', id: set.id });
     assert.equal(read.archived, true);
     assert.equal(read.text, 'Be kind.');
-    await assert.rejects(call(agent, 'update_rules', { id: set.id, text: 'Changed', rev: set.rev + 1, claimed_role: 'writer' }), ToolError);
-    await assert.rejects(call(agent, 'update_rules', { slug: 'atlas-rules', title: 'Again', text: 'New', claimed_role: 'writer' }), ToolError);
+    await assert.rejects(call(agent, 'update_rules', { id: set.id, text: 'Changed', rev: set.rev + 1, ...as }), ToolError);
+    await assert.rejects(call(agent, 'update_rules', { slug: 'atlas-rules', title: 'Again', text: 'New', ...as }), ToolError);
 
     const log = await owner.json<{ events: { action: string; summary: string }[] }>(`/api/owner/log?entity_type=rules&entity_id=${set.id}`);
     assert.match(log.events.find((e) => e.action === 'rules.archived')!.summary, /archived: Replaced by the new Atlas charter/);
     assert.equal(eventData(set.id, 'rules.archived').note, 'Replaced by the new Atlas charter');
 
-    await call(agent, 'archive', { type: 'rules', id: set.id, restore: true, claimed_role: 'writer' });
+    await call(agent, 'archive', { type: 'rules', id: set.id, restore: true, ...as });
     const back = await call<{ instructions: { project_rules?: { slug: string }[] } }>(agent, 'start', { role: 'writer', project: 'atlas' });
     assert.deepEqual(back.instructions.project_rules?.map((r) => r.slug), ['atlas-rules']);
   });
 
   it('an archived rules set refuses rollback until restored', async () => {
-    const set = await call<{ id: string; rev: number }>(agent, 'update_rules', { slug: 'frozen', title: 'Frozen', text: 'v1', claimed_role: 'writer' });
-    await call(agent, 'update_rules', { id: set.id, text: 'v2', rev: set.rev, claimed_role: 'writer' });
-    await call(agent, 'archive', { type: 'rules', id: set.id, claimed_role: 'writer' });
-    await assert.rejects(call(agent, 'rollback', { type: 'rules', id: set.id, to_version: 1, claimed_role: 'writer' }), ToolError);
-    await call(agent, 'archive', { type: 'rules', id: set.id, restore: true, claimed_role: 'writer' });
-    await call(agent, 'rollback', { type: 'rules', id: set.id, to_version: 1, claimed_role: 'writer' });
+    const as = await orchestrator();
+    const set = await call<{ id: string; rev: number }>(agent, 'update_rules', { slug: 'frozen', title: 'Frozen', text: 'v1', ...as });
+    await call(agent, 'update_rules', { id: set.id, text: 'v2', rev: set.rev, ...as });
+    await call(agent, 'archive', { type: 'rules', id: set.id, ...as });
+    await assert.rejects(call(agent, 'rollback', { type: 'rules', id: set.id, to_version: 1, ...as }), ToolError);
+    await call(agent, 'archive', { type: 'rules', id: set.id, restore: true, ...as });
+    await call(agent, 'rollback', { type: 'rules', id: set.id, to_version: 1, ...as });
   });
 
   it('permanently deleting a routine, or its role, removes the prompt versions too', async () => {
