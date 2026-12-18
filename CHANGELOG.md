@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 Unreleased changes are recorded as fragments in `changelog.d/` and assembled into a version section at release.
 
+## [0.24.2] - 2026-12-18
+
+### Fixed
+
+- Settings, Platforms lists only active agents under each platform and in "Agents without a platform"; archived agents are in a collapsed "Archived agents (N)" block below, with Restore, Edit and Remove, as on Team (#572).
+
 ## [0.24.1] - 2026-12-17
 
 ### Changed
