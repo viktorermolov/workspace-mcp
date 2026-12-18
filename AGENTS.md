@@ -1,6 +1,6 @@
 # Workspace MCP development
 
-[README.md](README.md) describes product scope, [SPEC.md](SPEC.md) the shipped product, and [TESTING.md](TESTING.md) the build and checks. Use English in repository communications and files.
+[README.md](README.md) describes product scope, [SPEC.md](SPEC.md) the shipped product and its [versioning rules](SPEC.md#versioning), and [TESTING.md](TESTING.md) the build and checks. Use English in repository communications and files.
 
 ## Development setup
 
@@ -32,7 +32,7 @@ Use the format in the [PR template](.github/PULL_REQUEST_TEMPLATE.md). At releas
 ## Merge gate
 
 - Merge only finished work with independent QA PASS on the exact PR head and green CI on that same SHA. A new SHA needs new evidence. The required GitHub Actions check is `test` from `.github/workflows/ci.yml`; master also has PR-only, deletion and non-fast-forward protection. Do not change or bypass the checks.
-- The QA reviewer uses a fresh session, not the author. Follow [Release QA](docs/releases.md#release-qa) for the single `QA review passed` comment and the workflow-recorded verdict. Never set the commit status by hand. Docs-only and hotfix changes still use the same gate; `Hotfix:` selects focused manual QA, not a release bypass.
+- QA must run in a fresh session that did not implement the change. The same agent may run that session. Follow [Release QA](docs/releases.md#release-qa) for the single `QA review passed` comment and the workflow-recorded verdict. Never set the commit status by hand. Docs-only and hotfix changes still use the same gate; `Hotfix:` selects focused manual QA, not a release bypass.
 - Any merge to `master` requires owner approval; a merge that can publish artifacts also needs approval for the release. A reviewed release-branch PR does not waive the master gate. Verify the actual merged result, not just the PR status.
 
 ## Releases

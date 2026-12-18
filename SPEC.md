@@ -1,6 +1,6 @@
 # Workspace MCP: product specification
 
-Shipped state of this repository on `master`. Current version: **0.24.0** (`package.json`). Behaviour detail lives in [README.md](README.md), [docs/tools.md](docs/tools.md), [docs/architecture.md](docs/architecture.md) and the other pages under `docs/`.
+Shipped state of this repository on `master`. Behaviour detail lives in [README.md](README.md), [docs/tools.md](docs/tools.md), [docs/architecture.md](docs/architecture.md) and the other pages under `docs/`.
 
 ## 1. Purpose
 
@@ -132,8 +132,17 @@ Input validation, parameterized SQL, request size and rate limits, logging witho
 
 - Public repository `viktorermolov/workspace-mcp`, default branch `master`.
 - Contribution, merge and release rules: [AGENTS.md](AGENTS.md). How to run checks: [TESTING.md](TESTING.md).
-- Versions follow Semantic Versioning as described in the README and [docs/decisions/0008-semver.md](docs/decisions/0008-semver.md). The designated stable line is 0.10.x ([docs/releases.md](docs/releases.md)).
 - Support for a platform may be claimed only after checking its documentation or a real connection.
+
+### Versioning
+
+Workspace MCP is in beta (`0.x.y`). The current version is in [package.json](package.json).
+
+- **Patch (third number):** fixes and other backward-compatible changes that add no user-facing capability.
+- **Minor (second number):** a new user-facing capability or a breaking change during beta.
+- **1.0.0:** ends beta only by explicit owner decision. After 1.0, breaking changes bump the major (first) number.
+
+Choose the bump by what changes for users, not by how the fix is implemented. See [decision 0008](docs/decisions/0008-semver.md) and [release policy](docs/releases.md).
 
 ## 13. Out of scope
 
