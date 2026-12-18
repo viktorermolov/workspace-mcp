@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { describe, it } from 'node:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isHighest, parseVersion, previousRelease, releaseNotes } from '../scripts/release-version.ts';
 
@@ -70,8 +73,18 @@ describe('release versions', () => {
     assert.equal(releaseNotes('0.3.0', CHANGELOG), null);
     assert.equal(releaseNotes('0.1.0', '## [0.1.0]\n\n## [0.0.9]\n- old\n'), null, 'an empty section is not notes');
     assert.equal(releaseNotes('0.1.0', '## [0.1.00] - x\n- no\n'), null, 'the version must match exactly');
-    const missing = run(['notes', '0.25.0', fileURLToPath(new URL('../CHANGELOG.md', import.meta.url))]);
-    assert.equal(missing.code, 1);
-    assert.match(missing.err, /no non-empty section/);
+    const dir = mkdtempSync(join(tmpdir(), 'release-notes-'));
+    try {
+      const file = join(dir, 'CHANGELOG.md');
+      writeFileSync(file, CHANGELOG);
+      const found = run(['notes', '0.2.0', file]);
+      assert.equal(found.code, 0);
+      assert.equal(found.out, '### Fixed\n\n- Second fix.\n');
+      const missing = run(['notes', '0.3.0', file]);
+      assert.equal(missing.code, 1);
+      assert.match(missing.err, /no non-empty section/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 Unreleased changes are recorded as fragments in `changelog.d/` and assembled into a version section at release.
 
+## [0.25.0] - 2026-12-18
+
+### Added
+
+- Show the running Workspace MCP server version on its configured project page without manual version updates.
+
+### Upgrade
+
+- To show the running version on this installation’s project page, set `INSTALLATION_PROJECT` once to the project slug in the service environment. Leaving it unset preserves the existing dashboard.
+
 ## [0.24.2] - 2026-12-18
 
 ### Fixed
