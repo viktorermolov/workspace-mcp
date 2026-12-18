@@ -1339,6 +1339,17 @@ fieldset.choices {
   padding: 0;
   list-style: none;
 }
+/* Archived agents on Platforms, collapsed under the active ones as on Team (#478, #572). */
+.agents-archived {
+  margin-top: 0.75rem;
+}
+.agents-archived > .btn {
+  min-height: var(--tap);
+}
+.agents-disclosure {
+  display: inline-block;
+  width: 1em;
+}
 /* Something on the Platforms screen that is not in effect yet, or needs a choice (#452, #453). */
 .form-notice {
   border: 1px solid var(--warn);
