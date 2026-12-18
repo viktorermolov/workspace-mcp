@@ -175,6 +175,8 @@ test('roles and agents show open-task counts without workload percent or capacit
         await call(client, 'archive_agent', { id: target.id, agent: ada.slug, claimed_role: role.slug });
 
         await page.goto(`${env.base}/settings/platforms`);
+        // Archived agents are collapsed under the active ones on Platforms (#572).
+        await page.getByRole('button', { name: /Archived agents \(1\)/ }).click();
         const zed = page.locator('.version-row').filter({ has: page.getByRole('link', { name: 'Zed', exact: true }) });
         await expect(zed.getByText('Archived', { exact: true })).toBeVisible();
         // Roles an agent may take are not shown since decision 0014, in effect or not.

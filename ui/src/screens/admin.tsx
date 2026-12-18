@@ -3,6 +3,7 @@ import {
 } from '../agents-settings.ts';
 import { AgentListMeta } from '../agent-list-meta.tsx';
 import { newAgentSlugClash } from '../agent-form.ts';
+import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { api, del, enc, post, request } from '../api.ts';
 import { formatLogTime, groupLogByDay } from '../log-days.ts';
@@ -560,6 +561,34 @@ function UnattachedAgents({ agents, platforms, onChanged }: { agents: Agent[]; p
       onChanged();
     });
   };
+  const active = agents.filter((a) => !a.archived);
+  const archived = agents.filter((a) => a.archived);
+  const row = (a: Agent) => (
+    <li key={a.id} class="version-row">
+      <div>
+        <a href={`/agents/${enc(a.slug)}`}>
+          <strong>{a.name}</strong>
+        </a>{' '}
+        <span class="muted small">@{a.slug}</span> {a.archived && <Badge>Archived</Badge>}
+      </div>
+      <div class="row">
+        <select aria-label={`Platform for ${a.name}`} value={target[a.id] ?? ''} onChange={(e) => setTarget({ ...target, [a.id]: (e.target as HTMLSelectElement).value })}>
+          <option value="">Choose a platform</option>
+          {platforms.map((c) => (
+            <option key={c.client_id} value={c.client_id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <Button kind="default" onClick={() => attach(a)} busy={act.busy} disabled={!target[a.id]}>
+          Attach
+        </Button>
+        <Button kind="quiet" onClick={() => remove(a)} busy={act.busy}>
+          Remove
+        </Button>
+      </div>
+    </li>
+  );
   return (
     <Card class="notice">
       <h2>Agents without a platform</h2>
@@ -567,35 +596,32 @@ function UnattachedAgents({ agents, platforms, onChanged }: { agents: Agent[]; p
         These agents came from an import. Connect their platform, then attach each agent. An agent keeps its roles, and the platform may then claim them.
       </p>
       {act.error && <Alert>{act.error}</Alert>}
-      <ul class="plain">
-        {agents.map((a) => (
-          <li key={a.id} class="version-row">
-            <div>
-              <a href={`/agents/${enc(a.slug)}`}>
-                <strong>{a.name}</strong>
-              </a>{' '}
-              <span class="muted small">@{a.slug}</span> {a.archived && <Badge>Archived</Badge>}
-            </div>
-            <div class="row">
-              <select aria-label={`Platform for ${a.name}`} value={target[a.id] ?? ''} onChange={(e) => setTarget({ ...target, [a.id]: (e.target as HTMLSelectElement).value })}>
-                <option value="">Choose a platform</option>
-                {platforms.map((c) => (
-                  <option key={c.client_id} value={c.client_id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-              <Button kind="default" onClick={() => attach(a)} busy={act.busy} disabled={!target[a.id]}>
-                Attach
-              </Button>
-              <Button kind="quiet" onClick={() => remove(a)} busy={act.busy}>
-                Remove
-              </Button>
-            </div>
-          </li>
-        ))}
-      </ul>
+      {active.length > 0 && <ul class="plain" aria-label="Agents without a platform">{active.map(row)}</ul>}
+      <ArchivedAgents id="unattached-archived" label="Archived agents without a platform" count={archived.length}>
+        {archived.map(row)}
+      </ArchivedAgents>
     </Card>
+  );
+}
+
+/**
+ * Archived agents of one list, behind a collapsed "Archived agents (N)" button under the active ones, as on
+ * Team (#478): the main list shows only agents that can work (#572). Each row keeps its own actions.
+ */
+function ArchivedAgents({ id, label, count, children }: { id: string; label: string; count: number; children: ComponentChildren }) {
+  const [shown, setShown] = useState(false);
+  if (!count) return null;
+  return (
+    <div class="agents-archived">
+      <Button kind="quiet" aria-expanded={shown} aria-controls={id} onClick={() => setShown(!shown)}>
+        <span class="agents-disclosure" aria-hidden="true">{shown ? '▾' : '▸'}</span> Archived agents ({count})
+      </Button>
+      {shown && (
+        <ul id={id} class="plain agents-archived-list" aria-label={label}>
+          {children}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -621,6 +647,7 @@ function AgentList({
   const [editing, setEditing] = useState<string | null>(null);
   const act = useAction();
   const activeAgents = agents.filter((a) => !a.archived);
+  const archivedAgents = agents.filter((a) => a.archived);
   const restore = (a: Agent) =>
     act.run(async () => {
       await post(`/agents/${enc(a.id)}/restore`, {});
@@ -633,6 +660,45 @@ function AgentList({
       onChanged();
     });
   };
+  const row = (a: Agent) =>
+    editing === a.id ? (
+      <li key={a.id}>
+        <AgentForm
+          connection={connection}
+          agent={a}
+          agents={allAgents}
+          removedSlugs={removedSlugs}
+          onDone={() => {
+            setEditing(null);
+            onChanged();
+          }}
+          onCancel={() => setEditing(null)}
+        />
+      </li>
+    ) : (
+      <li key={a.id} class="version-row">
+        <div>
+          <a href={`/agents/${enc(a.slug)}`}>
+            <strong>{a.name}</strong>
+          </a>{' '}
+          <span class="muted small">@{a.slug}</span> {a.archived && <Badge>Archived</Badge>}
+          <AgentListMeta last_activity_at={a.last_activity_at} current_tasks={a.current_tasks} />
+        </div>
+        <div class="row">
+          {a.archived && (
+            <Button kind="default" onClick={() => restore(a)} busy={act.busy} aria-label={`Restore ${a.name}`}>
+              Restore
+            </Button>
+          )}
+          <Button kind="quiet" onClick={() => setEditing(a.id)}>
+            Edit
+          </Button>
+          <Button kind="quiet" onClick={() => remove(a)} busy={act.busy}>
+            Remove
+          </Button>
+        </div>
+      </li>
+    );
   return (
     <div class="connection-roles agents">
       <p class="small muted">Agents on this platform. Descriptions and the orchestrator are set on <a href="/settings/agents">Agents</a>.</p>
@@ -656,48 +722,11 @@ function AgentList({
         </label>
       )}
       {act.error && <Alert>{act.error}</Alert>}
-      <ul class="plain">
-        {agents.map((a) =>
-          editing === a.id ? (
-            <li key={a.id}>
-              <AgentForm
-                connection={connection}
-                agent={a}
-                agents={allAgents}
-                removedSlugs={removedSlugs}
-                onDone={() => {
-                  setEditing(null);
-                  onChanged();
-                }}
-                onCancel={() => setEditing(null)}
-              />
-            </li>
-          ) : (
-            <li key={a.id} class="version-row">
-              <div>
-                <a href={`/agents/${enc(a.slug)}`}>
-                  <strong>{a.name}</strong>
-                </a>{' '}
-                <span class="muted small">@{a.slug}</span> {a.archived && <Badge>Archived</Badge>}
-                <AgentListMeta last_activity_at={a.last_activity_at} current_tasks={a.current_tasks} />
-              </div>
-              <div class="row">
-                {a.archived && (
-                  <Button kind="default" onClick={() => restore(a)} busy={act.busy} aria-label={`Restore ${a.name}`}>
-                    Restore
-                  </Button>
-                )}
-                <Button kind="quiet" onClick={() => setEditing(a.id)}>
-                  Edit
-                </Button>
-                <Button kind="quiet" onClick={() => remove(a)} busy={act.busy}>
-                  Remove
-                </Button>
-              </div>
-            </li>
-          ),
-        )}
-      </ul>
+      {activeAgents.length > 0 && (
+        <ul class="plain" aria-label={`Agents on ${connection.name}`}>
+          {activeAgents.map(row)}
+        </ul>
+      )}
       {editing === 'new' ? (
         <AgentForm
           connection={connection}
@@ -714,6 +743,9 @@ function AgentList({
           Add an agent
         </Button>
       )}
+      <ArchivedAgents id={`platform-${connection.client_id}-archived`} label={`Archived agents on ${connection.name}`} count={archivedAgents.length}>
+        {archivedAgents.map(row)}
+      </ArchivedAgents>
     </div>
   );
 }
