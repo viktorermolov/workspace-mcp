@@ -23,6 +23,8 @@ export interface Config {
   githubApiUrl: string;
   /** Where users can get the Corresponding Source of this deployment (AGPL-3.0 section 13). */
   sourceUrl: string;
+  /** Optional project slug whose dashboard shows the version of this running instance. */
+  installationProject: string | null;
   githubSyncIntervalMinutes: number;
   webhookAllowPrivate: boolean;
   backupIntervalHours: number;
@@ -112,6 +114,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     logLevel,
     githubApiUrl: (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, ''),
     sourceUrl: sourceUrl(env.SOURCE_URL),
+    installationProject: env.INSTALLATION_PROJECT?.trim() || null,
     githubSyncIntervalMinutes: int('GITHUB_SYNC_INTERVAL_MINUTES', env.GITHUB_SYNC_INTERVAL_MINUTES, 15, 0, 1440),
     webhookAllowPrivate: bool(env.WEBHOOK_ALLOW_PRIVATE_ADDRESSES, false),
     backupIntervalHours: int('BACKUP_INTERVAL_HOURS', env.BACKUP_INTERVAL_HOURS, 24, 0, 720),
