@@ -88,7 +88,7 @@ it does not list a public remote or submit the package to any directory.
 
 ## Release QA
 
-The merge gate for every pull request, including a release pull request, is QA PASS at the head SHA plus green CI. A green CI run alone is not a PASS. QA posts only the one-line comment "QA review passed" on the pull request. Never write the commit status by hand. The [merging rules](../AGENTS.md#merge-gate) and [release steps](../AGENTS.md#releases) are in AGENTS.md.
+The merge gate for every pull request, including a release pull request, is QA PASS at the head SHA plus green CI. A green CI run alone is not a PASS. QA posts only the one-line comment "QA review passed" on the pull request. When it is posted from Claude Code, the signature that Claude Code appends after it is accepted; any other text voids the pass. Never write the commit status by hand. The [merging rules](../AGENTS.md#merge-gate) and [release steps](../AGENTS.md#releases) are in AGENTS.md.
 
 A workflow on the default branch records the commit status from that verdict onto the pull request's current head SHA only when a pull_request workflow run for that SHA existed before the comment. If it cannot prove that (including when the Actions API fails), it writes no status. It does not treat a comment on a plain issue as a verdict. A new commit needs a new PASS; the previous status stays on the old SHA. The older `## QA PASS @` / `## QA FAIL @` form, naming the current head or merge commit, is still accepted.
 
