@@ -136,6 +136,7 @@ interface ProjectFull {
   kind: 'work' | 'personal';
   stage: ProjectStage | null;
   live_version: string | null;
+  running_version: string | null;
   next_version: string | null;
   stage_updated_at: string | null;
   stage_updated_by: StageSetter | null;
@@ -165,7 +166,8 @@ export function ProjectDocumentsScreen({ id }: { id: string }) {
 /**
  * A project (spec 3.4; decision 0014): Facts (owner role and repository links), Open tasks grouped by status,
  * open requests between agents, Documents, GitHub issues and the Description. The stage, versions, focus, status
- * note and routines are no longer shown. Two columns on a computer, one on a phone. "Edit project" opens the form
+ * note and routines are no longer shown. The configured installation project shows the running server version.
+ * Two columns on a computer, one on a phone. "Edit project" opens the form
  * on the same page.
  */
 export function ProjectScreen({ id }: { id: string }) {
@@ -263,6 +265,7 @@ function ProjectPage({ p, roleName }: { p: ProjectFull; roleName: (slug: string)
             {p.owner_role ? <a href={`/roles/${enc(p.owner_role)}`}>{roleName(p.owner_role)}</a> : <span class="muted">No owner role</span>}
           </Fact>
           <Fact label="Repositories"><RepoLinks repos={p.repos} /></Fact>
+          {p.running_version && <Fact label="Running version">{p.running_version}</Fact>}
         </dl>
       </section>
       {/* Sections in the phone order of spec 3.4; on a computer, grid areas place them in two columns. */}

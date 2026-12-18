@@ -346,7 +346,8 @@ export function createOwnerApi(deps: OwnerApiDeps) {
       return c.json({ ...data, ...inbox });
     }
     if (type === 'project' && 'open_tasks' in data && typeof data.id === 'string') {
-      return c.json({ ...data, ...projectPagePreview(db, actor(c).memberId, data.id) });
+      const runningVersion = data.slug === config.installationProject && !data.archived ? deps.version : null;
+      return c.json({ ...data, ...projectPagePreview(db, actor(c).memberId, data.id), running_version: runningVersion });
     }
     // A document page names who wrote the current version and what it is attached to (spec 3.11, #443).
     if (type === 'document' && typeof data.id === 'string') {
