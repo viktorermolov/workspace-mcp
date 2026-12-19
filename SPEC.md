@@ -6,11 +6,14 @@ Shipped state of this repository on `master`. Behaviour detail lives in [README.
 
 A self-hosted service that stores one person's portable workspace for AI agents and exposes it as a remote MCP server. Platforms connect over Streamable HTTP with OAuth. The service stores, shows and notifies. It does not run agents, assign work, set priorities or call an LLM.
 
-Three distinct concepts ([decision 0006](docs/decisions/0006-platforms-agents-roles.md)):
+The model ([decision 0014](docs/decisions/0014-agents-work-types-orchestrator.md), which replaced the permission parts of [decision 0006](docs/decisions/0006-platforms-agents-roles.md)):
 
 - A **platform** is a connection that was approved (for example Claude, ChatGPT, Grok, or an agent host).
-- An **agent** is a named bot on one platform. One platform can host many agents.
-- A **role** is a function with an instruction. Several agents on different platforms can take the same role; one agent can take different roles for different tasks.
+- An **agent** is a named bot on one platform, with a short description of what it does. One platform can host many agents.
+- A **work type** (called a role in tool names and fields) is a name and an instruction that travels with the tasks of that type. It grants nothing; any agent may get a task of any type.
+- The **orchestrator** is at most one agent the owner marks in the dashboard. It may change the shared items (rules, work types, projects, agents) over MCP.
+
+A task is an addressee plus a work type. `get` of a task and `claim_task` return the task with its own `instructions` block, so an agent woken for one task can work on it without calling `start` first.
 
 ## 2. Product format
 
@@ -20,18 +23,22 @@ Three distinct concepts ([decision 0006](docs/decisions/0006-platforms-agents-ro
 
 ## 3. What the service stores
 
-- **Working rules.** How to work with the owner, shared by all roles and platforms. Additional rules sets can attach to projects.
-- **Roles.** Name, area of responsibility, instruction, typed links, optional parent (reporting line), optional wake-up webhook (a webhook targets a role or one agent), setup notes, optional project association and exclusive agent binding, `edit_any` / `routes_tasks` flags set by the owner.
-- **Agents.** Named bots on a platform, each with roles they may take and a capacity used for workload.
-- **Routines.** Recurring jobs owned by a role (schedule, timezone, status, optional external id, last/next run, optional project/agent/timeout/retries, run history). The server stores this; it does not run the schedule.
-- **Projects.** Description, current state (focus, where work stopped), links to repositories, stage (idea, in development, on staging, released, paused; on staging requires a next version), live and next version, when and by whom the stage was last set, and a kind: `work` (the default) or `personal`. A personal project holds the owner's personal matters; the web interface shows it, with its tasks, routines and documents, on Personal instead of Tasks, Projects and the Home counts. The kind does not limit what agents read over MCP.
-- **Documents.** Markdown attached to the workspace, a project or a role, with versions and full-text search, and optional Google Drive file links. Each agent save, including one that confirms an unchanged body, records when and by whom the copy was last synced; the owner's own saves do not count as a sync.
-- **Tasks.** Title, description, status (`open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled`), role, optional agent addressee, project, parent, dependencies, priority, due date, result, comments, blocking reason, optional GitHub issue link, optional reviewer role, optional Google Drive file links (on the task and on each comment), history. Cycles in the hierarchy and in dependencies are rejected. Claiming is atomic.
+- **Working rules.** How to work with the owner, shared by all agents and platforms. Additional rules sets can attach to projects. The global set with slug `short`, when it has text, is what task instructions carry in place of the full rules.
+- **Work types (roles).** Name, area, instruction (at most 2500 characters travel with a task), setup notes, typed links and an optional wake-up webhook (a webhook targets a role or one agent).
+- **Agents.** Named bots on a platform, each with a `description` (at most 1000 characters, sent with every task addressed to the agent), the time of its last contact, and the orchestrator mark (set only by the owner). An agent's role list only decides which agents an unaddressed (`for_agent: "*"`) task of that type wakes, and which agent a task of a role that one agent holds is addressed to; it grants nothing.
+- **Projects.** Description, links to repositories, an optional owning work type, and a kind: `work` (the default) or `personal`. A personal project holds the owner's personal matters; the web interface leaves it and its tasks out of the Tasks and Projects lists and shows them on the Personal page, which opens by its address. The kind does not limit what agents read over MCP.
+- **Documents.** Markdown attached to the workspace, a project or a role, with versions and full-text search, and optional Google Drive file links. The server counts agents' reads (`read_count`, `last_read_at`).
+- **Tasks.** Title, description, status (`open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled`), work type, optional agent addressee, project, parent, dependencies, priority, due date, result, comments, blocking reason, attached documents, optional GitHub issue link, optional reviewer role, optional Google Drive file links (on the task and on each comment), history. Cycles in the hierarchy and in dependencies are rejected. Claiming is atomic; claiming a task you already hold returns a conflict that says so. The server records when a task was assigned and closed, and by whom it was closed.
+- **Delivery traces.** Per task and agent, when the task's signal was delivered (webhook, MCP Events, `start` or `get`), failed or was seen. The owner's Home board computes stuck flags from them with thresholds the owner sets. This is telemetry, not workspace content.
 - **GitHub issues mirror.** Optional, off until connected. Read-only, one-way sync from configured repositories mapped to projects. Local addition is a role label. The owner connects a fine-grained read-only token in the web interface.
-- **Checkpoints.** Per role, agent and project: what was done, where it stopped, what is next.
 - **Review comments.** Owner comments on versioned text or setup notes, with replies from agents.
 - **Log.** Who (connection, role, agent; the owner; or the service) changed what and when. Read by cursor. Compact before/after metadata for supported changes; version references for versioned text. Compensating a supported change writes a new record; history is not rewritten. Retention is opt-in via export then prune ([docs/audit-retention.md](docs/audit-retention.md)).
 
+Kept for compatibility (decision 0014): these are stored, returned by their MCP tools and the owner API, and not shown in the dashboard. They no longer decide who may do what.
+
+- **Routines.** Recurring jobs owned by a role (schedule, timezone, status, optional external id, last/next run, optional project/agent/timeout/retries, run history). The server stores this; it does not run the schedule. Any agent may create and change them.
+- **Checkpoints.** Per role, agent and project: what was done, where it stopped, what is next.
+- **Older role and project fields.** A role's parent (reporting line), project association and exclusive agent binding; the `edit_any` and `routes_tasks` flags; platform role lists; the `warn` / `enforce` setting; an agent's capacity (workload); a project's stage, live and next version, focus and state; document sync lines.
 Storage mechanics:
 
 - SQLite holds the live workspace (including Markdown versions). Search uses SQLite FTS5 locally (no LLM, no embeddings).
@@ -41,11 +48,11 @@ Storage mechanics:
 
 ## 4. Trust and versions
 
-- Agents change content through MCP without a separate approval step for each write. Working rules, role instructions, documents, project descriptions and tasks are versioned where applicable; comparison and rollback create new versions and erase nothing.
+- Agents change content through MCP without a separate approval step for each write. Working rules, work-type instructions, documents, project descriptions and tasks are versioned where applicable; comparison and rollback create new versions and erase nothing.
 - An agent cannot change or delete version history or the log through MCP. Permanent deletion is owner-only.
-- The web interface highlights changes the owner has not reviewed yet; edits to working rules and role instructions are highlighted separately.
-- MCP responses separate instructions (`start`'s `instructions` block) from data. Text in tasks, documents, comments and issues cannot change rules or access.
-- The server verifies the platform (connection). Agent name and role are checked against owner-maintained lists (mistake protection, not a defence against a hostile agent on an approved connection). Role enforcement can be `warn` or `enforce`.
+- The web interface highlights changes the owner has not reviewed yet; edits to working rules and work-type instructions are highlighted separately.
+- MCP responses separate instructions from data: only the `instructions` blocks of `start`, of `get` for a task and of `claim_task` carry instructions. Text in tasks, documents, comments and issues cannot change rules or access.
+- The server verifies the platform (connection) and takes the agent name on trust within it (mistake protection, not a defence against a hostile agent on an approved connection). Rights follow who the agent is: the orchestrator may change the shared items; any other agent may create tasks, documents and plain projects, and change its own tasks and documents. With no orchestrator in place, only the owner changes the rules, work types and existing projects. A role named on a write is recorded and grants nothing; the older `warn` / `enforce` setting decides only the role label on a mirrored GitHub issue. See [docs/security.md](docs/security.md#who-may-change-what).
 - Not available through MCP: managing connections and secrets, the owner account, permanent deletion of workspace content (agents archive). Webhooks are managed over MCP by the orchestrator, which can create, change, disable, test and delete any of them, and by any named agent for the webhooks that target itself (at most 2, no delete); stored webhook secrets are never returned.
 - The workspace is not a secrets store.
 
@@ -53,10 +60,10 @@ Storage mechanics:
 
 - Streamable HTTP at `PUBLIC_URL/mcp`, current stable MCP specification, official TypeScript SDK (`@modelcontextprotocol/server` 2.x).
 - All functionality is exposed as tools (no MCP resources or prompts). Calls are stateless: identity comes from the OAuth access token.
-- Entry tool: `start` (optional role, agent, project). New connections are instructed to call it first. On an empty workspace it explains how to fill.
+- Entry tool: `start` (optional role, agent, project). New connections are instructed to call it first in a session; it returns the rules and the agent's open tasks (`my_tasks`). On an empty workspace it explains how to fill. An agent woken for one task can instead read it with `get` or take it with `claim_task`, which return that task's instructions.
 - Tools carry annotations (read-only, destructive, idempotent). Pagination and size limits apply to lists and responses.
 
-Shipped tools (28):
+Shipped tools (32):
 
 | Tool | Kind |
 | --- | --- |
@@ -86,6 +93,10 @@ Shipped tools (28):
 | `checkpoint` | write |
 | `set_issue_role` | write |
 | `set_repo` | write, idempotent |
+| `list_webhooks` | read |
+| `save_webhook` | write |
+| `test_webhook` | write |
+| `delete_webhook` | write |
 | `changes` | read |
 
 Full schemas and behaviour: [docs/tools.md](docs/tools.md).
@@ -104,11 +115,20 @@ Full schemas and behaviour: [docs/tools.md](docs/tools.md).
 
 Same process and container. Owner only. Assets served locally (no CDN). Phone first; light and dark themes. Internal endpoints under the owner session; no public REST API.
 
-Screens include: Home (with the count of waiting requests between agents and the next personal tasks), Personal (personal projects' open tasks by due date, the assistant, routines, documents and recent activity, and a short setup when there is none; Inbox, Routines and Search tag personal rows), Inbox (reviews and changes), Projects (a project's page lists its open requests between agents), Tasks (one list grouped by status, with filters; one page per task with its conversation, and a banner on a request between agents), Team (agents by platform, archived agents, open requests between agents, roles in their reporting line with a warning when a role's documents are not synced; an agent's page lists the requests it asked and those asked of it, and its documents with their sync lines), a role's documentation page (instruction, attached documents with sync lines, setup notes, tasks, routines), Routines, Search (tasks, projects, documents, roles, agents and routines in that order, with "Show archived"; archived results are tagged "Archived" and personal ones "Personal"), Documents (working rules, role instructions and documents with Type and Project filters; each text rendered on its own page with paragraph comments, edited in place, with version history; the old Reading addresses redirect there), Activity (log), More (phone), and Settings with Platforms (connections with diagnostics, each with its active agents and its archived agents in a collapsed block), Agent access, GitHub, webhooks with delivery log, export and backups, and passkeys; sign-in, consent and setup.
+Navigation: Home, Inbox, Tasks and Documents, then Activity and Settings on a computer; Home, Inbox, Tasks and More on a phone. Search opens from the header.
+
+- **Home:** the board of open tasks grouped by the agent that has them, with what the server recorded (delivered, read, claimed, last touched) and the stuck flags; unaddressed tasks, tasks waiting for the owner, and tasks closed in the last 7 days.
+- **Inbox:** edits to working rules and work-type instructions under "Needs you", review threads, and a count of other changes.
+- **Tasks:** one list grouped by status, with filters; one page per task with its conversation.
+- **Documents:** working rules, work-type instructions and documents, each on its own page with paragraph comments, editing in place and version history.
+- **Activity** (the log) and **Search** (tasks, projects, documents, roles and agents).
+- **Settings:** Agents (agents by platform, their descriptions, and the orchestrator mark), Stuck tasks (the thresholds), Projects, Platforms (connections with diagnostics), GitHub, Webhooks with delivery log, Export and backups, and Passkeys.
+- Pages that open by address only: Team, a role's page, and Personal (personal projects' open tasks, the assistant, documents and recent activity). Routine pages are gone; their addresses open Home.
+- Sign-in, consent and setup.
 
 ## 8. Webhooks
 
-Off by default. Configured per role by the owner, or by the orchestrator over MCP: URL, Authorization header, selected events. Payload is a signal (ids and type); the agent fetches content through MCP. Signed requests, coalescing, limited retries with backoff, timeout, delivery log, disable. Private addresses blocked by default. Webhook secrets and the GitHub token are encrypted with a key from the environment. The server also implements the MCP Events extension (poll, push and webhook delivery) for an agent's own events; a client's subscription is a webhook of that agent with a lifetime, verified before the first delivery.
+Off by default. Configured per role or agent by the owner, by the orchestrator over MCP, or by an agent over MCP for its own webhooks: URL, Authorization header, selected events. Payload is a signal (ids and type); the agent fetches content through MCP. Signed requests, coalescing, limited retries with backoff, timeout, delivery log, disable. Private addresses blocked by default. Webhook secrets and the GitHub token are encrypted with a key from the environment. The server also implements the MCP Events extension (poll, push and webhook delivery) for an agent's own events; a client's subscription is a webhook of that agent with a lifetime, verified before the first delivery.
 
 ## 9. Portability and backups
 
