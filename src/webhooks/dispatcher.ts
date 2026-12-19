@@ -102,7 +102,15 @@ function classify(db: DB, e: EventRecord): Target[] {
     case 'task.updated':
     case 'task.claimed': {
       const t = get<{ role_id: string | null }>(db, 'SELECT role_id FROM task WHERE id = ?', e.entity_id);
-      return t ? [{ roleId: t.role_id, type: 'task.updated' }] : [];
+      if (!t) return [];
+      const out: Target[] = [{ roleId: t.role_id, type: 'task.updated' }];
+      // Someone else moved the task to in_review or blocked: its named creator agent hears it (agent webhooks
+      // only, no role broadcast). A hook that is also the task's own target gets the type once.
+      const creatorAgent = (e.data as { creator_agent?: unknown }).creator_agent;
+      if (e.action === 'task.updated' && typeof creatorAgent === 'string' && creatorAgent) {
+        out.push({ roleId: null, type: 'task.updated', notice: true, creatorAgent });
+      }
+      return out;
     }
     case 'role.updated':
     case 'role.instruction_updated':
