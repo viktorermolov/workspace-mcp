@@ -3,7 +3,7 @@ import { addVersion, checkLen, checkRev, DomainError, idempotent, indexEntity, i
 import { assertCanChangeTask, roleCandidateAgents, taskHandlerConflict, withOwnerRole } from './access.ts';
 import { findRole, requireProject, requireRole } from './entities.ts';
 import { fileLinksText, normalizeFileLinks, parseFileLinks, storeFileLinks, type FileLinkInput } from './files.ts';
-import { closedCommentData, noticeTaskClosed } from './task-notices.ts';
+import { closedCommentData, handbackCreator, noticeTaskClosed } from './task-notices.ts';
 import { closedByOf } from '../db/task-assignment-facts.ts';
 
 export const TASK_STATUSES = ['open', 'in_progress', 'blocked', 'in_review', 'done', 'cancelled'] as const;
@@ -730,11 +730,14 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
     const u = requireTask(db, actor.memberId, t.id);
     indexTask(db, u);
     const version = recordTaskVersion(db, actor, t, u);
+    // Someone else moved the task to in_review or blocked: its named creator is woken with this task.updated.
+    const creatorAgent = handbackCreator(db, actor, t, u);
     recordEvent(db, actor, 'task', t.id, 'task.updated', `Task "${u.title}" updated: ${Object.keys(changes).join(', ')}${version ? ` (version ${version})` : ''}`, withOwnerRole(db, u.role_id, {
       role_id: u.role_id,
       project_id: u.project_id,
       changes,
       ...(version ? { version } : {}),
+      ...(creatorAgent ? { creator_agent: creatorAgent } : {}),
       ...audit,
     }));
     // A new work type or a new addressee is a new assignment: the addressee is woken as on creation.

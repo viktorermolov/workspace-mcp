@@ -72,6 +72,21 @@ export function noticeTaskClosed(db: DB, actor: Actor, t: TaskRow): void {
   }));
 }
 
+/** Statuses that hand a task back to whoever delegated it: its result waits for review, or it cannot go on. */
+const HANDBACK = ['in_review', 'blocked'];
+
+/**
+ * The named creator agent to wake when someone else moves a task into in_review or blocked, or null.
+ * Only a genuine transition counts (the status was different before), only a creator that named its
+ * agent is woken (no role broadcast), and a creator never hears about its own change.
+ */
+export function handbackCreator(db: DB, actor: Actor, before: TaskRow, after: TaskRow): string | null {
+  if (before.status === after.status || !HANDBACK.includes(after.status)) return null;
+  const creator = taskCreator(db, after);
+  if (!creator || creator.kind !== 'agent' || !creator.agent || isActor(actor, creator)) return null;
+  return creator.agent;
+}
+
 /** Extra journal data for a comment on a closed task: who should hear about it besides the task's role. */
 export function closedCommentData(db: DB, actor: Actor, t: TaskRow): Record<string, unknown> {
   if (!FINISHED.includes(t.status)) return {};
