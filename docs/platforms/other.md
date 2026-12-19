@@ -15,7 +15,7 @@ There is a page for [Claude](claude.md), [ChatGPT](chatgpt.md) and [Grok](grok.m
 2. When it opens the consent screen of your workspace, sign in with your passkey, name the connection after the platform, and choose **Approve**.
 3. If the platform asks for a client ID and secret instead: **Platforms → Create a client**, enter a name and the redirect URI the platform shows, and paste the ID and secret into the platform. The secret is shown once.
 4. On **Platforms**, add the bot as an agent under the platform (**Add an agent**), and on **Settings › Agents** give it a short description of what it does. If several named bots share the platform, add each of them (next section).
-5. Give the agent the standing instruction from [agent-instruction.md](../agent-instruction.md).
+5. If the platform keeps standing instructions, give the agent the short one from the [README](../../README.md#platforms-agents-and-work-types).
 
 ## Several agents on one platform
 
