@@ -26,7 +26,7 @@ Checked on 25 November 2026.
 1. In Grok, open **Connectors**, add a custom connector, and enter the MCP address `https://<your address>/mcp`.
 2. Grok opens the consent screen of your workspace. Sign in with your passkey, name the connection (for example "Grok"), and choose **Approve**.
 3. Several Grok Bots can share that one connection. On the **Platforms** screen, add each bot as an agent under the connection (**Add an agent**): a name and a short name. Each bot passes its short name as `agent` in `start` and on every write, so the log shows which bot acted and a task can be addressed to one bot with `for_agent`.
-4. On **Settings › Agents**, give each bot a short description of what it does; it travels with every task addressed to that bot. If one of them coordinates the others, tick it as the orchestrator. Put the short name into the bot's standing instruction: see the [README](../../README.md#platforms-agents-and-work-types).
+4. On **Settings › Agents**, give each bot a short description of what it does; it travels with every task addressed to that bot. If one of them coordinates the others, tick it as the orchestrator. How the short name is passed is in [tools.md](../tools.md#conventions).
 5. In a chat with the connector enabled, say: *"This is my workspace. Call `start` and continue from there."*
 
 ## Reconnecting

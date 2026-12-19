@@ -53,7 +53,7 @@ The workspace starts empty. Either:
 - tick that agent as the orchestrator on **Settings › Agents**, then tell it: *"This is my workspace. Call `start` and fill it from what you know about me: working rules, work types, projects, documents and open tasks."* The agent sees instructions for an empty workspace in `start` and builds it through MCP; or
 - create work types, projects, documents and tasks yourself in the web interface, and write the working rules under **Documents → Rules → Working rules**. Starter work types to copy are in [work-types.md](work-types.md).
 
-For each new platform afterwards, connect it, add its agent, and say: *"This is my workspace, call `start` with your agent name and continue from there."* A short standing instruction to paste into a platform is in the [README](../README.md#platforms-agents-and-work-types).
+For each new platform afterwards, connect it, add its agent, and say: *"This is my workspace, call `start` with your agent name and continue from there."* How the agent name is passed, and the other tool conventions, are in [tools.md](tools.md#conventions).
 
 Once agents work, **Home** shows which tasks are with which agent and flags tasks that never reached their agent, were not taken, or have not moved. Set when a task counts as stuck on **Settings › Stuck tasks**.
 

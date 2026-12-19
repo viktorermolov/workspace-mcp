@@ -12,6 +12,7 @@ Use Node.js 26+ and install/build per [TESTING.md](TESTING.md). To start locally
 - Do not lower the coverage floor. QA reviews increases; `tests-changed` is informational.
 - For dashboard UI changes, attach synthetic-workspace screenshots for every affected screen at **375 × 812** and **1280 × 800** CSS pixels. Capture the viewport, not the full page; take another viewport capture for changed controls below the fold. Keep the mobile tab bar at the viewport bottom.
 - Verify the current code and evidence rather than relying on a report or handoff. Test behavior that changes. Update affected product or tool docs in the same PR.
+- Keep [README.md](README.md) current when a change affects public capabilities, deployment or initial setup.
 
 ## Code boundaries
 

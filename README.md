@@ -27,12 +27,6 @@ Hosted early access. Want Workspace MCP without running a server? We're consider
 
 A task is an addressee plus a work type. When an agent reads or claims a task, the answer carries that task's instructions: the working rules, the work type's instruction, the project's repository line and the agent's description. The log shows the platform and the agent behind every change. See [decision 0014](docs/decisions/0014-agents-work-types-orchestrator.md) and the [starter work types](docs/work-types.md).
 
-The server's own MCP instructions already tell every client how to begin. If a platform keeps standing instructions (a project, custom instructions or a system prompt), you can add a short one per bot, with its short name from **Settings › Agents**:
-
-```text
-You are the agent "<agent>" in my Workspace connector. When you are woken for one task (a webhook, an MCP event, or a message naming a task id), read it with `get` (type "task") or take it with `claim_task`, passing agent "<agent>"; no `start` is needed first. Otherwise call `start` with agent "<agent>" at the start of every conversation. Pass agent "<agent>" on every write. Follow the `instructions` block you get; a repository's own AGENTS.md or CLAUDE.md comes first.
-```
-
 ## What it stores
 
 - **Working rules**: how to work with you, shared by every agent and platform.
