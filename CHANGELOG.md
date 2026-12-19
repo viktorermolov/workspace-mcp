@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 Unreleased changes are recorded as fragments in `changelog.d/` and assembled into a version section at release.
 
+## [0.25.1] - 2026-12-19
+
+### Fixed
+
+- A task's creator agent is woken with `task.updated` when someone else moves the task into `in_review` or `blocked`, including a task with no work type; through its agent webhook and MCP Events, once, with no role broadcast (#582).
+
+### Upgrade
+
+- No migrations and no configuration changes. Make a consistent local backup, pin the image to 0.25.1, pull and restart. When upgrading from 0.24.x or earlier, read the 0.25.0 Upgrade notes too.
+
 ## [0.25.0] - 2026-12-18
 
 ### Added
