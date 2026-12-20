@@ -25,7 +25,7 @@ Hosted early access. Want Workspace MCP without running a server? We're consider
 - A **work type** is a kind of work with a short instruction: code, review, research. The tools still call it a **role**. It grants no permissions: any agent may get a task of any type.
 - The **orchestrator** is the one agent you tick on **Settings â€º Agents**. It may change the working rules, work types, projects, agents and anyone's tasks and documents; other agents create tasks for anyone and change only their own.
 
-A task is an addressee plus a work type. When an agent reads or claims a task, the answer carries that task's instructions: the working rules, the work type's instruction, the project's repository line and the agent's description. The log shows the platform and the agent behind every change. See [decision 0014](docs/decisions/0014-agents-work-types-orchestrator.md) and the [starter work types](docs/work-types.md).
+Each task may have an addressee, a work type, both, or neither. When an agent reads or claims a task, the answer carries that task's instructions: the working rules, the work type's instruction, the project's repository line and the agent's description. The log shows the platform and the agent behind every change. See [decision 0014](docs/decisions/0014-agents-work-types-orchestrator.md) and the [starter work types](docs/work-types.md).
 
 ## What it stores
 
@@ -39,7 +39,7 @@ A task is an addressee plus a work type. When an agent reads or claims a task, t
 - **GitHub issues mirror** (optional): a read-only copy of issues from selected repositories, shown next to tasks.
 - **Activity**: which platform and agent changed what and when.
 
-Routines, checkpoints and project stage, versions and focus are still stored, and their MCP tools still answer for agents that use them, but the dashboard no longer shows them (decision 0014).
+Routines, checkpoints and manually set project stage, versions and focus are still stored, and their MCP tools still answer for agents that use them, but the dashboard no longer shows them (decision 0014).
 
 ## How it works
 
@@ -47,7 +47,7 @@ Routines, checkpoints and project stage, versions and focus are still stored, an
 - **Agents edit directly, and nothing is lost.** Working rules, work type instructions, documents and project descriptions keep every version with its author. Any two versions can be compared line by line, and a rollback is one tap. Agents cannot change history or delete anything permanently.
 - **You see where work stands.** **Home** shows the open tasks by agent, with what the server saw happen to each (delivered, seen, claimed, last touched) and a flag on tasks that look stuck. The **Inbox** puts agents' questions and replies to your comments in one list and counts everything else agents changed since your last visit.
 - **Sign-in without passwords.** Platforms connect through the service's own OAuth 2.1 server (CIMD, dynamic registration or a client you create, PKCE, resource-bound tokens, rotating refresh tokens). You approve each connection with a passkey and can revoke it at any time. Every step of a connection attempt is recorded for diagnosis.
-- **Wake-ups.** An agent (or a work type) can have a webhook that signals your agent platform when, for example, a task is assigned to it. The request carries only ids; the agent reads the content through MCP. Clients that speak the MCP Events extension (for example ChatGPT) can also poll, stream or subscribe a webhook themselves (`events/subscribe`).
+- **Wake-ups.** An agent (or a work type) can have a webhook that signals your agent platform when, for example, a task is assigned to it. The agent that created a task can also receive `task.updated` when someone else moves it into review or blocks it. The request carries only ids; the agent reads the content through MCP. See [Webhook routing](docs/webhooks.md). Clients that speak the MCP Events extension (for example ChatGPT) can also poll, stream or subscribe a webhook themselves (`events/subscribe`).
 - **Portable.** Consistent backups, and export to a folder of `.md` files with a JSON file of structure, links and full history, which imports back.
 
 ## Web interface
@@ -62,7 +62,7 @@ Phone first, with light and dark themes that follow the system unless Settings â
 - **Activity** (the log).
 - **Settings**: **Agents** (every agent by platform, its description, last contact and the orchestrator tick), **Stuck tasks** (when Home flags a task), **Projects**, **Platforms** (connections, their agents and diagnostics), **GitHub** (a read-only token, repositories mapped to projects), **Webhooks** with their delivery log, **Export and backups**, **Passkeys** and appearance.
 
-Routines, checkpoints, project stage and versions, workload, role permission settings and document sync status are no longer shown. The Team and Personal pages still open by their address; a routine's address opens Home.
+Routines, checkpoints, manually set project stage and versions, workload, role permission settings and document sync status are no longer shown. If [`INSTALLATION_PROJECT`](docs/configuration.md) is set, that project's page shows the version actually running. The Team and Personal pages still open by their address; a routine's address opens Home.
 
 ## Quick start
 
