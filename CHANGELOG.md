@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 Unreleased changes are recorded as fragments in `changelog.d/` and assembled into a version section at release.
 
+## [0.25.2] - 2026-12-24
+
+### Fixed
+
+- Deliver `task.commented` to the named creator of an active delegated task when someone else comments, through agent webhooks and MCP Events, without waiting for closure or broadcasting to unrelated agents (#586).
+
+### Upgrade
+
+- No migrations or configuration changes. Make a consistent local backup, pin the image to 0.25.2, pull and restart. Existing `task.commented` subscriptions continue to work. When upgrading from 0.24.x or earlier, read the 0.25.0 Upgrade notes too.
+
 ## [0.25.1] - 2026-12-19
 
 ### Fixed
