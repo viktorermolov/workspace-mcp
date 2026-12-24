@@ -63,7 +63,7 @@ export const EXPIRED_KEEP_MS = 7 * 86_400_000;
 const DESCRIPTIONS: Record<WebhookEvent, string> = {
   'task.assigned': 'A task is created for, or moved to, a role the subscribed agent may act as, or is addressed to the agent itself.',
   'task.updated': 'A task of such a role changes (status, fields, claim), or a task the agent created is closed, or moved to in_review or blocked, by someone else.',
-  'task.commented': 'Someone comments on a task of such a role, or on a closed task the agent created.',
+  'task.commented': 'Someone comments on a task of such a role, or someone else comments on a task the named agent created.',
   'task.unblocked': 'The last unfinished dependency of a task of such a role is done.',
   'role.updated': 'A role the agent may act as changes, including its instruction.',
   'review.commented': 'The owner leaves a review comment on an item a role of the agent is responsible for.',
