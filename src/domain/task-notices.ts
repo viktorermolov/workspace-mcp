@@ -5,9 +5,9 @@ import { findRole } from './entities.ts';
 import type { TaskRow } from './tasks.ts';
 
 /**
- * Notices about closed tasks (#183): the creator of a task hears once that it was closed, and comments
- * on a closed task reach its assignee and its creator. Both are journal events, shown in `start` (the
- * session inbox) and sent as wake-ups through the existing webhook event types.
+ * Notices about delegated tasks: hand-backs and comments wake the named creator; closure and comments
+ * on closed tasks also appear in the existing session inbox (#183). All are journal events sent as
+ * wake-ups through the existing webhook event types.
  */
 
 /** Who created or handles a task, as far as the workspace knows. */
@@ -82,14 +82,22 @@ const HANDBACK = ['in_review', 'blocked'];
  */
 export function handbackCreator(db: DB, actor: Actor, before: TaskRow, after: TaskRow): string | null {
   if (before.status === after.status || !HANDBACK.includes(after.status)) return null;
-  const creator = taskCreator(db, after);
+  return namedCreatorToNotify(db, actor, after);
+}
+
+/** The named creator alone, never the agent making the change. */
+function namedCreatorToNotify(db: DB, actor: Actor, t: TaskRow): string | null {
+  const creator = taskCreator(db, t);
   if (!creator || creator.kind !== 'agent' || !creator.agent || isActor(actor, creator)) return null;
   return creator.agent;
 }
 
-/** Extra journal data for a comment on a closed task: who should hear about it besides the task's role. */
-export function closedCommentData(db: DB, actor: Actor, t: TaskRow): Record<string, unknown> {
-  if (!FINISHED.includes(t.status)) return {};
+/** Extra journal data for comment wake-ups, preserving the closed-task inbox and legacy routing. */
+export function taskCommentNoticeData(db: DB, actor: Actor, t: TaskRow): Record<string, unknown> {
+  if (!FINISHED.includes(t.status)) {
+    const creator = namedCreatorToNotify(db, actor, t);
+    return creator ? { creator_agent: creator } : {};
+  }
   const creator = taskCreator(db, t);
   const assignee = taskAssignee(db, t);
   return {

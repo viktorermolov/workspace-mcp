@@ -60,7 +60,7 @@ For a role webhook, "this role" below is the webhook's role. For an agent webhoo
 | --- | --- |
 | `task.assigned` | A task is created with this role, or moved to this role; for an agent webhook, also a task created for the agent or re-addressed to it, with any work type or none. |
 | `task.updated` | A task of this role changes (status, fields, claim), or a task this role created is closed by someone else for the first time (log entry `task.closed`). An agent webhook also gets it when someone else moves a task its agent created into `in_review` or `blocked`. |
-| `task.commented` | Someone comments on a task of this role, or someone other than the creator comments on a closed task this role created. |
+| `task.commented` | Someone comments on a task of this role, or someone other than the creator comments on a closed task this role created. An agent webhook also receives comments by others on an active task its named agent created, without waking unrelated agents or creator-role webhooks. |
 | `task.unblocked` | The last unfinished dependency of a task of this role is done. |
 | `role.updated` | The role itself changes, including its instruction. |
 | `review.commented` | A new owner review comment is left on this role's item, or — for comments on rules — on any rules set, and this role is an active role the owner marked `edit_any` in an earlier version. A comment on rules also goes to the orchestrator's agent webhooks, unless the orchestrator wrote it. |

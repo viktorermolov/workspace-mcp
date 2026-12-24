@@ -76,6 +76,11 @@ function classify(db: DB, e: EventRecord): Target[] {
       return [{ roleId: d.role_id ?? null, type: e.action }];
     case 'task.commented': {
       const out: Target[] = [{ roleId: d.role_id ?? null, type: 'task.commented' }];
+      // On an active task, wake only the named creator as well as the normal recipient, with no role broadcast.
+      const creatorAgent = (e.data as { creator_agent?: unknown }).creator_agent;
+      if (typeof creatorAgent === 'string' && creatorAgent) {
+        out.push({ roleId: null, type: 'task.commented', notice: true, creatorAgent });
+      }
       // A comment on a closed task also wakes the creator's role (#183). The creator is recorded only when
       // someone else wrote the comment, so it is woken even when the writer has the same role.
       const creatorRole = d.creator?.role_id;

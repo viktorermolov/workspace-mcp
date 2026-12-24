@@ -15,7 +15,7 @@ import { migrations } from '../src/db/schema.ts';
 import { ensureOwnerMember, saveDocument, saveProject, saveRole } from '../src/domain/entities.ts';
 import { saveRoutine } from '../src/domain/routines.ts';
 import { requireTask } from '../src/domain/tasks.ts';
-import { closedCommentData, noticeTaskClosed, taskCreator } from '../src/domain/task-notices.ts';
+import { taskCommentNoticeData, noticeTaskClosed, taskCreator } from '../src/domain/task-notices.ts';
 import { call, connectAgent, registerOwner, signIn, startService } from './helpers/harness.ts';
 
 it('retention never archives the five identity and closure fact shapes', async () => {
@@ -368,7 +368,7 @@ it('retains the original task creator and deduplicates closure after journal-ind
       const unnamed = requireTask(db, importedOwner.memberId, 't_unnamed');
       assert.equal(taskCreator(db, known)?.agent, maker.agent);
       assert.equal(taskCreator(db, unnamed)?.agent, null);
-      assert.equal((closedCommentData(db, importedOwner, known).creator as { agent: string }).agent, maker.agent);
+      assert.equal((taskCommentNoticeData(db, importedOwner, known).creator as { agent: string }).agent, maker.agent);
       const count = () => all(db, "SELECT id FROM event WHERE action = 'task.closed'").length;
       const before = count();
       tx(db, () => noticeTaskClosed(db, importedOwner, known));

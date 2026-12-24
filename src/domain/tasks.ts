@@ -3,7 +3,7 @@ import { addVersion, checkLen, checkRev, DomainError, idempotent, indexEntity, i
 import { assertCanChangeTask, roleCandidateAgents, taskHandlerConflict, withOwnerRole } from './access.ts';
 import { findRole, requireProject, requireRole } from './entities.ts';
 import { fileLinksText, normalizeFileLinks, parseFileLinks, storeFileLinks, type FileLinkInput } from './files.ts';
-import { closedCommentData, handbackCreator, noticeTaskClosed } from './task-notices.ts';
+import { taskCommentNoticeData, handbackCreator, noticeTaskClosed } from './task-notices.ts';
 import { closedByOf } from '../db/task-assignment-facts.ts';
 
 export const TASK_STATUSES = ['open', 'in_progress', 'blocked', 'in_review', 'done', 'cancelled'] as const;
@@ -876,7 +876,7 @@ export function commentTask(db: DB, actor: Actor, input: { id: string; body: str
         actor.agent ?? null,
         now(),
       );
-      recordEvent(db, actor, 'task', t.id, 'task.commented', `Comment on task "${t.title}"`, withOwnerRole(db, t.role_id, { role_id: t.role_id, comment_id: id, from_role: actor.role ?? null, ...(files.length ? { files: files.length } : {}), ...closedCommentData(db, actor, t) }));
+      recordEvent(db, actor, 'task', t.id, 'task.commented', `Comment on task "${t.title}"`, withOwnerRole(db, t.role_id, { role_id: t.role_id, comment_id: id, from_role: actor.role ?? null, ...(files.length ? { files: files.length } : {}), ...taskCommentNoticeData(db, actor, t) }));
       return { comment_id: id, task_id: t.id, ...(files.length ? { files } : {}) };
     }),
   );

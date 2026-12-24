@@ -12,7 +12,8 @@ import { call, connectAgent, registerOwner, startService, type Browser, type Tes
 /**
  * A task handed back to the agent that created it: when someone else moves it into in_review or blocked,
  * the named creator agent is woken with the existing task.updated type, through its agent webhook and
- * MCP Events alike. Generic edits, comments, role broadcasts and the creator's own changes do not wake it.
+ * MCP Events alike. Comments by others also wake the named creator using task.commented. Generic edits,
+ * role broadcasts and the creator's own changes do not wake it.
  */
 
 type Signal = { events: { id: number; type: string }[] };
@@ -98,14 +99,13 @@ describe('creator notice when a task is handed back for review or blocked', () =
     assert.deepEqual(eventsFor(t.id, 'ada'), [], 'nor to the agent that made the change');
   });
 
-  it('wakes the creator on blocked, but not for generic edits, comments or a repeat of the same status', async () => {
+  it('wakes the creator on blocked, but not for generic edits or a repeat of the same status', async () => {
     const t = await call<{ id: string; rev: number }>(hub, 'save_task', { title: 'Might block', for_agent: 'ada', ...cody });
     const claimed = await call<{ rev: number }>(field, 'claim_task', { id: t.id, ...ada });
     await wake();
     const edited = await call<{ rev: number }>(field, 'save_task', { id: t.id, rev: claimed.rev, title: 'Might block soon', ...ada });
-    await call(field, 'comment_task', { id: t.id, body: 'Working on it', ...ada });
     let by = await wake();
-    assert.equal(by['/cody'], undefined, 'a title edit and a comment on an open task do not wake the creator');
+    assert.equal(by['/cody'], undefined, 'a title edit does not wake the creator');
     assert.equal(lastUpdate(t.id).data.creator_agent, undefined);
 
     const blocked = await call<{ rev: number }>(field, 'save_task', { id: t.id, rev: edited.rev, status: 'blocked', blocking_reason: 'Waiting for access', ...ada });
@@ -114,6 +114,35 @@ describe('creator notice when a task is handed back for review or blocked', () =
     await call(field, 'save_task', { id: t.id, rev: blocked.rev, blocking_reason: 'Still waiting for access', ...ada });
     by = await wake();
     assert.equal(by['/cody'], undefined, 'staying blocked is not a new transition');
+  });
+
+  it('delivers comments on active tasks to the named creator through webhooks and MCP Events', async () => {
+    const poll = (cursor: unknown) => req(hub, 'events/poll', { name: 'task.commented', arguments: { for_agent: 'cody' }, cursor });
+    const start = await poll(null);
+    const t = await call<{ id: string; rev: number }>(hub, 'save_task', { title: 'Cross-platform progress', role: 'builder', for_agent: 'ada', ...cody });
+    await wake();
+    await call(field, 'claim_task', { id: t.id, ...ada });
+    await wake();
+    await call(field, 'comment_task', { id: t.id, body: 'Progress report', ...ada });
+    assert.deepEqual(await wake(), { '/cody': ['task.commented'] }, 'only the creator hears the assignee’s comment');
+    const got = await poll(start.cursor);
+    assert.equal(got.events.length, 1);
+    assert.equal(got.events[0].data.entity_id, t.id);
+    assert.deepEqual(Object.keys(got.events[0].data).sort(), ['agent', 'entity_id', 'entity_type', 'log_id', 'role']);
+    const lastComment = parseEvent(get<Record<string, unknown>>(env.svc.db, "SELECT * FROM event WHERE entity_id = ? AND action = 'task.commented' ORDER BY id DESC LIMIT 1", t.id)!);
+    assert.equal(lastComment.data.creator_agent, 'cody');
+    assert.equal(lastComment.data.on_closed_task, undefined, 'do not populate the closed-task inbox');
+    assert.deepEqual(matchEventTypes(env.svc.db, lastComment, agents.bob!, ['task.commented']), []);
+    await call(hub, 'comment_task', { id: t.id, body: 'Thanks', ...cody });
+    const own = await wake();
+    assert.deepEqual(own['/ada'], ['task.commented'], 'the assignee still hears the creator');
+    assert.equal(own['/cody'], undefined);
+    assert.deepEqual((await poll(got.cursor)).events, [], 'no self notification through MCP Events');
+    await owner.json(`/api/owner/tasks/${t.id}/comment`, { json: { body: 'Owner question' } });
+    const fromOwner = await wake();
+    assert.deepEqual(fromOwner['/cody'], ['task.commented']);
+    assert.deepEqual(fromOwner['/ada'], ['task.commented']);
+    assert.equal(fromOwner['/bob'], undefined);
   });
 
   it('does not wake the creator for its own change, and the owner moving it counts as someone else', async () => {
@@ -141,6 +170,8 @@ describe('creator notice when a task is handed back for review or blocked', () =
     assert.equal(by['/cody'], undefined, 'Cody has nothing to do with this task');
     assert.equal(by['/builder'], undefined, 'a change under the same role still does not wake the role webhook');
     assert.deepEqual(eventsFor(t.id, 'ada'), ['task.updated']);
+    await call(field, 'comment_task', { id: t.id, body: 'Additional review context', ...bob });
+    assert.deepEqual(await wake(), { '/ada': ['task.commented'] }, 'a role recipient and named creator receive the comment only once');
   });
 
   it('delivers the hand-back through MCP Events poll for the creator', async () => {
