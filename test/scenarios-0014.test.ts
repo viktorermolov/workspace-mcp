@@ -291,6 +291,7 @@ describe('acceptance scenarios of the agent model (decision 0014)', () => {
     assert.ok(after1.last_read_at);
     const claim = await mcp<{ rev: number }>('remy', 'claim_task', { id: content.id });
     await mcp('remy', 'comment_task', { id: content.id, body: 'Shortened the first paragraph for the page.' });
+    assert.deepEqual(await wake(), { arina: ['task.commented'] }, 'the creator hears the progress comment before the task closes');
     await mcp('remy', 'save_task', { id: content.id, rev: claim.rev, status: 'done', result: 'The post is on the Atlas page (example/atlas#14).' });
     by = await wake();
     assert.deepEqual(by.arina, ['task.updated'], 'the creator on Beta hears the task is closed');
@@ -432,7 +433,7 @@ describe('acceptance scenarios of the agent model (decision 0014)', () => {
     const first = received.filter((r) => r.path === '/arina');
     await handle(first);
     const again = await wake(45);
-    assert.deepEqual(again, { arina: ['task.assigned'] }, 'the retry repeats the wake');
+    assert.deepEqual(again, { arina: ['task.assigned'], cora: ['task.commented'] }, 'the retry repeats the assignment; the creator gets the separate progress comment');
     const second = received.filter((r) => r.path === '/arina');
     assert.equal(second[0]!.body.delivery_id, first[0]!.body.delivery_id, 'the very same delivery');
     await handle(second);
