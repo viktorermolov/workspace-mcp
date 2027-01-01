@@ -7,12 +7,13 @@ CI separate. No repository settings or custom variables are needed. See
 [release QA instructions](../releases.md#release-qa).
 
 A PR label does not identify the actual release commit and can persist through a rebase
-or squash. Free-form review prose is not a verdict. A verdict comment on the pull request is used, because the status API is not writable by the reviewer's app. The comment is unedited, and its body starts with
-`## QA PASS @ ` or `## QA FAIL @ ` plus the full 40-character SHA. The comment has to be
-on the pull request, and the SHA has to be that pull request's current head or its merge
-commit. A workflow on the default branch checks that shape, fetches the pull request with
-the workflow token, and writes `workspace-mcp/release-qa` (`statuses: write`) only for
-those two commits. A plain issue or any other SHA writes nothing. A success on the commit that is the tip of `master` dispatches `release.yml` on `master`
+or squash. Free-form review prose is not a verdict. The reviewer posts a new, unedited
+comment whose body is exactly `PASS` because its app cannot write the status API.
+A default-branch workflow records `workspace-mcp/release-qa` (`statuses: write`)
+only when GitHub proves that the current PR head had a pull_request workflow run before the
+comment. The legacy `QA review passed` phrase (including its historical signature) remains
+accepted, as do the SHA-bearing `## QA PASS @ ` / `## QA FAIL @ ` forms for the current
+PR head or merge commit. A plain issue, unproved head or any other SHA writes nothing. A success on the commit that is the tip of `master` dispatches `release.yml` on `master`
 only for a 0.x `package.json` version. 1.0.0 and every later version are never auto-started.
 1.0.0 and later versions are dispatched only after release approval.
 A failure or any other SHA does not dispatch. `authorize` reads that

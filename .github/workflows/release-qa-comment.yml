@@ -19,7 +19,8 @@ jobs:
     if: >-
       github.event.action == 'created' &&
       github.event.comment.user.login == 'viktorermolov' &&
-      (startsWith(github.event.comment.body, '## QA PASS @ ') ||
+      (github.event.comment.body == 'PASS' ||
+       startsWith(github.event.comment.body, '## QA PASS @ ') ||
        startsWith(github.event.comment.body, '## QA FAIL @ ') ||
        github.event.comment.body == 'QA review passed' ||
        github.event.comment.body == join(fromJSON('["QA review passed","\n"]'), '') ||
