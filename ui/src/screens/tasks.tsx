@@ -937,20 +937,22 @@ function StatusFact({ task, onSaved }: { task: TaskFull; onSaved: () => Promise<
  * A fact the owner changes on the spot (#505): Priority and Assigned to save as soon as the owner picks a value,
  * as Status does, so reassigning or reprioritising takes one tap and no Edit form.
  */
-function InlineSelect({ task, field, label: text, value, options, onSaved }: {
+function InlineSelect({ task, field, label: text, value, options, onSaved, readOnly }: {
   task: TaskFull;
   field: 'priority' | 'for_agent';
   label: string;
   value: string;
   options: { value: string; label: string }[];
   onSaved: () => Promise<boolean>;
+  /** Keep the editor state mounted if a live update leaves no legal alternative. */
+  readOnly?: ComponentChildren;
 }) {
   const [pending, setPending] = useState<string | null>(null);
   const picked = pending ?? value;
   const act = useAction();
   return (
     <div class="task-status-edit">
-      <select aria-label={text} value={picked} disabled={act.busy || task.archived} onChange={(e) => {
+      {readOnly ?? <select aria-label={text} value={picked} disabled={act.busy || task.archived} onChange={(e) => {
         const next = e.currentTarget.value;
         setPending(next);
         act.setError(null);
@@ -962,7 +964,7 @@ function InlineSelect({ task, field, label: text, value, options, onSaved }: {
         }).then(() => setPending(null));
       }}>
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </select>
+      </select>}
       {act.error && <><Alert>{act.error}</Alert><Button onClick={() => void onSaved().then((ok) => { if (ok) act.setError(null); })}>Refresh task</Button></>}
     </div>
   );
@@ -1015,14 +1017,13 @@ function TaskPage({ task: t, agents, projectName, form, onEdit, onChange }: {
       {!form && (
         <aside class="card task-facts" aria-label="Facts">
           <dl class={`task-detail-facts${moreFacts ? ' show-more' : ''}`} id="task-facts">
-            <TaskFact label="Status"><StatusFact key={t.id} task={t} onSaved={onChange} /></TaskFact>
+            <TaskFact key="status" label="Status"><StatusFact key={t.id} task={t} onSaved={onChange} /></TaskFact>
             <TaskFact label="Project">{project || <span class="muted">No project</span>}</TaskFact>
             {t.role && <TaskFact label="Role" more><a href={`/roles/${enc(t.role)}`}>@{t.role}</a></TaskFact>}
-            <TaskFact label="Assigned to">
-              {canReassign ? (
-                <InlineSelect key={`${t.id}:agent`} task={t} field="for_agent" label="Assigned to" value={t.for_agent ?? ''}
-                  options={assignees} onSaved={onChange} />
-              ) : t.for_agent ? <a href={`/agents/${enc(t.for_agent)}`}>{agentName(t.for_agent)}</a> : <span class="muted">No agent</span>}
+            <TaskFact key="assignee" label="Assigned to">
+              <InlineSelect key={`${t.id}:agent`} task={t} field="for_agent" label="Assigned to" value={t.for_agent ?? ''}
+                options={assignees} onSaved={onChange} readOnly={canReassign ? undefined : t.for_agent
+                  ? <a href={`/agents/${enc(t.for_agent)}`}>{agentName(t.for_agent)}</a> : <span class="muted">No agent</span>} />
               {t.for_agent && canReassign && <a class="small task-agent-link" href={`/agents/${enc(t.for_agent)}`}>Open {agentName(t.for_agent)}</a>}
             </TaskFact>
             {t.reviewer && <TaskFact label="Reviewer" more><a href={`/roles/${enc(t.reviewer)}`}>@{t.reviewer}</a></TaskFact>}
@@ -1034,7 +1035,7 @@ function TaskPage({ task: t, agents, projectName, form, onEdit, onChange }: {
             {claimant && (claimantName || claimant.role) && <TaskFact label="Picked up by" more>
               {claimantName}{claimant.role ? `${claimantName ? ' as ' : ''}@${claimant.role}` : ''}
             </TaskFact>}
-            <TaskFact label="Priority">
+            <TaskFact key="priority" label="Priority">
               <InlineSelect key={`${t.id}:priority`} task={t} field="priority" label="Priority" value={t.priority}
                 options={PRIORITIES.map((p) => ({ value: p, label: label(p).replace(/^./, (c) => c.toUpperCase()) }))} onSaved={onChange} />
             </TaskFact>

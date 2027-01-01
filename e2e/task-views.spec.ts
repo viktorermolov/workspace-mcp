@@ -404,3 +404,48 @@ test('live changes retain the Done draft and inline priority conflict until expl
     await server.close();
   }
 });
+
+test('a concurrent work-type change cannot hide a rejected assignee edit', async ({ page, context }, info) => {
+  await page.setViewportSize(info.project.name === 'desktop' ? { width: 1280, height: 800 } : { width: 375, height: 812 });
+  const server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
+  try {
+    const owner = (await registerOwner(server)).browser;
+    await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
+    const role = await owner.json<{ id: string }>('/api/owner/roles', { json: { name: 'Engineering', slug: 'engineering' } });
+    const { client } = await connectAgent(server, owner, 'Synthetic platform');
+    await client.close();
+    const { connections } = await owner.json<{ connections: { client_id: string }[] }>('/api/owner/connections');
+    const platform = connections[0]!.client_id;
+    await owner.json(`/api/owner/connections/${encodeURIComponent(platform)}/roles`, { json: { roles: [role.id], confirm: true } });
+    const agent = await owner.json<{ slug: string }>('/api/owner/agents', { json: { name: 'Ava', platform, roles: [role.id] } });
+    const task = await owner.json<{ id: string; rev: number }>('/api/owner/tasks', { json: { title: 'Synthetic reassignment', for_agent: agent.slug } });
+    await page.goto(server.base + '/tasks/' + task.id);
+    const facts = page.locator('#task-facts');
+    const assigned = facts.getByRole('combobox', { name: 'Assigned to', exact: true });
+    await expect(assigned).toHaveValue(agent.slug);
+    await page.route('**/api/owner/tasks', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      await owner.json('/api/owner/tasks', { json: { id: task.id, rev: task.rev, role: role.id, result: 'New work type by another editor.' } });
+      await expect(page.getByText('New work type by another editor.', { exact: true })).toBeVisible();
+      await expect(assigned).toHaveCount(0); // the sole eligible choice is now mandatory
+      await route.continue();
+    }, { times: 1 });
+    const rejected = page.waitForResponse((r) => r.url().endsWith('/api/owner/tasks') && r.request().method() === 'POST');
+    await assigned.selectOption('');
+    expect((await rejected).status()).toBe(409);
+    await expect(facts.getByRole('alert')).toBeVisible();
+    await expect(facts.getByRole('link', { name: 'Ava', exact: true })).toBeVisible();
+    const refresh = facts.getByRole('button', { name: 'Refresh task' });
+    if (process.env.SCREENSHOT_DIR) {
+      mkdirSync(process.env.SCREENSHOT_DIR, { recursive: true });
+      await refresh.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(process.env.SCREENSHOT_DIR, `assignee-conflict-${info.project.name}.png`), fullPage: false });
+    }
+    await refresh.click();
+    await expect(facts.getByRole('alert')).toHaveCount(0);
+    const saved = await owner.json<{ role: string; for_agent: string }>(`/api/owner/entity/task/${task.id}`);
+    expect([saved.role, saved.for_agent]).toEqual(['engineering', agent.slug]);
+  } finally {
+    await server.close();
+  }
+});
