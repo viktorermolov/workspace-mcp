@@ -119,6 +119,16 @@ test('qaHeadAtCommentTime requires a pull_request workflow run created before th
     sha,
     'head_branch matches when pull_requests is missing',
   );
+  assert.equal(
+    qaHeadAtCommentTime(sha, when, [{ ...onPull, pull_requests: [] }], pull),
+    sha,
+    'head_branch matches when pull_requests is empty',
+  );
+  assert.equal(
+    qaHeadAtCommentTime(sha, when, [{ ...onPull, pull_requests: [{ number: 1 }] }], pull),
+    null,
+    'a different explicit PR cannot be overridden by a matching branch and SHA',
+  );
   assert.equal(qaHeadAtCommentTime(sha, when, [], pull), null, 'no runs');
   assert.equal(
     qaHeadAtCommentTime(sha, when, [{ ...onPull, created_at: later }], pull),
@@ -312,6 +322,20 @@ esac
     assert.equal(wrongPull.status, 0, wrongPull.stderr);
     assert.match(wrongPull.stdout, /not bound to a proven head SHA at comment time/);
     assert.equal(posts(), 0, 'another PR is not an anchor for this PASS');
+    writeFileSync(writes, '');
+    const wrongPullSameBranch = recordOneLine({
+      GH_RUNS: JSON.stringify([{ workflow_runs: [{ created_at: earlier, event: 'pull_request', head_sha: merge, head_branch: 'fix/example', pull_requests: [{ number: 1 }] }] }]),
+    });
+    assert.equal(wrongPullSameBranch.status, 0, wrongPullSameBranch.stderr);
+    assert.match(wrongPullSameBranch.stdout, /not bound to a proven head SHA at comment time/);
+    assert.equal(posts(), 0, 'matching branch and SHA do not override another explicit PR');
+    writeFileSync(writes, '');
+    const emptyPullList = recordOneLine({
+      GH_RUNS: JSON.stringify([{ workflow_runs: [{ created_at: earlier, event: 'pull_request', head_sha: merge, head_branch: 'fix/example', pull_requests: [] }] }]),
+    });
+    assert.equal(emptyPullList.status, 0, emptyPullList.stderr);
+    assert.match(emptyPullList.stdout, /Recorded .* success/);
+    assert.equal(posts(), 1, 'empty PR list falls back to matching branch and SHA');
     writeFileSync(writes, '');
     const apiFailed = recordOneLine({ GH_RUNS_FAIL: '1', GH_RUNS: '' });
     assert.equal(apiFailed.status, 0, apiFailed.stderr);

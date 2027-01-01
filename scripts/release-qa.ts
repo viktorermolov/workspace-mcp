@@ -117,8 +117,11 @@ export function qaHeadAtCommentTime(
     if (run.head_sha !== currentHead) continue;
     const at = Date.parse(run.created_at ?? '');
     if (!Number.isFinite(at) || at >= commented) continue;
-    const onThisPull = (run.pull_requests ?? []).some((pr) => String(pr.number) === pullNumber)
-      || (headRef !== '' && run.head_branch === headRef);
+    const pullRequests = run.pull_requests ?? [];
+    // Only use the branch fallback when GitHub omitted PR associations.
+    const onThisPull = pullRequests.length > 0
+      ? pullRequests.some((pr) => String(pr.number) === pullNumber)
+      : headRef !== '' && run.head_branch === headRef;
     if (onThisPull) return currentHead;
   }
   return null;
