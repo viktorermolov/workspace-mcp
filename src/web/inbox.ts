@@ -42,8 +42,9 @@ const excerpt = (text: string) => (text.length > EXCERPT ? `${text.slice(0, EXCE
 const time = (at: string | null) => (at ? Date.parse(at) : Number.NaN);
 
 /**
- * Tasks with their latest owner and agent comments and the position of the owner's read mark.
- * Comment order is insertion order (rowid); each figure is read per task through the
+ * Tasks with the latest unread explicit question/handoff for the owner, otherwise the latest
+ * ordinary/owner-directed agent comment, and the owner's reply and read positions. An ordinary
+ * comment from a legacy agent must not hide an outstanding owner decision. Comment order is insertion order (rowid); each figure is read per task through the
  * (task_id, actor_kind) index, so only the comments of the tasks asked for are read. `scope` narrows
  * the tasks (a SQL condition on `t`).
  */
@@ -53,16 +54,23 @@ function candidates(db: DB, memberId: string, scope: string, ...vals: unknown[])
       ac.claimed_role AS agent_last_role, ac.connection_name AS agent_last_connection,
       ac.kind AS agent_last_kind, ac.recipient AS agent_last_recipient
     FROM (
-      SELECT t.*,
-        (SELECT max(oc.rowid) FROM task_comment oc WHERE oc.task_id = t.id AND oc.actor_kind = 'owner') AS owner_last,
-        (SELECT max(xc.rowid) FROM task_comment xc WHERE xc.task_id = t.id AND xc.actor_kind <> 'owner'
-          AND (xc.kind = 'comment' OR (xc.kind IN ('question','handoff') AND xc.recipient = 'owner'))) AS agent_last,
-        (SELECT rc.rowid FROM task_comment rc WHERE rc.id = t.owner_read_comment_id AND rc.task_id = t.id) AS read_last,
-        CASE WHEN t.status = 'in_review' THEN (
-          SELECT e.at FROM event e WHERE e.entity_type = 'task' AND e.entity_id = t.id AND e.action = 'task.updated'
-            AND json_extract(e.data, '$.changes.status.to') = 'in_review' ORDER BY e.id DESC LIMIT 1
-        ) END AS review_since
-      FROM task t WHERE t.member_id = ? AND t.archived_at IS NULL AND (${scope})
+      SELECT p.*, coalesce(
+        (SELECT max(qc.rowid) FROM task_comment qc WHERE qc.task_id = p.id AND qc.actor_kind <> 'owner'
+          AND qc.kind IN ('question','handoff') AND qc.recipient = 'owner'
+          AND qc.rowid > max(coalesce(p.owner_last, 0), coalesce(p.read_last, 0))),
+        (SELECT max(xc.rowid) FROM task_comment xc WHERE xc.task_id = p.id AND xc.actor_kind <> 'owner'
+          AND (xc.kind = 'comment' OR (xc.kind IN ('question','handoff') AND xc.recipient = 'owner')))
+      ) AS agent_last
+      FROM (
+        SELECT t.*,
+          (SELECT max(oc.rowid) FROM task_comment oc WHERE oc.task_id = t.id AND oc.actor_kind = 'owner') AS owner_last,
+          (SELECT rc.rowid FROM task_comment rc WHERE rc.id = t.owner_read_comment_id AND rc.task_id = t.id) AS read_last,
+          CASE WHEN t.status = 'in_review' THEN (
+            SELECT e.at FROM event e WHERE e.entity_type = 'task' AND e.entity_id = t.id AND e.action = 'task.updated'
+              AND json_extract(e.data, '$.changes.status.to') = 'in_review' ORDER BY e.id DESC LIMIT 1
+          ) END AS review_since
+        FROM task t WHERE t.member_id = ? AND t.archived_at IS NULL AND (${scope})
+      ) p
     ) c LEFT JOIN task_comment ac ON ac.rowid = c.agent_last`, memberId, ...vals);
 }
 

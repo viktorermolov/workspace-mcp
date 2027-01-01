@@ -203,21 +203,50 @@ describe('task origin, read state and the Inbox count (#446)', () => {
     assert.equal(retry.comment_id, asked.comment_id, 'a retry does not duplicate the question');
     assert.equal(asked.recipient, 'owner');
     await call(home, 'comment_task', { id: t.id, kind: 'progress', body: 'Finished another safe check.', ...hal });
+    await agentComment(grok, t.id, 'Ordinary agent-to-agent comment after the owner question.', ada);
+    await call(home, 'comment_task', { id: t.id, kind: 'question', recipient: 'requester', body: 'Another agent question.', ...hal });
     const box = await inbox();
     const row = box.needs_you.tasks_for_you.items.find((x) => x.id === t.id)!;
     assert.equal(box.count, initial + 1);
-    assert.equal(row.latest_agent_comment?.body, args.body, 'a progress update cannot displace the owner question');
+    assert.equal(row.latest_agent_comment?.body, args.body, 'progress, ordinary and agent-targeted comments cannot displace the owner question');
     assert.equal((row.latest_agent_comment as unknown as { kind: string }).kind, 'question');
     const read = await ownerTask(t.id);
     const reports = read.comments as { kind: string; recipient: string | null; body: string }[];
     assert.deepEqual(reports.map((r) => [r.kind, r.recipient]), [
-      ['progress', null], ['question', 'requester'], ['question', 'owner'], ['progress', null],
+      ['progress', null], ['question', 'requester'], ['question', 'owner'], ['progress', null], ['comment', null], ['question', 'requester'],
     ]);
     await ownerComment(t.id, 'Proceed only as approved.');
     assert.equal((await inbox()).count, initial);
     await call(home, 'comment_task', { id: t.id, kind: 'progress', body: 'Continuing.', ...hal });
     assert.equal((await inbox()).count, initial, 'progress after the owner reply stays quiet');
     await assert.rejects(call(home, 'comment_task', { id: t.id, kind: 'question', body: 'No recipient', ...hal }), /recipient/);
+  });
+
+  it('prioritizes unread owner questions and handoffs at the same timestamp, then restores legacy replies', async () => {
+    const t = await call<{ id: string }>(grok, 'save_task', { title: 'Mixed updates', role: 'builder', ...ada });
+    await ownerComment(t.id, 'Keep me posted.');
+    const initial = (await inbox()).count;
+    const q = await call<{ comment_id: string }>(home, 'comment_task', { id: t.id, kind: 'question', recipient: 'owner', body: 'Choose the option?', ...hal });
+    const h = await call<{ comment_id: string }>(home, 'comment_task', { id: t.id, kind: 'handoff', recipient: 'owner', body: 'Newer owner handoff.', ...hal });
+    const legacy = await call<{ comment_id: string }>(home, 'comment_task', { id: t.id, body: 'Latest ordinary reply.', ...hal });
+    // Equal timestamps must not matter; read/answer and priority depend on rowid, not the clock.
+    run(env.svc.db, 'UPDATE task_comment SET created_at = ? WHERE task_id = ?', '2026-01-01T00:00:00.000Z', t.id);
+    let box = await inbox();
+    assert.equal(box.count, initial + 1);
+    assert.equal(box.needs_you.tasks_for_you.items.find((r) => r.id === t.id)?.latest_agent_comment?.body, 'Newer owner handoff.');
+    await markRead(t.id, q.comment_id);
+    assert.equal((await inbox()).needs_you.tasks_for_you.items.find((r) => r.id === t.id)?.latest_agent_comment?.body, 'Newer owner handoff.', 'reading an earlier question does not dismiss a later handoff');
+    await markRead(t.id, h.comment_id);
+    box = await inbox();
+    assert.equal(box.count, initial + 1, 'the subsequent unread ordinary reply is still actionable because the owner previously commented');
+    assert.equal(box.needs_you.task_replies.items.find((r) => r.id === t.id)?.latest_agent_comment?.body, 'Latest ordinary reply.');
+    assert.ok(!ids(box.needs_you.tasks_for_you).includes(t.id));
+    await markRead(t.id, legacy.comment_id);
+    assert.equal((await inbox()).count, initial);
+    await call(home, 'comment_task', { id: t.id, kind: 'question', recipient: 'owner', body: 'Another decision?', ...hal });
+    await agentComment(home, t.id, 'A later ordinary update.', hal);
+    await ownerComment(t.id, 'Answered.');
+    assert.equal((await inbox()).count, initial, 'the owner answer clears all earlier questions and replies');
   });
 
   it('maps a question for the owner who requested the task to the owner Inbox', async () => {
