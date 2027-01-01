@@ -31,7 +31,7 @@ test('Home rows fit with a long agent name; phone task header fits; the agent pa
 
     await test.step('Home: the Waiting for you row names the long agent and nothing runs off the screen', async () => {
       await page.goto(env.base);
-      const waiting = page.getByRole('region', { name: 'Waiting for you', exact: true });
+      const waiting = page.getByRole('region', { name: 'Your tasks', exact: true });
       await expect(waiting.getByText('Choose the launch date')).toBeVisible();
       await expect(waiting.locator('.board-task')).toContainText('From Coordinator of the very long agent name · Example platform · for you');
       const title = waiting.getByRole('link', { name: /Choose the launch date/ });

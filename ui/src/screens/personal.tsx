@@ -120,7 +120,7 @@ function Assistant({ d }: { d: PersonalData }) {
                   ? <StatusPill tone="neutral">No platform</StatusPill>
                   : a.platform.active ? <StatusPill tone="ok" icon="play">Active</StatusPill> : <StatusPill tone="danger" icon="alert">Platform revoked</StatusPill>}
                 meta={<>
-                  <span class="personal-now">{current ? <>Working on: {current.title}{more > 0 && ` and ${more} more`}</> : 'Idle'}</span>
+                  <span class="personal-now">{current ? <>In progress: {current.title}{more > 0 && ` and ${more} more`}</> : 'No in-progress tasks'}</span>
                   <span>{a.last_activity_at ? <>Last active <Time at={a.last_activity_at} /></> : 'No activity yet'}</span>
                 </>} />
             );

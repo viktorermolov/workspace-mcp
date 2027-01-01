@@ -26,6 +26,7 @@ import { registryAgentHits } from './agent-registry.ts';
 import { agentRequestIds, lastCheckpoint, requireTask, taskDependencyIds, taskDependents, taskListFacts, taskSummaries, taskSummary, taskView, type TaskRow } from './tasks.ts';
 import { recordTrace } from './tracking.ts';
 import { closedTaskInbox, inboxView } from './task-notices.ts';
+import { TASK_REPORTING_RULE } from './instructions.ts';
 
 export const ENTITY_TYPES = ['rules', 'role', 'project', 'document', 'task', 'checkpoint', 'issue', 'routine', 'review_comment'] as const;
 export type EntityType = (typeof ENTITY_TYPES)[number];
@@ -609,6 +610,18 @@ export function startView(db: DB, actor: Actor, roleRef?: string, opts: { budget
       )
     : undefined;
   const myTasks = myRows?.map((t) => taskSummary(db, t, true));
+  // Persistent hand-back recovery, independent of the webhook or start cursor. A later session can
+  // inspect its still-open delegations even after a lost notification, or when its platform polls.
+  const delegated = selfRow ? all<{ id: string; title: string; status: string; addressee: string | null; claimed_agent: string | null; updated_at: string }>(db,
+    `SELECT t.id, t.title, t.status, a.slug AS addressee, t.claimed_agent, t.updated_at
+       FROM task t LEFT JOIN agent a ON a.id = t.agent_id
+       WHERE t.member_id = ? AND t.creator_agent = ? AND t.archived_at IS NULL
+       AND t.status NOT IN ('done','cancelled')
+       AND (t.agent_id IS NULL OR t.agent_id <> ?) AND (t.claimed_agent IS NULL OR t.claimed_agent <> ?)
+       ORDER BY CASE t.status WHEN 'in_review' THEN 0 WHEN 'blocked' THEN 1 ELSE 2 END, t.updated_at DESC, t.id
+       LIMIT ?`,
+    memberId, selfRow.slug, selfRow.id, selfRow.slug, START_LIST_MAX + 1,
+  ) : [];
   if (selfRow && myRows) for (const t of myRows.slice(0, START_LIST_MAX)) recordTrace(db, t.id, selfRow.id, 'delivered', 'start');
   const allRoutines = listRoutines(db, memberId);
   const agentList = agentSummaries(db, memberId, START_LIST_MAX);
@@ -661,6 +674,7 @@ export function startView(db: DB, actor: Actor, roleRef?: string, opts: { budget
           }
         : {}),
       save_state_rule: SAVE_STATE_RULE,
+      task_reporting_rule: TASK_REPORTING_RULE,
       safety_rule: SAFETY_RULE,
       for_agent_rule: FOR_AGENT_RULE,
       ...(role ? { role_instruction: instr === null ? roleInstruction : preview(roleInstruction!, instr), role: role.slug } : {}),
@@ -710,6 +724,13 @@ export function startView(db: DB, actor: Actor, roleRef?: string, opts: { budget
           }
         : {}),
       ...(myTasks ? { my_tasks: myTasks.slice(0, START_LIST_MAX), ...(myTasks.length > START_LIST_MAX ? { more_my_tasks: myTasks.length - START_LIST_MAX } : {}) } : {}),
+      ...(delegated.length ? {
+        delegated_tasks: delegated.slice(0, START_LIST_MAX).map((t) => ({
+          id: t.id, title: preview(t.title, pv), status: t.status, for_agent: t.addressee,
+          claimed_agent: t.claimed_agent, updated_at: t.updated_at,
+        })),
+        ...(delegated.length > START_LIST_MAX ? { more_delegated_tasks: true } : {}),
+      } : {}),
       ...inboxView(inbox, pv),
       changes_since_previous_start: since,
       latest_event_id: latest,

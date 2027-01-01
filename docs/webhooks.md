@@ -2,7 +2,7 @@
 
 A webhook wakes an agent when something happens to it or to its role, for example when a task is addressed to it. Webhooks are off by default. The owner configures them in the web interface (**Settings → Webhooks**), the orchestrator (the one agent the owner ticked on **Settings › Agents**, see [decision 0014](decisions/0014-agents-work-types-orchestrator.md)) can manage all of them through MCP, and any named agent can manage the webhooks that target itself; see [Managing webhooks through MCP](#managing-webhooks-through-mcp).
 
-The request carries only a signal: which events happened, for which role or agent, and when. The receiving agent fetches the content itself through MCP (`start`, `get`, `changes`), so nothing from the workspace leaves the service in a webhook.
+The request carries only a signal: which events happened, for which role or agent, and when. Owner browser notifications are a separate opt-in channel; they never replace these agent wake-ups. The receiving agent fetches the content itself through MCP (`start`, `get`, `changes`), so nothing from the workspace leaves the service in a webhook.
 
 ## Configuring
 
@@ -25,7 +25,7 @@ A webhook targets either a role or one agent, never both.
   - for every other event of a role the agent may act as when the event happens, as a role webhook for that role would be (a task addressed to everyone, `for_agent: "*"`, wakes every agent that may act as its role). "May act as" means the role is on the agent's own list, the role is not archived, and the agent's platform is neither revoked nor merged into another. The role grants the agent nothing else;
   - when a task is re-addressed to it: the change writes its own `task.assigned` entry, which wakes the new addressee even when the role stays the same; the agent the task was taken from gets `task.updated`;
   - for a notice about a task it created (a comment from someone else on the closed task, or the task closed by someone else), whatever its roles are now;
-  - with `task.updated` when someone else moves a task it created into `in_review` or `blocked` (a change of status, not a repeat), whatever the task's work type, including a task with none. Only a creator that named its agent is woken this way: no role's holders are woken in its place. When the creator is also a target of the task, it gets one `task.updated`. Other edits and comments on an open task do not wake the creator.
+  - with `task.updated` when someone else moves a task it created into `in_review` or `blocked`, or genuinely closes a task that was previously closed and then reopened (a change of status, not a repeat), whatever the task's work type, including a task with none. Only a creator that named its agent is woken this way: no role's holders are woken in its place. When the creator is also a target of the task, it gets one `task.updated`. Other edits on an open task do not wake the creator; comments by someone else do wake its named creator (see `task.commented` below).
 
   For the closed-task notices above: when the task's creator named no agent, the notice goes to the agents that may act as the creator's role on the platform the creator wrote from, and to no agent on another platform, so each receiver pays for at most the wakes it can answer. A creator with no recorded platform reaches no agent. A named creator's notice is sent even when an unnamed call from its own platform made the change: a repeat is better than a missed notice.
 
@@ -59,7 +59,7 @@ For a role webhook, "this role" below is the webhook's role. For an agent webhoo
 | Event | When |
 | --- | --- |
 | `task.assigned` | A task is created with this role, or moved to this role; for an agent webhook, also a task created for the agent or re-addressed to it, with any work type or none. |
-| `task.updated` | A task of this role changes (status, fields, claim), or a task this role created is closed by someone else for the first time (log entry `task.closed`). An agent webhook also gets it when someone else moves a task its agent created into `in_review` or `blocked`. |
+| `task.updated` | A task of this role changes (status, fields, claim), or a task this role created is closed by someone else for the first time (log entry `task.closed`). An agent webhook also gets it when someone else moves a task its agent created into `in_review` or `blocked`, or closes it again after reopening. |
 | `task.commented` | Someone comments on a task of this role, or someone other than the creator comments on a closed task this role created. An agent webhook also receives comments by others on an active task its named agent created, without waking unrelated agents or creator-role webhooks. |
 | `task.unblocked` | The last unfinished dependency of a task of this role is done. |
 | `role.updated` | The role itself changes, including its instruction. |

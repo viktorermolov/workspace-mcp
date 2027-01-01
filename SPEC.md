@@ -13,11 +13,11 @@ The model ([decision 0014](docs/decisions/0014-agents-work-types-orchestrator.md
 - A **work type** (called a role in tool names and fields) is a name and an instruction that travels with the tasks of that type. It grants nothing; any agent may get a task of any type.
 - The **orchestrator** is at most one agent the owner marks in the dashboard. It may change the shared items (rules, work types, projects, agents) over MCP.
 
-A task can name an agent (its addressee), a work type, both, or neither; both are optional. `start` lists a task with a work type and no agent to every agent that takes that type. `get` of a task and `claim_task` return the task with its own `instructions` block, so an agent woken for one task can work on it without calling `start` first.
+A task can name an agent (its addressee), a work type, both, or neither; both are optional. `start` lists a task with a work type and no agent to every agent that takes that type. `get` of a task and `claim_task` return the task with its own `instructions` block, so an agent woken for one task can work on it without calling `start` first. The built-in task reporting rule is included in task and session instructions; it is not an editable or truncated part of project context.
 
 ## 2. Product format
 
-- Open source under AGPL-3.0-only. No paid features, no telemetry, no required external services or accounts.
+- Open source under AGPL-3.0-only. No paid features, no telemetry, no required external services or accounts. Optional device notifications use browser push services.
 - One instance serves one owner. Anyone who wants the same runs their own.
 - The data model has a member from day one and every record belongs to one, so a second person can be added later without a rewrite. Invitations, permissions and data separation are not built.
 
@@ -28,7 +28,7 @@ A task can name an agent (its addressee), a work type, both, or neither; both ar
 - **Agents.** Named bots on a platform, each with a `description` (at most 1000 characters, sent with every task addressed to the agent), the time of its last contact, and the orchestrator mark (set only by the owner). An agent's role list only decides which agents an unaddressed (`for_agent: "*"`) task of that type wakes, and which agent a task of a role that one agent holds is addressed to; it grants nothing.
 - **Projects.** Description, links to repositories, an optional owning work type, and a kind: `work` (the default) or `personal`. A personal project holds the owner's personal matters; the web interface leaves it and its tasks out of the Tasks and Projects lists and shows them on the Personal page, which opens by its address. The kind does not limit what agents read over MCP. When the service setting `INSTALLATION_PROJECT` names a project, that project's page shows a **Running version**: the version of the running service, the same as `/healthz`, computed on each read and never stored. It is separate from the older manual stage, live and next version fields, which are kept but not shown (see [docs/configuration.md](docs/configuration.md)).
 - **Documents.** Markdown attached to the workspace, a project or a role, with versions and full-text search, and optional Google Drive file links. The server counts agents' reads (`read_count`, `last_read_at`).
-- **Tasks.** Title, description, status (`open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled`), work type, optional agent addressee, project, parent, dependencies, priority, due date, result, comments, blocking reason, attached documents, optional GitHub issue link, optional reviewer role, optional Google Drive file links (on the task and on each comment), history. Cycles in the hierarchy and in dependencies are rejected. Claiming is atomic; claiming a task you already hold returns a conflict that says so. The server records when a task was assigned and closed, and by whom it was closed.
+- **Tasks.** Title, description, status (`open`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled`), work type, optional agent addressee, project, parent, dependencies, priority, due date, result, comments (ordinary comments, progress reports, questions and handoffs), blocking reason, attached documents, optional GitHub issue link, optional reviewer role, optional Google Drive file links (on the task and on each comment), history. Cycles in the hierarchy and in dependencies are rejected. Claiming is atomic; claiming a task you already hold returns a conflict that says so. The server records when a task was assigned and closed, and by whom it was closed. It distinguishes delivery, an actual claim, progress and handoff; a lack of recent executor activity is not proof that the agent has stopped.
 - **Delivery traces.** Per task and agent, when the task's signal was delivered (webhook, MCP Events, `start` or `get`), failed or was seen. The owner's Home board computes stuck flags from them with thresholds the owner sets. This is telemetry, not workspace content.
 - **GitHub issues mirror.** Optional, off until connected. Read-only, one-way sync from configured repositories mapped to projects. Local addition is a role label. The owner connects a fine-grained read-only token in the web interface.
 - **Review comments.** Owner comments on versioned text or setup notes, with replies from agents.
@@ -113,18 +113,21 @@ Full schemas and behaviour: [docs/tools.md](docs/tools.md).
 
 ## 7. Web interface
 
-Same process and container. Owner only. Assets served locally (no CDN). Phone first; light and dark themes. Internal endpoints under the owner session; no public REST API.
+Same process and container. Owner only. Assets served locally (no CDN). Phone first; light and dark themes; installable PWA. Internal endpoints under the owner session; no public REST API. A single authenticated SSE stream invalidates current views on changes, with bounded reconnection and a periodic fallback for read/delivery telemetry.
 
-Navigation: Home, Inbox, Tasks and Documents, then Activity and Settings on a computer; Home, Inbox, Tasks and More on a phone. Search opens from the header.
+Navigation: Home, Inbox, Tasks, Team, Projects and Documents, then Activity and Settings on a computer; Home, Tasks, create task, Team and More on a phone. Search opens from the header.
 
-- **Home:** the board of open tasks grouped by the agent that has them, with what the server recorded (delivered, read, claimed, last touched) and the stuck flags; unaddressed tasks, tasks waiting for the owner, and tasks closed in the last 7 days.
-- **Inbox:** edits to working rules and work-type instructions under "Needs you", review threads, and a count of other changes.
-- **Tasks:** one list grouped by status, with filters; one page per task with its conversation.
+- **Home:** items requiring the owner, agents with their open tasks and recorded facts (delivered, read, claimed, last executor touch), stuck flags, and recent results.
+- **Inbox:** actionable questions and handoffs for the owner, review threads, blocked/waiting tasks, and a count of other changes. Progress is not itself a request for the owner.
+- **Tasks:** one list grouped by status, with filters; one page per task with its result and conversation.
+- **Team:** agents grouped by platform with current work and recorded last contact; no invented agent presence, runtime status or usage.
 - **Documents:** working rules, work-type instructions and documents, each on its own page with paragraph comments, editing in place and version history.
 - **Activity** (the log) and **Search** (tasks, projects, documents, roles and agents).
-- **Settings:** Agents (agents by platform, their descriptions, and the orchestrator mark), Stuck tasks (the thresholds), Projects, Platforms (connections with diagnostics), GitHub, Webhooks with delivery log, Export and backups, and Passkeys.
-- Pages that open by address only: Team, a role's page, and Personal (personal projects' open tasks, the assistant, documents and recent activity). Routine pages are gone; their addresses open Home.
+- **Settings:** Agents (agents by platform, their descriptions, and the orchestrator mark), Stuck tasks (the thresholds), Projects, Platforms (connections with diagnostics), GitHub, Webhooks with delivery log, Export and backups, Passkeys and device notification opt-in.
+- Pages that open by address only: a role's page, and Personal (personal projects' open tasks, the assistant, documents and recent activity). Routine pages are gone; their addresses open Home.
 - Sign-in, consent and setup.
+
+Owner device push is separate from agent wake-ups. The owner enables or removes devices in Settings; the installation keeps a local VAPID identity and encrypted registrations. Generic notifications send an encrypted route and category for owner questions and handoffs, blockers, owner review and permanently failed delivery, with bounded queue/retry/expiry and no private content in the lock-screen preview. A notification or its read mark is not a review decision.
 
 ## 8. Webhooks
 

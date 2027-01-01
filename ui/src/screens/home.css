@@ -1,5 +1,38 @@
-/* Home: the board (decision 0014). Tokens only. One column at every width: an agent's section, then the next, so the
-   reading order is the order of the board (orchestrator first). */
+/* Home command center: owner action first, then real recorded work and results. Tokens only. */
+.home-overview { display: grid; gap: var(--section-gap); }
+.home-overview > .ui-section { margin: 0; }
+.home-attention { border-color: var(--control-border); }
+.home-attention-clear { margin: 0; color: var(--muted); }
+.home-attention-clear > span { color: var(--success); font-weight: 700; margin-right: var(--sp-1); }
+.home-attention-error { color: var(--danger); margin: 0; }
+.home-attention-list { list-style: none; margin: 0; padding: 0; }
+.home-attention-list li + li { border-top: 1px solid var(--border); }
+.home-attention-list a {
+  display: flex; gap: var(--sp-3); align-items: center; justify-content: space-between;
+  min-height: var(--tap); padding: var(--sp-3) 0; color: var(--text); text-decoration: none;
+}
+.home-attention-list a:hover strong { text-decoration: underline; }
+.home-attention-copy { display: grid; gap: var(--sp-1); min-width: 0; overflow-wrap: anywhere; }
+.home-attention-excerpt, .board-progress p {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
+}
+.home-attention-arrow { color: var(--accent-ink); font-size: 24px; flex: none; }
+.home-attention-more { margin: 0; }
+.board-team > header { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.board-team > header h2 { margin: 0; }
+.board-team > header a { margin-left: auto; display: inline-flex; align-items: center; min-height: var(--tap); }
+.board-team-grid { display: grid; gap: var(--sp-3); align-items: start; }
+.board-team-grid > .ui-section { margin: 0; min-width: 0; }
+@media (min-width: 900px) {
+  .board-team-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.board-results-period { margin: 0 0 var(--sp-3); }
+.board-progress { padding: var(--sp-2); border-radius: var(--radius-sm); background: var(--surface-2); }
+.board-progress p { margin: var(--sp-1) 0 0; }
+.board-agent-avatar {
+  width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  background: var(--accent-soft); color: var(--accent-ink); font: var(--type-caption);
+}
 .board {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -30,8 +63,8 @@
   margin: 0 0 var(--sp-3);
   min-width: 0;
 }
-.board-agent-head h2 { margin: 0; font: var(--type-section); min-width: 0; overflow-wrap: anywhere; }
-.board-agent-head h2 a { color: var(--text); }
+.board-agent-head h3 { margin: 0; font: var(--type-section); min-width: 0; overflow-wrap: anywhere; }
+.board-agent-head h3 a { color: var(--text); }
 .board-agent-meta { flex-basis: 100%; overflow-wrap: anywhere; }
 .board-agent-stuck { border-color: var(--danger); }
 .board-stuck-count { color: var(--danger); font-weight: 600; }
@@ -106,3 +139,20 @@
   flex-wrap: wrap;
 }
 .home-updated-failed { color: var(--danger); }
+
+
+@media (max-width: 899px) {
+  .page:has(.home-overview) > .page-head { gap: var(--sp-1); margin-bottom: var(--sp-2); }
+  .page:has(.home-overview) > .page-head .page-actions { justify-content: flex-end; }
+  .home-updated { font: var(--type-caption); }
+  .home-overview { gap: var(--sp-3); }
+  .home-attention { padding: var(--sp-3); }
+  .home-attention .ui-section-head { margin-bottom: 0; }
+  .home-attention-list a { padding-block: var(--sp-2); }
+  .home-attention-copy { gap: 2px; }
+  .home-attention-copy > .small { font: var(--type-caption); }
+  .home-attention-excerpt { -webkit-line-clamp: 1; }
+  .board { gap: var(--sp-3); }
+  .board-summary { padding: var(--sp-2) var(--sp-3); }
+  .board-summary-policy { display: block; font: var(--type-caption); margin-top: 2px; }
+}

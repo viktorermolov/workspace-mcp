@@ -93,6 +93,8 @@ describe('role checks on writes', () => {
         [44, 'agent-work-type-model'],
         [45, 'task-attached-documents'],
         [46, 'task-assignment-and-closing'],
+        [47, 'task-comment-kind'],
+        [48, 'owner-web-push'],
       ],
     );
   });

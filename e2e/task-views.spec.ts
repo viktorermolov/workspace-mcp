@@ -311,13 +311,13 @@ test('owner tasks: grouped list, inline status with validation and audit, and de
       const fab = page.getByRole('button', { name: 'New task', exact: true });
       if (!desktop) {
         await expect(rows.first().locator('.task-title')).toHaveCSS('-webkit-line-clamp', '2');
-        expect((await fab.boundingBox())?.width).toBe(56);
+        expect((await fab.boundingBox())!.width).toBeGreaterThanOrEqual(44);
         await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
         const last = (await rows.last().boundingBox())!;
         const floating = (await fab.boundingBox())!;
         expect(last.y + last.height).toBeLessThan(floating.y);
       } else {
-        await expect(page.locator('.task-list-fab')).toBeHidden();
+        await expect(page.locator('nav.tabbar .tab-create')).toBeHidden();
         await expect(fab).toBeVisible();
       }
       for (const theme of ['light', 'dark']) {

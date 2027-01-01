@@ -3,7 +3,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
 import { all, get, run } from '../src/db/db.ts';
-import { instructionsLength, ROLE_INSTRUCTION_MAX, TASK_INSTRUCTIONS_MAX } from '../src/domain/instructions.ts';
+import { instructionsLength, ROLE_INSTRUCTION_MAX, TASK_INSTRUCTIONS_MAX, TASK_REPORTING_RULE } from '../src/domain/instructions.ts';
 import { TASK_DOCUMENTS_MAX } from '../src/domain/tasks.ts';
 import { call, connectAgent, registerOwner, startService, type Browser, type TestEnv } from './helpers/harness.ts';
 
@@ -124,10 +124,13 @@ describe('agents, work types and one orchestrator (decision 0014)', () => {
       const ins = read.instructions;
       assert.match(ins.rules, /Work in small steps/);
       assert.match(ins.data_rule, /is data/);
+      assert.equal(ins.task_reporting_rule, TASK_REPORTING_RULE);
+      const started = await call<{ instructions: { task_reporting_rule: string } }>(alpha, 'start', remy);
+      assert.equal(started.instructions.task_reporting_rule, TASK_REPORTING_RULE);
       assert.deepEqual(ins.work_type, { role: 'code', name: 'Code', instruction: 'Write the change on a branch and open a pull request.' });
       assert.deepEqual(ins.project.repos, ['example/atlas']);
       assert.equal(ins.project.slug, 'atlas');
-      assert.match(ins.project.rule, /AGENTS\.md \/ CLAUDE\.md override everything else/);
+      assert.match(ins.project.rule, /AGENTS\.md \/ CLAUDE\.md govern repository work/);
       assert.deepEqual(ins.addressee, { agent: 'remy', description: 'Writes code for the example products.' });
       assert.equal(ins.shortened, undefined, 'nothing had to be cut');
       assert.ok(instructionsLength(ins) <= TASK_INSTRUCTIONS_MAX);
@@ -297,6 +300,23 @@ describe('agents, work types and one orchestrator (decision 0014)', () => {
       assert.equal(c.by, 'remy');
       assert.ok(!b.closed.some((t) => t.id === old.id), 'closed more than 7 days ago is not shown');
       assert.ok(!b.agents.some((a) => a.tasks.some((t) => t.id === closed.id)), 'closed tasks are not open work');
+    });
+
+    it('tracks a claimed roleless task by the actual executor, not notes or reads by its requester', async () => {
+      const t = await call<{ id: string }>(alpha, 'save_task', { title: 'Actual executor', ...cora });
+      await call(beta, 'claim_task', { id: t.id, ...arina });
+      await call(beta, 'comment_task', { id: t.id, body: 'Ran tests; check results next.', kind: 'progress', ...arina });
+      age(t.id, 4 * 24 * HOUR);
+      await call(alpha, 'comment_task', { id: t.id, body: 'Waiting for your update.', kind: 'progress', ...cora });
+      await call(beta, 'get', { type: 'task', id: t.id, ...arina });
+      const task = onBoard(await board(), 'arina', t.id)! as unknown as {
+        facts: { flags: string[] }; latest_progress: { body: string; agent: string };
+      };
+      assert.deepEqual(task.facts.flags, ['not_touched'], 'a requester comment or executor read is not execution progress');
+      assert.equal(task.latest_progress.body, 'Ran tests; check results next.');
+      assert.equal(task.latest_progress.agent, 'arina');
+      await call(beta, 'comment_task', { id: t.id, body: 'Verified and preparing result.', kind: 'progress', ...arina });
+      assert.deepEqual(onBoard(await board(), 'arina', t.id)!.facts.flags, [], 'an actual executor report clears the stale warning');
     });
 
     it('raises undelivered, not_claimed and not_touched by the thresholds the owner sets, and logs a change', async () => {

@@ -21,7 +21,7 @@
   --accent-ink: #2556d9;
   --accent-text: #ffffff;
   --accent-soft: #e6edfc;
-  --tab-active-text: var(--accent-text);
+  --tab-active-text: var(--accent-ink);
   --nav-active-bg: var(--accent);
   --nav-active-text: var(--accent-text);
   --segment-active-bg: var(--accent);
@@ -250,7 +250,7 @@ code.big {
     scroll-padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
   }
 }
-.tabbar a {
+.tabbar > :is(a, button) {
   flex: 1 1 0;
   min-width: 44px;
   display: flex;
@@ -265,13 +265,26 @@ code.big {
   text-decoration: none;
   min-height: 64px;
 }
-.tabbar a > span {
+.tabbar > button { border: 0; background: var(--surface); font-family: var(--font); cursor: pointer; }
+.tabbar > :is(a, button) > span {
   white-space: nowrap;
 }
 .tabbar a.on {
   color: var(--tab-active-text);
-  background: var(--nav-active-bg);
+  background: var(--accent-soft);
+  font-weight: 600;
 }
+.tabbar .tab-create-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-text);
+  font: 600 26px/1 var(--font);
+}
+.tabbar .tab-create:hover .tab-create-icon { box-shadow: inset 0 0 0 1px var(--accent-text); }
 .tabbar .count {
   position: absolute;
   top: 4px;

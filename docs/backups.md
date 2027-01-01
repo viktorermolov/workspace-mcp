@@ -75,6 +75,9 @@ For example, going back from the agent-and-work-type model (migration 44) to 0.2
 
 ## Export
 
+The optional owner browser push identity, device registrations and pending notifications stay with the installation and are not included in the portable export. Re-enable notifications on each device after moving to a new installation. A private SQLite backup includes this state, as it includes other installation secrets.
+
+
 An export is a zip file:
 
 ```text

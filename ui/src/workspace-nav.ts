@@ -7,11 +7,12 @@ import { WORKSPACE_NAV_ICONS } from './workspace-nav-icons.ts';
 export type WorkspaceDestination = { href: string; label: string; icon: string; description?: string; also?: string[] };
 
 export const HOME: WorkspaceDestination = { href: '/', label: 'Home', icon: WORKSPACE_NAV_ICONS.home };
-export const INBOX: WorkspaceDestination = { href: '/inbox', label: 'Inbox', icon: WORKSPACE_NAV_ICONS.inbox };
+export const INBOX: WorkspaceDestination = { href: '/inbox', label: 'Inbox', icon: WORKSPACE_NAV_ICONS.inbox, description: 'Questions, handoffs, and changes waiting for you' };
 export const PROJECTS: WorkspaceDestination = {
   href: '/projects',
   label: 'Projects',
   icon: WORKSPACE_NAV_ICONS.projects,
+  description: 'Projects, tasks and repository links',
   // A project's version history. Role history belongs to Team, document and rules history to Documents.
   also: ['/history/project'],
 };
@@ -24,16 +25,14 @@ export const TASKS: WorkspaceDestination = {
   also: ['/history/task'],
 };
 /**
- * Team and Projects left the navigation in 0014; their pages still open by address and from Settings. Routines are
- * not shown in the dashboard at all (0014): their old addresses open Home (`redirectFor`), and the MCP tools keep
- * answering for saved prompts.
+ * Team is a primary destination for the command center. Work types and their history stay under Documents.
+ * Routines stay off the dashboard; every old address still resolves to Home.
  */
 export const TEAM: WorkspaceDestination = {
   href: '/team',
   label: 'Team',
   icon: WORKSPACE_NAV_ICONS.team,
-  // Agent and role pages with a role's version history.
-  also: ['/agents', '/roles', '/history/role'],
+  also: ['/agents'],
 };
 export const DOCUMENTS: WorkspaceDestination = {
   href: '/documents',
@@ -52,12 +51,11 @@ export const ACTIVITY: WorkspaceDestination = {
 };
 
 /**
- * Settings subpages, in the order of the Settings index (spec 3.15, 0014). Agents and Projects are managed here
- * since they left the navigation; the agent and role pages and a project's history belong to them.
+ * Settings subpages in index order. Keep existing settings links, but navigation highlights agents under Team
+ * and projects in their own destination.
  */
 export const SETTINGS_AGENTS: WorkspaceDestination = {
   href: '/settings/agents', label: 'Agents', icon: WORKSPACE_NAV_ICONS.agents, description: 'Agents by platform, their descriptions and the orchestrator',
-  also: ['/team', '/agents'],
 };
 export const SETTINGS_STUCK: WorkspaceDestination = {
   href: '/settings/stuck', label: 'Stuck tasks', icon: WORKSPACE_NAV_ICONS.stuck, description: 'When Home flags a task as not claimed or not touched',
@@ -76,11 +74,11 @@ export const SETTINGS_PAGES: WorkspaceDestination[] = [
 
 export const SETTINGS: WorkspaceDestination = {
   href: '/settings', label: 'Settings', icon: WORKSPACE_NAV_ICONS.settings, description: 'Agents, projects, platforms, backups, sign-in',
-  also: SETTINGS_PAGES.flatMap((page) => [page.href, ...(page.also ?? [])]),
+  also: SETTINGS_PAGES.filter((page) => page.href !== PROJECTS.href).flatMap((page) => [page.href, ...(page.also ?? [])]),
 };
 
 /** Phone only: the rows of More, and the pages under it for the active tab. Personal opens by address only. */
-export const MORE_ROWS: WorkspaceDestination[] = [DOCUMENTS, ACTIVITY, SETTINGS];
+export const MORE_ROWS: WorkspaceDestination[] = [INBOX, PROJECTS, DOCUMENTS, ACTIVITY, SETTINGS];
 export const MORE: WorkspaceDestination = {
   href: '/more',
   label: 'More',
@@ -88,12 +86,17 @@ export const MORE: WorkspaceDestination = {
   also: [...MORE_ROWS.flatMap((row) => [row.href, ...(row.also ?? [])]), PERSONAL.href],
 };
 
-/** Desktop sidebar (1280): Home, Inbox, Tasks, Documents, then Activity and Settings below a rule (0014). */
-export const DESKTOP_NAV: WorkspaceDestination[] = [HOME, INBOX, TASKS, DOCUMENTS];
+/** Desktop sidebar: primary work destinations, then activity and settings. */
+export const DESKTOP_NAV: WorkspaceDestination[] = [HOME, INBOX, TASKS, TEAM, PROJECTS, DOCUMENTS];
 export const DESKTOP_NAV_SECONDARY: WorkspaceDestination[] = [ACTIVITY, SETTINGS];
 
-/** Phone tab bar (375): Home, Inbox, Tasks and More (0014). */
-export const MOBILE_TABS: WorkspaceDestination[] = [HOME, INBOX, TASKS, MORE];
+/** Phone tabs, with a separate global create action rendered between Tasks and Team. */
+export const MOBILE_TABS: WorkspaceDestination[] = [HOME, TASKS, TEAM, MORE];
+
+export function newTaskHref(path: string, search: string): string {
+  const project = path === '/tasks' ? new URLSearchParams(search).get('project') : null;
+  return project && project !== '-' ? `/tasks/new?project=${encodeURIComponent(project)}` : '/tasks/new';
+}
 
 export function withinPath(path: string, href: string): boolean {
   return path === href || (href !== '/' && path.startsWith(`${href}/`));

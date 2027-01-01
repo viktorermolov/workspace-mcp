@@ -168,13 +168,13 @@ function workspace(db: DB) {
   return e;
 }
 
-describe('migrations 44 to 46 on a 0.23.0 database (migration 43)', () => {
+describe('migrations 44 to 48 on a 0.23.0 database (migration 43)', () => {
   it('backfills the orchestrator, last contact and delivery traces, and leaves every existing row as it was', () => {
     const db = at43();
     try {
       workspace(db);
       const before = snapshot(db);
-      assert.equal(runAppMigrations(db), 3, 'migrations 44, 45 and 46 are pending on a 0.23.0 database');
+      assert.equal(runAppMigrations(db), 5, 'migrations 44 through 48 are pending on a 0.23.0 database');
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 44')!.name, 'agent-work-type-model');
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 45')!.name, 'task-attached-documents');
       assert.equal(get<{ name: string }>(db, 'SELECT name FROM app_migration WHERE id = 46')!.name, 'task-assignment-and-closing');
@@ -185,7 +185,7 @@ describe('migrations 44 to 46 on a 0.23.0 database (migration 43)', () => {
         const expected = name === 'app_migration' ? before.rows[name]!.concat() : before.rows[name];
         assert.deepEqual(name === 'app_migration' ? rows.filter((r) => (r as { id: number }).id < 44) : rows, expected, `table ${name}`);
       }
-      assert.deepEqual(tables(db).filter((n) => !(n in before.cols)), ['task_trace'], 'the only new table');
+      assert.deepEqual(tables(db).filter((n) => !(n in before.cols)), ['owner_push_delivery', 'owner_push_key', 'owner_push_subscription', 'task_trace'], 'only the additive delivery and notification tables');
       assert.deepEqual(all(db, 'PRAGMA foreign_key_check'), []);
 
       // The orchestrator: the one active agent on a live platform holding an active edit_any role.

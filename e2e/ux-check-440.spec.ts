@@ -52,7 +52,7 @@ test('UX check of the built dashboard: wrapping, separators, alignment, wording 
       await page.goto(env.base);
       // Since decision 0014 Home is the board: one section per agent, no Personal card.
       await expect(page.getByRole('region', { name: 'Personal', exact: true })).toHaveCount(0);
-      const heading = page.locator('section.board-agent h2', { hasText: 'Ada' });
+      const heading = page.locator('section.board-agent h3', { hasText: 'Ada' });
       await expect(heading).toBeVisible();
       // One line of the section font, not "A" over "da".
       expect((await heading.boundingBox())!.height).toBeLessThan(34);

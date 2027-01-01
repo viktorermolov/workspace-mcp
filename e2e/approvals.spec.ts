@@ -31,8 +31,8 @@ test('Inbox keeps review threads, their drafts, legacy links and change links on
     // Waiting for you card (that card's "Open inbox" link is covered in home-448 and board-0014).
     await page.goto(env.base);
     await expect(page.locator('main .home-empty')).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Waiting for you' })).toHaveCount(0);
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Inbox', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Your tasks' })).toHaveCount(0);
+    await page.getByRole('region', { name: 'Needs you' }).getByRole('link', { name: 'Open inbox', exact: true }).click();
     await expect(page).toHaveURL(/\/inbox$/);
     await expect(page.getByRole('navigation', { name: 'Inbox views' })).toHaveCount(0);
     await expect(waiting.locator('.ui-section-count')).toHaveText('1');

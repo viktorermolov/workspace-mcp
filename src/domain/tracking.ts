@@ -76,10 +76,8 @@ export function recordSignal(db: DB, taskId: string, eventId: number, agentId: s
   const t = get<{ agent_id: string | null; claimed_agent: string | null; member_id: string }>(db, 'SELECT agent_id, claimed_agent, member_id FROM task WHERE id = ?', taskId);
   if (!t) return false;
   if (eventId < assignmentStartId(db, taskId)) return false;
-  if (t.agent_id && agentId !== t.agent_id) {
-    const handler = t.claimed_agent ? get<{ id: string }>(db, 'SELECT id FROM agent WHERE member_id = ? AND slug = ?', t.member_id, t.claimed_agent)?.id : undefined;
-    if (!agentId || agentId !== handler) return false;
-  }
+  const handler = t.claimed_agent ? get<{ id: string }>(db, 'SELECT id FROM agent WHERE member_id = ? AND slug = ?', t.member_id, t.claimed_agent)?.id : undefined;
+  if ((t.agent_id || handler) && agentId !== t.agent_id && agentId !== handler) return false;
   recordTrace(db, taskId, agentId, kind, channel, at);
   return true;
 }
@@ -217,15 +215,15 @@ export function taskFacts(db: DB, memberId: string, t: TaskFactsInput, threshold
     ? (get<{ at: string | null }>(
         db,
         `SELECT max(at) AS at FROM (
-           SELECT at FROM event WHERE entity_type = 'task' AND entity_id = ? AND agent = ? AND action NOT IN ('task.claimed') AND at >= ?
-           UNION ALL SELECT created_at AS at FROM task_comment WHERE task_id = ? AND agent = ? AND created_at >= ?
+           SELECT at FROM event WHERE entity_type = 'task' AND entity_id = ? AND agent = ? AND actor_kind = 'agent' AND action = 'task.updated' AND at >= ?
+           UNION ALL SELECT created_at AS at FROM task_comment WHERE task_id = ? AND agent = ? AND actor_kind = 'agent' AND created_at >= ?
          )`,
         t.id, handlerSlug, since, t.id, handlerSlug, since,
       )?.at ?? null)
     : null;
   const flags: StuckFlag[] = [];
   const ownerHasIt = t.claimed_by === 'owner';
-  if (t.agent_id && !ownerHasIt && !t.for_owner) {
+  if ((t.agent_id || t.claimed_agent) && !ownerHasIt && !t.for_owner) {
     if (t.status === 'open' && !t.claimed_by) {
       if (!delivered) {
         if (failed || nowMs - Date.parse(since) > thresholds.unclaimed_hours * HOUR) flags.push('undelivered');

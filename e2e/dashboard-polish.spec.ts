@@ -24,8 +24,8 @@ test('dashboard polish: no routine card on Home, routine pages open Home and sin
     const { rev } = await owner.json<{ rev: number }>(`/api/owner/routines/${routine.id}`);
     await owner.json('/api/owner/routines', { json: { id: routine.id, rev, last_run_at: run } });
     await page.reload();
-    const navChanges = page.locator(phone ? '.tabbar' : '.sidebar').getByRole('link', { name: 'Inbox', exact: true });
-    await expect(navChanges).toHaveAttribute('href', '/inbox');
+    const navChanges = page.locator(phone ? '.tabbar' : '.sidebar').getByRole('link', { name: phone ? 'Home' : 'Inbox', exact: true });
+    await expect(navChanges).toHaveAttribute('href', phone ? '/' : '/inbox');
     expect(await navChanges.locator('path').getAttribute('d')).toBeTruthy();
     if (!phone) {
       const mark = page.locator('.side-mark rect');
@@ -65,10 +65,15 @@ test('dashboard polish: no routine card on Home, routine pages open Home and sin
     const actor = { kind: 'owner' as const, memberId };
     createReviewComment(server.svc.db, actor, { target_type: 'role', target_id: roleId, field: 'instruction', body: 'Confirm the release checklist.' });
     tx(server.svc.db, () => recordEvent(server.svc.db, { kind: 'agent', memberId, role: 'operator' }, 'role', roleId, 'role.updated', 'Updated the release checklist.'));
-    // The badge counts only what needs the owner (#370): a task for the owner does; an instruction change does not (#503).
+    // The badge counts a task for the owner and an owner-requested review, but not an instruction change (#503).
     await owner.json('/api/owner/tasks', { json: { title: 'Choose the release date', project: 'atlas', role: 'operator' } });
     runSql(server.svc.db, "UPDATE task SET for_owner = 1, created_by_kind = 'agent' WHERE title = 'Choose the release date'");
-    expect((await owner.json<{ count: number }>('/api/owner/inbox/count')).count).toBe(1);
+    expect((await owner.json<{ count: number }>('/api/owner/inbox/count')).count).toBe(2);
+    await page.goto(server.base + '/inbox');
+    const needsYou = page.getByRole('region', { name: 'Needs you', exact: true });
+    await expect(needsYou.getByText('Choose the release date', { exact: true })).toBeVisible();
+    await expect(needsYou.getByText('Review dashboard copy', { exact: true })).toBeVisible();
+    await expect(needsYou.getByText('Ready for review', { exact: true })).toBeVisible();
 
     const assertContrast = async (selector: string, under: string) => {
       const sample = page.locator(selector).first();
@@ -135,8 +140,14 @@ test('dashboard polish: no routine card on Home, routine pages open Home and sin
         const light = theme === 'light';
         await expect(page.locator('body')).toHaveCSS('background-color', light ? 'rgb(245, 247, 251)' : 'rgb(10, 16, 32)');
         await assertContrast(`${nav} a.on`, nav);
-        await expect(page.locator(`${nav} a.on`)).toHaveCSS('background-color', light ? 'rgb(37, 86, 217)' : 'rgb(59, 108, 240)');
-        await expect(page.locator(`${nav} a.on`)).toHaveCSS('color', 'rgb(255, 255, 255)');
+        await expect(page.locator(`${nav} a.on`)).toHaveCSS('background-color', phone
+          ? (light ? 'rgb(230, 237, 252)' : 'rgb(27, 44, 85)')
+          : (light ? 'rgb(37, 86, 217)' : 'rgb(59, 108, 240)'));
+        await expect(page.locator(`${nav} a.on`)).toHaveCSS('color', phone
+          ? (light ? 'rgb(37, 86, 217)' : 'rgb(122, 162, 255)')
+          : 'rgb(255, 255, 255)');
+        await expect(page.locator(`${nav} a.on`)).toHaveAttribute('aria-current', 'page');
+        await expect(page.locator(`${nav} a[href='${phone ? '/' : '/inbox'}'] .count`)).toHaveText('2');
         await checkWidth();
         if (phone) {
           const bar = (await page.locator('.tabbar').boundingBox())!;

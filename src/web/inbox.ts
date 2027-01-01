@@ -31,6 +31,9 @@ type InboxCandidate = TaskRow & {
   agent_last_agent: string | null;
   agent_last_role: string | null;
   agent_last_connection: string | null;
+  agent_last_kind: string | null;
+  agent_last_recipient: string | null;
+  review_since: string | null;
 };
 
 export type NeedsYouReason = 'task_for_you' | 'reply';
@@ -39,21 +42,35 @@ const excerpt = (text: string) => (text.length > EXCERPT ? `${text.slice(0, EXCE
 const time = (at: string | null) => (at ? Date.parse(at) : Number.NaN);
 
 /**
- * Tasks with their latest owner and agent comments and the position of the owner's read mark.
- * Comment order is insertion order (rowid); each figure is read per task through the
+ * Tasks with the latest unread explicit question/handoff for the owner, otherwise the latest
+ * ordinary/owner-directed agent comment, and the owner's reply and read positions. An ordinary
+ * comment from a legacy agent must not hide an outstanding owner decision. Comment order is insertion order (rowid); each figure is read per task through the
  * (task_id, actor_kind) index, so only the comments of the tasks asked for are read. `scope` narrows
  * the tasks (a SQL condition on `t`).
  */
 function candidates(db: DB, memberId: string, scope: string, ...vals: unknown[]): InboxCandidate[] {
   return all<InboxCandidate>(db, `
     SELECT c.*, ac.id AS agent_last_id, ac.created_at AS agent_last_at, ac.body AS agent_last_body, ac.files AS agent_last_files, ac.agent AS agent_last_agent,
-      ac.claimed_role AS agent_last_role, ac.connection_name AS agent_last_connection
+      ac.claimed_role AS agent_last_role, ac.connection_name AS agent_last_connection,
+      ac.kind AS agent_last_kind, ac.recipient AS agent_last_recipient
     FROM (
-      SELECT t.*,
-        (SELECT max(oc.rowid) FROM task_comment oc WHERE oc.task_id = t.id AND oc.actor_kind = 'owner') AS owner_last,
-        (SELECT max(xc.rowid) FROM task_comment xc WHERE xc.task_id = t.id AND xc.actor_kind <> 'owner') AS agent_last,
-        (SELECT rc.rowid FROM task_comment rc WHERE rc.id = t.owner_read_comment_id AND rc.task_id = t.id) AS read_last
-      FROM task t WHERE t.member_id = ? AND t.archived_at IS NULL AND (${scope})
+      SELECT p.*, coalesce(
+        (SELECT max(qc.rowid) FROM task_comment qc WHERE qc.task_id = p.id AND qc.actor_kind <> 'owner'
+          AND qc.kind IN ('question','handoff') AND qc.recipient = 'owner'
+          AND qc.rowid > max(coalesce(p.owner_last, 0), coalesce(p.read_last, 0))),
+        (SELECT max(xc.rowid) FROM task_comment xc WHERE xc.task_id = p.id AND xc.actor_kind <> 'owner'
+          AND (xc.kind = 'comment' OR (xc.kind IN ('question','handoff') AND xc.recipient = 'owner')))
+      ) AS agent_last
+      FROM (
+        SELECT t.*,
+          (SELECT max(oc.rowid) FROM task_comment oc WHERE oc.task_id = t.id AND oc.actor_kind = 'owner') AS owner_last,
+          (SELECT rc.rowid FROM task_comment rc WHERE rc.id = t.owner_read_comment_id AND rc.task_id = t.id) AS read_last,
+          CASE WHEN t.status = 'in_review' THEN (
+            SELECT e.at FROM event e WHERE e.entity_type = 'task' AND e.entity_id = t.id AND e.action = 'task.updated'
+              AND json_extract(e.data, '$.changes.status.to') = 'in_review' ORDER BY e.id DESC LIMIT 1
+          ) END AS review_since
+        FROM task t WHERE t.member_id = ? AND t.archived_at IS NULL AND (${scope})
+      ) p
     ) c LEFT JOIN task_comment ac ON ac.rowid = c.agent_last`, memberId, ...vals);
 }
 
@@ -67,7 +84,14 @@ function candidates(db: DB, memberId: string, scope: string, ...vals: unknown[])
  * "Read since" compares comment positions, not times: a read covers the comments up to the one the
  * owner last saw (none when it saw none), so a later comment is unread even within the same millisecond.
  */
+/** The requester is the owner when no agent reviewer was designated; an explicit for_owner flag also routes review here. */
+function ownerReview(t: Pick<TaskRow, 'status' | 'for_owner' | 'created_by_kind' | 'reviewer_role_id'>): boolean {
+  return t.status === 'in_review' && (t.for_owner === 1 || (t.created_by_kind === 'owner' && !t.reviewer_role_id));
+}
+
 function needsYou(t: InboxCandidate): { reason: NeedsYouReason; since: string } | null {
+  // Review is a task state, not an unread message. Looking at it never approves it.
+  if (ownerReview(t)) return { reason: 'task_for_you', since: t.review_since ?? t.updated_at };
   const agentAfterOwner = t.agent_last != null && (t.owner_last == null || t.agent_last > t.owner_last);
   const read = t.owner_read_at != null;
   let since: string | null = null;
@@ -77,6 +101,7 @@ function needsYou(t: InboxCandidate): { reason: NeedsYouReason; since: string } 
     since = t.created_at;
   }
   if (since == null) return null;
+  if (t.agent_last_recipient === 'owner' && agentAfterOwner) return { reason: 'task_for_you', since };
   if (t.for_owner === 1 && !FINISHED.includes(t.status) && (agentAfterOwner || (t.agent_last == null && t.owner_last == null))) {
     return { reason: 'task_for_you', since };
   }
@@ -111,12 +136,15 @@ function inboxTaskRow(db: DB, t: InboxCandidate, since: string | null, agentRequ
     ...projectFacts(db, t),
     from: taskOrigin(db, t),
     waiting_since: since,
+    owner_review: ownerReview(t),
     owner_read_at: t.owner_read_at,
     owner_read_up_to: t.owner_read_comment_id,
     description: excerpt(t.description),
     latest_agent_comment: t.agent_last == null ? null : {
       // The comment the row shows, which "Mark as read" sends as up_to (#370).
       id: t.agent_last_id,
+      kind: t.agent_last_kind,
+      recipient: t.agent_last_recipient,
       body: excerpt(t.agent_last_body ?? ''),
       // Google Drive links on that comment (#455), so a reply that is mostly a shared file is not lost.
       files: parseFileLinks(t.agent_last_files),
@@ -171,6 +199,7 @@ export function taskInboxState(db: DB, memberId: string, taskId: string) {
     owner_read_at: mark?.owner_read_at ?? null,
     owner_read_up_to: mark?.owner_read_comment_id ?? null,
     needs_you: t ? (needsYou(t)?.reason ?? null) : null,
+    owner_review: !!t && ownerReview(t),
   };
 }
 
@@ -223,7 +252,9 @@ export function withAgentNames<A extends { agent?: string }, V extends { author:
  */
 export function ownerInboxCount(db: DB, memberId: string): number {
   const tasks = candidates(db, memberId, `(t.for_owner = 1 AND t.status NOT IN ('done','cancelled'))
-    OR EXISTS (SELECT 1 FROM task_comment oc WHERE oc.task_id = t.id AND oc.actor_kind = 'owner')`);
+    OR (t.status = 'in_review' AND t.created_by_kind = 'owner' AND t.reviewer_role_id IS NULL)
+    OR EXISTS (SELECT 1 FROM task_comment oc WHERE oc.task_id = t.id
+      AND (oc.actor_kind = 'owner' OR (oc.kind IN ('question','handoff') AND oc.recipient = 'owner')))`);
   const taskCount = tasks.filter((t) => needsYou(t) !== null).length;
   const answered = get<{ n: number }>(db, "SELECT count(*) AS n FROM review_comment WHERE member_id = ? AND status = 'answered'", memberId)!.n;
   return taskCount + answered;
@@ -233,7 +264,9 @@ export function ownerInbox(db: DB, memberId: string) {
   // Only tasks that can be in Needs you or Waiting on agents: open tasks for the owner, and tasks with
   // an owner comment (an agent reply on those counts even when the task is done, spec 3.2 item 2).
   const tasks = candidates(db, memberId, `(t.for_owner = 1 AND t.status NOT IN ('done','cancelled'))
-    OR EXISTS (SELECT 1 FROM task_comment oc WHERE oc.task_id = t.id AND oc.actor_kind = 'owner')`);
+    OR (t.status = 'in_review' AND t.created_by_kind = 'owner' AND t.reviewer_role_id IS NULL)
+    OR EXISTS (SELECT 1 FROM task_comment oc WHERE oc.task_id = t.id
+      AND (oc.actor_kind = 'owner' OR (oc.kind IN ('question','handoff') AND oc.recipient = 'owner')))`);
   type Waiting = { t: InboxCandidate; since: string };
   const forYou: Waiting[] = [];
   const replies: Waiting[] = [];

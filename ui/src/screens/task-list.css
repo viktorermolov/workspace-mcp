@@ -41,7 +41,6 @@
 .task-filter-chips { display: none; }
 .task-empty { display: grid; justify-items: start; gap: var(--sp-3); margin: 0 0 var(--section-gap); }
 .task-empty .empty { margin: 0; }
-.task-list-fab.btn { display: none; }
 @media (max-width: 899px) {
   .task-row .task-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .task-new-desktop-only.btn { display: none; }
@@ -71,20 +70,4 @@
     text-align: left;
     cursor: pointer;
   }
-  .task-list-fab.btn {
-    display: grid;
-    place-items: center;
-    position: fixed;
-    right: calc(16px + env(safe-area-inset-right));
-    bottom: calc(var(--tabbar-h) + 13px + env(safe-area-inset-bottom));
-    width: 56px;
-    height: 56px;
-    border-radius: 50%;
-    padding: 0;
-    z-index: 4;
-    font-size: 1.6rem;
-    box-shadow: var(--shadow-fab);
-  }
-  /* The last group clears the floating "+" button. */
-  .task-groups, .task-empty { padding-bottom: 64px; }
 }

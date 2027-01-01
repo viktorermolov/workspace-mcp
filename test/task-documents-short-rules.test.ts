@@ -4,7 +4,7 @@ import { unzipSync, strFromU8 } from 'fflate';
 import type { Client } from '@modelcontextprotocol/client';
 import { all, get } from '../src/db/db.ts';
 import { buildExport } from '../src/backup/export.ts';
-import { instructionsLength, TASK_INSTRUCTIONS_MAX } from '../src/domain/instructions.ts';
+import { instructionsLength, TASK_INSTRUCTIONS_MAX, TASK_REPORTING_RULE } from '../src/domain/instructions.ts';
 import { TASK_DOCUMENTS_MAX } from '../src/domain/tasks.ts';
 import { call, connectAgent, registerOwner, startService, ToolError, type Browser, type TestEnv } from './helpers/harness.ts';
 
@@ -246,6 +246,7 @@ describe('documents attached to a task and the short working rules (0014)', () =
     const t = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Maximal task', role: 'huge', project: 'maximal', for_agent: 'vale', documents: many } });
     const got = await read(t.id, 'vale');
     const length = instructionsLength(got.instructions as never);
+    assert.equal((got.instructions as unknown as { task_reporting_rule: string }).task_reporting_rule, TASK_REPORTING_RULE);
     assert.ok(length <= TASK_INSTRUCTIONS_MAX, `length ${length}`);
     assert.ok(got.instructions.rules.startsWith('Short rule.') && got.instructions.rules.length >= 400, `rules length ${got.instructions.rules.length}`);
     assert.ok(got.instructions.project!.name.length <= 120);

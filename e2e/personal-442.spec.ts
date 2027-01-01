@@ -123,7 +123,7 @@ test('Personal: tasks by due date, the assistant, documents and activity, no rou
         await expect(row).toHaveCount(1);
         await expect(row).toContainText(`Hal · ${PLATFORM}`);
         await expect(row).toContainText('Active');
-        await expect(row).toContainText('Working on: Sort the photos');
+        await expect(row).toContainText('In progress: Sort the photos');
         await expect(row).toContainText('Last active');
         await expect(row.getByRole('link')).toHaveAttribute('href', '/agents/hal');
       });
@@ -154,6 +154,7 @@ test('Personal: tasks by due date, the assistant, documents and activity, no rou
         await noSideScroll(page);
       });
       await capture(page, 'personal');
+      await capture(page, 'personal-assistant', assistant);
 
       await test.step('Tasks and Projects leave personal work out', async () => {
         await page.goto(`${env.base}/tasks`);

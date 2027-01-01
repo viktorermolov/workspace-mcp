@@ -111,7 +111,12 @@ test.describe('visual tokens and shared components (#447)', () => {
     for (const theme of ['light', 'dark'] as const) {
       await page.goto(server.base + '/tasks/new');
       await setTheme(page, theme);
-      await expect(page.locator(`${nav} a.on`)).toHaveCSS('background-color', TOKENS[theme].accent);
+      const phone = info.project.name === 'phone';
+      await expect(page.locator(`${nav} a.on`)).toHaveCSS('background-color', phone
+        ? (theme === 'light' ? 'rgb(230, 237, 252)' : 'rgb(27, 44, 85)') : TOKENS[theme].accent);
+      await expect(page.locator(`${nav} a.on`)).toHaveCSS('color', phone
+        ? (theme === 'light' ? TOKENS.light.accent : 'rgb(122, 162, 255)') : 'rgb(255, 255, 255)');
+      await expect(page.locator(`${nav} a.on`)).toHaveAttribute('aria-current', 'page');
       expect(await contrastOf(page, `${nav} a.on`), `${theme} active nav`).toBeGreaterThanOrEqual(4.5);
       const title = page.getByRole('textbox', { name: /^Title/ });
       await expect(title).toBeVisible();
@@ -222,8 +227,10 @@ test.describe('visual tokens and shared components (#447)', () => {
       const list = page.getByRole('list', { name, exact: true });
       await expect(list).toBeVisible();
       const rows = list.getByRole('link');
-      // Since decision 0014 More holds exactly Documents, Activity and Settings; Settings lists its eight pages.
-      await expect(rows).toHaveCount(name === 'More' ? 3 : 8);
+      // More exposes Inbox and Projects directly in 0.26; historic routine navigation stays hidden.
+      await expect(rows).toHaveCount(name === 'More' ? 5 : 8);
+      if (name === 'More') expect(await rows.evaluateAll((links) => links.map((link) => link.getAttribute('href'))))
+        .toEqual(['/inbox', '/projects', '/documents', '/activity', '/settings']);
       for (const row of await rows.all()) {
         const box = (await row.boundingBox())!;
         expect(box.height, await row.innerText()).toBeGreaterThanOrEqual(56);

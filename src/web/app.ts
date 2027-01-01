@@ -209,7 +209,13 @@ export function createApp(deps: AppDeps) {
   const uiRoot = path.resolve(config.uiDir);
   if (existsSync(uiRoot)) {
     app.use('/assets/*', serveStatic({ root: uiRoot }));
-    for (const f of ['/favicon.svg', '/manifest.webmanifest']) app.get(f, serveStatic({ root: uiRoot }));
+    for (const f of ['/favicon.svg', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png']) app.get(f, serveStatic({ root: uiRoot }));
+    // No immutable cache of the service worker: new releases are discovered on navigation.
+    app.get('/sw.js', async (c) => {
+      try {
+        return c.body(await readFile(path.join(uiRoot, 'sw.js')), 200, { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache', 'service-worker-allowed': '/' });
+      } catch { return c.notFound(); }
+    });
   }
   app.get('*', async (c) => {
     if (c.req.path.startsWith('/api/') || c.req.path.startsWith('/.well-known/')) return c.json({ error: 'not_found' }, 404);

@@ -180,7 +180,7 @@ test.describe('Home progress and link hrefs', () => {
             await expect(controls.getByText(action, { exact: true })).toBeHidden();
             const fab = page.getByRole('button', { name: 'New task', exact: true });
             await expect(fab).toBeVisible();
-            expect((await fab.boundingBox())?.width).toBe(56);
+            expect((await fab.boundingBox())!.width).toBeGreaterThanOrEqual(44);
           } else {
             await expect(controls.getByText(action, { exact: true })).toBeVisible();
             const bounds = (await controls.boundingBox())!;
@@ -225,14 +225,14 @@ test.describe('Home progress and link hrefs', () => {
     type HomeLink = { root: ReturnType<typeof region>; name: string | RegExp; href: string; heading: string };
     const links: HomeLink[] = [
       { root: board, name: 'Change', href: '/settings/stuck', heading: 'Stuck tasks' },
-      { root: region('Waiting for you'), name: 'Open inbox', href: '/inbox', heading: 'Inbox' },
+      { root: region('Needs you'), name: 'Open inbox', href: '/inbox', heading: 'Inbox' },
     ];
     const link = (l: HomeLink) => l.root.getByRole('link', { name: l.name, exact: typeof l.name === 'string' });
 
     // No agent is connected here, so every open task is under Not addressed, and closed ones under Closed.
     await expect(region('Not addressed').locator('.ui-section-count')).toHaveText('5');
-    await expect(region('Closed in the last 7 days').locator('.board-task')).toHaveCount(2);
-    await expect(page.locator('main .board a[href]:not(.board-task-title)')).toHaveCount(links.length);
+    await expect(region('Recent results').locator('.board-task')).toHaveCount(2);
+    await expect(page.locator('main .board a[href]:not(.board-task-title)')).toHaveCount(1);
     for (const l of links) await expect(link(l)).toHaveAttribute('href', l.href);
     const titles = page.locator('main .board-task-title');
     await expect(titles).toHaveCount(7);

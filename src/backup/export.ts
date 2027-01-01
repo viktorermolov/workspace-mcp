@@ -209,14 +209,14 @@ export function buildExport(db: DB, memberId: string): { zip: Uint8Array; manife
     );
   }
   const deps = tables.task_dependency as { task_id: string; depends_on_id: string }[];
-  const comments = tables.task_comment as { task_id: string; body: string; files?: string; created_at: string; claimed_role: string | null; actor_kind: string }[];
+  const comments = tables.task_comment as { task_id: string; body: string; files?: string; kind?: string; recipient?: string | null; created_at: string; claimed_role: string | null; actor_kind: string }[];
   for (const t of tables.task as unknown as TaskRow[]) {
     const tc = comments.filter((c) => c.task_id === t.id);
     const body = [
       t.description,
       t.result ? `## Result\n\n${t.result}` : '',
       t.blocking_reason ? `## Blocked\n\n${t.blocking_reason}` : '',
-      tc.length ? `## Comments\n\n${tc.map((c) => `- ${c.created_at} (${c.claimed_role ?? c.actor_kind}): ${c.body.replace(/\n/g, '\n  ')}${parseFileLinks(c.files).map((f) => `\n  - File: [${f.title.replace(/[\\[\]]/g, '\\$&')}](${f.url})`).join('')}`).join('\n')}` : '',
+      tc.length ? `## Comments\n\n${tc.map((c) => `- ${c.created_at} (${c.claimed_role ?? c.actor_kind}${c.kind && c.kind !== 'comment' ? `, ${c.kind}${c.recipient ? ` to ${c.recipient}` : ''}` : ''}): ${c.body.replace(/\n/g, '\n  ')}${parseFileLinks(c.files).map((f) => `\n  - File: [${f.title.replace(/[\\[\]]/g, '\\$&')}](${f.url})`).join('')}`).join('\n')}` : '',
     ]
       .filter(Boolean)
       .join('\n\n');

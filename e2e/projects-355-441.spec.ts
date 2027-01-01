@@ -307,8 +307,8 @@ test('Projects list and project page: name, tasks, owner role, repositories and 
       await page.goto(`${env.base}/projects/atlas?edit=1`);
       await page.getByLabel(/^Description/).fill('Another change not saved');
       answer(true);
-      await page.locator(phone ? 'nav.tabbar' : 'nav.sidebar').getByRole('link', { name: phone ? 'Inbox' : 'Tasks' }).first().click();
-      await expect(page).toHaveURL(phone ? /\/inbox/ : /\/tasks/);
+      await page.locator(phone ? 'nav.tabbar' : 'nav.sidebar').getByRole('link', { name: 'Tasks' }).first().click();
+      await expect(page).toHaveURL(/\/tasks/);
       expect(asked).toHaveLength(3);
 
       // Cancel discards on purpose and does not ask.

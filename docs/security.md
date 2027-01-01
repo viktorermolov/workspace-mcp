@@ -14,9 +14,15 @@ One instance serves one owner. It stores text (working rules, role instructions,
 | Working rules and role instructions | Same database, versioned | Every later agent session follows them. A malicious edit changes how agents behave. |
 | OAuth tokens | Refresh tokens: database, stored as hashes. Access tokens: short-lived signed JWTs, not stored | Give a platform read and write access to the whole workspace. |
 | Owner passkey | The owner's device; the server keeps only the public key | Opens the web interface and approves new connections. |
+| Owner browser push identity and subscriptions | SQLite, secret values encrypted with the installation key | Deliver generic attention alerts to devices explicitly enabled by the owner; never accessible over MCP. |
 | `SECRET_KEY` | `.env` on the host | Signs owner sessions and encrypts the GitHub token and webhook secrets. |
 | GitHub token, webhook authorization values and signing secrets | Database, encrypted | Read access to the owner's issues; the right to wake the owner's agents. |
 | Setup and recovery codes | Shown only in the terminal of the operator who asks for one (`cli setup-code`, `cli recovery-code`); never in the log. The server keeps a hash | Whoever uses a valid code first registers a passkey for the owner. |
+
+## Owner live updates and notifications
+
+Live UI invalidations use the owner session on the same origin; the stream carries no workspace contents and reconnects with normal authentication. Browser push is opt-in on each device. The service worker does not cache authenticated workspace data; clicking a generic notification opens the corresponding same-origin task behind the passkey session. Push payloads contain only a category and route, encrypted by Web Push; lock-screen text contains no task titles, reports or user data. Subscription endpoints, credentials and the local VAPID private key must not appear in portable exports or logs. Only known public HTTPS browser push services are accepted, with the same DNS-level private-address protections as public webhooks. Browser push is not authorization for an agent or an external action.
+
 
 ## Trust boundaries
 
