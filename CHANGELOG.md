@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 Unreleased changes are recorded as fragments in `changelog.d/` and assembled into a version section at release.
 
+## [0.26.1] - 2027-01-01
+
+### Fixed
+
+- Record independent release QA from an exact `PASS` comment without requiring the legacy wording; retain the existing commit and tree checks (#589).
+- Keep inline task status drafts and rejected edits visible during live refreshes; preserve the original revision for conflict detection so another editor's changes cannot be overwritten silently.
+
+### Upgrade
+
+- No new migrations or configuration changes from 0.26.0. Make a consistent local backup, pin the signed 0.26.1 image, pull and restart. If upgrading from an earlier version, read the 0.26.0 Upgrade notes.
+
 ## [0.26.0] - 2027-01-01
 
 ### Added
