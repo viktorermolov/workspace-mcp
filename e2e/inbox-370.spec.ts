@@ -45,7 +45,7 @@ async function connect(env: TestEnv, owner: Browser) {
 }
 
 const badge = (page: Page, phone: boolean) =>
-  page.locator(phone ? 'nav.tabbar' : 'nav.sidebar').getByRole('link', { name: 'Inbox', exact: true }).locator('.count');
+  page.locator(phone ? 'nav.tabbar' : 'nav.sidebar').getByRole('link', { name: phone ? 'Home' : 'Inbox', exact: true }).locator('.count');
 const needsYouCount = (page: Page) => page.locator('.inbox-group-head .ui-section-count');
 const row = (page: Page, title: string) => page.locator('.inbox-row').filter({ hasText: title });
 const noSideScroll = async (page: Page) => {

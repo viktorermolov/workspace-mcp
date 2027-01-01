@@ -53,7 +53,7 @@ async function go(name: string) {
 async function goRoles() {
   await page.goto('/team');
   await expect(page).toHaveURL(/\/team$/);
-  await expect(page.locator(isPhone() ? 'nav.tabbar' : 'nav.sidebar').getByRole('link', { name: 'Team', exact: true })).toHaveCount(0);
+  await expect(page.locator(isPhone() ? 'nav.tabbar' : 'nav.sidebar').getByRole('link', { name: 'Team', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Roles', exact: true, level: 2 })).toBeVisible();
 }
 
@@ -924,7 +924,7 @@ test('navigation fits the screen and the page breaks no content security rule', 
   if (isPhone()) {
     await expect(page.locator('nav.tabbar')).toBeVisible();
     await expect(page.locator('nav.sidebar')).toBeHidden();
-    await expect(page.locator('nav.tabbar a > span:first-of-type')).toHaveText(['Home', 'Inbox', 'Tasks', 'More']);
+    await expect(page.locator('nav.tabbar a > span:first-of-type')).toHaveText(['Home', 'Tasks', 'Team', 'More']);
     for (const tab of await page.locator('nav.tabbar a').all()) {
       expect((await tab.boundingBox())?.height).toBeGreaterThanOrEqual(44);
       expect((await tab.boundingBox())?.width).toBeGreaterThanOrEqual(44);
@@ -943,7 +943,7 @@ test('navigation fits the screen and the page breaks no content security rule', 
     await expect(page.locator('nav.tabbar')).toBeHidden();
     // Decision 0014: Projects and Team are reached from Settings, not the sidebar.
     await expect(page.locator('nav.sidebar').getByRole('link', { name: 'Documents', exact: true })).toBeVisible();
-    await expect(page.locator('nav.sidebar').getByRole('link', { name: 'Projects' })).toHaveCount(0);
+    await expect(page.locator('nav.sidebar').getByRole('link', { name: 'Projects', exact: true })).toBeVisible();
     await expect(page.locator('nav.sidebar').getByRole('link', { name: 'Reviews' })).toHaveCount(0);
     await expect(page.locator('nav.sidebar').getByRole('link', { name: 'Inbox', exact: true })).toBeVisible();
   }

@@ -18,7 +18,9 @@ export function watchApi(page: Page) {
   const open = new Set<Request>();
   pending.set(page, open);
   page.on('request', (request) => {
-    if (new URL(request.url()).pathname.startsWith('/api/')) open.add(request);
+    const pathname = new URL(request.url()).pathname;
+    // The owner SSE stream intentionally stays open; it isn't a loading placeholder.
+    if (pathname.startsWith('/api/') && pathname !== '/api/owner/live') open.add(request);
   });
   const done = (request: Request) => void open.delete(request);
   page.on('requestfinished', done);

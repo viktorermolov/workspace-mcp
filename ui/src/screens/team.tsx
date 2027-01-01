@@ -1,5 +1,6 @@
 import { createContext } from 'preact';
 import { useContext, useEffect, useState } from 'preact/hooks';
+import { useLiveRefresh } from '../live.ts';
 import { api, enc, post } from '../api.ts';
 import { ListRow, RequestRows, Section } from '../components.tsx';
 import type { RequestList } from '../request-line.ts';
@@ -19,6 +20,7 @@ interface TeamAgent {
   roles: { id: string; slug: string; name: string; archived: boolean; usable: boolean }[];
   last_activity_at: string | null;
   current_tasks: { id: string; title: string }[];
+  current_task_count?: number;
   workload: { in_progress: number; capacity?: number } | null;
 }
 interface TeamPlatform {
@@ -59,8 +61,9 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
  * and no capacity: an agent may get a task of any work type, so neither is shown.
  */
 function AgentRow({ agent }: { agent: TeamAgent; orchestrators: Set<string> }) {
-  const [current, ...more] = agent.current_tasks;
+  const [current] = agent.current_tasks;
   const held = useContext(WorkSummary).get(agent.slug);
+  const additional = Math.max(0, (agent.current_task_count ?? agent.current_tasks.length) - 1);
   return (
     <ListRow
       class="team-agent"
@@ -68,9 +71,9 @@ function AgentRow({ agent }: { agent: TeamAgent; orchestrators: Set<string> }) {
       icon={initials(agent.name)}
       title={agent.name}
       meta={<>
-        <span class="team-agent-now">{current ? <>Working on: {current.title}{more.length ? ` and ${more.length} more` : ''}</> : 'Idle'}{held && <> · {held}</>}</span>
+        <span class="team-agent-now">{current ? <>In progress: {current.title}{additional ? ` and ${additional} more` : ''}</> : 'No in-progress tasks'}{held && <> · {held}</>}</span>
         <span>
-          {agent.last_activity_at ? <>last active <Time at={agent.last_activity_at} /></> : 'no activity yet'}
+          {agent.last_activity_at ? <>Last recorded activity <Time at={agent.last_activity_at} /></> : 'no activity yet'}
         </span>
       </>}
     />
@@ -215,6 +218,7 @@ function RequestsSection({ requests }: { requests: RequestList }) {
 export function TeamScreen() {
   const team = useData(() => api<TeamData>('/team'));
   const work = useCurrentWork();
+  useLiveRefresh(() => { void team.reload(); void work.reload(); });
   const held = new Map((work.data?.groups ?? []).filter((g) => g.agent).map((g) => [g.agent!, stageSummary(g.counts)]));
   const data = team.data;
   const fragment = location.hash.slice(1);

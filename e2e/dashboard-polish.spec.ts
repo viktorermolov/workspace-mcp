@@ -24,8 +24,8 @@ test('dashboard polish: no routine card on Home, routine pages open Home and sin
     const { rev } = await owner.json<{ rev: number }>(`/api/owner/routines/${routine.id}`);
     await owner.json('/api/owner/routines', { json: { id: routine.id, rev, last_run_at: run } });
     await page.reload();
-    const navChanges = page.locator(phone ? '.tabbar' : '.sidebar').getByRole('link', { name: 'Inbox', exact: true });
-    await expect(navChanges).toHaveAttribute('href', '/inbox');
+    const navChanges = page.locator(phone ? '.tabbar' : '.sidebar').getByRole('link', { name: phone ? 'Home' : 'Inbox', exact: true });
+    await expect(navChanges).toHaveAttribute('href', phone ? '/' : '/inbox');
     expect(await navChanges.locator('path').getAttribute('d')).toBeTruthy();
     if (!phone) {
       const mark = page.locator('.side-mark rect');

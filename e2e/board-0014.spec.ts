@@ -91,7 +91,7 @@ test('Home groups open tasks by agent, orchestrator first, flags a stuck task an
       await expect(summary.getByRole('link', { name: 'Change', exact: true })).toHaveAttribute('href', '/settings/stuck');
 
       await test.step('one section per agent, the orchestrator first and marked', async () => {
-        await expect(page.locator('main .board-agent h2')).toHaveText(['Bea', 'Ada']);
+        await expect(page.locator('main .board-agent h3')).toHaveText(['Bea', 'Ada']);
         const beaSection = page.getByRole('region', { name: 'Bea', exact: true });
         const adaSection = page.getByRole('region', { name: 'Ada', exact: true });
         await expect(beaSection.locator('.board-agent-head')).toContainText('Orchestrator');
@@ -121,14 +121,14 @@ test('Home groups open tasks by agent, orchestrator first, flags a stuck task an
 
       await test.step('then Not addressed, Waiting for you and Closed in the last 7 days with the result', async () => {
         const heads = page.locator('main .board > section > header h2');
-        await expect(heads).toHaveText(['Bea', 'Ada', 'Not addressed', 'Waiting for you', 'Closed in the last 7 days']);
+        await expect(heads).toHaveText(['Team', 'Not addressed', 'Your tasks', 'Recent results']);
         const unaddressed = page.getByRole('region', { name: 'Not addressed', exact: true });
         await expect(unaddressed).toContainText('Sort the backlog');
         await expect(unaddressed).toContainText('From you · not addressed');
-        const waiting = page.getByRole('region', { name: 'Waiting for you', exact: true });
+        const waiting = page.getByRole('region', { name: 'Your tasks', exact: true });
         await expect(waiting).toContainText('Approve the budget');
-        await expect(waiting.getByRole('link', { name: 'Open inbox', exact: true })).toHaveAttribute('href', '/inbox');
-        const closed = page.getByRole('region', { name: 'Closed in the last 7 days', exact: true });
+        await expect(page.getByRole('region', { name: 'Needs you' }).getByRole('link', { name: 'Open inbox', exact: true })).toHaveAttribute('href', '/inbox');
+        const closed = page.getByRole('region', { name: 'Recent results', exact: true });
         await expect(closed).toContainText('Ship the teaser');
         await expect(closed).toContainText('Teaser published on the example site.');
       });
@@ -142,6 +142,7 @@ test('Home groups open tasks by agent, orchestrator first, flags a stuck task an
         await page.reload();
         await expect(page.locator('main .board-agent')).toHaveCount(2);
         expect(requests).toContain('/api/owner/board');
+        expect(requests).toContain('/api/owner/inbox');
         for (const gone of ['/api/owner/current-work', '/api/owner/overview', '/api/owner/projects', '/api/owner/team', '/api/owner/personal']) {
           expect(requests, gone).not.toContain(gone);
         }
@@ -150,7 +151,8 @@ test('Home groups open tasks by agent, orchestrator first, flags a stuck task an
       await noSideScroll(page);
       if (phone) await tabBarAtBottom(page);
       await capture(page, 'home');
-      await capture(page, 'home-closed', page.getByRole('region', { name: 'Closed in the last 7 days', exact: true }));
+      await capture(page, 'home-team', page.getByRole('region', { name: 'Team', exact: true }));
+      await capture(page, 'home-closed', page.getByRole('region', { name: 'Recent results', exact: true }));
 
       await test.step('a lower threshold flags Ada\'s task too', async () => {
         await page.goto(env.base + '/settings/stuck');
@@ -259,7 +261,7 @@ test('Settings › Agents: one orchestrator ticked by the owner, and each agent\
         await capture(page, 'settings-agents-orchestrator');
         // Home shows the same agent first, marked.
         await page.goto(env.base + '/');
-        await expect(page.locator('main .board-agent h2')).toHaveText(['Bea', 'Ada']);
+        await expect(page.locator('main .board-agent h3')).toHaveText(['Bea', 'Ada']);
         await expect(page.getByRole('region', { name: 'Bea', exact: true }).locator('.board-agent-head')).toContainText('Orchestrator');
         await page.goto(env.base + '/settings/agents');
       });

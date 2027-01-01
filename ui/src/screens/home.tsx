@@ -1,6 +1,8 @@
 import './home.css';
-import { useEffect, useRef } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { api, enc } from '../api.ts';
+import type { InboxData, InboxTask } from './inbox.tsx';
+import { taskRowAgent } from '../agent-label.ts';
 import { Section } from '../components.tsx';
 import {
   boardIsEmpty,
@@ -16,52 +18,35 @@ import {
   type BoardTask,
   type Thresholds,
 } from '../board.ts';
-import { every } from '../timers.ts';
+import { useLiveRefresh } from '../live.ts';
 import { Badge, Button, Empty, Page, StatusPill, TaskStatusPill, Time, useData } from '../ui.tsx';
 
 /**
- * Home (decision 0014): what work is handed to whom, and at what step. One request (`GET /api/owner/board`); every
- * fact on it is recorded by the server as agents use it. Open tasks are grouped by the agent that has them, the
- * orchestrator first; then tasks no agent has, tasks for the owner, and what closed in the last seven days. A task the
- * server flags as stuck says why, in words, beside its title.
+ * The command center: one owner-action preview from Inbox, then the board of recorded work. Agent cards never
+ * assert that a remote process is online. Assignment, delivery, claiming, progress and closure are distinct facts.
  */
-
-/** Home reloads its data this often while the tab is visible, and on return to the tab once its data is older than REFRESH_STALE_MS (#557). */
-export const REFRESH_EVERY_MS = 60_000;
-export const REFRESH_STALE_MS = 30_000;
 
 type Loaded<T> = ReturnType<typeof useData<T>>;
 
-function useAutoRefresh(source: Loaded<Board>) {
-  const latest = useRef(source);
-  latest.current = source;
+/** Coalesce manual and owner-stream refreshes without losing the follow-up invalidation during an in-flight refresh. */
+function useBoardRefresh(source: Loaded<Board>, inbox: Loaded<InboxData>) {
+  const latest = useRef({ source, inbox });
+  latest.current = { source, inbox };
   const busy = useRef(false);
-  const refresh = async () => {
-    if (busy.current) return;
+  const pending = useRef(false);
+  return async () => {
+    if (busy.current) {
+      pending.current = true;
+      return;
+    }
     busy.current = true;
-    try { await latest.current.reload(); } finally { busy.current = false; }
+    try {
+      do {
+        pending.current = false;
+        await Promise.all([latest.current.source.reload(), latest.current.inbox.reload()]);
+      } while (pending.current);
+    } finally { busy.current = false; }
   };
-  const refreshRef = useRef(refresh);
-  refreshRef.current = refresh;
-  useEffect(() => {
-    const visible = () => document.visibilityState === 'visible';
-    const stale = () => {
-      const at = latest.current.updatedAt;
-      return at === undefined || Date.now() - at > REFRESH_STALE_MS;
-    };
-    const stop = every(() => { if (visible()) void refreshRef.current(); }, REFRESH_EVERY_MS);
-    const back = () => { if (visible() && stale()) void refreshRef.current(); };
-    document.addEventListener('visibilitychange', back);
-    window.addEventListener('focus', back);
-    window.addEventListener('online', back);
-    return () => {
-      stop();
-      document.removeEventListener('visibilitychange', back);
-      window.removeEventListener('focus', back);
-      window.removeEventListener('online', back);
-    };
-  }, []);
-  return refresh;
 }
 
 function UpdatedLine({ updatedAt, failed, onRefresh }: { updatedAt: number | undefined; failed: boolean; onRefresh: () => void }) {
@@ -77,10 +62,12 @@ function UpdatedLine({ updatedAt, failed, onRefresh }: { updatedAt: number | und
 
 export function HomeScreen() {
   const board = useData(() => api<Board>('/board'));
-  const refresh = useAutoRefresh(board);
+  const inbox = useData(() => api<InboxData>('/inbox'));
+  const refresh = useBoardRefresh(board, inbox);
+  useLiveRefresh(() => void refresh());
   const failed = !!board.error && !!board.data;
   return (
-    <Page title="Home" header="home" subtitle="What work is with whom, and at what step"
+    <Page title="Home" header="home" subtitle="Agent work and results"
       actions={<UpdatedLine updatedAt={board.updatedAt} failed={failed} onRefresh={() => void refresh()} />}>
       {board.error && !board.data ? (
         <div class="home-error">
@@ -92,9 +79,66 @@ export function HomeScreen() {
           <span /><span /><span />
         </div>
       ) : (
-        <BoardView b={board.data} />
+        <div class="home-overview">
+          <NeedsYou inbox={inbox} />
+          <BoardView b={board.data} />
+        </div>
       )}
     </Page>
+  );
+}
+
+type AttentionItem = { id: string; href: string; title: string; reason: string; excerpt?: string; at: string | null; by?: string };
+
+function attentionTask(t: InboxTask, taskForYou: boolean): AttentionItem {
+  const c = t.latest_agent_comment;
+  const who = taskRowAgent(t, taskForYou ? 'for_you' : 'reply');
+  return {
+    id: t.id,
+    href: `/tasks/${enc(t.id)}${t.owner_review ? '' : '#conversation'}`,
+    title: t.title,
+    reason: t.owner_review ? 'Ready for review' : c?.kind === 'question' ? 'Question' : c?.kind === 'handoff' ? 'Handoff' : taskForYou ? 'Task for you' : 'Reply',
+    excerpt: c?.body || t.description,
+    at: t.waiting_since ?? t.updated_at,
+    by: who?.label,
+  };
+}
+
+/** Show the exact Inbox count and only a few actionable items. Never infer action from ordinary progress. */
+function NeedsYou({ inbox }: { inbox: Loaded<InboxData> }) {
+  const needs = inbox.data?.needs_you;
+  const items = needs ? [
+    ...needs.tasks_for_you.items.map((t) => attentionTask(t, true)),
+    ...needs.task_replies.items.map((t) => attentionTask(t, false)),
+    ...needs.review_replies.items.map((c): AttentionItem => ({
+      id: c.id, href: `/inbox#${enc(c.id)}`, title: c.target_title || 'Review thread',
+      reason: 'Review reply', excerpt: c.replies?.at(-1)?.body ?? c.body,
+      at: c.replies?.at(-1)?.created_at ?? c.updated_at,
+    })),
+  ].sort((a, b) => (a.at ?? '').localeCompare(b.at ?? '')) : [];
+  return (
+    <Section title="Needs you" class="home-attention" count={inbox.data?.count} showAll={{ href: '/inbox', label: 'Open inbox' }}>
+      {inbox.error && <p class="small home-attention-error" role="alert">Couldn't refresh the inbox. {inbox.data ? 'Showing last known items.' : 'Open Inbox to try again.'}</p>}
+      {!needs && !inbox.error && <p class="small muted">Loading requests…</p>}
+      {inbox.data?.count === 0 && <p class="home-attention-clear"><span aria-hidden="true">✓</span> Nothing is waiting for you.</p>}
+      {items.length > 0 && (
+        <ul class="home-attention-list">
+          {items.slice(0, 3).map((item) => (
+            <li key={item.id}>
+              <a href={item.href}>
+                <span class="home-attention-copy">
+                  <span class="small muted">{item.reason}{item.by ? ` · ${item.by}` : ''}{item.at && <> · <Time at={item.at} /></>}</span>
+                  <strong>{item.title}</strong>
+                  {item.excerpt && <span class="small home-attention-excerpt">{item.excerpt}</span>}
+                </span>
+                <span class="home-attention-arrow" aria-hidden="true">›</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+      {(inbox.data?.count ?? 0) > 3 && <p class="small muted home-attention-more">Showing 3 of {inbox.data?.count} items.</p>}
+    </Section>
   );
 }
 
@@ -112,23 +156,32 @@ function BoardView({ b }: { b: Board }) {
     <div class="board">
       <p class={`board-summary${b.stuck > 0 ? ' board-summary-stuck' : ''}`} role="status">
         <strong>{stuckSummary(b.stuck, b.open_total)}</strong>{' '}
-        <span class="muted small">
+        <span class="muted small board-summary-policy">
           Flagged when not claimed after {b.thresholds.unclaimed_hours} h or not touched for {b.thresholds.untouched_days} d.{' '}
           <a href="/settings/stuck">Change</a>
         </span>
       </p>
-      {b.agents.map((a) => <AgentSection key={a.id} a={a} names={names} thresholds={b.thresholds} />)}
+      {b.agents.length > 0 && (
+        <section class="board-team" aria-labelledby="home-team-title">
+          <header><h2 id="home-team-title">Team</h2><span class="muted small">{b.agents.length} agents</span>
+            <a href="/team">View team</a></header>
+          <div class="board-team-grid">
+            {b.agents.map((a) => <AgentSection key={a.id} a={a} names={names} thresholds={b.thresholds} />)}
+          </div>
+        </section>
+      )}
       {b.unaddressed.length > 0 && (
         <Section title="Not addressed" count={b.unaddressed.length} class="board-group">
           <TaskRows tasks={b.unaddressed} names={names} thresholds={b.thresholds} />
         </Section>
       )}
-      <Section title="Waiting for you" count={b.for_owner.length} class="board-group" showAll={{ href: '/inbox', label: 'Open inbox' }}>
-        {b.for_owner.length ? <TaskRows tasks={b.for_owner} names={names} thresholds={b.thresholds} /> : <Empty>No task is waiting for you.</Empty>}
+      <Section title="Your tasks" count={b.for_owner.length} class="board-group">
+        {b.for_owner.length ? <TaskRows tasks={b.for_owner} names={names} thresholds={b.thresholds} /> : <Empty>No open tasks assigned to you.</Empty>}
       </Section>
-      <Section title="Closed in the last 7 days" count={b.closed.length} class="board-group">
+      <Section title="Recent results" count={b.closed.length} class="board-group">
+        <p class="small muted board-results-period">Closed in the last 7 days</p>
         {b.closed.length ? (
-          <ul class="board-tasks" aria-label="Closed in the last 7 days">
+          <ul class="board-tasks" aria-label="Recent results">
             {b.closed.map((t) => <ClosedRow key={t.id} t={t} names={names} />)}
           </ul>
         ) : <Empty>Nothing closed in the last 7 days.</Empty>}
@@ -139,19 +192,28 @@ function BoardView({ b }: { b: Board }) {
 
 function AgentSection({ a, names, thresholds }: { a: BoardAgent; names: AgentName[]; thresholds: Thresholds }) {
   const open = a.tasks.length + (a.more_tasks ?? 0);
+  const [expanded, setExpanded] = useState(false);
+  // Surface tasks with a warning or recorded work/review before unclaimed work; the server's priority order breaks ties.
+  const rank = (t: BoardTask) => t.facts.flags.length ? 0 : t.status === 'in_progress' ? 1 : t.status === 'blocked' ? 2 : t.status === 'in_review' ? 3 : 4;
+  const ordered = [...a.tasks].sort((left, right) => rank(left) - rank(right));
+  const shown = expanded ? ordered : ordered.slice(0, 3);
   return (
     <section class={`ui-section board-agent${a.stuck > 0 ? ' board-agent-stuck' : ''}`} aria-labelledby={`agent-${a.id}-title`}>
       <header class="board-agent-head">
-        <h2 id={`agent-${a.id}-title`}>
+        <span class="board-agent-avatar" aria-hidden="true">{a.name.trim().split(/\s+/).slice(0, 2).map((w) => Array.from(w)[0]).join('').toLocaleUpperCase()}</span>
+        <h3 id={`agent-${a.id}-title`}>
           <a href={`/agents/${enc(a.slug)}`}>{a.name}</a>
-        </h2>
+        </h3>
         {a.orchestrator && <Badge tone="accent">Orchestrator</Badge>}
         <span class="board-agent-meta small muted">
           {a.platform && <>{a.platform} · </>}
           {a.last_contact_at ? <>Last contact <Time at={a.last_contact_at} /></> : 'No contact yet'} · {open} open{a.stuck > 0 && <> · <span class="board-stuck-count">{a.stuck} stuck</span></>}
         </span>
       </header>
-      {a.tasks.length ? <TaskRows tasks={a.tasks} names={names} thresholds={thresholds} holder={a.slug} /> : <Empty>No open tasks.</Empty>}
+      {a.tasks.length ? <TaskRows tasks={shown} names={names} thresholds={thresholds} holder={a.slug} /> : <Empty>No open tasks.</Empty>}
+      {a.tasks.length > 3 && <Button kind="quiet" class="board-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        {expanded ? 'Show fewer tasks' : `Show ${a.tasks.length - 3} more tasks`}
+      </Button>}
       {(a.more_tasks ?? 0) > 0 && (
         <a class="board-more small" href={`/agents/${enc(a.slug)}/tasks`}>and {a.more_tasks} more open tasks</a>
       )}
@@ -186,6 +248,13 @@ function TaskRow({ t, names, thresholds, holder }: { t: BoardTask; names: AgentN
         {t.role && <> · {t.role_name ?? t.role}</>}
         {t.project && <> · {t.project_name ?? t.project}</>}
       </p>
+      {t.status === 'blocked' && t.blocking_reason && <p class="board-task-line small">Blocked: {t.blocking_reason}</p>}
+      {t.latest_progress && (
+        <div class="board-progress small">
+          <strong>Latest progress</strong> · <Time at={t.latest_progress.created_at} />
+          <p>{t.latest_progress.body}</p>
+        </div>
+      )}
       <ul class="board-facts small" aria-label="What happened">
         <li class={`board-fact board-fact-${delivery.tone}`}>{delivery.words}{delivery.at && <> <Time at={delivery.at} /></>}</li>
         <li class="board-fact">{f.claimed_at ? <>Claimed{t.claimed_agent && t.claimed_agent !== holder ? ` by ${whoWords(t.claimed_agent, names)}` : ''} <Time at={f.claimed_at} /></> : 'Not claimed'}</li>

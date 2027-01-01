@@ -1,6 +1,7 @@
 /** The owner interface schedules functions; it never interprets timer strings. */
-export function afterDelay(callback: () => void, ms: number): void {
-  window.setTimeout(callback, ms);
+export function afterDelay(callback: () => void, ms: number): () => void {
+  const id = window.setTimeout(callback, ms);
+  return () => window.clearTimeout(id);
 }
 
 /** Runs `callback` every `ms`; the returned function stops it. */

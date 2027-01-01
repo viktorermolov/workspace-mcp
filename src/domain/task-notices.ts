@@ -76,13 +76,19 @@ export function noticeTaskClosed(db: DB, actor: Actor, t: TaskRow): void {
 const HANDBACK = ['in_review', 'blocked'];
 
 /**
- * The named creator agent to wake when someone else moves a task into in_review or blocked, or null.
- * Only a genuine transition counts (the status was different before), only a creator that named its
- * agent is woken (no role broadcast), and a creator never hears about its own change.
+ * The named creator agent to wake on a handback (review/blocked), or a new closing after a reopen.
+ * The first closing already has its own task.closed notice. Keep that legacy inbox deduplicated for
+ * the lifetime of the task, but signal subsequent genuine closing transitions through task.updated.
+ * A creator never hears about its own change, and an edit/retry of the same status is not a handback.
  */
 export function handbackCreator(db: DB, actor: Actor, before: TaskRow, after: TaskRow): string | null {
-  if (before.status === after.status || !HANDBACK.includes(after.status)) return null;
-  return namedCreatorToNotify(db, actor, after);
+  if (before.status === after.status) return null;
+  if (HANDBACK.includes(after.status)) return namedCreatorToNotify(db, actor, after);
+  if (!FINISHED.includes(before.status) && FINISHED.includes(after.status)
+      && get(db, 'SELECT 1 FROM task WHERE id = ? AND member_id = ? AND closure_notice_recorded = 1', after.id, after.member_id)) {
+    return namedCreatorToNotify(db, actor, after);
+  }
+  return null;
 }
 
 /** The named creator alone, never the agent making the change. */
@@ -94,15 +100,19 @@ function namedCreatorToNotify(db: DB, actor: Actor, t: TaskRow): string | null {
 
 /** Extra journal data for comment wake-ups, preserving the closed-task inbox and legacy routing. */
 export function taskCommentNoticeData(db: DB, actor: Actor, t: TaskRow): Record<string, unknown> {
+  const assignee = taskAssignee(db, t);
+  // A named claimant, even on a task that was open to a role, is the recipient of subsequent comments.
+  // Capture the recipient when the comment is written; replay must not wake a later assignee for old work.
+  const assigneeAgent = assignee?.agent ? { assignee_agent: assignee.agent } : {};
   if (!FINISHED.includes(t.status)) {
     const creator = namedCreatorToNotify(db, actor, t);
-    return creator ? { creator_agent: creator } : {};
+    return { ...assigneeAgent, ...(creator ? { creator_agent: creator } : {}) };
   }
   const creator = taskCreator(db, t);
-  const assignee = taskAssignee(db, t);
   return {
     on_closed_task: true,
     status: t.status,
+    ...assigneeAgent,
     ...(creator && !isActor(actor, creator) ? { creator } : {}),
     ...(assignee && !isActor(actor, assignee) ? { assignee } : {}),
   };

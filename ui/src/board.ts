@@ -33,6 +33,9 @@ export interface BoardTask {
   created_at: string;
   updated_at: string;
   facts: BoardFacts;
+  /** Latest explicit progress reported by the current executor, if available. */
+  blocking_reason?: string | null;
+  latest_progress?: { body: string; created_at: string; agent: string | null } | null;
 }
 
 export interface BoardAgent {

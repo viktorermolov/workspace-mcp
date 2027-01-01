@@ -1,3 +1,5 @@
+import { NotificationSettings } from '../notification-settings.tsx';
+import { endOwnerDevice } from '../notifications.ts';
 import {
   AGENT_DESCRIPTION_MAX, agentsByPlatform, descriptionError, orchestratorResult, thresholdError, UNCLAIMED_HOURS_MAX, UNTOUCHED_DAYS_MAX,
 } from '../agents-settings.ts';
@@ -2045,6 +2047,7 @@ export function SettingsScreen() {
   return (
     <Page title="Settings">
       <DestinationList items={SETTINGS_PAGES} label="Settings" />
+      <NotificationSettings />
       <h2>Appearance</h2>
       <div class="segmented" role="radiogroup" aria-label="Theme">
         {THEMES.map(([value, label]) => (
@@ -2088,6 +2091,7 @@ export function SettingsScreen() {
         kind="default"
         onClick={() =>
           act.run(async () => {
+            await endOwnerDevice().catch(() => undefined);
             await signOut();
             navigate('/login', true);
           })

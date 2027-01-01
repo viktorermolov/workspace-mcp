@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { all, get, run } from '../src/db/db.ts';
+import { all, get, openDatabase, run, runAppMigrations } from '../src/db/db.ts';
+import { buildExport, importExport } from '../src/backup/export.ts';
+import { ensureOwnerMember } from '../src/domain/entities.ts';
 import { agentRequestIds, isAgentRequest, markTaskRead, type TaskRow } from '../src/domain/tasks.ts';
 import { call, connectAgent, registerOwner, startService, type Browser, type TestEnv } from './helpers/harness.ts';
 
@@ -186,6 +188,86 @@ describe('task origin, read state and the Inbox count (#446)', () => {
     const after = await inbox();
     assert.ok(!ids(after.needs_you.task_replies).includes(first.id));
     assert.ok(!ids(after.needs_you.task_replies).includes(second.id));
+  });
+
+  it('keeps progress quiet and agent questions distinct from explicit owner decisions', async () => {
+    const t = await call<{ id: string }>(grok, 'save_task', { title: 'Build the new screen', role: 'builder', ...ada });
+    await call(home, 'claim_task', { id: t.id, ...hal });
+    const initial = (await inbox()).count;
+    await call(home, 'comment_task', { id: t.id, kind: 'progress', body: 'Prototype ready; next testing.', ...hal });
+    await call(home, 'comment_task', { id: t.id, kind: 'question', recipient: 'requester', body: 'Which runner should I use?', ...hal });
+    assert.equal((await inbox()).count, initial, 'ordinary progress and agent-to-agent requests do not need the owner');
+    const args = { id: t.id, kind: 'question', recipient: 'owner', body: 'Approve the next action?', idempotency_key: 'question-owner-once', ...hal };
+    const asked = await call<{ comment_id: string; recipient: string }>(home, 'comment_task', args);
+    const retry = await call<{ comment_id: string }>(home, 'comment_task', args);
+    assert.equal(retry.comment_id, asked.comment_id, 'a retry does not duplicate the question');
+    assert.equal(asked.recipient, 'owner');
+    await call(home, 'comment_task', { id: t.id, kind: 'progress', body: 'Finished another safe check.', ...hal });
+    const box = await inbox();
+    const row = box.needs_you.tasks_for_you.items.find((x) => x.id === t.id)!;
+    assert.equal(box.count, initial + 1);
+    assert.equal(row.latest_agent_comment?.body, args.body, 'a progress update cannot displace the owner question');
+    assert.equal((row.latest_agent_comment as unknown as { kind: string }).kind, 'question');
+    const read = await ownerTask(t.id);
+    const reports = read.comments as { kind: string; recipient: string | null; body: string }[];
+    assert.deepEqual(reports.map((r) => [r.kind, r.recipient]), [
+      ['progress', null], ['question', 'requester'], ['question', 'owner'], ['progress', null],
+    ]);
+    await ownerComment(t.id, 'Proceed only as approved.');
+    assert.equal((await inbox()).count, initial);
+    await call(home, 'comment_task', { id: t.id, kind: 'progress', body: 'Continuing.', ...hal });
+    assert.equal((await inbox()).count, initial, 'progress after the owner reply stays quiet');
+    await assert.rejects(call(home, 'comment_task', { id: t.id, kind: 'question', body: 'No recipient', ...hal }), /recipient/);
+  });
+
+  it('maps a question for the owner who requested the task to the owner Inbox', async () => {
+    const t = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Owner delegated work', role: 'builder' } });
+    await call(home, 'claim_task', { id: t.id, ...hal });
+    const initial = (await inbox()).count;
+    const comment = await call<{ recipient: string }>(home, 'comment_task', { id: t.id, kind: 'question', recipient: 'requester', body: 'Need the owner choice.', ...hal });
+    assert.equal(comment.recipient, 'owner');
+    assert.equal((await inbox()).count, initial + 1);
+    await markRead(t.id, await lastShown(t.id));
+    assert.equal((await inbox()).count, initial, 'an explicit read dismisses the Inbox item, not the task');
+    assert.equal((await ownerTask(t.id)).status, 'in_progress');
+  });
+
+  it('preserves typed report and ordinary comment metadata in a portable backup', async () => {
+    const t = await call<{ id: string }>(grok, 'save_task', { title: 'Export conversation', role: 'builder', ...ada });
+    await call(home, 'comment_task', { id: t.id, body: 'Ordinary comment.', ...hal });
+    await call(home, 'comment_task', { id: t.id, kind: 'question', recipient: 'owner', body: 'Which choice?', ...hal });
+    const memberId = get<{ id: string }>(env.svc.db, 'SELECT id FROM member')!.id;
+    const dest = openDatabase(':memory:');
+    try {
+      runAppMigrations(dest);
+      const ownerId = ensureOwnerMember(dest).id;
+      importExport(dest, ownerId, buildExport(env.svc.db, memberId).zip);
+      const rows = all<{ kind: string; recipient: string | null }>(dest, 'SELECT kind, recipient FROM task_comment WHERE task_id = ? ORDER BY rowid', t.id);
+      assert.deepEqual(rows.map((r) => [r.kind, r.recipient]), [['comment', null], ['question', 'owner']]);
+    } finally {
+      dest.close();
+    }
+  });
+
+  it('keeps reviews that belong to the owner actionable until the actual status changes', async () => {
+    const t = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Owner review', role: 'builder' } });
+    const reviewByAgent = await owner.json<{ id: string }>('/api/owner/tasks', { json: { title: 'Review by a role', role: 'builder', reviewer: 'lead' } });
+    const initial = (await inbox()).count;
+    const claim = await call<{ rev: number }>(home, 'claim_task', { id: t.id, ...hal });
+    const claimOther = await call<{ rev: number }>(home, 'claim_task', { id: reviewByAgent.id, ...hal });
+    const ready = await call<{ rev: number }>(home, 'save_task', { id: t.id, rev: claim.rev, status: 'in_review', result: 'Evidence checked.', ...hal });
+    await call(home, 'save_task', { id: reviewByAgent.id, rev: claimOther.rev, status: 'in_review', result: 'Needs lead review.', ...hal });
+    let box = await inbox();
+    assert.equal(box.count, initial + 1);
+    assert.ok(ids(box.needs_you.tasks_for_you).includes(t.id));
+    assert.ok(!ids(box.needs_you.tasks_for_you).includes(reviewByAgent.id));
+    assert.equal((await ownerTask(t.id)).owner_review, true);
+    await markRead(t.id, null);
+    box = await inbox();
+    assert.equal(box.count, initial + 1, 'reading is not review approval');
+    await owner.json('/api/owner/tasks', { json: { id: t.id, rev: ready.rev, status: 'done', result: 'Approved evidence.' } });
+    assert.equal((await inbox()).count, initial);
+    assert.equal((await ownerTask(t.id)).owner_review, false);
   });
 
   it('counts answered review threads on the server, and leaves rule and instruction changes out', async () => {

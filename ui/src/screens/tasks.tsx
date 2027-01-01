@@ -5,6 +5,7 @@ import './task-list.css';
 import { FileLinks, type FileLink } from '../file-links.tsx';
 import { Markdown } from '../markdown.ts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useLiveRefresh } from '../live.ts';
 import { inboxChanged } from '../inbox-events.ts';
 import { api, enc, post } from '../api.ts';
 import { cameFrom, navigate, replaceUrl } from '../router.ts';
@@ -258,6 +259,8 @@ export function TasksScreen() {
     return api<Tree>(`/tasks?${p}`);
   }, [f.project, f.role, f.agent, f.from, f.status, f.archived]);
 
+  useLiveRefresh(() => { void tree.reload(); void totals.reload(); });
+
   const update = (change: Partial<Filters>) => {
     const next = { ...f, ...change };
     setFilters(next);
@@ -434,8 +437,6 @@ export function TasksScreen() {
           </>
         )}
       </Loading>
-      {/* On a phone the "+" is on every state of the page: loading, empty, filtered or failed (#368). */}
-      <Button class="task-list-fab" kind="primary" aria-label="New task" onClick={createTask}><span aria-hidden="true">+</span></Button>
     </Page>
   );
 }
@@ -468,12 +469,15 @@ interface TaskFull extends TaskSummary {
   comments_cursor: string | null;
   /** Why the task is in Inbox "Needs you", or null (#446). */
   needs_you?: 'task_for_you' | 'reply' | null;
+  owner_review?: boolean;
 }
 
 interface TaskComment {
   id: string;
   body: string;
   actor_kind: string;
+  kind?: 'comment' | 'progress' | 'question' | 'handoff';
+  recipient?: 'owner' | 'requester' | 'assignee' | null;
   connection_name: string | null;
   claimed_role: string | null;
   agent?: string | null;
@@ -493,6 +497,9 @@ export function TaskScreen({ id }: { id: string }) {
   const choices = useChoices();
   const t = task.data;
   const [editing, setEditing] = useState(isNew || q.has('edit'));
+  useLiveRefresh(() => {
+    if (!document.querySelector('.task-status-why')) void task.reload();
+  }, !isNew && !editing && !task.loading);
   // "Edit" and "Change dependencies" disappear when the form opens, so focus moves into the form (Title or Depends on).
   const focusOnOpen = useRef<FormFocus | null>(null);
   const edit = (field: FormFocus) => {
@@ -540,7 +547,8 @@ export function TaskScreen({ id }: { id: string }) {
         <TaskMenu task={t} onChange={task.reload} />
       </div> : undefined}>
       {isNew ? form : (
-        <Loading error={task.error} loading={task.loading}>
+        <Loading error={t ? null : task.error} loading={task.loading}>
+          {t && task.error && <Alert kind="warn">Couldn't refresh the task. Showing the last loaded version.</Alert>}
           {t && <TaskPage task={t} agents={agents} form={editing ? form : null} onEdit={() => edit('depends_on')} onChange={task.reload}
             projectName={choices.data?.projects.find((p) => p.slug === t.project)?.name} />}
         </Loading>
@@ -719,12 +727,11 @@ function TaskForm({
           </select>
         </Field>
         {(agents.length > 0 || f.for_agent) && (
-          <Field label="For agent" hint="Required when several agents may take the role. A role with one agent gets that agent.">
+          <Field label="For agent" hint="Choose any agent. If you leave this empty, work-type defaults apply when available.">
             <select value={f.for_agent} onChange={set('for_agent')}>
               <option value="">{noAgentLabel(agents.filter((a) => f.role && a.roles.includes(f.role)).length)}</option>
               {f.role && <option value="*">any agent with the role</option>}
               {agents
-                .filter((a) => a.slug === f.for_agent || (f.role && a.roles.includes(f.role)))
                 .map((a) => (
                   <option key={a.slug} value={a.slug}>
                     {a.name} · {a.platform}
@@ -960,12 +967,12 @@ function TaskPage({ task: t, agents, projectName, form, onEdit, onChange }: {
   const [moreFacts, setMoreFacts] = useState(false);
   const deps = t.depends_on.filter((d): d is TaskRelation => typeof d !== 'string');
   const agentName = (slug: string) => agents.find((a) => a.slug === slug)?.name ?? slug;
-  // Who the owner can hand the task to without the Edit form: the agents that take its role, and the current one.
-  const agentOptions = agents
-    .filter((a) => a.slug === t.for_agent || (t.role && a.roles.includes(t.role)))
-    .map((a) => ({ value: a.slug, label: `${a.name} · ${a.platform}` }));
-  const assignees = t.for_agent ? agentOptions : [{ value: '', label: 'No agent' }, ...agentOptions];
-  const canReassign = agentOptions.length > 1 || (agentOptions.length === 1 && !t.for_agent);
+  // Any directly addressed task may go to any active agent, even without a work type (decision 0014).
+  // Work-type membership controls only the automatic routing of unaddressed tasks.
+  const agentOptions = agents.map((a) => ({ value: a.slug, label: `${a.name} · ${a.platform}` }));
+  const currentOption = t.for_agent && !agentOptions.some((a) => a.value === t.for_agent) ? [{ value: t.for_agent, label: `${agentName(t.for_agent)} (unavailable)` }] : [];
+  const assignees = [...(!t.role || !t.for_agent ? [{ value: '', label: 'No agent' }] : []), ...currentOption, ...agentOptions];
+  const canReassign = agentOptions.length > 0 && assignees.length > 1;
   const claimant = t.claimed_by;
   const claimantName = [claimant?.agent ? agentName(claimant.agent) : null, claimant?.connection].filter(Boolean).join(' · ');
   const authorRole = t.created_by && t.created_by !== 'owner' ? t.created_by.role : null;
@@ -991,6 +998,7 @@ function TaskPage({ task: t, agents, projectName, form, onEdit, onChange }: {
       {t.archived && <Badge>Archived</Badge>}
       <code class="muted small">{t.id}</code>
     </div>
+    {t.owner_review && !form && <Alert kind="info">Ready for your review. Read the result and conversation, then use Status to complete the task or return it to work.</Alert>}
     {t.parent_task && <p class="small task-parent">Subtask of <a href={`/tasks/${enc(t.parent_task.id)}`}>{t.parent_task.title}</a></p>}
     <div class={`task-page${form ? ' is-editing' : ''}${t.request && !form ? ' has-request' : ''}`}>
       {/* Spec 3.6: the request banner comes first, above the facts on a phone and over the left column on a computer. */}
@@ -1039,8 +1047,9 @@ function TaskPage({ task: t, agents, projectName, form, onEdit, onChange }: {
           <Section title="Description">
             {t.description ? <Markdown text={t.description} /> : <Empty>No description.</Empty>}
           </Section>
+          {t.owner_review && t.result && <Section title="Result"><Markdown text={t.result} /></Section>}
           {/* The conversation comes right after the description, so the owner reads and answers before the checklist (#505). */}
-          <TaskComments key={`${t.id}-${t.comments_total}`} task={t} agents={agents} onChange={onChange} />
+          <TaskComments key={t.id} task={t} agents={agents} onChange={onChange} />
           <Section id="checklist" title="Checklist" count={checklistCount || undefined}>
             {t.progress != null && (
               <p class="task-progress">
@@ -1069,7 +1078,7 @@ function TaskPage({ task: t, agents, projectName, form, onEdit, onChange }: {
             </div>
             <Button kind="quiet" class="task-edit-dependencies" onClick={onEdit}>Change dependencies</Button>
           </Section>
-          {t.result && <Section title="Result"><Markdown text={t.result} /></Section>}
+          {!t.owner_review && t.result && <Section title="Result"><Markdown text={t.result} /></Section>}
           {!!t.files?.length && <Section title="Files"><FileLinks files={t.files} label={null} /></Section>}
           {!!t.documents?.length && <Section title="Documents" count={t.documents.length}>
             <ul class="task-documents">
@@ -1083,7 +1092,7 @@ function TaskPage({ task: t, agents, projectName, form, onEdit, onChange }: {
             </ul>
           </Section>}
         </>}
-        {form && <TaskComments key={`${t.id}-${t.comments_total}`} task={t} agents={agents} onChange={onChange} />}
+        {form && <TaskComments key={t.id} task={t} agents={agents} onChange={onChange} />}
       </div>
     </div>
   </div>;
@@ -1096,6 +1105,11 @@ function TaskComments({ task, agents, onChange }: { task: TaskFull; agents: Agen
   const older = useAction();
   const [earlier, setEarlier] = useState<TaskComment[]>([]);
   const [cursor, setCursor] = useState<string | null>(task.comments_cursor);
+  // On a fresh latest page invalidate a shifted pagination cursor, not the draft in the composer.
+  useEffect(() => {
+    setEarlier([]);
+    setCursor(task.comments_cursor);
+  }, [task.comments_cursor]);
   const composer = useRef<HTMLTextAreaElement>(null);
   const composerForm = useRef<HTMLFormElement>(null);
   // Inbox rows open `#conversation`: the page scrolls to the composer, with the newest comment just above it,
@@ -1148,6 +1162,8 @@ function TaskComments({ task, agents, onChange }: { task: TaskFull; agents: Agen
             <div class="small muted">
               {author(c)}
               {c.claimed_role ? ` as @${c.claimed_role}` : ''} · <Time at={c.created_at} />
+              {c.kind && c.kind !== 'comment' && <> · <strong class="task-comment-kind">{c.kind === 'progress' ? 'Progress' : c.kind === 'question' ? 'Question' : 'Handoff'}</strong>
+                {c.recipient && <> for {c.recipient === 'owner' ? 'you' : c.recipient === 'requester' ? 'requester' : 'assignee'}</>}</>}
             </div>
             <Markdown text={c.body} />
             <FileLinks files={c.files} />
@@ -1177,7 +1193,7 @@ function TaskComments({ task, agents, onChange }: { task: TaskFull; agents: Agen
           <Button type="submit" busy={act.busy} disabled={!comment.trim()}>
             Comment
           </Button>
-          {task.needs_you && (
+          {task.needs_you && !task.owner_review && (
             <Button busy={read.busy} onClick={() => void markRead()}>
               Mark as read
             </Button>

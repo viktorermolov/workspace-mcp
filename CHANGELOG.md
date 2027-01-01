@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows [Kee
 
 Unreleased changes are recorded as fragments in `changelog.d/` and assembled into a version section at release.
 
+## [0.26.0] - 2027-01-01
+
+### Added
+
+- Include a built-in task reporting contract in session and task instructions. Persist typed progress, questions and handoffs, distinguish questions for the owner, retain unfinished delegations across new sessions, and keep owner reviews actionable until their status changes.
+- Installable Workspace PWA with owner-only device Web Push, encrypted subscriptions, generic attention notifications, bounded durable retries and same-origin links.
+- Live owner UI invalidation over SSE with a single fallback refresh path; agents continue using the existing MCP Events and webhooks.
+
+### Changed
+
+- Home is a mobile-first command center: owner attention, agent cards with reported progress, delivery and claim facts, and recent results. Team and Projects are directly accessible, and the phone tab bar has a central create-task button.
+- A task's conversation distinguishes progress, questions and handoffs. Repository instructions govern repository work without overriding the built-in reporting protocol.
+
+### Fixed
+
+- Route comments to the actual named claimant and creator, count only executor activity toward stale work, and wake the creator on genuine closure after a task was reopened without duplicating the legacy first-closure inbox.
+- Allow direct selection of any active agent when creating or reassigning tasks in the web interface, including tasks without a work type. Use a fresh DNS-validated connection for each outbound webhook or Web Push request, preventing a strict public-only request from reusing an earlier permissive socket.
+
+### Upgrade
+
+- Migrations 47 and 48 are additive: existing tasks, comments, connections, agent webhooks and event subscriptions remain. Existing comments are ordinary comments by default. Make a consistent local backup before upgrading; the service also creates a pre-migration backup. Pin the signed image to 0.26.0 after release, pull and restart. To roll back, restore the pre-migration backup before switching to 0.25.2.
+- No new configuration or external account is required. Browser notifications are off until an owner enables them on each device in Settings. On iPhone/iPad, install the web app on the Home Screen first. Existing clients may omit the new comment fields.
+
 ## [0.25.2] - 2026-12-24
 
 ### Fixed

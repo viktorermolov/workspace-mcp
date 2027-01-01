@@ -53,15 +53,16 @@ const row = (page: Page, title: string) => page.locator('.task-row').filter({ ha
 
 /** "New task": the header button on a computer, a 56 px "+" above the tab bar on a phone, on every state of the list. */
 async function expectNewTask(page: Page, phone: boolean) {
-  const fab = page.locator('.task-list-fab');
+  const fab = page.locator('nav.tabbar .tab-create');
   if (phone) {
     await expect(fab).toBeVisible();
     await expect(fab).toBeInViewport({ ratio: 1 });
     const box = (await fab.boundingBox())!;
     const tabbar = (await page.locator('nav.tabbar').boundingBox())!;
-    expect(box.width).toBe(56);
-    expect(box.height).toBe(56);
-    expect(box.y + box.height).toBeLessThanOrEqual(tabbar.y);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.y).toBeGreaterThanOrEqual(tabbar.y);
+        expect(box.y + box.height).toBeLessThanOrEqual(tabbar.y + tabbar.height);
     await expect(fab).toHaveAccessibleName('New task');
   } else {
     await expect(fab).toBeHidden();
@@ -132,13 +133,14 @@ test('Tasks without modes: grouped list, filters, old addresses and the one-page
       expect(await indent('Write the headline')).toBeGreaterThan(await indent('Draft the announcement'));
 
       // "New task" is the header button on a computer and a 56 px "+" above the tab bar on a phone.
-      const fab = page.locator('.task-list-fab');
+      const fab = page.locator('nav.tabbar .tab-create');
       if (phone) {
         await expect(fab).toBeVisible();
         const box = (await fab.boundingBox())!;
         const tabbar = (await page.locator('nav.tabbar').boundingBox())!;
-        expect(box.width).toBe(56);
-        expect(box.y + box.height).toBeLessThanOrEqual(tabbar.y);
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.y).toBeGreaterThanOrEqual(tabbar.y);
+        expect(box.y + box.height).toBeLessThanOrEqual(tabbar.y + tabbar.height);
         await expect(page.locator('.page-actions').getByRole('button', { name: 'New task' })).toBeHidden();
         await expect(toggle).toHaveText('Filters');
         await expect(filters).toBeHidden();
@@ -409,7 +411,7 @@ test('the phone "+" is on the empty Tasks page, and leads to a new task (#368)',
     await expect(page.locator('.task-empty').getByRole('button', { name: 'New task' })).toBeVisible();
     await expectNewTask(page, phone);
     await capture(page, 'empty');
-    if (phone) await page.locator('.task-list-fab').click();
+    if (phone) await page.locator('nav.tabbar .tab-create').click();
     else await page.locator('.page-actions').getByRole('button', { name: 'New task' }).click();
     await expect(page).toHaveURL(`${env.base}/tasks/new`);
     await expect(page.getByRole('heading', { name: 'New task', level: 1 })).toBeVisible();

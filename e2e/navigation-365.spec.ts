@@ -14,18 +14,16 @@ const SHOTS = process.env.SCREENSHOT_DIR;
 const PHONE = { width: 375, height: 812 };
 const DESKTOP = { width: 1280, height: 800 };
 
-// Decision 0014: Team, Routines, Projects and Personal left the navigation (routine pages now open Home); Agents and Projects are under Settings.
-const TABS = [['Home', '/'], ['Inbox', '/inbox'], ['Tasks', '/tasks'], ['More', '/more']] as const;
-const MORE = [['Documents', '/documents'], ['Activity', '/activity'], ['Settings', '/settings']] as const;
+// Command center: Home and Tasks, global create, Team, More on phone. Personal and Routines remain hidden.
+const TABS = [['Home', '/'], ['Tasks', '/tasks'], ['Team', '/team'], ['More', '/more']] as const;
+const MORE = [['Inbox', '/inbox'], ['Projects', '/projects'], ['Documents', '/documents'], ['Activity', '/activity'], ['Settings', '/settings']] as const;
 const SIDEBAR = [
-  ['Home', '/'], ['Inbox', '/inbox'], ['Tasks', '/tasks'], ['Documents', '/documents'], ['Activity', '/activity'], ['Settings', '/settings'],
+  ['Home', '/'], ['Inbox', '/inbox'], ['Tasks', '/tasks'], ['Team', '/team'], ['Projects', '/projects'], ['Documents', '/documents'], ['Activity', '/activity'], ['Settings', '/settings'],
 ] as const;
 const SETTINGS = [
   ['Agents', '/settings/agents'], ['Stuck tasks', '/settings/stuck'], ['Projects', '/projects'], ['Platforms', '/settings/platforms'],
   ['GitHub', '/settings/github'], ['Webhooks', '/settings/webhooks'], ['Export and backups', '/settings/data'], ['Passkeys', '/settings/passkeys'],
 ] as const;
-/** Pages that left the navigation in 0014 and still open by their address. */
-const OFF_NAV = [['/team', 'Team'], ['/projects', 'Projects']] as const;
 
 /** Viewport-only captures of the current screen in both themes, named by screen and viewport. */
 async function capture(page: Page, name: string) {
@@ -107,6 +105,15 @@ test('each destination opens a page whose title is its label, on the phone and t
       const tabbar = page.locator('nav.tabbar');
       await expect(page.locator('nav.sidebar')).toBeHidden();
       await expect(tabbar.locator('a > span:first-of-type')).toHaveText(TABS.map(([label]) => label));
+      const create = tabbar.getByRole('button', { name: 'New task' });
+      await expect(create).toBeVisible();
+      const tabOrder = tabbar.locator(':scope > a, :scope > button');
+      await expect(tabOrder).toHaveCount(5);
+      await expect(tabOrder.nth(2)).toHaveAccessibleName('New task');
+      await create.click();
+      await expect(page).toHaveURL(env.base + '/tasks/new');
+      await expect(title(page, 'New task')).toBeVisible();
+      await capture(page, 'create-task');
       for (const tab of await tabbar.getByRole('link').all()) {
         const box = (await tab.boundingBox())!;
         expect(box.width).toBeGreaterThanOrEqual(44);
@@ -136,7 +143,7 @@ test('each destination opens a page whose title is its label, on the phone and t
         }
       }
 
-      // More lists the rest; Documents is its first row, and each row keeps More selected.
+      // More lists the other work destinations, and each row keeps More selected.
       const more = page.getByRole('list', { name: 'More', exact: true });
       await expect(more.getByRole('link')).toHaveCount(MORE.length);
       await expect(more.locator('a strong')).toHaveText(MORE.map(([label]) => label));
@@ -146,7 +153,7 @@ test('each destination opens a page whose title is its label, on the phone and t
         await expect(page).toHaveURL(env.base + href);
         await expect(title(page, label)).toBeVisible();
         await expect(tabbar.getByRole('link', { name: 'More', exact: true })).toHaveAttribute('aria-current', 'page');
-        await checkPhoneHeader(page);
+        await checkPhoneHeader(page, href === '/projects' ? 'More' : undefined);
         expect(await overflow(page)).toBeLessThanOrEqual(1);
         await capture(page, `more-${label.toLowerCase()}`);
       }
@@ -183,14 +190,8 @@ test('each destination opens a page whose title is its label, on the phone and t
       await expect(title(page, 'Settings')).toBeVisible();
     }
 
-    // The pages that left the navigation still open by address, with their title, and no menu links to them.
+    // Personal and routines stay out of the primary navigation.
     const menu = page.locator(phone ? 'nav.tabbar' : 'nav.sidebar');
-    for (const [href, label] of OFF_NAV) {
-      await expect(menu.getByRole('link', { name: label, exact: true })).toHaveCount(0);
-      await page.goto(env.base + href);
-      await expect(title(page, label)).toBeVisible();
-      expect(await overflow(page)).toBeLessThanOrEqual(1);
-    }
     await expect(menu.getByRole('link', { name: 'Personal', exact: true })).toHaveCount(0);
     // Routines are hidden from the dashboard (0014): their old address opens Home, and no menu names them.
     await expect(menu.getByRole('link', { name: 'Routines', exact: true })).toHaveCount(0);
@@ -199,7 +200,7 @@ test('each destination opens a page whose title is its label, on the phone and t
     await expect(title(page, 'Home')).toBeVisible();
     if (phone) {
       await page.goto(env.base + '/more');
-      for (const [, label] of [...OFF_NAV, ['', 'Personal'], ['', 'Routines']] as const) {
+      for (const label of ['Personal', 'Routines']) {
         await expect(page.getByRole('list', { name: 'More', exact: true }).getByRole('link', { name: new RegExp(`^${label}`) })).toHaveCount(0);
       }
     }
@@ -238,7 +239,7 @@ test('Settings lists its pages; each subpage has a back link to Settings', async
       await expect(page).toHaveURL(env.base + href);
       await expect(title(page, label)).toBeVisible();
       if (phone) await expect(page.locator('nav.tabbar').getByRole('link', { name: 'More', exact: true })).toHaveAttribute('aria-current', 'page');
-      else await expect(page.locator('nav.sidebar').getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page');
+      else await expect(page.locator('nav.sidebar').getByRole('link', { name: href === '/projects' ? 'Projects' : 'Settings', exact: true })).toHaveAttribute('aria-current', 'page');
       const back = page.getByRole('link', { name: 'Back to Settings', exact: true });
       await expect(back).toHaveAttribute('href', '/settings');
       if (phone) await checkPhoneHeader(page, 'Settings');
@@ -383,7 +384,7 @@ test('old addresses open their new pages, and back links return to where the own
       [`/history/role/${role.id}`, 'Documents', 'More'],
       [`/history/document/${workspaceDoc.id}`, 'Documents', 'More'],
       ['/history/rules', 'Documents', 'More'],
-      [`/history/project/${project.id}`, 'Settings', 'More'],
+      [`/history/project/${project.id}`, 'Projects', 'More'],
     ] as const) {
       await page.goto(env.base + path);
       await expect(nav.getByRole('link', { name: phone ? tab : item, exact: true }), path).toHaveAttribute('aria-current', 'page');

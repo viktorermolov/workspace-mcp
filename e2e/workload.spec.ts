@@ -58,17 +58,17 @@ test('roles and agents show open-task counts without workload percent or capacit
       await test.step('Team, opened by its address, shows agents by platform and roles with their open-task counts', async () => {
         await page.goto(env.base);
         // Team left the navigation with decision 0014.
-        await expect(page.locator(phone ? '.tabbar' : '.sidebar').getByRole('link', { name: 'Team', exact: true })).toHaveCount(0);
+        await expect(page.locator(phone ? '.tabbar' : '.sidebar').getByRole('link', { name: 'Team', exact: true })).toBeVisible();
         await page.goto(`${env.base}/team`);
         await expect(page.getByRole('heading', { name: 'Team', level: 1 })).toBeVisible();
         await expect(page.locator('#agents .ui-section-count')).toHaveText('2');
         const agents = page.getByRole('list', { name: 'Agents on Example platform', exact: true });
         const adaRow = agents.getByRole('link', { name: /^Ada/ });
-        await expect(adaRow).toContainText('Idle');
+        await expect(adaRow).toContainText('No in-progress tasks');
         await expect(adaRow).not.toContainText('Development');
         await expect(adaRow).not.toContainText('slots');
         const beaRow = agents.getByRole('link', { name: /^Bea/ });
-        await expect(beaRow).toContainText('Working on: Check the build pipeline');
+        await expect(beaRow).toContainText('In progress: Check the build pipeline');
         await expect(beaRow).not.toContainText('slots');
         await expect(page.locator('.team-platform').filter({ has: agents })).toContainText('Connected');
         expect((await adaRow.boundingBox())?.height).toBeGreaterThanOrEqual(44);

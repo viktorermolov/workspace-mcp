@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import https from 'node:https';
+import dns from 'node:dns';
 import net, { type AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
 import { get } from '../src/db/db.ts';
@@ -23,6 +25,37 @@ describe('webhook address checks', () => {
     assert.throws(() => validateWebhookUrl('https://router.local/x', false), /blocked/);
     assert.throws(() => validateWebhookUrl('https://user:pass@hooks.example.org/x', false), /credentials/);
     assert.ok(validateWebhookUrl('https://hooks.example.org/x', false));
+  });
+  it('does not reuse a permissive webhook socket for a later strict request to the same host', async (t) => {
+    let received = 0;
+    const server = http.createServer((_req, res) => { received++; res.end('ok'); });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as AddressInfo).port;
+    const host = 'push-fixture.example.test';
+    let lookups = 0;
+    // Keep the actual Node HTTPS Agent and its socket-pool behavior, but replace TLS with a
+    // local cleartext socket for this fixture only. No real external DNS, HTTPS or provider is used.
+    t.mock.method(https.Agent.prototype, 'createConnection', http.Agent.prototype.createConnection);
+    t.mock.method(dns, 'lookup', ((hostname: string, options: dns.LookupOptions, callback: (err: null, addresses: dns.LookupAddress[]) => void) => {
+      assert.equal(hostname, host);
+      assert.equal(options.all, true);
+      lookups++;
+      queueMicrotask(() => callback(null, [{ address: '127.0.0.1', family: 4 }]));
+    }) as typeof dns.lookup);
+    const url = `https://${host}:${port}/private`;
+    try {
+      const allowed = await postJson(url, {}, '{}', { timeoutMs: 1000, allowPrivate: true });
+      assert.equal(allowed.status, 200);
+      assert.equal(received, 1);
+      // Let Node return the response's socket to the pool if the transport uses one.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      await assert.rejects(postJson(url, {}, Buffer.from('strict'), { timeoutMs: 1000, allowPrivate: false }), /private addresses/);
+      assert.equal(lookups, 2, 'each address policy must run DNS validation');
+      assert.equal(received, 1, 'strict request did not reach the private host');
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
   it('refuses to connect when a name resolves only to private addresses', async () => {
     // IP literals are refused before any connection is attempted.

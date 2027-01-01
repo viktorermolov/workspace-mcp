@@ -37,6 +37,8 @@ import type { GithubSync } from '../github/sync.ts';
 import type { WebhookDispatcher } from '../webhooks/dispatcher.ts';
 import { EVENT_NAMES } from '../webhooks/events.ts';
 import fs from 'node:fs';
+import type { OwnerPush } from '../notifications/push.ts';
+import type { OwnerLive } from '../notifications/live.ts';
 
 export interface OwnerApiDeps {
   config: Config;
@@ -45,6 +47,8 @@ export interface OwnerApiDeps {
   version: string;
   webhooks: WebhookDispatcher;
   github: GithubSync;
+  push: OwnerPush;
+  live: OwnerLive;
   clientIp: (c: Context) => string;
 }
 
@@ -96,6 +100,21 @@ export function createOwnerApi(deps: OwnerApiDeps) {
     if (!Number.isSafeInteger(offset) || offset < 0) throw new DomainError('invalid', 'offset must be a non-negative integer');
     return offset;
   };
+
+  // ---------- owner-only device notifications and live updates ----------
+  api.get('/notifications', (c) => c.json(deps.push.view(actor(c).memberId)));
+  api.post('/notifications', async (c) => c.json(deps.push.subscribe(actor(c).memberId, await body(c))));
+  api.delete('/notifications/:id', (c) => {
+    deps.push.remove(actor(c).memberId, c.req.param('id'));
+    return c.json({ ok: true });
+  });
+  api.get('/live', (c) => {
+    const requestOrigin = c.req.header('origin');
+    if ((requestOrigin && requestOrigin !== origin) || c.req.header('sec-fetch-site') === 'cross-site') {
+      return c.json({ error: 'forbidden', message: 'Cross-origin request' }, 403);
+    }
+    return deps.live.open(c, actor(c).memberId);
+  });
 
   // ---------- session ----------
   api.get('/me', (c) => {

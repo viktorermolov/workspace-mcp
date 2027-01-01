@@ -101,16 +101,22 @@ test('Home is the board: agents, then Not addressed, Waiting for you and Closed,
       await page.goto(env.base);
       const board = page.locator('main .board');
       const unaddressed = page.getByRole('region', { name: 'Not addressed', exact: true });
-      const waiting = page.getByRole('region', { name: 'Waiting for you', exact: true });
-      const closed = page.getByRole('region', { name: 'Closed in the last 7 days', exact: true });
+      const waiting = page.getByRole('region', { name: 'Your tasks', exact: true });
+      const closed = page.getByRole('region', { name: 'Recent results', exact: true });
 
       await test.step('the header says what the page is for', async () => {
         await expect(page.getByRole('heading', { name: 'Home', exact: true, level: 1 })).toBeVisible();
-        await expect(page.locator('main .page-subtitle')).toHaveText('What work is with whom, and at what step');
+        await expect(page.locator('main .page-subtitle')).toHaveText('Agent work and results');
       });
 
       await test.step('one section per agent, then the shared sections; the reporting sections are gone (0014)', async () => {
-        await expect(board.locator(':scope > section > header h2')).toHaveText(['Ada', 'Bea', 'Cleo', 'Not addressed', 'Waiting for you', 'Closed in the last 7 days']);
+        const needs = page.getByRole('region', { name: 'Needs you', exact: true });
+        await expect(needs.locator('.ui-section-count')).toHaveText('5');
+        await expect(needs.locator('.home-attention-list li')).toHaveCount(3);
+        await expect(needs).toContainText('Showing 3 of 5 items.');
+        expect((await needs.boundingBox())!.y).toBeLessThan((await board.boundingBox())!.y);
+        await expect(board.locator(':scope > section > header h2')).toHaveText(['Team', 'Not addressed', 'Your tasks', 'Recent results']);
+        await expect(board.locator('.board-agent h3')).toHaveText(['Ada', 'Bea', 'Cleo']);
         for (const gone of ['Current work', 'Projects', 'Routines', 'Personal']) {
           await expect(page.getByRole('region', { name: gone, exact: true }), gone).toHaveCount(0);
         }
@@ -150,7 +156,7 @@ test('Home is the board: agents, then Not addressed, Waiting for you and Closed,
         await expect(waiting.locator('.ui-section-count')).toHaveText('2');
         await expect(waiting.locator('.board-task-title')).toHaveText([/Choose the launch date/, /Pick the venue/]);
         await expect(waiting.locator('.board-task').nth(0)).toContainText(`From Ada · ${PLATFORM} · for you`);
-        await expect(waiting.getByRole('link', { name: 'Open inbox', exact: true })).toHaveAttribute('href', '/inbox');
+        await expect(page.getByRole('region', { name: 'Needs you' }).getByRole('link', { name: 'Open inbox', exact: true })).toHaveAttribute('href', '/inbox');
       });
 
       await test.step('Closed in the last 7 days, with the result or a note that none was written', async () => {
@@ -176,6 +182,7 @@ test('Home is the board: agents, then Not addressed, Waiting for you and Closed,
       });
 
       await capture(page, 'home');
+      await capture(page, 'home-team', page.getByRole('region', { name: 'Team', exact: true }));
       await capture(page, 'home-closed', closed);
     } finally {
       await client.close();
@@ -227,6 +234,8 @@ test('Home: an agent on several tasks lists each of them, and an owner comment d
       await page.goto(env.base);
       const ada = page.getByRole('region', { name: 'Ada', exact: true });
       await expect(ada.locator('.board-agent-meta')).toContainText('6 open');
+      await expect(ada.locator('.board-task')).toHaveCount(3);
+      await ada.getByRole('button', { name: 'Show 3 more tasks' }).click();
       await expect(ada.locator('.board-task')).toHaveCount(6);
       await expect(ada.locator('.board-task-title')).toHaveText([1, 2, 3, 4, 5, 6].map((n) => new RegExp(`Chapter ${n}$`)));
       await expect(ada.getByRole('link', { name: /more open tasks/ })).toHaveCount(0);

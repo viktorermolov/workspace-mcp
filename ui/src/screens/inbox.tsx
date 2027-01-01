@@ -1,3 +1,4 @@
+import { useLiveRefresh } from '../live.ts';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useState } from 'preact/hooks';
 import { api, enc, post } from '../api.ts';
@@ -19,10 +20,11 @@ import './inbox.css';
 
 interface Origin { agent: string | null; name: string | null; platform: string | null; role: string | null }
 
-interface InboxTask {
+export interface InboxTask {
   id: string;
   title: string;
   status: string;
+  owner_review?: boolean;
   project: string | null;
   project_name: string | null;
   /** The task is in a personal project: its row carries a "Personal" tag (spec 3.2, #442). */
@@ -40,6 +42,8 @@ interface InboxTask {
     agent_name: string | null;
     connection_name: string | null;
     created_at: string;
+    kind?: 'comment' | 'progress' | 'question' | 'handoff';
+    recipient?: 'owner' | 'requester' | 'assignee' | null;
   } | null;
 }
 
@@ -98,7 +102,7 @@ function TaskRow({ t, kind, onChanged }: { t: InboxTask; kind: RowKind; onChange
   const who = agent ? `${agent.reply ? 'Reply from' : 'From'} ${agent.label}` : null;
   const text = kind === 'blocked' ? t.blocking_reason : (c?.body || t.description);
   // Rows that wait on the owner open the conversation with the composer focused (spec 3.2, 3.6).
-  const conversation = kind === 'for_you' || kind === 'reply';
+  const conversation = (kind === 'for_you' || kind === 'reply') && !t.owner_review;
   const href = `/tasks/${enc(t.id)}${conversation ? '#conversation' : ''}`;
   const markRead = () =>
     act.run(async () => {
@@ -112,6 +116,7 @@ function TaskRow({ t, kind, onChanged }: { t: InboxTask; kind: RowKind; onChange
       <a class="inbox-row-link" href={href}>
         <strong id={titleId}>{t.title}</strong>
         <span class="inbox-row-meta">
+          {t.owner_review && <Badge tone="warn">Ready for review</Badge>}
           {t.personal && <Badge>Personal</Badge>}
           {t.project_name && <span>{t.project_name}</span>}
           {who && <span>{who}</span>}
@@ -251,6 +256,7 @@ function useLinkedThread(fragment: string, data: InboxData | undefined) {
 export function InboxScreen({ onChanged }: { onChanged?: () => void }) {
   const inbox = useData(() => api<InboxData>('/inbox'));
   const work = useCurrentWork();
+  useLiveRefresh(() => { void inbox.reload(); void work.reload(); });
   const data = inbox.data;
   const fragment = location.hash.slice(1);
   const linked = useLinkedThread(fragment, data);

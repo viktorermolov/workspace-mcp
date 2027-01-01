@@ -5,7 +5,8 @@ import { after, before, describe, it } from 'node:test';
 import type { Client } from '@modelcontextprotocol/client';
 import * as z from 'zod';
 import { get } from '../src/db/db.ts';
-import { parseEvent } from '../src/domain/core.ts';
+import { parseEvent, MAX_RESPONSE_CHARS } from '../src/domain/core.ts';
+import { startView } from '../src/domain/views.ts';
 import { matchEventTypes } from '../src/webhooks/dispatcher.ts';
 import { call, connectAgent, registerOwner, startService, type Browser, type TestEnv } from './helpers/harness.ts';
 
@@ -174,6 +175,33 @@ describe('creator notice when a task is handed back for review or blocked', () =
     assert.deepEqual(await wake(), { '/ada': ['task.commented'] }, 'a role recipient and named creator receive the comment only once');
   });
 
+  it('routes a typed report to the requester, and replies to the actual claimant of an unaddressed task', async () => {
+    const t = await call<{ id: string; rev: number }>(hub, 'save_task', { title: 'Any builder', role: 'builder', for_agent: '*', ...cody });
+    await wake();
+    const claimed = await call<{ rev: number }>(field, 'claim_task', { id: t.id, ...ada });
+    await wake();
+    const args = { id: t.id, kind: 'progress', body: 'Stage one complete; testing next.', idempotency_key: 'stage-one', ...ada };
+    const first = await call<{ comment_id: string }>(field, 'comment_task', args);
+    const repeat = await call<{ comment_id: string }>(field, 'comment_task', args);
+    assert.equal(repeat.comment_id, first.comment_id);
+    const progress = await wake();
+    assert.deepEqual(progress, { '/cody': ['task.commented'] });
+    await call(hub, 'comment_task', { id: t.id, kind: 'question', recipient: 'assignee', body: 'Please clarify the evidence.', ...cody });
+    const reply = await wake();
+    assert.deepEqual(reply['/ada'], ['task.commented']);
+    assert.equal(reply['/bob'], undefined, 'the other builder is not the claimant');
+    assert.equal(reply['/cody'], undefined, 'no self wake');
+    const row = parseEvent(get<Record<string, unknown>>(env.svc.db, "SELECT * FROM event WHERE entity_id = ? AND action = 'task.commented' ORDER BY id DESC LIMIT 1", t.id)!);
+    assert.equal(row.data.assignee_agent, 'ada');
+    assert.deepEqual(matchEventTypes(env.svc.db, row, agents.ada!, ['task.commented']), ['task.commented']);
+    assert.deepEqual(matchEventTypes(env.svc.db, row, agents.bob!, ['task.commented']), []);
+    await call(field, 'save_task', { id: t.id, rev: claimed.rev, status: 'in_review', result: 'Ready', ...ada });
+    const s = async () => (await call<{ data: { delegated_tasks: { id: string; status: string }[] } }>(hub, 'start', cody)).data.delegated_tasks;
+    assert.ok((await s()).some((d) => d.id === t.id && d.status === 'in_review'));
+    assert.ok((await s()).some((d) => d.id === t.id && d.status === 'in_review'), 'a session cursor advance does not hide a pending handback');
+    await wake();
+  });
+
   it('delivers the hand-back through MCP Events poll for the creator', async () => {
     const start = await req(hub, 'events/poll', { name: 'task.updated', arguments: { for_agent: 'cody' }, cursor: null });
     const t = await call<{ id: string; rev: number }>(hub, 'save_task', { title: 'Poll hand-back', for_agent: 'ada', ...cody });
@@ -189,4 +217,61 @@ describe('creator notice when a task is handed back for review or blocked', () =
     assert.deepEqual(Object.keys(got.events[0].data).sort(), ['agent', 'entity_id', 'entity_type', 'log_id', 'role'], 'the payload stays a signal');
     await wake();
   });
+  it('wakes a named creator once on each real closing after a reopen, with no duplicate inbox notice', async () => {
+    const poll = (cursor: unknown) => req(hub, 'events/poll', { name: 'task.updated', arguments: { for_agent: 'cody' }, cursor });
+    const before = await poll(null);
+    const t = await call<{ id: string; rev: number }>(hub, 'save_task', { title: 'Reopen the work', role: 'builder', for_agent: '*', ...cody });
+    await wake();
+    const claimed = await call<{ rev: number }>(field, 'claim_task', { id: t.id, ...ada });
+    await wake();
+    let ready = await call<{ rev: number }>(field, 'save_task', { id: t.id, rev: claimed.rev, status: 'done', result: 'First result', ...ada });
+    const firstWake = await wake();
+    assert.deepEqual(firstWake['/cody'], ['task.updated'], 'the initial task.closed is the only creator signal');
+    const first = await poll(before.cursor);
+    assert.equal(first.events.length, 1);
+    assert.equal(first.events[0].data.entity_id, t.id);
+    const inbox = () => call<{ data: { closed_tasks_you_created?: { task_id: string }[] } }>(hub, 'start', cody);
+    assert.ok((await inbox()).data.closed_tasks_you_created?.some((c) => c.task_id === t.id));
+
+    ready = await call<{ rev: number }>(hub, 'save_task', { id: t.id, rev: ready.rev, status: 'open', ...cody });
+    ready = await call<{ rev: number }>(field, 'claim_task', { id: t.id, ...ada });
+    await wake();
+    const reopenedPoll = await poll(first.cursor);
+    assert.deepEqual(reopenedPoll.events, [], 'reopen and claim are not a closing notice to the creator');
+    ready = await call<{ rev: number }>(field, 'save_task', { id: t.id, rev: ready.rev, status: 'done', result: 'Second result', ...ada });
+    assert.deepEqual(await wake(), { '/cody': ['task.updated'] }, 'no unrelated role holder and no self wake on the repeated close');
+    const second = await poll(reopenedPoll.cursor);
+    assert.equal(second.events.length, 1);
+    assert.equal(second.events[0].data.entity_id, t.id);
+    assert.equal(lastUpdate(t.id).data.creator_agent, 'cody');
+    assert.deepEqual(eventsFor(t.id, 'ada'), []);
+    assert.deepEqual(eventsFor(t.id, 'bob'), []);
+    assert.equal(get<{ n: number }>(env.svc.db, "SELECT count(*) AS n FROM event WHERE entity_id = ? AND action = 'task.closed'", t.id)!.n, 1);
+    assert.ok(!(await inbox()).data.closed_tasks_you_created?.some((c) => c.task_id === t.id), 'legacy first-closure inbox remains deduplicated');
+
+    await call(field, 'save_task', { id: t.id, rev: ready.rev, status: 'done', result: 'Second result', ...ada });
+    assert.deepEqual(await wake(), {});
+    assert.deepEqual((await poll(second.cursor)).events, [], 'same-status retry generates no second wake');
+    ready = await call<{ rev: number }>(hub, 'save_task', { id: t.id, rev: ready.rev, status: 'open', ...cody });
+    await wake();
+    await call(hub, 'save_task', { id: t.id, rev: ready.rev, status: 'done', result: 'Creator closed it', ...cody });
+    const byCreator = await wake();
+    assert.equal(byCreator['/cody'], undefined, 'a creator never gets its own closing notice');
+  });
+
+  it('bounds recovery in start even for many delegated tasks with escaped titles', async () => {
+    for (let i = 0; i < 52; i++) {
+      await call(hub, 'save_task', { title: `${i}: ${'"\\'.repeat(145)}`, for_agent: 'ada', ...cody });
+    }
+    const full = await call<{ data: { delegated_tasks: unknown[]; more_delegated_tasks: boolean } }>(hub, 'start', cody);
+    assert.equal(full.data.delegated_tasks.length, 50);
+    assert.equal(full.data.more_delegated_tasks, true);
+    assert.ok(JSON.stringify(full).length <= MAX_RESPONSE_CHARS);
+    const row = get<{ member_id: string; client_id: string }>(env.svc.db, 'SELECT member_id, client_id FROM agent WHERE id = ?', agents.cody!)!;
+    const tight = startView(env.svc.db, { kind: 'agent', memberId: row.member_id, connectionId: row.client_id, agent: 'cody' }, undefined, { budget: 150_000 });
+    assert.ok(JSON.stringify(tight).length <= 150_000);
+    assert.equal(tight.data.more_delegated_tasks, true);
+    assert.equal(tight.data.delegated_tasks?.length, 50);
+  });
+
 });

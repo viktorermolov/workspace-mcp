@@ -10,6 +10,8 @@ test('Home refreshes while open, on tab return, and keeps old data with a notice
     // Tasks the owner sets with no addressee are listed under Not addressed on the board (0014).
     await owner.json('/api/owner/tasks', { json: { title: 'Atlas launch' } });
     await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: env.base })));
+    // Exercise the fallback if the event stream is unavailable, independently of live refresh tests.
+    await page.route('**/api/owner/live', (route) => route.abort());
     await page.clock.install();
     await page.goto(`${env.base}/`);
     const open = page.getByRole('region', { name: 'Not addressed', exact: true });
@@ -24,10 +26,11 @@ test('Home refreshes while open, on tab return, and keeps old data with a notice
       await expect(open).toContainText('Beacon');
     });
 
-    await test.step('returning to the tab refreshes data older than 30 seconds', async () => {
+    await test.step('returning to the tab refreshes data through the shared stream fallback', async () => {
       await owner.json('/api/owner/tasks', { json: { title: 'Cobalt' } });
       await page.clock.fastForward(40_000);
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await page.clock.runFor(400);
       await expect(open).toContainText('Cobalt');
     });
 

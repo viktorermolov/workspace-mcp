@@ -1,6 +1,6 @@
 # Architecture
 
-Workspace MCP is a modular monolith: one Node.js process, one SQLite file, one container. There are no other services, no queue and no cache. This page explains how the parts fit together, for contributors and for anyone who wants to check what the service does.
+Workspace MCP is a modular monolith: one Node.js process, one SQLite file, one container. There are no required auxiliary services, external queue or cache. Durable delivery queues live in SQLite. This page explains how the parts fit together, for contributors and for anyone who wants to check what the service does.
 
 ## Overview
 
@@ -19,6 +19,7 @@ Workspace MCP is a modular monolith: one Node.js process, one SQLite file, one c
  │            SQLite (node:sqlite, FTS5)  ◄── backups, export, import (src/backup)         │
  │                         │                                                               │
  │     event hooks ──► webhook dispatcher (src/webhooks) ──► receivers (https only)        │
+ │     event hooks ──► owner SSE invalidation + optional Web Push ──► owner devices       │
  │     scheduler   ──► GitHub mirror (src/github)       ──► GitHub REST API (GET only)     │
  └─────────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -36,7 +37,8 @@ Workspace MCP is a modular monolith: one Node.js process, one SQLite file, one c
 | Diff | `diff` | Line-by-line comparison of versions. |
 | Export | `fflate` | Zip without native code. |
 | Address checks | `ipaddr.js` | Classifying webhook target addresses. |
-| Web interface | Preact and Vite, built to static files served by the same process | Small bundle for phones, no CDN. |
+| Web interface | Preact and Vite, owner-only SSE and a push-only service worker | Small installable app for phones, no CDN or private offline cache. |
+| Owner push | Web Push library and SQLite outbox | Standard encrypted delivery and VAPID, no additional hosting or account. |
 
 ## Source layout
 
@@ -52,10 +54,11 @@ Workspace MCP is a modular monolith: one Node.js process, one SQLite file, one c
 | `src/auth/` | better-auth setup (`auth.ts`), connections and revocation (`connections.ts`), OAuth diagnostics (`diagnostics.ts`), setup and recovery codes (`setup.ts`), and the local socket through which the CLI asks the running service for a code (`admin-channel.ts`). |
 | `src/web/` | The HTTP app with security headers and rate limits (`app.ts`), the owner API (`owner-api.ts`) and its read models (`owner-views.ts`; `board.ts` for the Home board; `inbox.ts` for the Inbox "Needs you" items and badge count; `project-list.ts` for the Projects list; `personal.ts` for the Personal page and the Personal scope rule). |
 | `src/webhooks/` | Wake-up webhooks per role or agent: queueing, coalescing, signing, retries (`dispatcher.ts`) and the SSRF-safe sender (`transport.ts`); the MCP Events extension: the service (`events.ts`: poll, stream, subscriptions, handshake) and the pure helpers for signing and cursors (`events-delivery.ts`). `src/mcp/events.ts` maps its methods onto MCP. |
+| `src/notifications/` | Owner-only live invalidations and opt-in encrypted browser push, backed by a durable SQLite outbox. No task content sent to a push provider. |
 | `src/github/` | The read-only issues mirror. |
 | `src/backup/` | Consistent backups and restore (`backup.ts`), the export format and import (`export.ts`). |
 | `src/util/` | Crypto wrappers over `node:crypto`, the JSON logger, the rate limiter. |
-| `ui/` | The web interface (Preact). `ui/src/screens/` holds the screens: Home (the board), Inbox (with review threads), tasks and task views, documents, activity (the log), search, settings (agents, stuck-task thresholds, projects, platforms, GitHub, webhooks, export and backups, passkeys), agent pages, and the pages that open by address only (Team, Personal; a routine's address opens Home), plus sign-in, consent and setup. |
+| `ui/` | The web interface (Preact). `ui/src/screens/` holds the screens: Home (the board), Inbox (with review threads), tasks and task views, documents, activity (the log), search, settings (agents, stuck-task thresholds, projects, platforms, GitHub, webhooks, export and backups, passkeys), agent pages, Team and the legacy Personal page (a routine's address opens Home), plus sign-in, consent and setup. |
 | `test/` | Unit and integration tests (`node:test`), including a real MCP client through OAuth. |
 | `e2e/` | Playwright tests of the main interface flows with a virtual passkey. |
 | `scripts/` | Container smoke test, a check that the tree has no secrets or personal data. |
@@ -76,6 +79,7 @@ Every workspace table has a `member_id`. Today there is exactly one member, the 
 | `review_comment`, `review_reply` | Owner review comments on a versioned field or on setup notes, with original and current anchors (`exact`, `moved`, `outdated`, or `none`), status (`open`, `answered`, `resolved`), and replies. |
 | `task`, `task_dependency`, `task_comment` | Tasks with status, role, project, parent, dependencies, priority, due date, result, blocking reason, and the documents attached to them (`documents`, a JSON list of document ids, at most 20); comments. The server also records three facts at the moment they happen: `assigned_at` (when the current addressee or work type was set; a new assignment resets it and drops the task's `task_trace` rows), and `closed_at` and `closed_by` (when the task became done or cancelled and who did it: `owner`, an agent's slug, `agent` for an agent that named none, or `system`; cleared when the task is reopened). |
 | `checkpoint` | What an agent did, where it stopped and what is next, per role and project. Optional; the dashboard no longer shows them. |
+| `owner_push_key`, `owner_push_subscription`, `owner_push_delivery` | Local VAPID identity, encrypted device registrations, and bounded event delivery outbox; private to the installation, never in portable exports. |
 | `task_trace` | What the server saw happen to a task's signal: one row per task, agent (`''` for a role webhook), kind (`delivered`, `failed`, `seen`) and channel (`webhook`, `events_webhook`, `events_poll`, `events_push`, `start`, `get`), with first and last time and a count. Telemetry for the Home board, not the log; not exported. |
 | `routine`, `routine_run` | A recurring job owned by a role: name, schedule, timezone, status (`enabled` / `paused`), optional external platform id, last run time/status/result, next run time, optional project/agent/timeout/retries, and an append-only run history. The server stores this; it does not run the schedule. Kept for saved prompts: the MCP tools and the owner API still answer, and the dashboard no longer shows routines (decision 0014). |
 | `event` | The log: who changed what and when. Read by cursor. |

@@ -11,6 +11,7 @@ import {
   INBOX,
   isNavActive,
   MOBILE_TABS,
+  newTaskHref,
   MORE,
   MORE_ROWS,
   PERSONAL,
@@ -28,11 +29,13 @@ import {
 const pairs = (items: { href: string; label: string }[]) => items.map((item) => [item.href, item.label]);
 
 describe('workspace navigation (#365, #369, redesign spec 2.2–2.3, decision 0014)', () => {
-  it('lists Home, Inbox, Tasks and Documents on the desktop, then Activity and Settings below the rule (0014)', () => {
+  it('lists work destinations on desktop, then Activity and Settings below the rule', () => {
     assert.deepEqual(pairs(DESKTOP_NAV), [
       ['/', 'Home'],
       ['/inbox', 'Inbox'],
       ['/tasks', 'Tasks'],
+      ['/team', 'Team'],
+      ['/projects', 'Projects'],
       ['/documents', 'Documents'],
     ]);
     assert.deepEqual(pairs(DESKTOP_NAV_SECONDARY), [
@@ -42,24 +45,26 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3, decision 00
     const labels = [...DESKTOP_NAV, ...DESKTOP_NAV_SECONDARY].map((item) => item.label);
     assert.ok(!labels.includes('More'));
     // Team, Routines, Projects and Personal left the navigation in 0014; their pages still open by address.
-    for (const gone of ['Team', 'Routines', 'Projects', 'Personal']) assert.ok(!labels.includes(gone), gone);
+    for (const gone of ['Routines', 'Personal']) assert.ok(!labels.includes(gone), gone);
   });
 
-  it('gives the phone tab bar Home, Inbox, Tasks and More, with Documents, Activity and Settings under More (0014)', () => {
+  it('gives the phone tab bar Home, Tasks, Team and More, with other destinations under More', () => {
     assert.deepEqual(pairs(MOBILE_TABS), [
       ['/', 'Home'],
-      ['/inbox', 'Inbox'],
       ['/tasks', 'Tasks'],
+      ['/team', 'Team'],
       ['/more', 'More'],
     ]);
     assert.deepEqual(pairs(MORE_ROWS), [
+      ['/inbox', 'Inbox'],
+      ['/projects', 'Projects'],
       ['/documents', 'Documents'],
       ['/activity', 'Activity'],
       ['/settings', 'Settings'],
     ]);
     for (const row of MORE_ROWS) assert.ok(row.description, `${row.label} has a one-line description`);
     const phone = [...MOBILE_TABS, ...MORE_ROWS].map((item) => item.label);
-    for (const gone of ['Team', 'Routines', 'Projects', 'Personal']) assert.ok(!phone.includes(gone), gone);
+    for (const gone of ['Routines', 'Personal']) assert.ok(!phone.includes(gone), gone);
   });
 
   it('lists the Settings subpages under /settings with their page titles, Agents and Projects first (0014)', () => {
@@ -82,13 +87,16 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3, decision 00
   it('marks one tab active for every page, with More for the pages that have no tab', () => {
     const activeTabs = (path: string) => MOBILE_TABS.filter((tab) => isNavActive(path, tab)).map((tab) => tab.label);
     assert.deepEqual(activeTabs('/'), ['Home']);
-    assert.deepEqual(activeTabs('/inbox'), ['Inbox']);
+    assert.deepEqual(activeTabs('/inbox'), ['More']);
+    assert.deepEqual(activeTabs('/team'), ['Team']);
+    assert.deepEqual(activeTabs('/agents/ada'), ['Team']);
+    assert.deepEqual(activeTabs('/tasks/new'), ['Tasks']);
     assert.deepEqual(activeTabs('/tasks'), ['Tasks']);
     assert.deepEqual(activeTabs('/tasks/t1'), ['Tasks']);
     assert.deepEqual(activeTabs('/history/task/t1'), ['Tasks']);
     // Pages that left the navigation still open by address, under More on a phone.
     for (const path of [
-      '/more', '/projects', '/projects/p1', '/history/project/p1', '/team', '/agents/ada', '/roles/writer', '/history/role/r1',
+      '/more', '/projects', '/projects/p1', '/history/project/p1', '/roles/writer', '/history/role/r1',
       '/personal', '/documents', '/documents/d1', '/rules', '/rules/x1', '/history/document/d1',
       '/history/rules', '/activity', '/settings', '/settings/agents', '/settings/stuck', '/settings/passkeys',
     ]) {
@@ -106,10 +114,10 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3, decision 00
     assert.deepEqual(active('/settings/agents'), ['Settings']);
     assert.deepEqual(active('/settings/stuck'), ['Settings']);
     // Agents and Projects are managed from Settings; work types (role pages) are texts under Documents.
-    assert.deepEqual(active('/team'), ['Settings']);
-    assert.deepEqual(active('/agents/ada'), ['Settings']);
-    assert.deepEqual(active('/projects'), ['Settings']);
-    assert.deepEqual(active('/history/project/p1'), ['Settings']);
+    assert.deepEqual(active('/team'), ['Team']);
+    assert.deepEqual(active('/agents/ada'), ['Team']);
+    assert.deepEqual(active('/projects'), ['Projects']);
+    assert.deepEqual(active('/history/project/p1'), ['Projects']);
     assert.deepEqual(active('/roles/writer'), ['Documents']);
     assert.deepEqual(active('/history/role/r1'), ['Documents']);
     // Personal is not linked: its page opens by address with no sidebar item active.
@@ -123,6 +131,13 @@ describe('workspace navigation (#365, #369, redesign spec 2.2–2.3, decision 00
     assert.equal(isNavActive('/personal', PERSONAL), true);
     assert.equal(withinPath('/map', '/more'), false);
     assert.equal(withinPath('/settings-old', '/settings'), false);
+  });
+
+  it('keeps the global create action scoped to the selected project on the Tasks list', () => {
+    assert.equal(newTaskHref('/tasks', '?project=atlas'), '/tasks/new?project=atlas');
+    assert.equal(newTaskHref('/tasks', '?project=-'), '/tasks/new');
+    assert.equal(newTaskHref('/tasks', '?project=a%20b'), '/tasks/new?project=a%20b');
+    assert.equal(newTaskHref('/team', '?project=atlas'), '/tasks/new');
   });
 
   it('draws outline glyphs with the even-odd rule and keeps the filled ones as they were', () => {
@@ -264,7 +279,7 @@ describe('back link labels', () => {
     assert.equal(backLabelFor('/projects/p1'), 'Projects');
     assert.equal(backLabelFor('/projects/p1/documents'), 'Projects');
     assert.equal(backLabelFor('/roles/writer'), 'Documents');
-    assert.equal(backLabelFor('/agents/ada?from=map'), 'Agents');
+    assert.equal(backLabelFor('/agents/ada?from=map'), 'Team');
     assert.equal(backLabelFor('/documents/d1'), 'Documents');
     assert.equal(backLabelFor('/rules/x1'), 'Documents');
     assert.equal(backLabelFor('/tasks/t1'), 'Tasks');

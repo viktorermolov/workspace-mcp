@@ -3,11 +3,15 @@ import { addVersion, checkLen, checkRev, DomainError, idempotent, indexEntity, i
 import { assertCanChangeTask, roleCandidateAgents, taskHandlerConflict, withOwnerRole } from './access.ts';
 import { findRole, requireProject, requireRole } from './entities.ts';
 import { fileLinksText, normalizeFileLinks, parseFileLinks, storeFileLinks, type FileLinkInput } from './files.ts';
-import { taskCommentNoticeData, handbackCreator, noticeTaskClosed } from './task-notices.ts';
+import { taskCommentNoticeData, taskCreator, taskAssignee, handbackCreator, noticeTaskClosed } from './task-notices.ts';
 import { closedByOf } from '../db/task-assignment-facts.ts';
 
 export const TASK_STATUSES = ['open', 'in_progress', 'blocked', 'in_review', 'done', 'cancelled'] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
+export const TASK_COMMENT_KINDS = ['comment', 'progress', 'question', 'handoff'] as const;
+export type TaskCommentKind = (typeof TASK_COMMENT_KINDS)[number];
+export const TASK_COMMENT_RECIPIENTS = ['owner', 'requester', 'assignee'] as const;
+export type TaskCommentRecipient = (typeof TASK_COMMENT_RECIPIENTS)[number];
 export const PRIORITIES = ['low', 'normal', 'high', 'urgent'] as const;
 export type Priority = (typeof PRIORITIES)[number];
 const FINISHED: TaskStatus[] = ['done', 'cancelled'];
@@ -266,9 +270,9 @@ export function taskView(db: DB, t: TaskRow, opts: { comments?: boolean; comment
   if (opts.comments) {
     // The newest page of comments, oldest first within the page; `comments_cursor` pages back.
     const before = opts.commentsBefore ? decodeCommentCursor(opts.commentsBefore) : null;
-    const page = all<{ id: string; rowid: number; body: string; files: string; actor_kind: string; connection_name: string | null; claimed_role: string | null; agent: string | null; created_at: string }>(
+    const page = all<{ id: string; rowid: number; body: string; files: string; kind: TaskCommentKind; recipient: TaskCommentRecipient | null; actor_kind: string; connection_name: string | null; claimed_role: string | null; agent: string | null; created_at: string }>(
       db,
-      `SELECT rowid, id, body, files, actor_kind, connection_name, claimed_role, agent, created_at FROM task_comment WHERE task_id = ? ${before ? 'AND rowid < ?' : ''} ORDER BY rowid DESC LIMIT ?`,
+      `SELECT rowid, id, body, files, kind, recipient, actor_kind, connection_name, claimed_role, agent, created_at FROM task_comment WHERE task_id = ? ${before ? 'AND rowid < ?' : ''} ORDER BY rowid DESC LIMIT ?`,
       ...(before ? [t.id, before, LIMITS.commentPage + 1] : [t.id, LIMITS.commentPage + 1]),
     );
     const more = page.length > LIMITS.commentPage;
@@ -730,14 +734,18 @@ export function saveTask(db: DB, actor: Actor, input: SaveTaskInput, audit?: { r
     const u = requireTask(db, actor.memberId, t.id);
     indexTask(db, u);
     const version = recordTaskVersion(db, actor, t, u);
-    // Someone else moved the task to in_review or blocked: its named creator is woken with this task.updated.
+    // A handback or subsequent closing wakes the named creator through this task.updated.
     const creatorAgent = handbackCreator(db, actor, t, u);
+    // A repeated closing goes to its participant(s), not unrelated holders of an unaddressed work type.
+    const repeatCloseAssignee = creatorAgent && !FINISHED.includes(t.status) && FINISHED.includes(u.status)
+      ? taskAssignee(db, u)?.agent : null;
     recordEvent(db, actor, 'task', t.id, 'task.updated', `Task "${u.title}" updated: ${Object.keys(changes).join(', ')}${version ? ` (version ${version})` : ''}`, withOwnerRole(db, u.role_id, {
       role_id: u.role_id,
       project_id: u.project_id,
       changes,
       ...(version ? { version } : {}),
       ...(creatorAgent ? { creator_agent: creatorAgent } : {}),
+      ...(repeatCloseAssignee ? { assignee_agent: repeatCloseAssignee } : {}),
       ...audit,
     }));
     // A new work type or a new addressee is a new assignment: the addressee is woken as on creation.
@@ -853,22 +861,34 @@ export function claimTask(db: DB, actor: Actor, input: { id: string; role?: stri
   });
 }
 
-export function commentTask(db: DB, actor: Actor, input: { id: string; body: string; files?: FileLinkInput[]; idempotency_key?: string }) {
+export function commentTask(db: DB, actor: Actor, input: { id: string; body: string; files?: FileLinkInput[]; kind?: TaskCommentKind; recipient?: TaskCommentRecipient; idempotency_key?: string }) {
   checkLen('body', input.body, LIMITS.comment);
   if (!input.body?.trim()) throw invalid('comment body must not be empty');
+  const kind = input.kind ?? 'comment';
+  if (!TASK_COMMENT_KINDS.includes(kind)) throw invalid('unknown task comment kind');
+  if (input.recipient && !TASK_COMMENT_RECIPIENTS.includes(input.recipient)) throw invalid('unknown task comment recipient');
+  if (kind === 'question' && !input.recipient) throw invalid('a question needs a recipient (owner, requester or assignee)');
+  if (input.recipient && kind !== 'question' && kind !== 'handoff') throw invalid('recipient applies to questions and handoffs');
   const files = normalizeFileLinks(input.files) ?? [];
   return tx(db, () =>
     idempotent(db, actor.memberId, input.idempotency_key, 'comment_task', () => {
       const t = requireTask(db, actor.memberId, input.id);
+      const requested = input.recipient ?? (kind === 'handoff' ? 'requester' : null);
+      // Store the effective owner destination explicitly so an owner question is still distinguished
+      // from a question for an agent after a new session or an export/import.
+      const recipient = (requested === 'requester' && taskCreator(db, t)?.kind === 'owner')
+        || (requested === 'assignee' && (taskAssignee(db, t)?.kind === 'owner' || (t.for_owner === 1 && !taskAssignee(db, t)))) ? 'owner' : requested;
       const id = newId('cmt');
       run(
         db,
-        'INSERT INTO task_comment (id, member_id, task_id, body, files, actor_kind, connection_id, connection_name, claimed_role, agent, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO task_comment (id, member_id, task_id, body, files, kind, recipient, actor_kind, connection_id, connection_name, claimed_role, agent, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
         id,
         actor.memberId,
         t.id,
         input.body,
         storeFileLinks(files),
+        kind,
+        recipient,
         actor.kind,
         actor.connectionId ?? null,
         actor.connectionName ?? null,
@@ -876,8 +896,8 @@ export function commentTask(db: DB, actor: Actor, input: { id: string; body: str
         actor.agent ?? null,
         now(),
       );
-      recordEvent(db, actor, 'task', t.id, 'task.commented', `Comment on task "${t.title}"`, withOwnerRole(db, t.role_id, { role_id: t.role_id, comment_id: id, from_role: actor.role ?? null, ...(files.length ? { files: files.length } : {}), ...taskCommentNoticeData(db, actor, t) }));
-      return { comment_id: id, task_id: t.id, ...(files.length ? { files } : {}) };
+      recordEvent(db, actor, 'task', t.id, 'task.commented', `Comment on task "${t.title}"`, withOwnerRole(db, t.role_id, { role_id: t.role_id, comment_id: id, from_role: actor.role ?? null, comment_kind: kind, ...(recipient ? { recipient } : {}), ...(recipient === 'owner' && actor.kind !== 'owner' ? { for_owner: true } : {}), ...(files.length ? { files: files.length } : {}), ...taskCommentNoticeData(db, actor, t) }));
+      return { comment_id: id, task_id: t.id, kind, recipient, ...(files.length ? { files } : {}) };
     }),
   );
 }

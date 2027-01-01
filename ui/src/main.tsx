@@ -10,6 +10,8 @@ import { ProjectDocumentsScreen, ProjectScreen, ProjectsScreen } from './screens
 import { DocumentsScreen } from './screens/documents.tsx';
 import { InboxScreen, ResolvedThreadsScreen } from './screens/inbox.tsx';
 import { onInboxChanged } from './inbox-events.ts';
+import { startOwnerLive, useLiveRefresh } from './live.ts';
+import { registerOwnerWorker } from './notifications.ts';
 import { AgentActivityScreen, AgentScreen, AgentTasksScreen } from './screens/agent.tsx';
 import { TeamScreen } from './screens/team.tsx';
 import { HomeScreen } from './screens/home.tsx';
@@ -18,7 +20,7 @@ import { SearchScreen, SearchShortcut } from './screens/search.tsx';
 import { TaskScreen, TasksScreen } from './screens/tasks.tsx';
 import { Alert, Button, Page } from './ui.tsx';
 import { SHELL_ICON } from './shell-icons.ts';
-import { DESKTOP_NAV, DESKTOP_NAV_SECONDARY, INBOX, isNavActive, MOBILE_TABS, redirectFor, type WorkspaceDestination } from './workspace-nav.ts';
+import { DESKTOP_NAV, DESKTOP_NAV_SECONDARY, HOME, INBOX, isNavActive, MOBILE_TABS, newTaskHref, redirectFor, type WorkspaceDestination } from './workspace-nav.ts';
 import './styles.css';
 
 applyTheme(getTheme());
@@ -62,7 +64,7 @@ const ROUTES: Route[] = [
 
 function NavLink({ item, path, badge, description }: { item: WorkspaceDestination; path: string; badge?: preact.JSX.Element | null; description?: string }) {
   const on = isNavActive(path, item);
-  const inbox = item.href === INBOX.href;
+  const inbox = item.href === INBOX.href || item.href === HOME.href && !!badge;
   return (
     <a href={item.href} class={on ? 'on' : ''} aria-current={on ? 'page' : undefined} aria-description={inbox ? description : undefined}>
       <Icon d={item.icon} />
@@ -115,6 +117,12 @@ function Shell({ path }: { path: string }) {
     if (authed) void refresh();
   }, [path, authed]);
   useEffect(() => onInboxChanged(refresh), []);
+  useEffect(() => {
+    if (!authed) return;
+    void registerOwnerWorker().catch(() => undefined);
+    return startOwnerLive();
+  }, [authed]);
+  useLiveRefresh(refresh, authed);
 
   if (!authed && bootError)
     return (
@@ -161,7 +169,7 @@ function Shell({ path }: { path: string }) {
           </svg> Workspace
         </a>
         <div class="sidebar-links">
-          {DESKTOP_NAV.map((t) => <NavLink key={t.href} item={t} path={path} badge={badge} description={pendingDescription} />)}
+          {DESKTOP_NAV.map((t) => <NavLink key={t.href} item={t} path={path} badge={t.href === INBOX.href ? badge : null} description={pendingDescription} />)}
           <div class="side-rule" role="presentation" />
           {DESKTOP_NAV_SECONDARY.map((t) => <NavLink key={t.href} item={t} path={path} />)}
         </div>
@@ -189,7 +197,12 @@ function Shell({ path }: { path: string }) {
         )}
       </main>
       <nav class="tabbar" aria-label="Main">
-        {MOBILE_TABS.map((t) => <NavLink key={t.href} item={t} path={path} badge={badge} description={pendingDescription} />)}
+        {MOBILE_TABS.slice(0, 2).map((t) => <NavLink key={t.href} item={t} path={path}
+          badge={t.href === HOME.href ? badge : null} description={pendingDescription} />)}
+        <button type="button" aria-label="New task" class="tab-create" onClick={() => navigate(newTaskHref(location.pathname, location.search))}>
+          <span aria-hidden="true" class="tab-create-icon">+</span><span>New</span>
+        </button>
+        {MOBILE_TABS.slice(2).map((t) => <NavLink key={t.href} item={t} path={path} />)}
       </nav>
     </div>
   );

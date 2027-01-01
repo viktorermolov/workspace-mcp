@@ -58,7 +58,7 @@ export function validateWebhookUrl(raw: string, allowPrivate: boolean): URL {
   return u;
 }
 
-export async function postJson(url: string, headers: Record<string, string>, body: string, opts: { timeoutMs: number; allowPrivate: boolean }): Promise<PostResult> {
+export async function postJson(url: string, headers: Record<string, string>, body: string | Buffer, opts: { timeoutMs: number; allowPrivate: boolean }): Promise<PostResult> {
   const u = validateWebhookUrl(url, opts.allowPrivate);
   const mod = u.protocol === 'https:' ? https : http;
   return new Promise((resolve, reject) => {
@@ -75,6 +75,9 @@ export async function postJson(url: string, headers: Record<string, string>, bod
       {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body).toString(), 'user-agent': 'workspace-mcp-webhook', ...headers },
+        // Do not borrow a pooled socket opened under a different address policy. Every outbound
+        // request uses its own checked DNS lookup, even on Node versions with global keep-alive.
+        agent: false,
         lookup: safeLookup(opts.allowPrivate),
         timeout: opts.timeoutMs,
       },

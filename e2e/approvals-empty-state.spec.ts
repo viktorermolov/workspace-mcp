@@ -32,8 +32,8 @@ async function expectHomeEmpty(page: Page, text: string) {
   await expect(empty).toBeVisible();
   await expect(empty).toHaveText(text);
   await expect(empty.getByRole('link')).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Waiting for you' })).toHaveCount(0);
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Inbox', exact: true })).toHaveAttribute('href', '/inbox');
+  await expect(page.getByRole('region', { name: 'Your tasks' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Needs you' }).getByRole('link', { name: 'Open inbox', exact: true })).toHaveAttribute('href', '/inbox');
   await pageLoaded(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 }

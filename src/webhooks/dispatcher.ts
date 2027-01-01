@@ -109,7 +109,7 @@ function classify(db: DB, e: EventRecord): Target[] {
       const t = get<{ role_id: string | null }>(db, 'SELECT role_id FROM task WHERE id = ?', e.entity_id);
       if (!t) return [];
       const out: Target[] = [{ roleId: t.role_id, type: 'task.updated' }];
-      // Someone else moved the task to in_review or blocked: its named creator agent hears it (agent webhooks
+      // Somebody else handed back or reclosed the task: its named creator hears it (agent webhooks
       // only, no role broadcast). A hook that is also the task's own target gets the type once.
       const creatorAgent = (e.data as { creator_agent?: unknown }).creator_agent;
       if (e.action === 'task.updated' && typeof creatorAgent === 'string' && creatorAgent) {
@@ -191,7 +191,11 @@ export function wantedAgentTypes(db: DB, e: EventRecord, classified: Target[], h
       // addressee or the role's holders hear about it too, as they would without a creator.
       if (!c.alsoTask) continue;
     }
-    if (task?.agent_id) add(hooksFor({ agentId: task.agent_id }), c.type, false);
+    const recordedAssignee = e.action === 'task.commented' || e.action === 'task.updated' ? (e.data as { assignee_agent?: unknown }).assignee_agent : undefined;
+    if (typeof recordedAssignee === 'string' && recordedAssignee) {
+      const assignee = get<{ id: string }>(db, 'SELECT id FROM agent WHERE member_id = ? AND slug = ?', e.member_id, recordedAssignee);
+      if (assignee) add(hooksFor({ agentId: assignee.id }), c.type, false);
+    } else if (task?.agent_id) add(hooksFor({ agentId: task.agent_id }), c.type, false);
     else if (c.roleId) add(hooksFor({ roleId: c.roleId }), c.type, false);
   }
   // Re-addressing a task writes its own task.assigned (decision 0014), which reaches the new addressee.

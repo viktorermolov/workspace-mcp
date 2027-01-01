@@ -1353,4 +1353,50 @@ CREATE INDEX task_closed ON task (member_id, closed_at) WHERE closed_at IS NOT N
       return [];
     },
   },
+  // Structured task reports retain their meaning through retries and backups; old comments remain ordinary comments.
+  {
+    id: 47,
+    name: 'task-comment-kind',
+    sql: `
+ALTER TABLE task_comment ADD COLUMN kind TEXT NOT NULL DEFAULT 'comment' CHECK (kind IN ('comment','progress','question','handoff'));
+ALTER TABLE task_comment ADD COLUMN recipient TEXT CHECK (recipient IN ('owner','requester','assignee'));
+`,
+  },
+
+  // Browser notification subscriptions are owner-only device telemetry, not workspace content.
+  {
+    id: 48,
+    name: 'owner-web-push',
+    sql: `
+CREATE TABLE owner_push_key (
+  member_id TEXT PRIMARY KEY REFERENCES member(id) ON DELETE CASCADE,
+  public_key TEXT NOT NULL,
+  sealed_private_key TEXT NOT NULL
+);
+CREATE TABLE owner_push_subscription (
+  id TEXT PRIMARY KEY,
+  member_id TEXT NOT NULL REFERENCES member(id) ON DELETE CASCADE,
+  endpoint_hash TEXT NOT NULL,
+  sealed_subscription TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  last_status TEXT,
+  UNIQUE(member_id, endpoint_hash)
+);
+CREATE TABLE owner_push_delivery (
+  id TEXT PRIMARY KEY,
+  subscription_id TEXT NOT NULL REFERENCES owner_push_subscription(id) ON DELETE CASCADE,
+  event_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  payload_path TEXT NOT NULL,
+  task_id TEXT,
+  review_id TEXT,
+  created_at TEXT NOT NULL,
+  next_attempt_at TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending',
+  UNIQUE(subscription_id, event_id, payload_path)
+);
+CREATE INDEX owner_push_due ON owner_push_delivery (status, next_attempt_at);
+`,
+  },
 ];

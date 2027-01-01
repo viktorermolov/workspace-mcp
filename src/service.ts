@@ -19,6 +19,8 @@ import { createApp } from './web/app.ts';
 import { WebhookDispatcher } from './webhooks/dispatcher.ts';
 import { EventSubscriptions } from './webhooks/events.ts';
 import { VERSION } from './version.ts';
+import { OwnerPush } from './notifications/push.ts';
+import { OwnerLive } from './notifications/live.ts';
 
 export interface ServiceOptions {
   /** Tests inject a fake CIMD fetcher (loopback client ids are not fetchable by the real one). */
@@ -39,6 +41,7 @@ export interface Service {
   app: ReturnType<typeof createApp>['app'];
   webhooks: WebhookDispatcher;
   github: GithubSync;
+  push: OwnerPush;
   listen(): Promise<{ url: string; port: number }>;
   close(): Promise<void>;
 }
@@ -84,7 +87,13 @@ export async function createService(config: Config, opts: ServiceOptions = {}): 
   attachReviewHooks();
   const github = new GithubSync(db, config, { fetchImpl: opts.fetchImpl });
 
-  const { app, close: closeApp } = createApp({ config, db, auth, version: VERSION, webhooks, github });
+  const push = new OwnerPush(db, config);
+  // The VAPID identity is local, long-lived and independent of browser opt-in.
+  push.ensureKey(ownerMember(db)!.id);
+  push.attach();
+  const live = new OwnerLive(db);
+  live.attach();
+  const { app, close: closeApp } = createApp({ config, db, auth, version: VERSION, webhooks, github, push, live });
 
   let admin: AdminChannel | undefined;
   let server: ServerType | undefined;
@@ -106,10 +115,12 @@ export async function createService(config: Config, opts: ServiceOptions = {}): 
     app,
     webhooks,
     github,
+    push,
     async listen() {
       if (opts.adminChannel !== false) admin = await startAdminChannel(db, config);
       if (opts.jobs !== false) {
         webhooks.start();
+        push.start();
         every(60 * 60_000, () => expireUnusedClients(db, config.unusedClientTtlDays), 'expire-clients');
         if (config.backupIntervalHours > 0) {
           // A new instance would otherwise wait a whole interval for its first copy.
@@ -146,6 +157,8 @@ export async function createService(config: Config, opts: ServiceOptions = {}): 
       for (const t of timers) clearInterval(t);
       await admin?.close();
       webhooks.stop();
+      push.stop();
+      live.close();
       await new Promise<void>((resolve) => {
         if (!server) return resolve();
         const http = server as import('node:http').Server;
@@ -160,6 +173,7 @@ export async function createService(config: Config, opts: ServiceOptions = {}): 
       });
       await closeApp();
       await webhooks.drain();
+      await push.drain();
       db.close();
     },
   };

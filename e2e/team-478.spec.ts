@@ -64,7 +64,7 @@ test('Team groups agents by platform, archives and restores them, and lists role
       }
       await expect(example.getByRole('link')).toHaveCount(2);
       await expect(example.getByRole('link', { name: /^Ada/ })).toHaveAttribute('href', '/agents/ada');
-      await expect(example.getByRole('link', { name: /^Ada/ })).toContainText('Idle');
+      await expect(example.getByRole('link', { name: /^Ada/ })).toContainText('No in-progress tasks');
       // An agent holds no roles since decision 0014: a row names no role and no orchestrator role.
       await expect(example.getByRole('link', { name: /^Ada/ })).not.toContainText('Lead');
       await expect(example.getByRole('link', { name: /^Ada/ })).not.toContainText('Orchestrator');

@@ -14,6 +14,7 @@ export interface BoardTask {
   short_id: string | null;
   title: string;
   status: string;
+  blocking_reason: string | null;
   priority: string;
   role: string | null;
   /** The work type's and project's names, for showing; role and project are their slugs. */
@@ -27,6 +28,7 @@ export interface BoardTask {
   created_at: string;
   updated_at: string;
   facts: TaskFacts;
+  latest_progress: { body: string; created_at: string; agent: string } | null;
 }
 
 export interface BoardAgent {
@@ -63,11 +65,23 @@ export function boardView(db: DB, memberId: string, nowMs = Date.now()) {
   const roleNames = nameMap(db, 'role', memberId);
   const projectNames = nameMap(db, 'project', memberId);
   const agentSlugs = slugMap(db, 'agent', memberId);
+  const latestProgress = (t: TaskRow) => {
+    const handler = t.claimed_agent ?? (t.agent_id ? agentSlugs.get(t.agent_id) : undefined);
+    if (t.claimed_by === 'owner' || !handler) return null;
+    const row = get<{ body: string; created_at: string; agent: string }>(db,
+      `SELECT body, created_at, agent FROM task_comment WHERE task_id = ? AND agent = ?
+         AND actor_kind = 'agent' AND kind = 'progress' AND created_at >= ?
+       ORDER BY rowid DESC LIMIT 1`,
+      t.id, handler, t.assigned_at ?? t.created_at,
+    );
+    return row ? { ...row, body: preview(row.body, 300)! } : null;
+  };
   const item = (t: TaskRow): BoardTask => ({
     id: t.id,
     short_id: taskShortId(db, t),
     title: t.title,
     status: t.status,
+    blocking_reason: t.status === 'blocked' ? preview(t.blocking_reason, 300) : null,
     priority: t.priority,
     role: t.role_id ? (roles.get(t.role_id) ?? null) : null,
     role_name: t.role_id ? (roleNames.get(t.role_id) ?? null) : null,
@@ -80,6 +94,7 @@ export function boardView(db: DB, memberId: string, nowMs = Date.now()) {
     created_at: t.created_at,
     updated_at: t.updated_at,
     facts: taskFacts(db, memberId, t, thresholds, nowMs),
+    latest_progress: latestProgress(t),
   });
 
   const open = all<TaskRow>(
