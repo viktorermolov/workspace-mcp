@@ -78,6 +78,11 @@ test('Routines are not shown in the dashboard while the MCP tools keep answering
     // Home is the board of tasks: no routine card, the failing routine included.
     await expect(page.getByRole('region', { name: 'Routines', exact: true })).toHaveCount(0);
     await expect(page.locator('main')).not.toContainText('Nightly health');
+    const needsYou = page.getByRole('region', { name: 'Needs you', exact: true });
+    await expect(needsYou.locator('.ui-section-count')).toHaveText('1');
+    await expect(needsYou).toContainText('Open Inbox to see your pending replies.');
+    await expect(needsYou.getByRole('link', { name: 'Open inbox' })).toHaveAttribute('href', '/inbox');
+    await capture(page, 'home-legacy-reply');
     // No navigation item, row or link leads to a routine page.
     if (phone) await page.goto(env.base + '/more');
     await expect(page.getByRole('link', { name: 'Routines', exact: true })).toHaveCount(0);

@@ -110,12 +110,15 @@ function NeedsYou({ inbox }: { inbox: Loaded<InboxData> }) {
   const items = needs ? [
     ...needs.tasks_for_you.items.map((t) => attentionTask(t, true)),
     ...needs.task_replies.items.map((t) => attentionTask(t, false)),
-    ...needs.review_replies.items.map((c): AttentionItem => ({
+    // Legacy routine replies remain actionable in Inbox, but routine content is excluded from Home.
+    ...needs.review_replies.items.filter((c) => c.target_type !== 'routine').map((c): AttentionItem => ({
       id: c.id, href: `/inbox#${enc(c.id)}`, title: c.target_title || 'Review thread',
       reason: 'Review reply', excerpt: c.replies?.at(-1)?.body ?? c.body,
       at: c.replies?.at(-1)?.created_at ?? c.updated_at,
     })),
   ].sort((a, b) => (a.at ?? '').localeCompare(b.at ?? '')) : [];
+  const shown = items.slice(0, 3);
+  const count = inbox.data?.count ?? 0;
   return (
     <Section title="Needs you" class="home-attention" count={inbox.data?.count} showAll={{ href: '/inbox', label: 'Open inbox' }}>
       {inbox.error && <p class="small home-attention-error" role="alert">Couldn't refresh the inbox. {inbox.data ? 'Showing last known items.' : 'Open Inbox to try again.'}</p>}
@@ -123,7 +126,7 @@ function NeedsYou({ inbox }: { inbox: Loaded<InboxData> }) {
       {inbox.data?.count === 0 && <p class="home-attention-clear"><span aria-hidden="true">✓</span> Nothing is waiting for you.</p>}
       {items.length > 0 && (
         <ul class="home-attention-list">
-          {items.slice(0, 3).map((item) => (
+          {shown.map((item) => (
             <li key={item.id}>
               <a href={item.href}>
                 <span class="home-attention-copy">
@@ -137,7 +140,7 @@ function NeedsYou({ inbox }: { inbox: Loaded<InboxData> }) {
           ))}
         </ul>
       )}
-      {(inbox.data?.count ?? 0) > 3 && <p class="small muted home-attention-more">Showing 3 of {inbox.data?.count} items.</p>}
+      {count > shown.length && <p class="small muted home-attention-more">{shown.length ? `Showing ${shown.length} of ${count} items.` : 'Open Inbox to see your pending replies.'}</p>}
     </Section>
   );
 }

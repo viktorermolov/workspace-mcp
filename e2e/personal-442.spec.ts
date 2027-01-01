@@ -154,6 +154,7 @@ test('Personal: tasks by due date, the assistant, documents and activity, no rou
         await noSideScroll(page);
       });
       await capture(page, 'personal');
+      await capture(page, 'personal-assistant', assistant);
 
       await test.step('Tasks and Projects leave personal work out', async () => {
         await page.goto(`${env.base}/tasks`);
