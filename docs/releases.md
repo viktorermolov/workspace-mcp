@@ -88,14 +88,14 @@ it does not list a public remote or submit the package to any directory.
 
 ## Release QA
 
-The merge gate for every pull request, including a release pull request, is QA PASS at the head SHA plus green CI. A green CI run alone is not a PASS. QA posts only the one-line comment "QA review passed" on the pull request. When it is posted from Claude Code, the signature that Claude Code appends after it is accepted; any other text voids the pass. Never write the commit status by hand. The [merging rules](../AGENTS.md#merge-gate) and [release steps](../AGENTS.md#releases) are in AGENTS.md.
+The merge gate for every pull request, including a release pull request, is QA PASS at the head SHA plus green CI. A green CI run alone is not a PASS. After independent QA verifies the exact PR head, post a new comment whose body is exactly `PASS` (uppercase, no other text or formatting) on the pull request. For backward compatibility, the older phrase `QA review passed`, with or without its historical Claude Code signature, remains recognized. Never write the commit status by hand. The [merging rules](../AGENTS.md#merge-gate) and [release steps](../AGENTS.md#releases) are in AGENTS.md.
 
 A workflow on the default branch records the commit status from that verdict onto the pull request's current head SHA only when a pull_request workflow run for that SHA existed before the comment. If it cannot prove that (including when the Actions API fails), it writes no status. It does not treat a comment on a plain issue as a verdict. A new commit needs a new PASS; the previous status stays on the old SHA. The older `## QA PASS @` / `## QA FAIL @` form, naming the current head or merge commit, is still accepted.
 
 After merge, the release workflow publishes from `master`. A success recorded for the commit that is the tip of `master` dispatches the release workflow on `master` only when `package.json` on that commit names a 0.x version. Version 1.0.0 and every later version, including a prerelease such as `1.0.0-rc.1`, are never auto-started: the status is still recorded, and the log says a manual release dispatch is required. Dispatching `release.yml` for those versions requires release approval first. A failure, or a success on any other SHA, does not dispatch either.
 
 1. Open the release pull request with the version and changelog edits in place, or open it as a draft and mark it ready after the edits.
-2. Follow the [merging rules](../AGENTS.md#merge-gate). The notify workflow leaves one handoff comment on the release pull request and mentions no account. QA reviews the pull request and posts only the one-line comment "QA review passed". Do not edit that comment, and do not write the commit status by hand.
+2. Follow the [merging rules](../AGENTS.md#merge-gate). The notify workflow leaves one handoff comment on the release pull request and mentions no account. QA reviews the pull request and posts only the exact one-word comment `PASS`. Do not edit that comment, and do not write the commit status by hand.
 3. Do not merge other pull requests until the release workflow has published the Release. A later commit with a different tree requires its own PASS at the new head SHA.
 
 ### Expedited hotfix QA
@@ -103,7 +103,7 @@ After merge, the release workflow publishes from `master`. A success recorded fo
 Prefix the release PR title with `Hotfix:` and identify the fix and affected area in its
 description. In the QA handoff, include the exact release SHA and the steps to verify the
 fix and smoke-test the affected area. QA runs those focused checks instead of the full
-manual QA run, then posts the same one-line comment "QA review passed" on that
+manual QA run, then posts the same exact comment `PASS` on that
 pull request before publication. The release workflow's automated checks still run normally. The title is a
 routing signal, not a way to skip the gate; a manual workflow run does not bypass it.
 

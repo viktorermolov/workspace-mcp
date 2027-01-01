@@ -88,7 +88,7 @@ esac
     const posted = readFileSync(writes, 'utf8');
     assert.match(posted, /release PR needs QA/);
     assert.doesNotMatch(posted, /(^|[^\w`])@[A-Za-z]/, 'the handoff must not mention any account');
-    assert.match(posted, new RegExp('whose body is exactly `QA review passed`'));
+    assert.match(posted, new RegExp('whose body is exactly `PASS`'));
     assert.doesNotMatch(posted, /## QA PASS @/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
