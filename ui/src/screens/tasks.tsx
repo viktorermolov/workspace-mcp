@@ -497,9 +497,8 @@ export function TaskScreen({ id }: { id: string }) {
   const choices = useChoices();
   const t = task.data;
   const [editing, setEditing] = useState(isNew || q.has('edit'));
-  useLiveRefresh(() => {
-    if (!document.querySelector('.task-status-why')) void task.reload();
-  }, !isNew && !editing && !task.loading);
+  // Inline facts keep their own draft revision across live updates; full forms remain paused.
+  useLiveRefresh(() => void task.reload(), !isNew && !editing && !task.loading);
   // "Edit" and "Change dependencies" disappear when the form opens, so focus moves into the form (Title or Depends on).
   const focusOnOpen = useRef<FormFocus | null>(null);
   const edit = (field: FormFocus) => {
@@ -866,61 +865,70 @@ export function doneNeedsResult(next: string, task: { status: string; result?: s
  * The status, changed in place: it saves on change with the same revision-checked owner write as the form,
  * and asks why first when Blocked is picked, and what came of the task when Done is picked without a result.
  */
-function StatusFact({ task, onSaved }: { task: TaskFull; onSaved: () => void }) {
-  const [status, setStatus] = useState(task.status);
+function StatusFact({ task, onSaved }: { task: TaskFull; onSaved: () => Promise<boolean> }) {
+  // The revision belongs to the user's choice, not to a later live refresh. Keep the component
+  // mounted so the pending input and any rejected-write message survive incoming task updates.
+  const [draft, setDraft] = useState<{ status: string; rev: number; why: boolean; outcome: boolean } | null>(null);
+  const status = draft?.status ?? task.status;
   const [why, setWhy] = useState('');
   const [outcome, setOutcome] = useState('');
   const act = useAction();
-  const asking = status === 'blocked' && task.status !== 'blocked';
-  const askingResult = doneNeedsResult(status, task);
+  const asking = draft?.why ?? false;
+  const askingResult = draft?.outcome ?? false;
   const reason = useRef<HTMLInputElement>(null);
   const resultField = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (asking) reason.current?.focus();
     if (askingResult) resultField.current?.focus();
   }, [asking, askingResult]);
-  const save = (next: string, blockingReason?: string, result?: string) =>
+  const save = (next: string, rev: number, blockingReason?: string, result?: string) =>
     void act.run(async () => {
-      await post('/tasks', { id: task.id, rev: task.rev, status: next, ...(blockingReason ? { blocking_reason: blockingReason } : {}), ...(result ? { result } : {}) });
+      await post('/tasks', { id: task.id, rev, status: next, ...(blockingReason ? { blocking_reason: blockingReason } : {}), ...(result ? { result } : {}) });
       inboxChanged();
-      onSaved();
+      await onSaved();
       return true;
-    }).then((saved) => {
-      if (!saved) setStatus(task.status);
+    }).then(() => {
+      setDraft(null);
+      setWhy('');
+      setOutcome('');
     });
   return (
     <div class="task-status-edit">
       <select aria-label="Status" value={status} disabled={act.busy || task.archived} onChange={(e) => {
         const next = e.currentTarget.value;
-        setStatus(next);
         act.setError(null);
-        if (next !== task.status && next !== 'blocked' && !doneNeedsResult(next, task)) save(next);
+        setWhy('');
+        setOutcome('');
+        if (next === task.status) { setDraft(null); return; }
+        const choice = { status: next, rev: task.rev, why: next === 'blocked', outcome: doneNeedsResult(next, task) };
+        setDraft(choice);
+        if (!choice.why && !choice.outcome) save(next, choice.rev);
       }}>
         {STATUSES.map((s) => <option key={s} value={s}>{taskStatusWord(s)}</option>)}
       </select>
       {asking && (
-        <form class="task-status-why" onSubmit={(e) => { e.preventDefault(); if (why.trim()) save('blocked', why.trim()); }}>
+        <form class="task-status-why" onSubmit={(e) => { e.preventDefault(); if (draft && why.trim()) save('blocked', draft.rev, why.trim()); }}>
           <Field label="Why is it blocked?">
             <input ref={reason} value={why} onInput={(e) => setWhy(e.currentTarget.value)} maxLength={1000} required />
           </Field>
           <div class="row wrap">
             <Button kind="primary" type="submit" busy={act.busy} disabled={!why.trim()}>Save</Button>
-            <Button kind="quiet" disabled={act.busy} onClick={() => { setStatus(task.status); setWhy(''); }}>Cancel</Button>
+            <Button kind="quiet" disabled={act.busy} onClick={() => { setDraft(null); setWhy(''); }}>Cancel</Button>
           </div>
         </form>
       )}
       {askingResult && (
-        <form class="task-status-why" onSubmit={(e) => { e.preventDefault(); if (outcome.trim()) save('done', undefined, outcome.trim()); }}>
+        <form class="task-status-why" onSubmit={(e) => { e.preventDefault(); if (draft && outcome.trim()) save('done', draft.rev, undefined, outcome.trim()); }}>
           <Field label="What came of it?" hint="A done task says its result.">
             <textarea ref={resultField} value={outcome} onInput={(e) => setOutcome(e.currentTarget.value)} rows={3} required />
           </Field>
           <div class="row wrap">
             <Button kind="primary" type="submit" busy={act.busy} disabled={!outcome.trim()}>Save</Button>
-            <Button kind="quiet" disabled={act.busy} onClick={() => { setStatus(task.status); setOutcome(''); }}>Cancel</Button>
+            <Button kind="quiet" disabled={act.busy} onClick={() => { setDraft(null); setOutcome(''); }}>Cancel</Button>
           </div>
         </form>
       )}
-      {act.error && <><Alert>{act.error}</Alert><Button onClick={onSaved}>Refresh task</Button></>}
+      {act.error && <><Alert>{act.error}</Alert><Button onClick={() => void onSaved().then((ok) => { if (ok) act.setError(null); })}>Refresh task</Button></>}
     </div>
   );
 }
@@ -935,34 +943,33 @@ function InlineSelect({ task, field, label: text, value, options, onSaved }: {
   label: string;
   value: string;
   options: { value: string; label: string }[];
-  onSaved: () => void;
+  onSaved: () => Promise<boolean>;
 }) {
-  const [picked, setPicked] = useState(value);
+  const [pending, setPending] = useState<string | null>(null);
+  const picked = pending ?? value;
   const act = useAction();
   return (
     <div class="task-status-edit">
       <select aria-label={text} value={picked} disabled={act.busy || task.archived} onChange={(e) => {
         const next = e.currentTarget.value;
-        setPicked(next);
+        setPending(next);
         act.setError(null);
         void act.run(async () => {
           await post('/tasks', { id: task.id, rev: task.rev, [field]: next || null });
           inboxChanged();
-          onSaved();
+          await onSaved();
           return true;
-        }).then((saved) => {
-          if (!saved) setPicked(value);
-        });
+        }).then(() => setPending(null));
       }}>
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
-      {act.error && <><Alert>{act.error}</Alert><Button onClick={onSaved}>Refresh task</Button></>}
+      {act.error && <><Alert>{act.error}</Alert><Button onClick={() => void onSaved().then((ok) => { if (ok) act.setError(null); })}>Refresh task</Button></>}
     </div>
   );
 }
 
 function TaskPage({ task: t, agents, projectName, form, onEdit, onChange }: {
-  task: TaskFull; agents: AgentChoice[]; projectName?: string; form: ComponentChildren; onEdit: () => void; onChange: () => void;
+  task: TaskFull; agents: AgentChoice[]; projectName?: string; form: ComponentChildren; onEdit: () => void; onChange: () => Promise<boolean>;
 }) {
   const [moreFacts, setMoreFacts] = useState(false);
   const deps = t.depends_on.filter((d): d is TaskRelation => typeof d !== 'string');
@@ -1008,12 +1015,12 @@ function TaskPage({ task: t, agents, projectName, form, onEdit, onChange }: {
       {!form && (
         <aside class="card task-facts" aria-label="Facts">
           <dl class={`task-detail-facts${moreFacts ? ' show-more' : ''}`} id="task-facts">
-            <TaskFact label="Status"><StatusFact key={`${t.id}:${t.rev}`} task={t} onSaved={onChange} /></TaskFact>
+            <TaskFact label="Status"><StatusFact key={t.id} task={t} onSaved={onChange} /></TaskFact>
             <TaskFact label="Project">{project || <span class="muted">No project</span>}</TaskFact>
             {t.role && <TaskFact label="Role" more><a href={`/roles/${enc(t.role)}`}>@{t.role}</a></TaskFact>}
             <TaskFact label="Assigned to">
               {canReassign ? (
-                <InlineSelect key={`${t.id}:${t.rev}:agent`} task={t} field="for_agent" label="Assigned to" value={t.for_agent ?? ''}
+                <InlineSelect key={`${t.id}:agent`} task={t} field="for_agent" label="Assigned to" value={t.for_agent ?? ''}
                   options={assignees} onSaved={onChange} />
               ) : t.for_agent ? <a href={`/agents/${enc(t.for_agent)}`}>{agentName(t.for_agent)}</a> : <span class="muted">No agent</span>}
               {t.for_agent && canReassign && <a class="small task-agent-link" href={`/agents/${enc(t.for_agent)}`}>Open {agentName(t.for_agent)}</a>}
@@ -1028,7 +1035,7 @@ function TaskPage({ task: t, agents, projectName, form, onEdit, onChange }: {
               {claimantName}{claimant.role ? `${claimantName ? ' as ' : ''}@${claimant.role}` : ''}
             </TaskFact>}
             <TaskFact label="Priority">
-              <InlineSelect key={`${t.id}:${t.rev}:priority`} task={t} field="priority" label="Priority" value={t.priority}
+              <InlineSelect key={`${t.id}:priority`} task={t} field="priority" label="Priority" value={t.priority}
                 options={PRIORITIES.map((p) => ({ value: p, label: label(p).replace(/^./, (c) => c.toUpperCase()) }))} onSaved={onChange} />
             </TaskFact>
             {t.due_date && <TaskFact label="Due" more><time dateTime={t.due_date}>{dueWords(t.due_date)}</time></TaskFact>}

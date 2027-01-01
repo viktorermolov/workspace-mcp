@@ -1,5 +1,6 @@
 import { expect, test, type Page, pageLoaded } from './loaded.ts';
-import { resolve } from 'node:path';
+import { mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { all, run, tx } from '../src/db/db.ts';
 import { call, connectAgent, registerOwner, startService } from '../test/helpers/harness.ts';
 
@@ -88,12 +89,27 @@ test('owner tasks: grouped list, inline status with validation and audit, and de
       // A genuine concurrent owner change bumps the same task's revision.
       await status.selectOption('blocked');
       await reason.fill('Stale move is rejected.');
-      await create({ id: selected.id, rev: selected.rev, result: 'Updated by another editor.' });
+      const concurrent = await create({ id: selected.id, rev: selected.rev, result: 'Updated by another editor.' });
+      // Wait for the real live stream to refresh the task, not for a convenient timing window.
+      // The draft must keep its original revision and input even though other facts are current.
+      await expect(page.getByText('Updated by another editor.', { exact: true })).toBeVisible();
+      await expect(reason).toHaveValue('Stale move is rejected.');
+      await expect(status).toHaveValue('blocked');
       await saveReason.click();
       await expect(facts.getByRole('alert')).toBeVisible();
       await expect(status).toHaveValue('open');
       await expect(page.locator('.task-detail-summary .status-pill')).toContainText('Open');
-      await facts.getByRole('button', { name: 'Refresh task' }).click();
+      await create({ id: selected.id, rev: concurrent.rev, result: 'Another live edit after the conflict.' });
+      await expect(page.getByText('Another live edit after the conflict.', { exact: true })).toBeVisible();
+      await expect(facts.getByRole('alert')).toBeVisible();
+      const refresh = facts.getByRole('button', { name: 'Refresh task' });
+      await expect(refresh).toBeVisible();
+      if (process.env.SCREENSHOT_DIR) {
+        mkdirSync(process.env.SCREENSHOT_DIR, { recursive: true });
+        await refresh.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: join(process.env.SCREENSHOT_DIR, `task-conflict-${info.project.name}.png`), fullPage: false });
+      }
+      await refresh.click();
       await expect(facts.getByRole('alert')).toHaveCount(0);
       await expect(page.getByRole('heading', { name: 'Result' })).toBeVisible();
 
@@ -105,7 +121,7 @@ test('owner tasks: grouped list, inline status with validation and audit, and de
       await expect(page.getByText('Blocked: Awaiting synthetic acceptance notes.')).toBeVisible();
       await expect(status).toHaveValue('blocked');
       const audit = all<{ summary: string }>(server.svc.db, "SELECT summary FROM event WHERE entity_id = ? AND action = 'task.updated'", selected.id);
-      expect(audit).toHaveLength(2);
+      expect(audit).toHaveLength(3);
       expect(audit.filter(({ summary }) => summary.includes('status'))).toHaveLength(1);
       await pageLoaded(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -339,6 +355,51 @@ test('owner tasks: grouped list, inline status with validation and audit, and de
       await fab.click();
       await expect(page).toHaveURL(/\/tasks\/new\?project=mobile-list$/);
     });
+  } finally {
+    await server.close();
+  }
+});
+
+test('live changes retain the Done draft and inline priority conflict until explicit refresh', async ({ page, context }) => {
+  const server = await startService({ adminChannel: false, env: { UI_DIR: resolve('dist/ui') } });
+  try {
+    const owner = (await registerOwner(server)).browser;
+    await context.addCookies([...owner.cookies].map(([name, value]) => ({ name, value, url: server.base })));
+    const save = (json: Record<string, unknown>) => owner.json<{ id: string; rev: number }>('/api/owner/tasks', { json });
+    const task = await save({ title: 'Concurrent inline edits' });
+    await page.goto(server.base + '/tasks/' + task.id);
+    const facts = page.locator('#task-facts');
+    const status = facts.getByRole('combobox', { name: 'Status', exact: true });
+    await expect(status).toHaveValue('open');
+    await status.selectOption('done');
+    const result = facts.getByLabel('What came of it?');
+    await result.fill('My draft result.');
+    const concurrent = await save({ id: task.id, rev: task.rev, result: 'Another editor supplied a result.' });
+    await expect(page.getByText('Another editor supplied a result.', { exact: true })).toBeVisible();
+    await expect(result).toHaveValue('My draft result.');
+    await facts.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(facts.getByRole('alert')).toBeVisible();
+    await expect(status).toHaveValue('open');
+    await facts.getByRole('button', { name: 'Refresh task' }).click();
+    await expect(facts.getByRole('alert')).toHaveCount(0);
+
+    // Hold the browser write until a genuine concurrent owner edit has advanced the revision.
+    const priority = facts.getByRole('combobox', { name: 'Priority', exact: true });
+    await page.route('**/api/owner/tasks', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      await save({ id: task.id, rev: concurrent.rev, priority: 'low' });
+      await route.continue();
+    }, { times: 1 });
+    await priority.selectOption('urgent');
+    await expect(facts.getByRole('alert')).toBeVisible();
+    await expect(priority).toHaveValue('low');
+    await expect(facts.getByRole('button', { name: 'Refresh task' })).toBeVisible();
+    await facts.getByRole('button', { name: 'Refresh task' }).click();
+    await expect(facts.getByRole('alert')).toHaveCount(0);
+    await priority.selectOption('high');
+    await expect.poll(async () => (await owner.json<{ priority: string; result: string; status: string }>(`/api/owner/entity/task/${task.id}`)).priority).toBe('high');
+    const final = await owner.json<{ result: string; status: string }>(`/api/owner/entity/task/${task.id}`);
+    expect([final.result, final.status]).toEqual(['Another editor supplied a result.', 'open']);
   } finally {
     await server.close();
   }

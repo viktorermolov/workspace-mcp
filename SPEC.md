@@ -113,7 +113,7 @@ Full schemas and behaviour: [docs/tools.md](docs/tools.md).
 
 ## 7. Web interface
 
-Same process and container. Owner only. Assets served locally (no CDN). Phone first; light and dark themes; installable PWA. Internal endpoints under the owner session; no public REST API. A single authenticated SSE stream invalidates current views on changes, with bounded reconnection and a periodic fallback for read/delivery telemetry.
+Same process and container. Owner only. Assets served locally (no CDN). Phone first; light and dark themes; installable PWA. Internal endpoints under the owner session; no public REST API. A single authenticated SSE stream invalidates current views on changes, with bounded reconnection and a periodic fallback for read/delivery telemetry. Inline task status drafts keep their original revision across live updates; a rejected inline edit remains visible until the owner refreshes or tries again.
 
 Navigation: Home, Inbox, Tasks, Team, Projects and Documents, then Activity and Settings on a computer; Home, Tasks, create task, Team and More on a phone. Search opens from the header.
 
